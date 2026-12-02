@@ -11,6 +11,7 @@ import { accentClock } from '../../rhythm/accentclock';
 import { stagger, band, lifeFade, loop } from './drift';
 import { gfx } from '../gfx';
 import { layoutOf } from '../worlds';
+import { liquidOnGpu } from '../liquidGl';
 
 const C2 = (c: HTMLCanvasElement | OffscreenCanvas) => (c as HTMLCanvasElement).getContext('2d')!;
 const lowSize = (cv: HTMLCanvasElement, W0: number, H0: number, base: number) => {
@@ -23,7 +24,8 @@ const lowSize = (cv: HTMLCanvasElement, W0: number, H0: number, base: number) =>
   return [lw, lh];
 };
 
-/* ---------- liquid: large regions of colour keep pressing into one another; computed on a small grid ----------
+/* ---------- liquid: large regions of colour keep pressing into one another; computed on a small grid (on the graphics
+   card where it can be: render/liquidGl.ts; here otherwise) ----------
    One field for two themes: the liquid theme's own (its palette), and the cover theme's (the cover's colours, with the
    regions squeezed out from under the cover by the low end — the subwoofer spring of the rhythm signals — and flowing
    back as it rebounds). */
@@ -95,9 +97,7 @@ export function renderLiquid(
     lq.height = gh;
     C.img = null;
   }
-  if (!C.img) C.img = lqx.createImageData(gw, gh);
-  const D = C.img.data,
-    m = Math.max(w, h),
+  const m = Math.max(w, h),
     n = LIQ.length,
     cols = o.cols;
   const bx = new Float64Array(n),
@@ -132,6 +132,9 @@ export function renderLiquid(
   });
   const sx = W0 / gw,
     sy = H0 / gh;
+  if (liquidOnGpu(lq, lqx, { w: gw, h: gh, x0: -Ev, y0: -Ev, sx, sy, unit: m }, bx, by, br, be, cR, cG, cB)) return lq;
+  if (!C.img) C.img = lqx.createImageData(gw, gh);
+  const D = C.img.data;
   for (let j = 0, q0 = 0; j < gh; j++) {
     const y = -Ev + (j + 0.5) * sy;
     for (let i = 0; i < gw; i++, q0 += 4) {

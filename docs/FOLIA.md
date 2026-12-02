@@ -8,7 +8,7 @@ Folia（https://github.com/chthollyphile/folia-major，AGPL-3.0，与 Cadenza �
 | --- | --- | --- |
 | `src/folia/upstream.json` | 钉住的上游版本、要搬的文件、要抽出的声明、转接（shim）、少数必要的修补 | Cadenza |
 | `src/folia/vendor/` | 上游文件，路径与上游相同（去掉开头的 `src/`）；**不手改** | `scripts/folia-sync.mjs` 产生 |
-| `src/folia/host.ts` | Pixi 宿主（4.0.0 阶段 5 起）：上游代码直接用真正的 Pixi 8（`pixi.js` 钉在上游锁定的 8.21.0），渲染器不挂进页面、由 Cadenza 的帧驱动；按用途（屏幕、离线）和上下文属性共享，画面作为独立的透明图层交给合成器（[世界图层](WORLD-LAYERS.md)）。此前的 Pixi 兼容舞台 `src/folia/pixi/` 已退役 | Cadenza |
+| `src/folia/host.ts` | Pixi 宿主（4.0.0 阶段 5 起）：上游代码直接用真正的 Pixi 8（`pixi.js` 钉在上游锁定的 8.21.0），渲染器不挂进页面、由 Cadenza 的帧驱动；按用途（屏幕、离线）和上下文属性共享，画面作为独立的透明图层交给合成器（[世界图层](WORLD-LAYERS.md)）。带回读缓冲的渲染器每次渲染前清空自己的画布（不挂进页面的画布不会被浏览器清空）；只对 8.21.0 修正 `FilterSystem` 的两处（回读复制的取整、复用栈条目里已销毁的纹理）。此前的 Pixi 兼容舞台 `src/folia/pixi/` 已退役 | Cadenza |
 | `src/folia/shim/` | 上游依赖、Cadenza 另有来源的模块：动态信号、节拍来源、图标、framer-motion 的类型 | Cadenza |
 | `src/folia/adapt.ts` | Cadenza 的歌词模型 → Folia 的 `Line`（用 Cadenza 的分词，含用户自订）；外观 → Folia 的 `Theme` | Cadenza |
 | `src/folia/live.ts` | 每个视觉实例各自推进节拍状态。频段和节拍按当前媒体时间采样，实际音乐特征优先取已覆盖的分析区间 | Cadenza |

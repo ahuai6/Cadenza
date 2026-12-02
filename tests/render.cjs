@@ -545,6 +545,95 @@ const CHECKS = {
       JSON.stringify(r),
     );
   },
+  // the world layers (docs/WORLD-LAYERS.md): what Pixi's renderers keep between frames, and the liquid field's shader
+  async layers(p) {
+    const r = await p.evaluate(async () => {
+      const { HostHandle, pixi } = H.folia;
+      const read = (src) => {
+        const c = document.createElement('canvas');
+        c.width = src.width;
+        c.height = src.height;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(src, 0, 0);
+        return (x, y) => g.getImageData(x, y, 1, 1).data[3];
+      };
+      // (1) a renderer with a back buffer (Tempera's) draws a frame with nothing of the one before it
+      const host = new HostHandle('screen', { backBuffer: true, antialias: false });
+      await host.ready();
+      const stage = new pixi.Container(),
+        box = new pixi.Graphics().rect(0, 0, 40, 40).fill({ color: 0xffffff, alpha: 0.6 });
+      stage.addChild(box);
+      box.position.set(20, 20);
+      host.render(stage, 320, 180, 1);
+      box.position.set(200, 100);
+      const at = read(host.render(stage, 320, 180, 1).source);
+      const trail = { before: at(40, 40), now: at(220, 120) };
+      // (2) a filtered picture after the window's size has changed (Pixi's texture pool, shared by every renderer, lets
+      // go of the textures of a size no renderer has any more: the window resized, an export done)
+      // (filters inside filters, over the whole picture, as Tempera's are: Pixi reads a resolution back only for an inner
+      // one, and only textures of a size no screen has are let go — a small one is rounded to a size always kept)
+      const outer = new pixi.Container(),
+        inner = new pixi.Container();
+      outer.addChild(inner);
+      inner.addChild(new pixi.Graphics().rect(0, 0, 320, 180).fill({ color: 0, alpha: 0.01 }), box);
+      outer.filters = [new pixi.AlphaFilter({ alpha: 1 })];
+      inner.filters = [new pixi.AlphaFilter({ alpha: 1 })];
+      host.render(outer, 320, 180, 1);
+      let filtered = 'drawn';
+      try {
+        host.render(outer, 400, 220, 1);
+        const layer = host.render(outer, 400, 220, 1);
+        if (!layer || !read(layer.source)(220, 120)) filtered = 'empty';
+      } catch (e) {
+        filtered = String(e.message || e);
+      }
+      host.release();
+      // (3) the liquid field on the graphics card against the same field computed on the page
+      const ses = await H.open({ theme: 'liquid' }),
+        W = 640,
+        Hh = 360,
+        mk = () => Object.assign(document.createElement('canvas'), { width: W, height: Hh });
+      const a = mk(),
+        b = mk(),
+        draw = (c, t) => {
+          const g = c.getContext('2d', { willReadFrequently: true });
+          g.setTransform(1, 0, 0, 1, 0, 0);
+          H.drawFrame(g, H.engine.frameAt(t, { px: Hh / ses.plan.H }), { sig: ses.sig });
+          return g.getImageData(0, 0, W, Hh).data;
+        };
+      let worst = 0,
+        sum = 0,
+        n = 0;
+      for (const t of [2.2, 9.7]) {
+        // (another moment first: the field is kept while it has not moved)
+        H.setLiquidGpu(false);
+        draw(a, t + 1);
+        const da = draw(a, t);
+        H.setLiquidGpu(true);
+        draw(b, t + 1);
+        const db = draw(b, t);
+        for (let i = 0; i < da.length; i += 4)
+          for (let c = 0; c < 3; c++) {
+            const d = Math.abs(da[i + c] - db[i + c]);
+            worst = Math.max(worst, d);
+            sum += d;
+            n++;
+          }
+      }
+      return { trail, filtered, liquid: { worst, mean: +(sum / n).toFixed(4) } };
+    });
+    ok(
+      'layers: a back-buffered Pixi frame keeps nothing of the one before',
+      r.trail.before === 0 && r.trail.now > 100,
+      JSON.stringify(r.trail),
+    );
+    ok('layers: filters draw after the size has changed', r.filtered === 'drawn', r.filtered);
+    ok(
+      'layers: the liquid field on the graphics card matches the page',
+      r.liquid.worst <= 16 && r.liquid.mean < 0.5,
+      JSON.stringify(r.liquid),
+    );
+  },
 };
 (async () => {
   if (!fs.existsSync(path.join(DIST, 'harness.html')) || process.env.BUILD !== '0')

@@ -91,6 +91,22 @@ if ((pixi.VERSION as string) === '8.21.0') {
     );
     return backTexture;
   };
+  /* Pixi 8.21's FilterSystem.push looks up a resolution in the stack entry it has just taken for reuse, whose
+     inputTexture is still the one a previous pop returned to the texture pool. The pool is shared by every renderer
+     and pruned when any renderer goes (TexturePool.removeScreen): once that texture is destroyed its source is null and
+     every later filtered render throws, so the world stops drawing. The value only fills a field nothing reads
+     (filterData.globalFrame); Pixi 8.23 drops the lookup. Here a destroyed texture gives the root resolution. */
+  const filters = pixi.FilterSystem.prototype as unknown as {
+    _filterStack: { skip: boolean; inputTexture: pixi.Texture | null }[];
+    _filterStackIndex: number;
+    _findFilterResolution(rootResolution: number): number;
+  };
+  filters._findFilterResolution = function (this: typeof filters, rootResolution: number) {
+    let i = this._filterStackIndex - 1;
+    while (i > 0 && this._filterStack[i].skip) --i;
+    const source = i > 0 ? this._filterStack[i].inputTexture?.source : null;
+    return source ? source._resolution : rootResolution;
+  };
 }
 
 /** A handle on a renderer for `purpose` with `options`: made on first use, gone when its last handle is released. */
@@ -150,6 +166,10 @@ export class HostHandle {
     const r = this.host.renderer;
     if (!r || !this.usable) return null;
     this.size(W, H, px);
+    // (with a back buffer Pixi draws into a texture and lays it over the canvas without clearing the canvas: a page's
+    // canvas is cleared by the browser each time it is shown, this one never is — it is only read — so whatever the
+    // picture leaves transparent would keep the frames before it, a trail that grows the fewer frames are drawn)
+    if (this.options.backBuffer) r.clear({ target: r.view.renderTarget });
     r.render({ container: stage, clear: true });
     const canvas = r.canvas as HTMLCanvasElement;
     return { source: canvas, width: canvas.width, height: canvas.height };

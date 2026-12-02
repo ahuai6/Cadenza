@@ -172,7 +172,12 @@ export function drawCoverSubject(
   if (bl < 0.01) {
     const edge = f.style.coverEdge || 'album';
     if ((edge === 'album' && vinyl <= 0.001) || edge === 'float') sleeveSprite(g, f, x, y, S, alpha, o);
-    else coverGroup(g, f, x, y, S, vinyl, alpha, o);
+    // (the record out, the group opaque: the turning record and the resting sleeve, each from its own picture; a group
+    // fading in or out is drawn whole, so the sleeve does not show the record through it)
+    else if (edge === 'album' && alpha >= 0.999) {
+      drawRecord(g, f, coverLayers(f), x, y, S, vinyl);
+      sleeveSprite(g, f, x, y, S, 1, o);
+    } else coverGroup(g, f, x, y, S, vinyl, alpha, o);
     return;
   }
   const mt = g.getTransform(),
@@ -255,6 +260,67 @@ function sleeveSprite(
   g.drawImage(SLEEVE.cv, x - m, y - m, S + 2 * m, S + 2 * m);
   g.restore();
 }
+/* The record with its shadow, made once into a picture of its own: the record is round, so the shadow it casts is the
+   same at every turn, and the picture turns whole instead of a wide blur being cast anew every frame while the record is
+   out. Made again when the record changes or its size on screen does by more than a step (as the sleeve's). */
+let RECORD: { key: string; cv: HTMLCanvasElement; rel: number } | null = null;
+function drawRecord(g: Ctx, f: RenderFrame, L: Layers, x: number, y: number, S: number, vinyl: number) {
+  if (!L.vinyl || vinyl <= 0.001) return;
+  const R = S * 0.47,
+    cx = x + S * 0.5 + S * 0.38 * vinyl,
+    cy = y + S / 2;
+  const mt = g.getTransform(),
+    q = Math.hypot(mt.a, mt.b) || 1,
+    Sq = 2 ** (Math.round(Math.log2(Math.max(8, S * q)) * 8) / 8),
+    k = Sq / S,
+    lite = gfx() === 'lite',
+    // (a canvas shadow's blur is in the canvas's own pixels, whatever the transform: here the picture's, which are as
+    // big as the screen's at this size)
+    blur = lite ? 0 : S * 0.05,
+    pad = (blur * 1.5 + 2) / k;
+  const key = [L.key, lite, Math.round(Sq)].join('|');
+  if (!RECORD || RECORD.key !== key) {
+    const cv = (RECORD?.cv ?? makeCanvas(2, 2)) as HTMLCanvasElement,
+      ext = R + pad,
+      n = Math.ceil(2 * ext * k);
+    cv.width = n;
+    cv.height = n;
+    const c = cv.getContext('2d')!;
+    c.setTransform(k, 0, 0, k, ext * k, ext * k);
+    c.imageSmoothingQuality = 'high';
+    c.shadowColor = 'rgba(0,0,0,.4)';
+    c.shadowBlur = blur;
+    c.drawImage(L.vinyl, -R, -R, 2 * R, 2 * R);
+    // (its reach from the centre as a share of the size: a size within the step draws the same picture scaled)
+    RECORD = { key, cv, rel: ext / S };
+  }
+  const ext = RECORD.rel * S;
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(f.t * 0.9);
+  g.imageSmoothingEnabled = true;
+  (g as CanvasRenderingContext2D).imageSmoothingQuality = 'high';
+  g.drawImage(RECORD.cv, -ext, -ext, 2 * ext, 2 * ext);
+  g.restore();
+  const sh = (g as CanvasRenderingContext2D).createConicGradient?.(-0.6, cx, cy);
+  if (sh) {
+    for (const [p, a] of [
+      [0, 0],
+      [0.08, 0.1],
+      [0.16, 0],
+      [0.5, 0],
+      [0.58, 0.07],
+      [0.66, 0],
+      [1, 0],
+    ])
+      sh.addColorStop(p, `rgba(255,255,255,${a})`);
+    g.fillStyle = sh;
+    g.beginPath();
+    g.arc(cx, cy, R * 0.98, 0, 6.283);
+    g.arc(cx, cy, R * 0.34, 0, 6.283, true);
+    g.fill();
+  }
+}
 const GROUP: (HTMLCanvasElement | null)[] = [null, null];
 function groupCanvas(i: number, w: number, h: number) {
   let c = GROUP[i];
@@ -287,36 +353,7 @@ function coverGroup(
   g.globalAlpha = alpha;
   (g as CanvasRenderingContext2D).imageSmoothingQuality = 'high';
   if (edge === 'album') {
-    if (L.vinyl && vinyl > 0.001) {
-      const R = S * 0.47,
-        cx = x + S * 0.5 + S * 0.38 * vinyl,
-        cy = y + S / 2;
-      g.save();
-      g.shadowColor = 'rgba(0,0,0,.4)';
-      g.shadowBlur = gfx() === 'lite' ? 0 : S * 0.05;
-      g.translate(cx, cy);
-      g.rotate(f.t * 0.9);
-      g.drawImage(L.vinyl, -R, -R, 2 * R, 2 * R);
-      g.restore();
-      const sh = (g as CanvasRenderingContext2D).createConicGradient?.(-0.6, cx, cy);
-      if (sh) {
-        for (const [p, a] of [
-          [0, 0],
-          [0.08, 0.1],
-          [0.16, 0],
-          [0.5, 0],
-          [0.58, 0.07],
-          [0.66, 0],
-          [1, 0],
-        ])
-          sh.addColorStop(p, `rgba(255,255,255,${a})`);
-        g.fillStyle = sh;
-        g.beginPath();
-        g.arc(cx, cy, R * 0.98, 0, 6.283);
-        g.arc(cx, cy, R * 0.34, 0, 6.283, true);
-        g.fill();
-      }
-    }
+    drawRecord(g, f, L, x, y, S, vinyl);
     if (shOn) {
       g.shadowColor = dark ? 'rgba(0,0,0,.55)' : 'rgba(0,0,0,.3)';
       g.shadowBlur = gfx() === 'lite' ? 0 : S * 0.08;
