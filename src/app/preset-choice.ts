@@ -3,9 +3,10 @@ import { MOTIONS, PRESETS } from '../theme/style';
 import { motions } from './motions';
 import { themes } from './themes';
 
-export type PresetChoice = { kind: 'look' | 'theme' | 'motion' | 'saved-motion'; id: string };
+export type PresetChoice = { kind: 'pairing' | 'look' | 'theme' | 'motion' | 'saved-motion'; id: string };
 
 export function applyExistingPreset(session: Session, choice: PresetChoice) {
+  if (choice.kind === 'pairing') return session.applyPairing(choice.id);
   if (choice.kind === 'look' && Object.hasOwn(PRESETS, choice.id)) {
     if (session.custom) session.applyLook(choice.id);
     else session.applyPreset(choice.id);

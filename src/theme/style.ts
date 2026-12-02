@@ -381,6 +381,35 @@ export const MOTIONS: Record<string, MotionRecipe> = {
   tempera: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'tempera' },
 };
 export const DEFAULT_MOTION = 'story';
+/* ---- themes (主題, 4.0.0 phase 6): a look and a style chosen together, as each was made to go — the director's styles
+   with the look whose motion each one's tuning was taken from (MOTIONS: 敘事 and 特寫 with the cover, 圓舞 and 漂浮 with the
+   liquid, 律動 with the gothic, 舞台 with the record), and Folia's with Folia's own default background (latent, upstream's
+   DEFAULT_VISUALIZER_BACKGROUND_MODE) under the cover's colours, without Cadenza's screen effects. The look and the
+   style tabs then adjust it: any look with any style, as before. ---- */
+export interface Pairing {
+  id: string;
+  motion: string;
+  look: string;
+  /** a backdrop of its own in place of the look's */
+  bg?: string;
+}
+export const PAIRINGS: Pairing[] = [
+  { id: 'story', motion: 'story', look: 'cover' },
+  { id: 'close', motion: 'close', look: 'cover' },
+  { id: 'waltz', motion: 'waltz', look: 'liquid' },
+  { id: 'float', motion: 'float', look: 'liquid' },
+  { id: 'groove', motion: 'groove', look: 'gothic' },
+  { id: 'stage', motion: 'stage', look: 'vinyl' },
+  { id: 'sonnet', motion: 'sonnet', look: 'cover', bg: 'f-latent' },
+  { id: 'tempera', motion: 'tempera', look: 'cover', bg: 'f-latent' },
+];
+/** Whether a style is the theme `p` as chosen (not changed since): a theme taken whole, or a look's own preset with its
+ *  style — the cover with 敘事 is the first theme. */
+export const isPairing = (st: Pick<Style, 'preset' | 'from' | 'motion' | 'cut' | 'bgStyle' | 'edited'>, p: Pairing) =>
+  (st.preset === 'custom' ? st.from : st.preset) === p.look &&
+  motionOf(st) === p.motion &&
+  (p.bg ? st.bgStyle === p.bg : st.bgStyle === PRESETS[p.look].bgStyle) &&
+  !st.edited;
 /** The motion style a style's camera reads as (styles from before the styles had names). */
 const MOTION_OF_CUT: Record<string, string> = {
   glide: 'story',

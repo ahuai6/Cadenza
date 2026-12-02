@@ -71,7 +71,8 @@ export function chooseSongPreset(choice: PresetChoice) {
   }
   const family = (option: PresetChoice) => option.kind === 'look' || option.kind === 'theme';
   const prior = songChoices<PresetChoice>(shownId).filter((option) => family(option) !== family(choice));
-  setSongChoices(shownId, [...(choice.kind === 'theme' ? [] : prior), choice]);
+  // (a theme or a saved theme is the whole of it: the song's earlier choices go)
+  setSongChoices(shownId, [...(choice.kind === 'theme' || choice.kind === 'pairing' ? [] : prior), choice]);
   engine.invalidate();
   bumpScene();
 }

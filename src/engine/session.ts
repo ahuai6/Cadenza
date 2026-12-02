@@ -28,6 +28,7 @@ import {
   REPLAN,
   RECUE,
   LOOK_KEYS,
+  PAIRINGS,
   type Style,
   type SavedMotion,
 } from '../theme/style';
@@ -614,6 +615,24 @@ export class Session {
     this.style = withMotion(was, id);
     this.style.edited = !!was.edited || !!was.id;
     this.dirty |= REPLAN;
+    return true;
+  }
+  /** A theme (主題: theme/style.ts PAIRINGS): its look whole, as a preset puts it — the cover's colours with it — then its
+   *  style, and a backdrop of its own where it has one (Folia's: without Cadenza's screen effects). A custom style, the
+   *  look and style tabs adjusting it from there. */
+  applyPairing(id: string) {
+    const p = PAIRINGS.find((x) => x.id === id);
+    if (!p) return false;
+    this.applyPreset(p.look);
+    this.makeCustom();
+    this.style.from = p.look;
+    this.applyMotion(p.motion);
+    if (p.bg) {
+      this.style.bgStyle = p.bg;
+      this.style.fx = {};
+    }
+    this.style.edited = false;
+    this.dirty |= BUILD | REPLAN;
     return true;
   }
   /** The motion style that fits this song best (director/recommend.ts), offered beside the others. */

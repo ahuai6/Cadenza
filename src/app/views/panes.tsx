@@ -6,7 +6,18 @@ import { useEffect, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import type { Engine, Session } from '../../engine';
 import { exportVideo, estimate, blobSink } from '../../engine';
-import { PRESETS, KNOBS, MACROS, MOTIONS, KNOB_REBUILD, motionOf, presetStyle, type Style } from '../../theme/style';
+import {
+  PRESETS,
+  KNOBS,
+  MACROS,
+  MOTIONS,
+  KNOB_REBUILD,
+  PAIRINGS,
+  isPairing,
+  motionOf,
+  presetStyle,
+  type Style,
+} from '../../theme/style';
 import {
   effects,
   effect,
@@ -678,9 +689,39 @@ export function MotionPane({
  *  else goes with it, the MV), the colours and the type; 風格 — the motion styles, built in and one's own; 進階 — what a
  *  style is made of: its own settings (a Folia style's), the tuning, the camera, the transitions and every knob; 特效 —
  *  the effects. Any look goes with any style, and any effect with both. */
-const PAGE_TABS = ['look', 'style', 'adv', 'fx'] as const;
+/** The themes (主題): a look and a style chosen together, as each was made to go (theme/style.ts PAIRINGS) — the
+ *  director's and Folia's. The look and style tabs adjust what is chosen here. */
+export function PairingPane({ s: ss, choose }: PaneProps) {
+  const st = ss.style,
+    rec = ss.recommended;
+  return (
+    <Section title={tx('pair.h')} note={tx('pair.help')}>
+      <div className={s.motions} role="radiogroup" aria-label={tx('pair.h')}>
+        {PAIRINGS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="radio"
+            className={s.motion + ' ' + s.pairing}
+            aria-checked={isPairing(st, p)}
+            data-test={'pairing-' + p.id}
+            onClick={() => choose?.({ kind: 'pairing', id: p.id })}
+          >
+            <MotionGlyph id={p.motion} />
+            <span>
+              {tx('mo.' + p.motion)}
+              {p.motion === rec && <em>{tx('mo.rec')}</em>}
+            </span>
+            <small>{p.bg ? tx('pair.folia') : tx('preset.' + p.look)}</small>
+          </button>
+        ))}
+      </div>
+    </Section>
+  );
+}
+const PAGE_TABS = ['theme', 'look', 'style', 'adv', 'fx'] as const;
 type PageTab = (typeof PAGE_TABS)[number];
-let lastTab: PageTab = 'look';
+let lastTab: PageTab = 'theme';
 export function StylePage({ media, ...p }: PaneProps & { media?: React.ReactNode }) {
   const editing = useEditing();
   const [tab, setTab0] = useState<PageTab>(lastTab),
@@ -695,6 +736,7 @@ export function StylePage({ media, ...p }: PaneProps & { media?: React.ReactNode
         options={PAGE_TABS.map((t) => [t, tx('stab.' + t)])}
         onChange={setTab}
       />
+      {tab === 'theme' && <PairingPane {...p} />}
       {tab === 'look' && (
         <>
           <ThemePane {...p} />
