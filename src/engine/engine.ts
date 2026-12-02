@@ -659,23 +659,26 @@ export class Engine extends Emitter<EngineEvents> {
    *  frames it shows in: a world that lays out its own words (a Folia style) makes its runtime and the scene where the
    *  song is; then the frame is drawn once on a canvas nobody sees, so its rasters, fonts, cover and backdrop are made.
    *  The picture before stays held meanwhile. Gives up after `within` ms: the session is then shown as it is, finishing
-   *  in the frames (the waiting cover covers a world not in yet). */
-  async prepare(s: Session, signal: AbortSignal, within = 1500) {
+   *  in the frames (the waiting cover covers a world not in yet). `at`: the song time to prepare (else where the song
+   *  playing is — a song made ahead is prepared where it will begin). */
+  async prepare(s: Session, signal: AbortSignal, within = 1500, at?: number) {
     // (only while the effect lyrics show: what the other views draw is light, and the effect lyrics prepare on opening)
     if (this.view !== 'effect') return;
     const t0 = performance.now();
-    const at = () => clamp(this.transport ? this.transport.time() - s.audioStart : 0, 0, Math.max(0, s.dur - 0.01));
+    const when = at;
+    const now = () =>
+      clamp(when ?? (this.transport ? this.transport.time() - s.audioStart : 0), 0, Math.max(0, s.dur - 0.01));
     let timer = 0;
     try {
       await Promise.race([
         (async () => {
-          const f = layoutOf(s.style) === 'own' ? this.frameAt(at(), {}, s) : null;
+          const f = layoutOf(s.style) === 'own' ? this.frameAt(now(), {}, s) : null;
           if (f) await prepareWorld(f, signal);
           await nextTask(signal);
-          this.probe(s, at(), false);
+          this.probe(s, now(), false);
           // (the opening title, when it is still to come: its large type is set the first time it is drawn)
           const intro = s.plan.titles.intro,
-            t = at();
+            t = now();
           if (intro && t < intro.t1 && intro.t0 - t < 8) {
             await nextTask(signal);
             this.probe(s, Math.max(t, Math.min(intro.t0 + 0.4, intro.t1)), false);
@@ -691,6 +694,11 @@ export class Engine extends Emitter<EngineEvents> {
       if (signal.aborted) this.retireWorld(s.plan);
     }
     s.timings.prepare = performance.now() - t0;
+  }
+
+  /** A session that will not be shown after all (one made ahead and dropped): what it made goes with it. */
+  discard(s: Session) {
+    this.retireWorld(s.plan);
   }
 
   /** The debug log's header: this song, its style, its analysis in short, the canvas and the render settings. */

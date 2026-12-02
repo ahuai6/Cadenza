@@ -2,7 +2,16 @@
 // song's data that shapes it changes, and given the rhythm as it becomes known. At most one build runs, and one waits;
 // a build for a song no longer selected is dropped before it can submit a whole new one. A scene is never needed for
 // sound: the coordinator authorizes playback on its own (player.ts).
-import { ensureFont, extendHead, loadSegmenter, RhythmPreview, Session, type RhythmAnalysis } from '../../engine';
+import {
+  ensureFont,
+  extendHead,
+  loadSegmenter,
+  RhythmPreview,
+  Session,
+  type AudioLike,
+  type RhythmAnalysis,
+  type SessionSpec,
+} from '../../engine';
 import { coverUrl, D, Lib, type Settings } from '../bridge';
 import { lib, settings, trackOf, ui } from '../state';
 import { SCHEMA } from '../settings/schema';
@@ -14,6 +23,8 @@ import type { PreparedOutput } from './outputs';
 import { bumpScene, NO_MV, player, projection } from './projection';
 import { applySongChoices, unsavedSong } from './song-data';
 import { loadMv } from './mv';
+import { decodeFile } from './pcm';
+import { songChoices } from '../kept';
 
 /* ---------- the rhythm the scene has ---------- */
 const coming = new WeakMap<Session, Promise<RhythmAnalysis | null>>();
@@ -36,6 +47,8 @@ let trace: ReturnType<typeof traceBegin> | null = null;
 /** A new song is selected: what was being built for the one before is dropped, and its timing trace begins. */
 export function selectVisual(request: PlaybackRequest) {
   current = { request, output: null };
+  // (a scene made ahead for another song than the one now chosen will not be shown)
+  if (ahead && ahead.id !== request.entry.id) dropAhead();
   cancelVisual();
   trace = traceBegin(trackOf(request.entry.id)?.title || request.entry.id);
 }
@@ -129,6 +142,16 @@ async function openVisual({ request, output, abort }: VisualJob) {
     readRhythm(id, output.duration),
   ]);
   signal.throwIfAborted();
+  const song = unsavedSong(id) || storedSong;
+  // (the scene made ahead for this song, when nothing it was made from changed since: shown as it is)
+  const made = await takeAhead(id, aheadKey(id, song, lyr, cached), output.audio, signal);
+  if (made) {
+    if (tr) tr.cached = true;
+    tracePhase(tr, 'visualData', performance.now() - tm);
+    tracePhase(tr, 'ahead', 0);
+    await present(made.session, { id, song, lyr, signal, tr, prepared: made.prepared });
+    return;
+  }
   const preview = cached ? undefined : new RhythmPreview();
   // A song not read before starts on a reading of its opening, carried over the rest of it on its own beat, so the
   // picture follows the beat from its first frame and wherever the song is taken; the whole reading takes its place
@@ -160,43 +183,85 @@ async function openVisual({ request, output, abort }: VisualJob) {
   if (preview) await Promise.race([openingArrived, new Promise((resolve) => setTimeout(resolve, OPENING_WAIT_MS))]);
   signal.throwIfAborted();
   const analysis = cached ?? opening;
-  const song = unsavedSong(id) || storedSong;
-  const album = player.get().album;
-  const instr = !!t.instrumental;
-  const s = await Session.open(
-    {
-      key: id,
-      instrumental: instr,
-      lyrics: instr ? '' : lyr?.text || '',
-      style: song?.style,
-      preset: instr ? 'vinyl' : undefined,
-      song: {
-        on: true,
-        title: t.title,
-        artist: t.artist || '',
-        composer: t.composer || '',
-        lyricist: t.lyricist || '',
-        album: !!album,
-      },
-      coverUrl: coverUrl(t.cover, true),
-      audio: output.audio,
-      analysis,
-      preview,
-      lshift: song?.lshift || 0,
-      spacing: song?.spacing,
-      fade: !album,
-      aspect: fxAspect(),
-      look: album?.look || undefined,
-    },
-    sessionEnv(),
-    { signal, analyzeAudio: false, choose: (opened) => applySongChoices(id, opened) },
-  );
+  const s = await Session.open(specOf(id, song, lyr, output.audio, analysis, preview), sessionEnv(), {
+    signal,
+    analyzeAudio: false,
+    choose: (opened) => applySongChoices(id, opened),
+  });
   signal.throwIfAborted();
   session = s;
   // (read while the scene was being made)
   if (opening && !s.analysis) stageOpening(s, opening, signal);
   if (tr) tr.cached = !!cached;
   for (const [name, ms] of Object.entries(s.timings)) tracePhase(tr, name, ms);
+  await present(s, { id, song, lyr, signal, tr, prepared: false });
+  if (later) {
+    coming.set(
+      s,
+      later
+        .then(async (value) => {
+          if (value && !signal.aborted && s === player.get().session) await s.stage(value, signal);
+          return signal.aborted ? null : value;
+        })
+        .catch(() => null),
+    );
+  }
+}
+
+/** What a song's session is opened from: its track, its own data (style, timing, spacing), lyrics, audio and rhythm. */
+function specOf(
+  id: string,
+  song: Awaited<ReturnType<NonNullable<typeof Lib>['song']>> | null,
+  lyr: Awaited<ReturnType<NonNullable<typeof Lib>['lyrics']>> | null,
+  audio: AudioLike,
+  analysis: RhythmAnalysis | null,
+  preview?: RhythmPreview,
+): SessionSpec {
+  const t = trackOf(id)!;
+  const album = player.get().album;
+  const instr = !!t.instrumental;
+  return {
+    key: id,
+    instrumental: instr,
+    lyrics: instr ? '' : lyr?.text || '',
+    style: song?.style,
+    preset: instr ? 'vinyl' : undefined,
+    song: {
+      on: true,
+      title: t.title,
+      artist: t.artist || '',
+      composer: t.composer || '',
+      lyricist: t.lyricist || '',
+      album: !!album,
+    },
+    coverUrl: coverUrl(t.cover, true),
+    audio,
+    analysis,
+    preview,
+    lshift: song?.lshift || 0,
+    spacing: song?.spacing,
+    fade: !album,
+    aspect: fxAspect(),
+    look: album?.look || undefined,
+  };
+}
+
+/** The scene made: its font, its first picture prepared (when the effect lyrics show and it was not already), then
+ *  shown in place of the song before, with the song's data handed to the interface. */
+async function present(
+  s: Session,
+  o: {
+    id: string;
+    song: Awaited<ReturnType<NonNullable<typeof Lib>['song']>> | null;
+    lyr: Awaited<ReturnType<NonNullable<typeof Lib>['lyrics']>> | null;
+    signal: AbortSignal;
+    tr: ReturnType<typeof traceBegin> | null;
+    prepared: boolean;
+  },
+) {
+  const { id, song, lyr, signal, tr } = o;
+  const t = trackOf(id);
+  const album = player.get().album;
   const font = ui.get().npLyr.font;
   if (font && font !== 'ui' && s.hasLyrics) {
     await Promise.race([
@@ -207,16 +272,18 @@ async function openVisual({ request, output, abort }: VisualJob) {
   signal.throwIfAborted();
   if (album && !album.look) projection.set({ album: { look: s.lookOf() } });
   const fresh = trackOf(id);
-  if (fresh && (fresh.title !== t.title || fresh.artist !== t.artist))
+  if (fresh && t && (fresh.title !== t.title || fresh.artist !== t.artist))
     s.setSong({ title: fresh.title, artist: fresh.artist || '' });
-  if (fresh && fresh.cover !== t.cover)
+  if (fresh && t && fresh.cover !== t.cover)
     void s.setCover(coverUrl(fresh.cover, true), false).then(() => {
       if (!signal.aborted) engine.invalidate();
     });
   // (a world that draws its own words makes its first picture now, out of sight; the song before stays held meanwhile)
-  await engine.prepare(s, signal);
-  signal.throwIfAborted();
-  if (s.timings.prepare !== undefined) tracePhase(tr, 'prepare', s.timings.prepare);
+  if (!o.prepared || engine.view !== 'effect') {
+    await engine.prepare(s, signal);
+    signal.throwIfAborted();
+    if (s.timings.prepare !== undefined) tracePhase(tr, 'prepare', s.timings.prepare);
+  }
   const mv = song?.mv;
   engine.show(s);
   projection.set({
@@ -236,17 +303,123 @@ async function openVisual({ request, output, abort }: VisualJob) {
       traceEnd(tr);
     }),
   );
-  if (later) {
-    coming.set(
-      s,
-      later
-        .then(async (value) => {
-          if (value && !signal.aborted && s === player.get().session) await s.stage(value, signal);
-          return signal.aborted ? null : value;
-        })
-        .catch(() => null),
-    );
+}
+
+/* ---------- the next song's scene, made ahead ---------- */
+// While the effect lyrics or the play page show (not in the lite picture), the queued next song's scene is made in the
+// last AHEAD_SECONDS of the song playing: its session opened and, in the effect lyrics, its first picture prepared.
+// Only a song whose rhythm is already read is made ahead (one still being read opens as before, on the reading of its
+// opening). When that song comes and nothing it was made from changed, it is shown at once; anything else — another
+// next song, an edit to it, the view closed, the song playing left — drops it. One at a time.
+export const AHEAD_SECONDS = 25;
+let ahead: {
+  id: string;
+  key: string | null;
+  abort: AbortController;
+  session: Session | null;
+  prepared: boolean;
+  /** settles once it is made, or not made */
+  done: Promise<void>;
+} | null = null;
+/** What a scene made ahead must still match to be shown: the song's file, tags, lyrics, own data and rhythm reading,
+ *  the choices made for it, and the album and frame shape it was made for. */
+function aheadKey(
+  id: string,
+  song: Awaited<ReturnType<NonNullable<typeof Lib>['song']>> | null,
+  lyr: Awaited<ReturnType<NonNullable<typeof Lib>['lyrics']>> | null,
+  rhythm: RhythmAnalysis | null,
+) {
+  const t = trackOf(id);
+  const album = player.get().album;
+  return JSON.stringify([
+    t?.mediaRevision,
+    t?.title,
+    t?.artist,
+    t?.cover,
+    !!t?.instrumental,
+    lyr?.text ?? '',
+    song ?? null,
+    songChoices(id),
+    rhythm ? [rhythm.engine, rhythm.version, rhythm.stems ?? null, rhythm.duration, !!rhythm.partial] : null,
+    !!album,
+    album?.look ?? null,
+    fxAspect(),
+  ]);
+}
+/** Drops the scene made ahead (its world released with it). */
+export function dropAhead() {
+  if (!ahead) return;
+  ahead.abort.abort();
+  if (ahead.session) engine.discard(ahead.session);
+  ahead = null;
+}
+/** The scene made ahead for this song, if it is made (one still being made is waited for: it is further along than a
+ *  new one) and still matches; taken (no longer held here). */
+async function takeAhead(id: string, key: string, audio: AudioLike, signal: AbortSignal) {
+  if (ahead && ahead.id !== id) dropAhead();
+  const a = ahead;
+  if (!a) return null;
+  await Promise.race([a.done, new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))]);
+  signal.throwIfAborted();
+  if (ahead !== a || !a.session) {
+    if (ahead === a) dropAhead();
+    return null;
   }
+  // (the length the output found must be the one it was made for: the song's end and its ending depend on it)
+  if (a.key !== key || Math.abs((a.session.spec.audio?.duration ?? 0) - audio.duration) > 0.05) {
+    dropAhead();
+    return null;
+  }
+  ahead = null;
+  a.session.spec.audio = audio;
+  return { session: a.session, prepared: a.prepared };
+}
+/** Makes the scene of the song coming next (null: none comes, or it is not wanted now). */
+export function makeAhead(id: string | null) {
+  if (!id || !Lib) return dropAhead();
+  if (ahead?.id === id) return;
+  // (the one made ahead is for the song just chosen, about to be taken: not let go for the song after it)
+  if (ahead && ahead.id === current?.request.entry.id) return;
+  dropAhead();
+  const t = trackOf(id);
+  if (!t || t.protected || !(t.duration > 0)) return;
+  const abort = new AbortController(),
+    signal = abort.signal,
+    lib = Lib;
+  const a: NonNullable<typeof ahead> = {
+    id,
+    key: null,
+    abort,
+    session: null,
+    prepared: false,
+    done: Promise.resolve(),
+  };
+  ahead = a;
+  a.done = (async () => {
+    const [storedSong, lyr, cached] = await Promise.all([
+      lib.song(id).catch(() => null),
+      lib.lyrics(id).catch(() => null),
+      readRhythm(id, t.duration),
+    ]);
+    signal.throwIfAborted();
+    if (!cached) return;
+    const song = unsavedSong(id) || storedSong;
+    a.key = aheadKey(id, song, lyr, cached);
+    const audio: AudioLike = { duration: t.duration, load: (sg) => decodeFile(id, sg, t.mediaRevision) };
+    const s = await Session.open(specOf(id, song, lyr, audio, cached), sessionEnv(), {
+      signal,
+      analyzeAudio: false,
+      choose: (opened) => applySongChoices(id, opened),
+    });
+    signal.throwIfAborted();
+    // (where the song begins: the picture it opens on)
+    await engine.prepare(s, signal, 1500, 0);
+    signal.throwIfAborted();
+    a.prepared = engine.view === 'effect';
+    a.session = s;
+  })().catch(() => {
+    if (ahead === a && !signal.aborted) ahead = null;
+  });
 }
 
 /** how long a new song's scene waits for the reading of its opening (ms; it usually takes a few hundred) */

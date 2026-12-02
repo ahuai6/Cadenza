@@ -23,7 +23,16 @@ import {
 import { PlaybackCoordinator, weightedPick, type Mode } from './coordinator';
 import { prepareOutput, preload, keepPreload, clearPreload, type PreparedOutput } from './outputs';
 import { MODES, NO_MV, player, projection } from './projection';
-import { cancelVisual, outputReady, scheduleVisual, selectVisual, visualTrace } from './visual';
+import {
+  AHEAD_SECONDS,
+  cancelVisual,
+  dropAhead,
+  makeAhead,
+  outputReady,
+  scheduleVisual,
+  selectVisual,
+  visualTrace,
+} from './visual';
 import { tracePhase } from './trace';
 export { MODES, MODE_ICON, player, type Mode, type MvState } from './projection';
 
@@ -121,6 +130,7 @@ export function stopPlayback() {
   transport.stop();
   prepared = null;
   cancelVisual();
+  dropAhead();
   clearTimeout(preloadTimer);
   clearPreload();
 }
@@ -187,6 +197,17 @@ transport.subscribe((s, previous) => {
     toast(tx(s.error === 'hifi-down' ? 's.hifi.down' : 'aud.bad'));
   }
   engine.transportChanged();
+});
+/* The next song's scene is made in the last moments of the one playing, while a view that shows it is open (visual.ts
+   makeAhead); it follows the same next song the audio is read ahead for, and is let go when that changes. */
+engine.on('tick', () => {
+  // (not wanted at all: let go; between songs, paused or with nothing next: kept, and nothing new made)
+  if (engine.view === 'hidden' || settings.get().gfx === 'lite' || settings.get().prerender === false)
+    return dropAhead();
+  const s = transport.get();
+  const next = s.candidate;
+  if (s.phase !== 'playing' || !next || !s.target || next.id === s.target.id) return;
+  if (s.duration > 0 && s.duration - transport.time <= AHEAD_SECONDS) makeAhead(next.id);
 });
 let lastPlayedEntry = 0;
 let lastPlayedGeneration = 0;

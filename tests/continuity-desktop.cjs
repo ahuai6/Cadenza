@@ -183,6 +183,39 @@ async function main() {
       assert.ok(moved.after - moved.from > 0.6, `${action}: the picture's clock moves on from the new position`);
       await page.waitForTimeout(3500);
     }
+    // (4.0.0-alpha.13) a song running into the next in the effect lyrics: the next one's scene was made in the last
+    // moments of the one before, and is shown with its sound
+    const starts = [];
+    const onStart = (m) => m.text().startsWith('[start]') && starts.push(m.text());
+    page.on('console', onStart);
+    await page.evaluate((ids) => void window.__cadenza.api.playIds(ids, 0), ids);
+    await wait((id) => window.__cadenza.api.player.get().session?.spec.key === id, ids[0]);
+    await page.waitForTimeout(2500);
+    const ahead = await page.evaluate(async (next) => {
+      const { api, engine } = window.__cadenza;
+      api.seekFile(api.player.get().duration - 3);
+      const t0 = performance.now();
+      let audio = null,
+        scene = null;
+      while ((audio === null || scene === null) && performance.now() - t0 < 12000) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const p = api.player.get();
+        if (audio === null && p.shownId === next && p.playing) audio = performance.now();
+        if (scene === null && engine.session?.spec.key === next) scene = performance.now();
+      }
+      return { sceneAfterAudioMs: audio !== null && scene !== null ? Math.round(scene - audio) : null };
+    }, ids[1]);
+    await page.waitForTimeout(500);
+    page.off('console', onStart);
+    ahead.made = /"ahead":/.test(starts.at(-1) || '');
+    console.log('ahead', JSON.stringify(ahead));
+    results.ahead = ahead;
+    assert.ok(ahead.made, 'the next song: its scene was the one made ahead');
+    assert.ok(
+      ahead.sceneAfterAudioMs !== null && ahead.sceneAfterAudioMs < 300,
+      'the next song: its scene is shown with its sound',
+    );
+    await page.waitForTimeout(1500);
     // (4.0.0-alpha.9) the canvas left with no picture at all — nothing held over: the song's cover covers it, and goes
     // as the next scene's first frame comes
     const waiting = await page.evaluate(async (id) => {
