@@ -545,6 +545,6 @@
     box-shadow var(--t-fast) var(--ease);
 }
 .hifiSw[aria-pressed='true'] i {
-  background: #7ee0a8;
-  box-shadow: 0 0 8px 1px rgba(126, 224, 168, 0.7);
+  background: var(--ok);
+  box-shadow: 0 0 8px 1px color-mix(in oklab, var(--ok) 70%, transparent);
 }

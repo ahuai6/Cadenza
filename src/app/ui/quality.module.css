@@ -23,17 +23,18 @@
   opacity: 0.75;
   letter-spacing: 0.02em;
 }
+/* (4.0.0 phase 6: in greys — the tag's word names the tier; lossless and high resolution in ink) */
 .q[data-q='std'] {
-  --qc: #6f9e7f;
+  --qc: var(--fg-3);
 }
 .q[data-q='hq'] {
-  --qc: #6c8fb8;
+  --qc: var(--fg-2);
 }
 .q[data-q='lossless'] {
-  --qc: #9b7cb6;
+  --qc: var(--fg);
 }
 .q[data-q='hires'] {
-  --qc: #c79a45;
+  --qc: var(--fg);
 }
 /* over the picture: frosted, quiet, the same for every tier */
 /* (no backdrop blur: over a sheet that is moving and changing its shape, a blur of what is behind re-samples every frame
@@ -61,11 +62,11 @@
   --qc: var(--fg-2);
 }
 .qt[data-q='hq'] {
-  --qc: #6c8fb8;
+  --qc: var(--fg-2);
 }
 .qt[data-q='lossless'] {
-  --qc: #5fae7f;
+  --qc: var(--fg);
 }
 .qt[data-q='hires'] {
-  --qc: #d4a24c;
+  --qc: var(--fg);
 }

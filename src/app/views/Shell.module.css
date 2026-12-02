@@ -212,8 +212,8 @@
   --fg: var(--spread-fg);
   --fg-2: var(--spread-muted);
   --hover: #ffffff14;
-  --line: #f3f1ec22;
-  --line-2: #f3f1ec4d;
+  --line: #ffffff22;
+  --line-2: #ffffff4d;
 }
 :global(html[data-fxbar='true']) .tb,
 .shell[data-layer='fx'] .tb {

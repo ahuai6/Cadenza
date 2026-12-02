@@ -23,9 +23,9 @@
 }
 .button[data-active='true'] span {
   opacity: 1;
-  background: #b64323;
-  border-color: #b64323;
-  box-shadow: 0 0 0 3px #b6432322;
+  background: var(--fg);
+  border-color: var(--fg);
+  box-shadow: 0 0 0 3px var(--line);
 }
 .popup {
   position: fixed;

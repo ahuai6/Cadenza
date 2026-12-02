@@ -96,8 +96,11 @@
   align-self: flex-start;
 }
 .modes :global([role='radiogroup']) > i {
-  background: #c4603f !important;
+  background: var(--pick) !important;
   box-shadow: none !important;
+}
+.modes :global([role='radiogroup']) :is([aria-checked='true'], [aria-selected='true']) {
+  color: var(--on-pick);
 }
 .list {
   list-style: none;
@@ -252,7 +255,8 @@
   font-size: 13px;
 }
 .solid {
-  background: #c4603f;
+  background: var(--pick);
+  color: var(--on-pick);
 }
 .ghost {
   background: var(--hover);

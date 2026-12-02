@@ -69,7 +69,7 @@
 }
 .mvb[aria-pressed='true'] {
   background: var(--fg);
-  color: #16141c;
+  color: var(--on-pick);
 }
 
 /* the lyric list: the song's lines, on glass, above the bar */
