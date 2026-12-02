@@ -44,6 +44,12 @@ interface Held {
   /** the style object it was last checked against (styles are replaced, never changed in place) */
   style: RenderFrame['style'];
   engine: FoliaEngine;
+  /** its first preparation is done (live frames draw it only then; prepareWorld) */
+  prepared: boolean;
+  /** that preparation, while it runs */
+  preparing: Promise<void> | null;
+  /** ends the preparation when the runtime goes */
+  abort: AbortController;
   /** the plans drawing with it (it goes with the last) */
   plans: Set<ScenePlan>;
 }
@@ -198,7 +204,8 @@ export function engineFor(f: RenderFrame): FoliaEngine | null {
     return h.engine;
   }
   if (h) {
-    // (built from something else — another look, other settings: rebuilt in place, for every plan drawing with it)
+    // (built from something else — another look, other settings: rebuilt in place, for every plan drawing with it; the
+    // picture it replaces is up, so the new one is made in the frame rather than covered while it is prepared)
     h.engine.destroy();
     Object.assign(h, { key, style: f.style, palette: f.pal, ambient: f.ambient, engine: build(f, id, theme, tuning) });
     return h.engine;
@@ -210,6 +217,9 @@ export function engineFor(f: RenderFrame): FoliaEngine | null {
     palette: f.pal,
     ambient: f.ambient,
     engine: build(f, id, theme, tuning),
+    prepared: false,
+    preparing: null,
+    abort: new AbortController(),
     plans: new Set([f.plan]),
   };
   runtimes.set(content, next);
@@ -224,6 +234,7 @@ export function releaseWorld(plan: ScenePlan) {
   heldBy.delete(plan);
   h.plans.delete(plan);
   if (h.plans.size) return;
+  h.abort.abort();
   h.engine.destroy();
   for (const [content, value] of runtimes) if (value === h) runtimes.delete(content);
 }
@@ -246,6 +257,45 @@ export function drawsSame(previous: ScenePlan, next: ScenePlan, style: RenderFra
   return isFoliaEngine(id) && contentOf(previous, id, style) === contentOf(next, id, style);
 }
 
+/** Prepares the frame's runtime (made now if it is not yet): its assets, its stage and the scene at the frame's time,
+ *  made between frames. A runtime made for the screen is drawn only once this is done — the first build never lands in
+ *  a frame the listener sees (the waiting cover shows meanwhile; offline frames, an export's, still build as they draw).
+ *  One preparation per runtime, whoever asks; it ends with the runtime. `signal` only stops this wait for it. */
+export async function prepareWorld(f: RenderFrame, signal?: AbortSignal) {
+  if (!engineFor(f)) return;
+  const h = heldBy.get(f.plan);
+  if (!h || h.prepared) return;
+  if (!h.preparing) {
+    const held = h;
+    held.preparing = held.engine
+      .prepare({ t: f.t, W: f.W, H: f.H, px: f.px, alpha: 1, playing: f.playing !== false }, held.abort.signal)
+      .then(() => {
+        held.prepared = true;
+      })
+      .catch((e) => {
+        if (!held.abort.signal.aborted) {
+          // (it could not be prepared: drawn as it is, built in the frame as before)
+          console.warn('[world] preparation', e);
+          held.prepared = true;
+        }
+      })
+      .finally(() => {
+        held.preparing = null;
+      });
+  }
+  const preparing = h.preparing;
+  if (!signal) return preparing;
+  await new Promise<void>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort', stop, { once: true });
+    void preparing?.finally(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    });
+  });
+}
+
 /** An engine still loading its assets (the engine keeps drawing frames until it is in, even paused). */
 export const ENGINE_WAIT = { on: false };
 const musicByEngine = new WeakMap<FoliaEngine, FoliaFrameMusic>();
@@ -260,6 +310,13 @@ export function drawEngine(g: CanvasRenderingContext2D, f: RenderFrame, engine: 
   const playing = f.playing !== false;
   const lineLift =
     engine.id === 'sonnet' && !f.spectrum && f.plan.map.hasAudio ? sonnetLineLift(f.plan.map, f.t, playing) : undefined;
+  // (a runtime made for the screen and not prepared yet: its preparation runs between frames, and the frame waits)
+  const h = heldBy.get(f.plan);
+  if (!f.offline && h?.engine === engine && !h.prepared) {
+    if (!h.preparing) void prepareWorld(f);
+    ENGINE_WAIT.on = true;
+    return;
+  }
   ENGINE_WAIT.on = !engine.ready;
   music.frame(seedOf(f.plan), f.plan.map, world?.beatEffects?.(tuning) ?? {}, f.t, playing, f.spectrum, () => {
     engine.draw(g, { t: f.t, W: f.W, H: f.H, px: f.px, alpha: f.view.effect, playing, lineLift });

@@ -7,11 +7,11 @@
    - coming moments are drawn ahead into a tiny canvas while there is time to spare, so their glyphs are ready. */
 import { clamp, sstep } from '../core/math';
 import { Emitter } from '../core/emitter';
-import { frameLoop, type FrameLoop } from '../core/frames';
+import { frameLoop, nextTask, type FrameLoop } from '../core/frames';
 import { cameraAt, settleAt, worldFrame, type CamFrame } from '../director/evaluate';
 import { pathDiag, basePose } from '../director/camera';
 import { drawFrame, PROFILE } from '../render/renderer';
-import { ENGINE_WAIT, drawsSame, releaseWorld, retainWorld } from '../render/engines';
+import { ENGINE_WAIT, drawsSame, prepareWorld, releaseWorld, retainWorld } from '../render/engines';
 import { layoutOf, worldOf } from '../render/worlds';
 import { observeWebgl } from '../core/webgl';
 import { setGpuLyrics, gpuLyrics } from '../render/gfx';
@@ -653,6 +653,44 @@ export class Engine extends Emitter<EngineEvents> {
     }
     this.dirty = true;
     return true;
+  }
+
+  /** Prepares a session's first picture before it is shown, out of sight and between frames, rather than in the first
+   *  frames it shows in: a world that lays out its own words (a Folia style) makes its runtime and the scene where the
+   *  song is; then the frame is drawn once on a canvas nobody sees, so its rasters, fonts, cover and backdrop are made.
+   *  The picture before stays held meanwhile. Gives up after `within` ms: the session is then shown as it is, finishing
+   *  in the frames (the waiting cover covers a world not in yet). */
+  async prepare(s: Session, signal: AbortSignal, within = 1500) {
+    // (only while the effect lyrics show: what the other views draw is light, and the effect lyrics prepare on opening)
+    if (this.view !== 'effect') return;
+    const t0 = performance.now();
+    const at = () => clamp(this.transport ? this.transport.time() - s.audioStart : 0, 0, Math.max(0, s.dur - 0.01));
+    let timer = 0;
+    try {
+      await Promise.race([
+        (async () => {
+          const f = layoutOf(s.style) === 'own' ? this.frameAt(at(), {}, s) : null;
+          if (f) await prepareWorld(f, signal);
+          await nextTask(signal);
+          this.probe(s, at(), false);
+          // (the opening title, when it is still to come: its large type is set the first time it is drawn)
+          const intro = s.plan.titles.intro,
+            t = at();
+          if (intro && t < intro.t1 && intro.t0 - t < 8) {
+            await nextTask(signal);
+            this.probe(s, Math.max(t, Math.min(intro.t0 + 0.4, intro.t1)), false);
+          }
+        })(),
+        new Promise<void>((resolve) => (timer = window.setTimeout(resolve, within))),
+      ]);
+    } catch (e) {
+      if (!signal.aborted) console.warn('[world] preparation', e);
+    } finally {
+      clearTimeout(timer);
+      // (given up: the session never shows, its runtime goes with it)
+      if (signal.aborted) this.retireWorld(s.plan);
+    }
+    s.timings.prepare = performance.now() - t0;
   }
 
   /** The debug log's header: this song, its style, its analysis in short, the canvas and the render settings. */
@@ -1388,7 +1426,7 @@ export class Engine extends Emitter<EngineEvents> {
     else this.probeCv = null;
   };
   private probe(s: Session, t: number, mid: boolean) {
-    const f = this.frameAt(t);
+    const f = this.frameAt(t, {}, s);
     if (!f) return;
     const W = this.canvas.width,
       H = this.canvas.height;

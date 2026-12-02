@@ -2,6 +2,12 @@
 
 G7 的 Windows Electron 硬件渲染探针、上游逐帧对照、资源压力及 G6 缓存升级回归见 [G7 验证记录](G7.md)。历史 G0–G6 基准继续按原口径比较。
 
+## 阶段 4b：显示之前离屏准备（`4.0.0-alpha.12`）
+
+- `npx vitest run tests/unit/world-prepare.test.ts`：为屏幕创建的 Folia 运行时在准备完成之前不画、只准备一次（实时画面和显示前的准备共用同一次），完成后才画；离线的帧直接画；离开歌曲时停止等待，运行时随计划释放。
+- `node tests/folia-stage-compare.cjs <checkout> <输出>`：文字着色改到显卡四边形之后，各场景与改动前逐项相同（`text-tint-screen` 重合率 99.9%）。
+- 本机探针（两首合成歌，打开特效歌词后连续切换三次，每次量 6 秒，结果见 [视觉世界](VISUAL-WORLDS.md) 第 8 节）：显示那一帧、6 秒内的长帧数与帧数，以及 `Session.timings.prepare`。
+
 ## 阶段 4a：视觉世界登记表（`4.0.0-alpha.11`）
 
 - `npx vitest run tests/unit/worlds.test.ts`：登记表里有导演和每种 Folia 风格及其能力；自己排版的世界只组合共享的特效；`stagePlan` 不排版、不运镜，和导演规划共享的部分（歌词模型、尺寸、时长、标题、屏幕特效触发点）逐项相同；两份计划画的内容是否相同。

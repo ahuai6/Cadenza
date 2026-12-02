@@ -213,6 +213,10 @@ async function openVisual({ request, output, abort }: VisualJob) {
     void s.setCover(coverUrl(fresh.cover, true), false).then(() => {
       if (!signal.aborted) engine.invalidate();
     });
+  // (a world that draws its own words makes its first picture now, out of sight; the song before stays held meanwhile)
+  await engine.prepare(s, signal);
+  signal.throwIfAborted();
+  if (s.timings.prepare !== undefined) tracePhase(tr, 'prepare', s.timings.prepare);
   const mv = song?.mv;
   engine.show(s);
   projection.set({

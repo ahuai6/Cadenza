@@ -45,6 +45,7 @@ import {
 } from '../vendor/components/visualizer/sonnet/sonnetIconTextures';
 import { liveBands, livePower } from '../live';
 import { withSceneRandom } from '../shim/sceneRandom';
+import { nextTask } from '../../core/frames';
 import type { EngineParam, FoliaEngine, FoliaEngineFrame, FoliaEngineSpec } from './types';
 
 const D = DEFAULT_SONNET_TUNING;
@@ -222,6 +223,8 @@ export class SonnetEngine implements FoliaEngine {
   private height = 0;
   private resolution = 1;
   private loaded = false;
+  /** the icons loading (a preparation waits for them) */
+  private readonly assets: Promise<void>;
   private destroyed = false;
 
   constructor(private readonly spec: SonnetOptions) {
@@ -239,7 +242,7 @@ export class SonnetEngine implements FoliaEngine {
       destroy: (scene) => this.destroyScene(scene),
     });
     this.stage.addChild(this.sceneContainer, this.creditsContainer, this.overlayContainer);
-    void this.loadIcons();
+    this.assets = this.loadIcons();
   }
 
   /** The decor icons are data URLs; scenes wait for them (a few ms) so a shot never pops icons in. */
@@ -434,6 +437,16 @@ export class SonnetEngine implements FoliaEngine {
     this.creditsContainer.alpha = creditsFrame.posterAlpha;
     this.creditsContainer.position.set(width / 2, height / 2 + creditsFrame.posterOffsetY * height);
     this.creditsContainer.scale.set(creditsFrame.posterScale);
+  }
+
+  async prepare(f: FoliaEngineFrame, signal: AbortSignal) {
+    await this.assets;
+    if (this.destroyed || !this.hasLyrics) return;
+    await nextTask(signal);
+    if (this.destroyed) return;
+    this.resize(f.W, f.H, f.px);
+    await nextTask(signal);
+    if (!this.destroyed) this.update(f.t, f.lineLift);
   }
 
   draw(g: CanvasRenderingContext2D, f: FoliaEngineFrame) {

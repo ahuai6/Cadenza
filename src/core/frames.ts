@@ -58,3 +58,22 @@ export function frameLoop(step: (now: number) => void, stall = 1000, tick = 33):
     stalls: () => stalls,
   };
 }
+
+/** Waits until a frame has been drawn (on a page that is shown; elsewhere, only for the next task), so the steps of a
+ *  piece of work done between frames never add up to one long frame; rejects with the signal's reason once aborted. */
+export function nextTask(signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const go = () => (signal.aborted ? reject(signal.reason) : resolve());
+    const task = () => {
+      if (typeof MessageChannel === 'undefined') setTimeout(go, 0);
+      else {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = go;
+        ch.port2.postMessage(0);
+      }
+    };
+    // (the frame callback comes before the frame is drawn: the task after it comes once it is)
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') requestAnimationFrame(task);
+    else task();
+  });
+}

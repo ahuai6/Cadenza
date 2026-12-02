@@ -37,6 +37,7 @@ import {
 import { getBeatEffectStrength, getBeatFxHeard } from '../vendor/services/beatFx/beatFxLive';
 import { BEAT_EFFECT_IDS } from '../vendor/services/beatFx/beatEffects';
 import { getDrumHits } from '../shim/drumHits';
+import { nextTask } from '../../core/frames';
 import type { EngineParam, FoliaEngine, FoliaEngineFrame, FoliaEngineSpec } from './types';
 
 /** How long the depth switch eases (s), as upstream. */
@@ -435,6 +436,15 @@ export class TemperaEngine implements FoliaEngine {
     if (!wipeDrawn) this.overlay.drawWipe(0, 0, width, height, '#000000');
     this.updateInkFlash(time, width, height, paragraphIndex);
     this.creditsLayer.applyFrame(creditsFrame, hasCredits, time, finalParagraph?.endTime, width, height);
+  }
+
+  async prepare(f: FoliaEngineFrame, signal: AbortSignal) {
+    if (this.destroyed || !this.hasLyrics) return;
+    await nextTask(signal);
+    if (this.destroyed) return;
+    this.resize(f.W, f.H, f.px);
+    await nextTask(signal);
+    if (!this.destroyed) this.update(f.t);
   }
 
   draw(g: CanvasRenderingContext2D, f: FoliaEngineFrame) {

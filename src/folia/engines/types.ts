@@ -47,6 +47,9 @@ export interface FoliaEngine {
   /** its assets are in (until then it draws nothing, and asks for another frame) */
   readonly ready: boolean;
   draw(g: CanvasRenderingContext2D, f: FoliaEngineFrame): void;
+  /** Makes, between frames, what its first frame at `f` would make: its assets, its stage at the frame's size and the
+   *  scene at `f.t` (its rasters are made by the engine's one unseen draw of that frame: Engine.prepare). */
+  prepare(f: FoliaEngineFrame, signal: AbortSignal): Promise<void>;
   setTuning(tuning: Record<string, unknown>): void;
   destroy(): void;
 }

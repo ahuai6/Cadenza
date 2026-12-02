@@ -136,7 +136,7 @@ export class Session {
   endLen = 3.5;
   version = 0; // bumps on every replan (views re-read the plan)
   /** how long opening it took, phase by phase (ms): the cover, the word segmenter, the face, the plan (the latest of each) */
-  timings: { cover?: number; segment?: number; font?: number; plan?: number } = {};
+  timings: { cover?: number; segment?: number; font?: number; plan?: number; prepare?: number } = {};
   /** what needs rebuilding before the next frame: REPLAN, BUILD (from the lyrics down), RETIME (the timing only: the
    *  lyric shift, the ending's length — the words as they were), RECUE (the effect cues only) */
   private dirty = 0;

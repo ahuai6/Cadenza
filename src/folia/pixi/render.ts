@@ -143,7 +143,10 @@ export interface StageQuad {
   rect: [number, number, number, number];
   transform: [number, number, number, number, number, number];
   alpha: number;
+  /** multiplies the source's colour (a white source: a solid colour) */
   tint?: number;
+  /** a tinted source's picture already tinted, for the canvas fallback (made only if that is drawn) */
+  tinted?: () => CanvasImageSource;
 }
 
 let drawQuads:
@@ -291,6 +294,7 @@ export class StageRenderer {
         g.setTransform(...item.transform);
         g.globalAlpha = item.alpha;
         if (item.tint === undefined) g.drawImage(item.source, ...item.crop, ...item.rect);
+        else if (item.tinted) g.drawImage(item.tinted(), ...item.crop, ...item.rect);
         else {
           g.fillStyle = cssColor(item.tint);
           g.fillRect(...item.rect);
@@ -492,7 +496,8 @@ export class StageRenderer {
     if (hit) return hit;
     const r = tex.source.resolution;
     const c = makeCanvas(tex.frame.width * r, tex.frame.height * r);
-    const g = ctxOf(c);
+    // (read back at once to be tinted: kept in memory, not on the graphics card)
+    const g = c.getContext('2d', { willReadFrequently: true }) as Ctx2D;
     g.drawImage(src, tex.frame.x * r, tex.frame.y * r, c.width, c.height, 0, 0, c.width, c.height);
     tintInPlace(g, c, tint);
     this.tints.set(key, c);
@@ -560,25 +565,31 @@ export class StageRenderer {
     const nearY = y + Math.min(0, m.b * w) + Math.min(0, m.d * h);
     const pixels = f.pixels ?? f.ctx.canvas;
     if (farX < -1 || farY < -1 || nearX > pixels.width + 1 || nearY > pixels.height + 1) return;
-    const key = `${n.text}\u0000${textKey(style)}\u0000${res}\u0000${t}`;
-    let c = this.texts.get(key);
-    if (!c) {
-      c = rasterText(n.text, style, res, measured);
-      if (t !== 0xffffff) tintInPlace(ctxOf(c), c, t);
-      this.texts.set(key, c);
-      this.stats.rasters += 1;
-    }
+    const raster = (tint: number) => {
+      const key = `${n.text}\u0000${textKey(style)}\u0000${res}\u0000${tint}`;
+      let r = this.texts.get(key);
+      if (!r) {
+        r = rasterText(n.text, style, res, measured, tint);
+        this.texts.set(key, r);
+        this.stats.rasters += 1;
+      }
+      return r;
+    };
     if (f.quads && drawQuads && b === 'normal') {
+      // (on the graphics card the tint is the quad's, as in Pixi's shader: one raster for every tint, none read back)
+      const q = raster(0xffffff);
       f.quads.push({
-        source: c,
-        crop: [0, 0, c.width, c.height],
-        rect: [x0, y0, c.width / res, c.height / res],
+        source: q,
+        crop: [0, 0, q.width, q.height],
+        rect: [x0, y0, q.width / res, q.height / res],
         transform: [m.a, m.b, m.c, m.d, m.tx, m.ty],
         alpha: a,
+        ...(t !== 0xffffff ? { tint: t, tinted: () => raster(t) } : {}),
       });
       this.stats.draws += 1;
       return;
     }
+    const c = raster(t);
     this.flush(f);
     f.painted = true;
     const g = f.ctx;
@@ -890,11 +901,22 @@ function fillOf(g: Ctx2D, fill: TextStyle['fill'], w: number, h: number): string
   return cssColor(fill as import('./color').ColorSource, 1);
 }
 
-/** Pixi's CanvasTextGenerator: padding around, a shadow pass under the fill, lines placed by its metrics. */
-function rasterText(text: string, style: TextStyle, res: number, m: ReturnType<typeof CanvasTextMetrics.measureText>) {
+/** Pixi's CanvasTextGenerator: padding around, a shadow pass under the fill, lines placed by its metrics. A tint (Pixi
+ *  multiplies every pixel's colour by it) is applied to the finished raster, as Pixi's shader does; that raster is then
+ *  drawn on a canvas kept in memory, so reading it back is a copy rather than a wait on the graphics card. (Drawing
+ *  the text in the tinted colour instead is not the same picture: the edges of glyphs are smoothed by the colour's
+ *  brightness.) */
+function rasterText(
+  text: string,
+  style: TextStyle,
+  res: number,
+  m: ReturnType<typeof CanvasTextMetrics.measureText>,
+  tint = 0xffffff,
+) {
   const pad = style.padding;
   const c = makeCanvas((m.width + pad * 2) * res, (m.height + pad * 2) * res);
-  const g = ctxOf(c);
+  const tinted = tint !== 0xffffff;
+  const g = (tinted ? c.getContext('2d', { willReadFrequently: true }) : ctxOf(c)) as Ctx2D;
   g.font = style.font;
   g.textBaseline = 'alphabetic';
   g.lineJoin = style.stroke?.join ?? 'miter';
@@ -946,6 +968,7 @@ function rasterText(text: string, style: TextStyle, res: number, m: ReturnType<t
       }
     }
   }
+  if (tinted) tintInPlace(g, c, tint);
   return c;
 }
 
