@@ -1,5 +1,5 @@
 /* The gallery keeps its live scene and mosaic. Its navigation and reading surfaces use the book palette. */
-:root:has(.space-root) {
+:root[data-shell='space'] {
   --space-opacity: 46%;
   --space-fill: color-mix(in oklab, var(--float) var(--space-opacity), transparent);
   --space-inset: color-mix(in oklab, var(--float) 17%, transparent);
@@ -47,7 +47,7 @@
   z-index: 7;
 }
 .space-root .card,
-:root:has(.space-root) :is(.glass, [role='dialog']) {
+:root[data-shell='space'] :is(.glass, [role='dialog']) {
   background: var(--space-fill);
   backdrop-filter: var(--space-blur);
 }
@@ -56,14 +56,14 @@
   box-shadow: var(--shadow-2);
 }
 /* The renderer already pixelates the scene directly under these surfaces. */
-:root:has(.space-root) [data-mosaic] {
+:root[data-shell='space'] [data-mosaic] {
   backdrop-filter: none;
   animation-play-state: paused;
 }
 .space-root [data-ledger] > * {
   transition: opacity var(--t-fast) var(--ease);
 }
-:root:has([role='listbox'][data-mosaic]) .space-root [data-ledger] > * {
+:root[data-shell='space']:has(> body > [role='listbox'][data-mosaic]) .space-root [data-ledger] > * {
   opacity: 0.28;
 }
 .space-root .top {

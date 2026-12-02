@@ -55,6 +55,14 @@ export function SpaceShell() {
     document.documentElement.dataset.theme = night ? 'dark' : 'light';
     document.documentElement.dataset.tone = tone === 'white' ? 'white' : 'paper';
   }, [night, tone]);
+  // The root carries which shell is up. Root-level space styles key on it instead of `:root:has(.space-root)`: a
+  // `:has()` on the root made every text change anywhere (the playing time, each second) restyle the whole document.
+  useEffect(() => {
+    document.documentElement.dataset.shell = 'space';
+    return () => {
+      delete document.documentElement.dataset.shell;
+    };
+  }, []);
   useEffect(() => boot(() => setReady(true)), []);
   useEffect(bindEditingKey, []);
   useEffect(() => {

@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { Graphics, Container, BlurFilter, ColorMatrixFilter, Color, Matrix } from '../../src/folia/pixi';
+import { Graphics, Container, BlurFilter, ColorMatrixFilter, Color, Matrix, GlProgram } from '../../src/folia/pixi';
 import { parse } from '../../src/lyrics/parse';
 import { buildLyrics } from '../../src/lyrics/model';
 import { RhythmMap } from '../../src/rhythm/map';
@@ -97,6 +97,16 @@ describe('the stage keeps Pixi v8 semantics', () => {
     expect(cm.matrix[0]).toBeCloseTo(1.5, 6);
     expect(Color.shared.setValue('#ff8000').toNumber()).toBe(0xff8000);
     expect(Color.shared.setValue('rgba(0, 128, 255, 0.5)').toArray()[3]).toBe(0.5);
+  });
+  // (4.0.0 phase 5: a program made anew for each shot's filter compiled its shaders again mid-song, 13-45 ms a time)
+  it('GlProgram.from returns one program per source pair, as Pixi 8 caches it', () => {
+    const a = GlProgram.from({ vertex: 'v-test', fragment: 'f-test-a', name: 'a' });
+    expect(GlProgram.from({ vertex: 'v-test', fragment: 'f-test-a', name: 'other' })).toBe(a);
+    const b = GlProgram.from({ vertex: 'v-test', fragment: 'f-test-b' });
+    expect(b).not.toBe(a);
+    expect(b.uid).not.toBe(a.uid);
+    a.destroy();
+    expect(GlProgram.from({ vertex: 'v-test', fragment: 'f-test-a' })).not.toBe(a);
   });
 });
 

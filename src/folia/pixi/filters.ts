@@ -27,17 +27,32 @@ export class UniformGroup {
 }
 
 let programUid = 1;
+// Pixi's own program cache (GlProgram.from in pixi.js 8): one program per source pair. The runner compiles a program once
+// per uid, so a filter made anew for each shot must get the same program back, or its shaders compile again mid-song
+// (a synchronous compile on the page's thread, 13-45 ms a time).
+const programCache = new Map<string, GlProgram>();
 export class GlProgram {
   readonly uid = programUid++;
+  private cacheKey: string | null = null;
   constructor(
     public readonly vertex: string,
     public readonly fragment: string,
     public readonly name = 'program',
   ) {}
   static from(options: { vertex: string; fragment: string; name?: string }) {
-    return new GlProgram(options.vertex, options.fragment, options.name);
+    const key = `${options.vertex}:${options.fragment}`;
+    let program = programCache.get(key);
+    if (!program) {
+      program = new GlProgram(options.vertex, options.fragment, options.name);
+      program.cacheKey = key;
+      programCache.set(key, program);
+    }
+    return program;
   }
-  destroy() {}
+  destroy() {
+    if (this.cacheKey && programCache.get(this.cacheKey) === this) programCache.delete(this.cacheKey);
+    this.cacheKey = null;
+  }
 }
 
 export type FilterResource = UniformGroup | TextureSource | Texture | Record<string, UniformDef> | null;
