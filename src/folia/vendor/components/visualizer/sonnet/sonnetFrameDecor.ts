@@ -12,13 +12,13 @@ import type { SonnetTypographyPlacement } from './sonnetTypographyLayout';
 // frame traces its sides in with a growth animation, never fully closes at the
 // corners, and finishes with a small floral/geometric ornament per corner.
 export interface SonnetFrameDecorView {
-    container: import('../../../../pixi').Container;
+    container: import('pixi.js').Container;
     startTime: number;
     endTime: number;
     update: (progress: number) => void;
 }
 
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export const SONNET_FRAME_DECOR_PROBABILITY = 0.4;
 export const SONNET_FRAME_DECOR_VARIANTS = 4;

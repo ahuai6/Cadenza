@@ -4,13 +4,13 @@ import type { SceneView } from './sonnetSceneBuilder';
 
 // src/components/visualizer/sonnet/sonnetOutroBlur.ts
 // 片尾模糊：片尾海报升起时给最后一段场景挂一个 BlurFilter，强度随片尾帧变化；回到 0 或换场景时摘下销毁。
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 /** The outro blur runs at this share of the canvas resolution. */
 const OUTRO_BLUR_RESOLUTION_SHARE = 0.75;
 
 export class SonnetOutroBlur {
-    private filter: import('../../../../pixi').BlurFilter | null = null;
+    private filter: import('pixi.js').BlurFilter | null = null;
     private scene: SceneView | null = null;
 
     constructor(private readonly pixi: PixiModule) { }

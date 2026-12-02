@@ -14,13 +14,13 @@ import type { TemperaGlyphMotionInput } from './temperaMotion';
 // glyph alike, so the offset copy reads as a second printing plate instead of corrupting the
 // decision. Nothing is ever painted behind a glyph to emphasise it either - the inversion
 // against the artwork is the emphasis.
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export interface TemperaGlyphView {
-    display: import('../../../../pixi').Text;
-    shadow: import('../../../../pixi').Text | null;
+    display: import('pixi.js').Text;
+    shadow: import('pixi.js').Text | null;
     /** Motion echoes trailing back along the entrance vector; empty when echoes are off. */
-    echoes: import('../../../../pixi').Text[];
+    echoes: import('pixi.js').Text[];
     /** Everything the per-frame motion solver needs; the runtime never reads layout again. */
     motion: TemperaGlyphMotionInput;
     baseX: number;
@@ -41,17 +41,17 @@ interface TemperaTextViewOptions {
     fontWeight: number;
     shadowEnabled: boolean;
     echoCount: number;
-    textLayer: import('../../../../pixi').Container;
+    textLayer: import('pixi.js').Container;
     /**
      * Rendered above the inverted layer and unfiltered. Echoes live here so a trail never
      * becomes backdrop the filter has to resolve against mid-entrance.
      */
-    echoLayer: import('../../../../pixi').Container;
+    echoLayer: import('pixi.js').Container;
     /**
      * Rendered above the inverted layer and never filtered. Keyword glyphs live here so the
      * theme's `wordColors` hue survives; inverting them would throw the colour away.
      */
-    keywordLayer: import('../../../../pixi').Container;
+    keywordLayer: import('pixi.js').Container;
 }
 
 const SHADOW_OFFSET_X = 0.06;
@@ -65,7 +65,7 @@ export const buildTemperaTextViews = (
     const { Text, TextStyle } = pixi;
     const { palette, fontFamily, fontWeight } = options;
     const views: TemperaGlyphView[] = [];
-    const weightToken = String(fontWeight) as import('../../../../pixi').TextStyleFontWeight;
+    const weightToken = String(fontWeight) as import('pixi.js').TextStyleFontWeight;
 
     options.placements.forEach(placement => {
         if (placement.char.trim().length === 0) return;
@@ -84,7 +84,7 @@ export const buildTemperaTextViews = (
 
         // Unblurred offset copy at partial alpha; the filter tints it with the glyph, so it
         // reads as an off-register second printing plate.
-        let shadow: import('../../../../pixi').Text | null = null;
+        let shadow: import('pixi.js').Text | null = null;
         if (options.shadowEnabled) {
             shadow = new Text({
                 text: placement.char,
@@ -97,7 +97,7 @@ export const buildTemperaTextViews = (
 
         // Motion echoes: dimmed copies parked further back along the entrance vector. The
         // runtime scales their offset per index, so they read as a trail rather than a blur.
-        const echoes: import('../../../../pixi').Text[] = [];
+        const echoes: import('pixi.js').Text[] = [];
         for (let index = 0; index < options.echoCount; index += 1) {
             const echo = new Text({
                 text: placement.char,
@@ -156,7 +156,7 @@ interface TemperaFragmentViewOptions {
     baseFontSize: number;
     width: number;
     height: number;
-    layer: import('../../../../pixi').Container;
+    layer: import('pixi.js').Container;
 }
 
 // Stray glyphs parked in the margins of sparse compositions. They carry no timeline: the
@@ -171,7 +171,7 @@ export const buildTemperaFragmentViews = (
             text: fragment.char,
             style: new TextStyle({
                 fontFamily: options.fontFamily,
-                fontWeight: String(options.fontWeight) as import('../../../../pixi').TextStyleFontWeight,
+                fontWeight: String(options.fontWeight) as import('pixi.js').TextStyleFontWeight,
                 fontSize: Math.max(12, options.baseFontSize * fragment.scale),
                 fill: options.palette.ink,
             }),
@@ -192,7 +192,7 @@ interface TemperaWatermarkOptions {
     baseFontSize: number;
     width: number;
     height: number;
-    layer: import('../../../../pixi').Container;
+    layer: import('pixi.js').Container;
 }
 
 /**
@@ -210,7 +210,7 @@ export const buildTemperaWatermark = (
         text: watermark.text,
         style: new pixi.TextStyle({
             fontFamily: options.fontFamily,
-            fontWeight: String(options.fontWeight) as import('../../../../pixi').TextStyleFontWeight,
+            fontWeight: String(options.fontWeight) as import('pixi.js').TextStyleFontWeight,
             fontSize: Math.max(48, options.baseFontSize * watermark.scale),
             fill: options.palette.tone4,
         }),

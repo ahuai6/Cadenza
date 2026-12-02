@@ -1,10 +1,10 @@
 // Folia's parts that stand on their own, as effects any style can use (the director's too): the finishing passes
-// (Sonnet's lens, grain, contrast, colour fringe, halftone and vignette — the same GLSL programs, run over the whole
-// picture) and Sonnet's layout marks (the corner rules and registration marks round the frame).
+// (Sonnet's lens, grain, contrast, colour fringe, halftone and vignette — the same GLSL programs, run by real Pixi over
+// the whole picture: folia/host.ts) and Sonnet's layout marks (the corner rules and registration marks round the frame).
 import { register, type Ctx } from './registry';
 import type { RenderFrame } from '../frame';
-import * as pixi from '../../folia/pixi';
-import { glRunner } from '../../folia/pixi';
+import * as pixi from 'pixi.js';
+import { effectHost } from '../../folia/host';
 import { createSonnetPostProcessFilters } from '../../folia/vendor/components/visualizer/sonnet/sonnetPostProcess';
 import { drawSonnetFrameOverlay } from '../../folia/vendor/components/visualizer/sonnet/sonnetFrameOverlay';
 import { DEFAULT_SONNET_TUNING } from '../../folia/vendor/types';
@@ -33,8 +33,8 @@ register({
   draw(g: Ctx, f: RenderFrame, { params: p }) {
     const k = f.view.effect;
     if (k < 0.01) return;
-    const runner = glRunner();
-    if (!runner.ok) return;
+    const host = effectHost(f.offline ? 'offline' : 'screen');
+    if (!host.usable) return;
     const amounts = {
       noise: num(p.grain, 0.2) * 0.35,
       contrast: num(p.contrast, 0) * 0.5,
@@ -53,20 +53,20 @@ register({
     const W = cv.width,
       H = cv.height,
       res = f.px;
-    const out = runner.run(cv, W / res, H / res, res, chain.filters, { x: 0, y: 0 });
+    const out = host.filter(cv, chain.filters, W / res, H / res, res);
     if (!out) return;
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     // (fading with the effect view: the finished picture over the plain one)
     g.globalAlpha = k;
     g.globalCompositeOperation = k > 0.999 ? 'copy' : 'source-over';
-    g.drawImage(out as CanvasImageSource, 0, 0, W, H, 0, 0, W, H);
+    g.drawImage(out.source, 0, 0, out.width, out.height, 0, 0, W, H);
     g.restore();
   },
 });
 
 /* ---------- 版面標記: Sonnet's frame marks round the picture ---------- */
-const marks = { key: '', root: new pixi.Container(), renderer: new pixi.StageRenderer() };
+const marks = { key: '', root: new pixi.Container() };
 
 register({
   id: 'sheet',
@@ -105,13 +105,14 @@ register({
       drawSonnetFrameOverlay(pixi, marks.root, f.W, f.H, { ...DEFAULT_SONNET_TUNING, outerFrameMode: mode }, theme);
     }
     marks.root.alpha = k;
+    // (drawn by Pixi on a layer of their own, as on Sonnet's canvas, and set over the picture)
+    const layer = effectHost(f.offline ? 'offline' : 'screen').render(marks.root, f.W, f.H, f.px);
+    if (!layer) return;
     g.save();
-    marks.renderer.render(marks.root, g as CanvasRenderingContext2D, {
-      width: f.W,
-      height: f.H,
-      resolution: f.px,
-      clear: false,
-    });
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(layer.source, 0, 0, layer.width, layer.height, 0, 0, layer.width, layer.height);
     g.restore();
   },
 });

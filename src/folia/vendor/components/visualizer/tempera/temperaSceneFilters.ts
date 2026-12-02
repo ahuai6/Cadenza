@@ -74,10 +74,10 @@ export const resolveTemperaTransitionBlurResolution = (
 );
 
 export interface TemperaSceneFilterTarget {
-    container: import('../../../../pixi').Container;
+    container: import('pixi.js').Container;
     /** Filters that live for the whole scene (the post-process chain); may be empty. */
-    baseFilters: import('../../../../pixi').Filter[];
-    transitionBlurFilter: import('../../../../pixi').BlurFilter | null;
+    baseFilters: import('pixi.js').Filter[];
+    transitionBlurFilter: import('pixi.js').BlurFilter | null;
     transitionBlurAttached: boolean;
 }
 

@@ -5,12 +5,12 @@ import { destroySonnetContainerChildren } from './sonnetPixiResources';
 
 // src/components/visualizer/sonnet/sonnetFrameOverlay.ts
 // 场景之上的画框层：左上 / 右下的非对称角标、十字、菱形与 ✦。随 outerFrameMode 与仅文字模式开关。
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 /** Redraws the overlay container's frame marks for the given viewport, freeing the previous ones. */
 export const drawSonnetFrameOverlay = (
     pixi: PixiModule,
-    container: import('../../../../pixi').Container,
+    container: import('pixi.js').Container,
     width: number,
     height: number,
     tuning: SonnetTuning,

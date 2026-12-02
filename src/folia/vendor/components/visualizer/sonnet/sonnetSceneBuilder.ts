@@ -31,36 +31,36 @@ import { resolveSonnetFixedGeoVariant } from './sonnetFixedGeoVariants';
 
 // src/components/visualizer/sonnet/sonnetSceneBuilder.ts
 // Builds one bounded paragraph scene; playback-time mutation remains in the runtime controller.
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export interface ShotView {
     shot: SonnetShot;
-    container: import('../../../../pixi').Container;
+    container: import('pixi.js').Container;
     segments: SegmentView[];
     debugInfo: SonnetDebugShotInfo;
     baseX: number;
     baseY: number;
     basePivotX: number;
     basePivotY: number;
-    haloLayer: import('../../../../pixi').Container;
+    haloLayer: import('pixi.js').Container;
     /** The halo's alpha as built; 智能动感模式's downbeat flare lifts from it and returns to it. */
     haloBaseAlpha: number;
-    mgLayer: import('../../../../pixi').Container;
-    mgBackgroundLayer?: import('../../../../pixi').Container;
-    mgGeoLayer?: import('../../../../pixi').Container;
-    mgParticleLayer?: import('../../../../pixi').Container;
-    mgFixedGeoLayer?: import('../../../../pixi').Container;
+    mgLayer: import('pixi.js').Container;
+    mgBackgroundLayer?: import('pixi.js').Container;
+    mgGeoLayer?: import('pixi.js').Container;
+    mgParticleLayer?: import('pixi.js').Container;
+    mgFixedGeoLayer?: import('pixi.js').Container;
 }
 
 export interface SceneView {
     paragraph: SonnetParagraph;
-    container: import('../../../../pixi').Container;
+    container: import('pixi.js').Container;
     shots: ShotView[];
     shotTimeline: SonnetShot[];
-    postProcessFilters: import('../../../../pixi').Filter[];
+    postProcessFilters: import('pixi.js').Filter[];
     /** The antialiasing every filter on the scene container asks for (see resolveSonnetSceneFilterAntialias). */
     filterAntialias: SonnetSceneFilterAntialias;
-    transitionBlurFilter: import('../../../../pixi').BlurFilter | null;
+    transitionBlurFilter: import('pixi.js').BlurFilter | null;
     transitionGlitchEffect: SonnetGlitchEffect | null;
     activeShotIndex: number;
 }
@@ -124,7 +124,7 @@ export const shouldDrawSonnetSceneBackdrop = (showBackgroundMg: boolean, transpa
 export const buildSonnetScene = (
     pixi: PixiModule,
     options: SonnetSceneBuildOptions,
-    iconTextures: Map<string, import('../../../../pixi').Texture>,
+    iconTextures: Map<string, import('pixi.js').Texture>,
     paragraph: SonnetParagraph,
 ): SceneView => {
     const { Container, Graphics } = pixi;
@@ -147,7 +147,7 @@ export const buildSonnetScene = (
     );
     const fontFamily = resolveThemeFontStack(options.theme);
     const manualFontWeight = normalizeFontWeight(options.theme.fontWeight);
-    const postProcessFilters: import('../../../../pixi').Filter[] = [];
+    const postProcessFilters: import('pixi.js').Filter[] = [];
     if (showBackgroundMg) {
         const density = Math.round(4 + options.tuning.mgDensity * 5);
         if (shouldDrawSonnetSceneBackdrop(showBackgroundMg, options.transparentBackground)) {
@@ -180,7 +180,7 @@ export const buildSonnetScene = (
                 fontFamily,
                 fontWeight: manualFontWeight === null
                     ? 'bold'
-                    : String(manualFontWeight) as import('../../../../pixi').TextStyleFontWeight,
+                    : String(manualFontWeight) as import('pixi.js').TextStyleFontWeight,
                 fontSize: 14,
                 fill: options.theme.primaryColor,
                 letterSpacing: 4
@@ -200,7 +200,7 @@ export const buildSonnetScene = (
                 fontFamily,
                 fontWeight: manualFontWeight === null
                     ? undefined
-                    : String(manualFontWeight) as import('../../../../pixi').TextStyleFontWeight,
+                    : String(manualFontWeight) as import('pixi.js').TextStyleFontWeight,
                 fontSize: 12,
                 fill: options.theme.secondaryColor,
                 wordWrap: true,
@@ -250,10 +250,10 @@ export const buildSonnetScene = (
             options.smartBeatEnabled,
         );
         shotContainer.addChild(mgLayer);
-        const mgBackgroundLayer = (mgLayer as any).bgLayer as import('../../../../pixi').Container | undefined;
-        const mgGeoLayer = (mgLayer as any).geoLayer as import('../../../../pixi').Container | undefined;
-        const mgParticleLayer = (mgLayer as any).particleLayer as import('../../../../pixi').Container | undefined;
-        const mgFixedGeoLayer = (mgLayer as any).fixedGeoLayer as import('../../../../pixi').Container | undefined;
+        const mgBackgroundLayer = (mgLayer as any).bgLayer as import('pixi.js').Container | undefined;
+        const mgGeoLayer = (mgLayer as any).geoLayer as import('pixi.js').Container | undefined;
+        const mgParticleLayer = (mgLayer as any).particleLayer as import('pixi.js').Container | undefined;
+        const mgFixedGeoLayer = (mgLayer as any).fixedGeoLayer as import('pixi.js').Container | undefined;
         mgLayer.visible = showBackgroundMg || showFixedGeo || showBackgroundDecor;
         if (mgBackgroundLayer) mgBackgroundLayer.visible = showBackgroundMg;
         if (mgGeoLayer) mgGeoLayer.visible = showBackgroundMg;

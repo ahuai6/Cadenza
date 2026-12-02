@@ -34,7 +34,7 @@ import './effects/strike';
 import './effects/folia';
 import './effects/foliaBackdrops';
 import type { RenderFrame } from './frame';
-import { visibleWords, paintLyrics } from './lyrics';
+import { visibleWords, paintLyrics, setLayer } from './lyrics';
 import { drawCaptions, drawIntro, drawEndCard, drawIdleDots } from './post';
 import { curtainAt, curtainWords, drawCurtain, drawCurtainGround } from './curtain';
 import { makeCanvas } from './palette';
@@ -42,8 +42,8 @@ import { cameraAt } from '../director/evaluate';
 import type { Signals } from '../rhythm/signals';
 import { gfx, LITE_OFF } from './gfx';
 import { glyphFrame } from './glyphs';
-import { engineFor, drawEngine } from './engines';
-import { layoutOf } from './worlds';
+import { engineFor, engineLayer } from './engines';
+import { layoutOf, passesOf } from './worlds';
 import { transition, transPhase } from './transitions';
 import { cameraProgram } from '../director/cameras';
 
@@ -84,6 +84,9 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   glyphFrame(); // (this frame's budget for new large glyph bitmaps: glyphs.ts)
   const owner = layoutOf(st);
   const independent = owner === 'own';
+  // (the director's passes over the whole frame — beat flash, inversion, blur transitions, waiting dots — come with its
+  // words; a world with a runtime of its own draws all it has in its layer: render/worlds.ts)
+  const directorPasses = passesOf(st) === 'director';
   g.setTransform(f.px, 0, 0, f.px, 0, 0);
   g.globalAlpha = 1;
   g.globalCompositeOperation = 'source-over';
@@ -272,7 +275,7 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
     tempo = Math.sqrt(clamp(bl / 0.5, 0.5, 2)),
     calm = cf.calm;
   let flash = 0;
-  if (!independent) {
+  if (directorPasses) {
     const env = (x: number, decay: number, atk: number) => (x < atk ? sstep(x / atk) : Math.exp(-(x - atk) * decay));
     flash = env(f.rs.phase, 9, 0.05) * (f.rs.inBar === 0 ? 0.12 : 0.05) * f.I * Math.min(3, M.groove ?? 1); // the beat's own glint follows the groove
     if (st.bgStyle === 'solid') flash *= 2.6; // (plainly seen on a plain colour: nothing else on it moves)
@@ -289,7 +292,7 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   }
   const invert = st.flashMode === 'invert';
   let inv = false;
-  if (!independent && invert && M.flash > 0.02 && calm > 0.5 && f.motion >= 1 && view > 0.5) {
+  if (directorPasses && invert && M.flash > 0.02 && calm > 0.5 && f.motion >= 1 && view > 0.5) {
     const wnd = 0.1 * tempo;
     for (const q of f.plan.cues.flash) {
       const dt = f.t - q.t;
@@ -305,11 +308,12 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   }
   f.ink = !invert && flash > 0.32 && f.pal.invertOnFlash ? f.pal.bg : f.pal.text;
   /* ---- the lyric world ---- */
-  // (a lyric engine of the style's own — a Folia style — lays out, moves and draws the words itself: the director's word
-  // layers, its transitions, waiting dots and end card are then its; the backdrop, captions and screen stay Cadenza's)
+  // (each world draws its words on a layer of its own, set into the frame between the shared layers (docs/WORLD-LAYERS.md):
+  // a lyric engine of the style's own — a Folia style — lays out, moves and draws the words itself, its transitions,
+  // waiting dots and end card with them; the backdrop, captions and screen stay Cadenza's)
   const eng = engineFor(f);
   const card = !!f.plan.titles.end;
-  f.vis = eng ? [] : visibleWords(f, card);
+  f.vis = directorPasses ? visibleWords(f, card) : [];
   // a curtain the lyrics asked for ('@N', curtain.ts): its ground under the words, the words fading in as it opens
   const cu = view > 0.001 ? curtainAt(f) : null;
   if (cu) {
@@ -332,11 +336,10 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   if (eng && view > 0.001) {
     mark('backdrop');
     world('world-back');
-    drawEngine(g as CanvasRenderingContext2D, f, eng);
+    mark('world');
+    const layer = engineLayer(f, eng);
+    if (layer) setLayer(g, layer);
     g.setTransform(f.px, 0, 0, f.px, 0, 0);
-    g.globalAlpha = 1;
-    g.globalCompositeOperation = 'source-over';
-    g.filter = 'none';
     mark('lyrics');
     world('world-front');
     world('foreground');
@@ -374,13 +377,13 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
     g.fillRect(0, 0, W, H);
     g.restore();
   }
-  const trk = eng ? 0 : cf.trans * view;
+  const trk = directorPasses ? cf.trans * view : 0;
   if (trk > 0.005) {
     const ph = transPhase(f.plan.passages, f.t);
     if (ph) transition(st.transFx).draw(g, f, trk, ph);
   }
   g.setTransform(f.px, 0, 0, f.px, 0, 0);
-  if (!eng) drawIdleDots(g, f);
+  if (directorPasses) drawIdleDots(g, f);
   if (o.captions !== false)
     drawCaptions(g, f, o.captionBottom ?? H * 0.9, {
       subs: o.capSubs !== false,
@@ -388,7 +391,7 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
       independent,
     });
   drawIntro(g, f);
-  if (!eng || f.style.engp?.[f.style.engine!]?.credits === false) drawEndCard(g, f);
+  if (directorPasses || f.style.engp?.[f.style.engine!]?.credits === false) drawEndCard(g, f);
   const fo = clamp((f.t - (f.plan.dur - 0.6)) / 0.6) * view;
   if (fo > 0) {
     g.fillStyle = rgba(f.pal.bg, fo);

@@ -55,11 +55,11 @@ const sonnet = normalizeStyle({
 describe('the registry', () => {
   it('has the director and every Folia style, each saying what it does', () => {
     expect(WORLDS.map((w) => w.id)).toEqual(['director', ...ENGINES]);
-    expect(worldOf(presetStyle('cover')).caps).toEqual({ layout: 'director', swap: 'passage' });
+    expect(worldOf(presetStyle('cover')).caps).toEqual({ layout: 'director', swap: 'passage', passes: 'director' });
     for (const id of ENGINES) {
       const w = worldOf({ engine: id });
       expect(w.id).toBe(id);
-      expect(w.caps).toEqual({ layout: 'own', swap: 'line' });
+      expect(w.caps).toEqual({ layout: 'own', swap: 'line', passes: 'none' });
       expect(w.params).toBe(ENGINE_PARAMS[id]);
     }
     // (a style naming no world it knows is the director's)

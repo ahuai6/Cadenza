@@ -18,7 +18,7 @@ import { DRUM_HAT, type DrumHits } from '../../../../shim/drumHits';
 // 「是不是墨」在着色器里按屏幕像素判断：墨渍边缘在任何分辨率下都是一两个像素宽，不会被放大糊掉。
 // 每一帧只由「当前时间之前最近的一次鼓点」决定，不累积状态：拖进度条、暂停后画面一致。
 // 效果关着或这首歌还没有鼓点时整层隐藏，不做任何计算；只有噪声纹理在效果打开后就开始在空闲时段里分批生成。
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 /** Noise field size; stretched over the screen, and cheap to generate because only the field is stored. */
 const TEX_W = 512;
@@ -313,11 +313,11 @@ export class TemperaInkFlash {
      * Its own render group: showing or hiding the ink then rebuilds only this group's draw list,
      * not the whole stage's.
      */
-    readonly container: import('../../../../pixi').Container;
-    private textures: import('../../../../pixi').Texture[] = [];
-    private geometry: import('../../../../pixi').MeshGeometry | null = null;
-    private mesh: import('../../../../pixi').Mesh<import('../../../../pixi').MeshGeometry, import('../../../../pixi').Shader> | null = null;
-    private shader: import('../../../../pixi').Shader | null = null;
+    readonly container: import('pixi.js').Container;
+    private textures: import('pixi.js').Texture[] = [];
+    private geometry: import('pixi.js').MeshGeometry | null = null;
+    private mesh: import('pixi.js').Mesh<import('pixi.js').MeshGeometry, import('pixi.js').Shader> | null = null;
+    private shader: import('pixi.js').Shader | null = null;
     private size = { width: 0, height: 0 };
     // Written in place every frame, so the frame allocates nothing.
     private readonly rows = new Float32Array(12);
@@ -388,7 +388,7 @@ export class TemperaInkFlash {
      * Points layer `layer`'s texture map: screen px to texture uv, rotated by `rotation`, one texture
      * width spanning `scaleX` px (negative mirrors it), offset by `offsetX, offsetY` px.
      */
-    private placeLayer(layer: number, resource: 'uStainTexture' | 'uFlashTextureA' | 'uFlashTextureB', texture: import('../../../../pixi').Texture, rotation: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number) {
+    private placeLayer(layer: number, resource: 'uStainTexture' | 'uFlashTextureA' | 'uFlashTextureB', texture: import('pixi.js').Texture, rotation: number, scaleX: number, scaleY: number, offsetX: number, offsetY: number) {
         const cos = Math.cos(rotation);
         const sin = Math.sin(rotation);
         const spanX = TEX_W * scaleX;

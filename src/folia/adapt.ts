@@ -98,6 +98,10 @@ const hex = (rgb: readonly number[]) =>
 export function foliaTheme(o: LookColours): FoliaTheme {
   const serif = /serif|song|ming|mincho|宋|明/i.test(o.font) && !/sans/i.test(o.font);
   const mono = /mono|code/i.test(o.font);
+  // (Cadenza's stack, a CSS list, given as Folia's theme has it: the first family by name and the rest as a list of
+  // names — Folia quotes and joins them itself (fontStacks.ts). The whole list as one name made it one quoted family
+  // the canvas could not read, and Pixi's text fell back to 10 px.)
+  const [family = '', ...rest] = o.font.split(',').map((s) => s.trim().replace(/^["']|["']$/g, ''));
   return {
     name: o.name,
     backgroundColor: o.bg,
@@ -105,8 +109,8 @@ export function foliaTheme(o: LookColours): FoliaTheme {
     accentColor: o.accent,
     secondaryColor: o.secondary,
     fontStyle: mono ? 'mono' : serif ? 'serif' : 'sans',
-    fontFamily: o.font,
-    fontFamilyStack: o.font.split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')),
+    fontFamily: family,
+    fontFamilyStack: rest,
     ...(o.weight ? { fontWeight: o.weight } : {}),
     animationIntensity: o.motion < 0.35 ? 'calm' : o.motion > 0.75 ? 'chaotic' : 'normal',
   };

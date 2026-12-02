@@ -38,8 +38,9 @@ vi.mock('../../src/folia/engines/sonnet', async (original) => ({
       this.rec.prepares++;
       return new Promise<void>((resolve) => (this.rec.finish = resolve));
     }
-    draw() {
+    render() {
       this.rec.draws++;
+      return { source: {} as CanvasImageSource, width: 1, height: 1 };
     }
     setTuning() {}
     destroy() {
@@ -54,7 +55,7 @@ import { RhythmMap } from '../../src/rhythm/map';
 import { presetStyle, normalizeStyle } from '../../src/theme/style';
 import { stagePlan } from '../../src/director';
 import { paletteOf } from '../../src/render/palette';
-import { ENGINE_WAIT, drawEngine, engineFor, prepareWorld, releaseWorld } from '../../src/render/engines';
+import { ENGINE_WAIT, engineLayer, engineFor, prepareWorld, releaseWorld } from '../../src/render/engines';
 import type { RenderFrame } from '../../src/render/frame';
 
 const LRC = readFileSync(new URL('../fixtures/long.lrc', import.meta.url), 'utf8');
@@ -88,7 +89,6 @@ function frame(offline = false): RenderFrame {
     view: { effect: 1 },
   } as unknown as RenderFrame;
 }
-const g = {} as CanvasRenderingContext2D;
 
 describe('preparing a world before it is drawn', () => {
   beforeEach(() => {
@@ -97,8 +97,8 @@ describe('preparing a world before it is drawn', () => {
   it('waits, on the screen, until its runtime is prepared, preparing it once', async () => {
     const f = frame();
     const engine = engineFor(f)!;
-    drawEngine(g, f, engine);
-    drawEngine(g, f, engine);
+    engineLayer(f, engine);
+    engineLayer(f, engine);
     expect(made).toHaveLength(1);
     expect(made[0].prepares).toBe(1);
     expect(made[0].draws).toBe(0);
@@ -108,7 +108,7 @@ describe('preparing a world before it is drawn', () => {
     made[0].finish();
     await shown;
     expect(made[0].prepares).toBe(1);
-    drawEngine(g, f, engine);
+    engineLayer(f, engine);
     expect(made[0].draws).toBe(1);
     expect(ENGINE_WAIT.on).toBe(false);
     releaseWorld(f.plan);
@@ -116,10 +116,22 @@ describe('preparing a world before it is drawn', () => {
   });
   it('draws an offline frame at once', () => {
     const f = frame(true);
-    drawEngine(g, f, engineFor(f)!);
+    expect(engineLayer(f, engineFor(f)!)).not.toBeNull();
     expect(made[0].draws).toBe(1);
     expect(made[0].prepares).toBe(0);
     releaseWorld(f.plan);
+  });
+  // (4.0.0 phase 5: a runtime draws on its own surface at one size; an export's frames would resize the screen's)
+  it('gives the screen and an offline render of the same plan runtimes of their own', () => {
+    const screen = frame(),
+      offline = { ...frame(true), plan: screen.plan } as RenderFrame;
+    const shown = engineFor(screen);
+    expect(engineFor(offline)).not.toBe(shown);
+    expect(made).toHaveLength(2);
+    releaseWorld(screen.plan, 'offline');
+    expect(made.map((m) => m.destroyed)).toEqual([false, true]);
+    releaseWorld(screen.plan);
+    expect(made[0].destroyed).toBe(true);
   });
   it('stops waiting when the song is left, and the runtime goes with its plan', async () => {
     const f = frame();

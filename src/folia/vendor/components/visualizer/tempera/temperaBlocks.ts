@@ -15,11 +15,11 @@ import {
 // temperaCompositions. Timings are fractions of the shot's own duration, so the graphics
 // advance with the lyric rather than finishing in a fixed fraction of a second. Nothing here
 // reacts to audio; a seek repaints exactly the same frame.
-type PixiModule = typeof import('../../../../pixi');
-type Graphics = import('../../../../pixi').Graphics;
+type PixiModule = typeof import('pixi.js');
+type Graphics = import('pixi.js').Graphics;
 
 export interface TemperaBlocksView {
-    container: import('../../../../pixi').Container;
+    container: import('pixi.js').Container;
     /**
      * `shotEnd` is when the shot stops being shown; `lyricEnd` is when its last grapheme stops.
      * The two differ because shot ends are tiled up to the next shot's start. The stagger is
@@ -68,7 +68,7 @@ export const buildTemperaBlocks = (
     // container, which moves the type along with the graphics.
     const carry = Math.max(options.width, options.height) * 0.09;
 
-    const add = (node: Graphics, blockOptions: TemperaBlockOptions = {}, parent?: import('../../../../pixi').Container) => {
+    const add = (node: Graphics, blockOptions: TemperaBlockOptions = {}, parent?: import('pixi.js').Container) => {
         items.push({
             node,
             baseX: node.x,

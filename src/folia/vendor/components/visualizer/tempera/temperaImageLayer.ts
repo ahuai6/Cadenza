@@ -15,8 +15,8 @@ import type { TemperaBakedBlur, TemperaBlurBaker } from './temperaDepth';
 // sprite rides the same entrance stagger and flow creep as the composition, so a cut-out
 // belongs to the shot rather than floating over it, and a `back` image sits among the artwork
 // the lyric inverts against - the type then cuts across it the way it cuts across a tone block.
-type PixiModule = typeof import('../../../../pixi');
-type Texture = import('../../../../pixi').Texture;
+type PixiModule = typeof import('pixi.js');
+type Texture = import('pixi.js').Texture;
 
 /** Horizontal bands each tendency draws from, as fractions of the viewport. */
 const ALIGN_BANDS: Record<TemperaLayerImageAlign, { from: number; to: number }> = {
@@ -87,9 +87,9 @@ export const resolveTemperaShotImage = (
 
 export interface TemperaImageLayerView {
     /** Behind the lyric, and therefore part of what the inversion filter reads. */
-    back: import('../../../../pixi').Container;
+    back: import('pixi.js').Container;
     /** Over the lyric. */
-    front: import('../../../../pixi').Container;
+    front: import('pixi.js').Container;
     /** `lyricEnd` paces the entrance; `shotEnd` drives the creep. See TemperaBlocksView. */
     updateTime: (time: number, shotStart: number, shotEnd: number, lyricEnd?: number) => void;
     /**

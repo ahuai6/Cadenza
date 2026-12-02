@@ -5,7 +5,7 @@ import { sceneRandom } from '../../../../shim/sceneRandom';
 // src/components/visualizer/sonnet/sonnetAnimatedGraphics.ts
 // Records Graphics commands so strokes/fills can grow with the shared stagger
 // schedule during playback instead of appearing fully drawn at scene build.
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 // Whether replaying `cmd` starts a fresh polygon: fills always lead with moveTo(0, 0), strokes only when
 // their recorded path does. Anything else continues from the previous command's end point.
@@ -17,7 +17,7 @@ const opensOwnPath = (cmd: any) => {
 };
 
 export class AnimatedGraphics {
-    public display: import('../../../../pixi').Graphics;
+    public display: import('pixi.js').Graphics;
 
     private commands: any[] = [];
     private currentPath: any[] = [];

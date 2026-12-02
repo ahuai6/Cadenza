@@ -149,13 +149,24 @@ class Side {
   // Folia's side: the reference page, built inside the checkout so its imports resolve as upstream's do
   const refDir = path.join(folia, 'ref-harness');
   fs.mkdirSync(refDir, { recursive: true });
-  for (const f of ['index.html', 'main.ts', 'bg.html', 'bg.tsx', 'vite.config.mjs'])
-    fs.copyFileSync(path.join(__dirname, 'folia-ref', f), path.join(refDir, f));
-  execFileSync(
-    'node',
-    [path.join(folia, 'node_modules/vite/bin/vite.js'), 'build', '--config', 'ref-harness/vite.config.mjs'],
-    { cwd: folia, stdio: 'inherit', env: { ...process.env, CADENZA_FOLIA_SHIM: path.join(ROOT, 'src/folia/shim') } },
-  );
+  // (CADENZA_FOLIA_REF_BUILT=1: the reference page already built in this checkout from the same tests/folia-ref, its
+  // dependencies no longer installed)
+  const prebuilt =
+    process.env.CADENZA_FOLIA_REF_BUILT === '1' &&
+    fs.existsSync(path.join(refDir, 'dist', 'index.html')) &&
+    ['index.html', 'main.ts', 'bg.html', 'bg.tsx', 'vite.config.mjs'].every(
+      (f) =>
+        fs.readFileSync(path.join(__dirname, 'folia-ref', f), 'utf8') === fs.readFileSync(path.join(refDir, f), 'utf8'),
+    );
+  if (!prebuilt)
+    for (const f of ['index.html', 'main.ts', 'bg.html', 'bg.tsx', 'vite.config.mjs'])
+      fs.copyFileSync(path.join(__dirname, 'folia-ref', f), path.join(refDir, f));
+  if (!prebuilt)
+    execFileSync(
+      'node',
+      [path.join(folia, 'node_modules/vite/bin/vite.js'), 'build', '--config', 'ref-harness/vite.config.mjs'],
+      { cwd: folia, stdio: 'inherit', env: { ...process.env, CADENZA_FOLIA_SHIM: path.join(ROOT, 'src/folia/shim') } },
+    );
   const a = await serve(path.join(refDir, 'dist'));
   const b = await serve(path.join(ROOT, 'dist-harness'));
 
@@ -269,6 +280,7 @@ class Side {
               beatFx: mode !== base,
               credits: true,
               tuning: {},
+              purpose: 'offline',
               ...meta,
             };
             window.__reseed(7);
@@ -286,7 +298,7 @@ class Side {
         p.evaluate(
           ({ t, bg, beat, EVENTS, EFFECTS }) => {
             const g = document.getElementById('cmp').getContext('2d');
-            const gl = H.folia.pixi.glRunner();
+            let drawn = false;
             if (beat) window.__beatTo(t, EVENTS, EFFECTS);
             window.__reseed(Math.round(t * 1000));
             // (several frames: the pre-rolled scenes are built as they would be by then, as on Folia's side)
@@ -296,10 +308,21 @@ class Side {
               g.globalCompositeOperation = 'source-over';
               g.fillStyle = bg;
               g.fillRect(0, 0, 1280, 720);
-              window.__eng.draw(g, { t, W: 1280, H: 720, px: 1, alpha: 1, playing: beat });
+              // (the engine's own layer over the ground, as the frame sets it: render/lyrics.ts setLayer)
+              const layer = window.__eng.render({
+                t,
+                W: 1280,
+                H: 720,
+                px: 1,
+                alpha: 1,
+                playing: beat,
+                purpose: 'offline',
+              });
+              if (layer) g.drawImage(layer.source, 0, 0);
+              drawn = !!layer;
             }
-            // (the filter context lost mid-frame: the picture is missing its filtered parts)
-            if (!gl.ok) throw new Error('GPU context lost');
+            // (the renderer's context lost mid-frame: no picture)
+            if (!drawn) throw new Error('no picture (GPU context lost?)');
           },
           { t, bg: THEME.backgroundColor, beat, EVENTS, EFFECTS },
         ),

@@ -6,10 +6,10 @@ import { getSonnetTexturePool } from './sonnetTexturePool';
 
 // src/components/visualizer/sonnet/sonnetIconTextures.ts
 // 主题图标纹理：按主题从共享纹理池引用计数地取用，换歌时先取新主题的再放旧的，运行时销毁时全部归还。
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export interface SonnetIconTextures {
-    textures: Map<string, import('../../../../pixi').Texture>;
+    textures: Map<string, import('pixi.js').Texture>;
     urls: Set<string>;
 }
 

@@ -5,8 +5,9 @@
 // size and canvas. What is kept line for line: the scene cache and its neighbour pre-roll, strict
 // one-scene visibility, the per-shot update, the transition frame (blur, glitch, beat tear), and the
 // outro blur under the credits poster.
-import * as pixi from '../pixi';
-import { StageRenderer } from '../pixi';
+import * as pixi from 'pixi.js';
+import type { WorldLayer } from '../../core/layer';
+import { HostHandle } from '../host';
 import type { Line, SonnetTuning, Theme } from '../vendor/types';
 import { DEFAULT_SONNET_TUNING } from '../vendor/types';
 import type { SonnetProgram } from '../vendor/components/visualizer/sonnet/types';
@@ -204,7 +205,8 @@ export interface SonnetOptions extends FoliaEngineSpec {
 
 export class SonnetEngine implements FoliaEngine {
   readonly id = 'sonnet';
-  private readonly renderer = new StageRenderer();
+  /** the Pixi renderer it draws on (folia/host.ts): its context's attributes follow the tuning, as upstream's */
+  private gpu: HostHandle;
   private readonly stage = new pixi.Container();
   private readonly sceneContainer = new pixi.Container();
   private readonly creditsContainer = new pixi.Container();
@@ -242,7 +244,8 @@ export class SonnetEngine implements FoliaEngine {
       destroy: (scene) => this.destroyScene(scene),
     });
     this.stage.addChild(this.sceneContainer, this.creditsContainer, this.overlayContainer);
-    this.assets = this.loadIcons();
+    this.gpu = new HostHandle(spec.purpose, SonnetEngine.hostOptions(this.tuning));
+    this.assets = Promise.all([this.loadIcons(), this.gpu.ready()]).then(() => {});
   }
 
   /** The decor icons are data URLs; scenes wait for them (a few ms) so a shot never pops icons in. */
@@ -258,7 +261,7 @@ export class SonnetEngine implements FoliaEngine {
   }
 
   get ready() {
-    return this.loaded;
+    return this.loaded && !!this.gpu.renderer;
   }
 
   get hasLyrics() {
@@ -340,6 +343,7 @@ export class SonnetEngine implements FoliaEngine {
     const next = { ...DEFAULT_SONNET_TUNING, ...tuning };
     if (JSON.stringify(next) === JSON.stringify(this.tuning)) return;
     this.tuning = next;
+    this.followTuning();
     this.clearScenes();
     if (this.width > 0) {
       this.drawCredits();
@@ -444,38 +448,37 @@ export class SonnetEngine implements FoliaEngine {
     if (this.destroyed || !this.hasLyrics) return;
     await nextTask(signal);
     if (this.destroyed) return;
+    this.gpu.size(f.W, f.H, f.px);
     this.resize(f.W, f.H, f.px);
     await nextTask(signal);
-    if (!this.destroyed) this.update(f.t, f.lineLift);
+    if (this.destroyed) return;
+    this.update(f.t, f.lineLift);
+    await this.gpu.link(this.stage, 'Sonnet', signal);
   }
 
-  draw(g: CanvasRenderingContext2D, f: FoliaEngineFrame) {
-    if (this.destroyed || !this.loaded || !this.hasLyrics) return;
+  /** Its picture of the frame, drawn by real Pixi on the host's renderer (docs/WORLD-LAYERS.md): the stage cleared and
+   *  drawn whole, so nothing it blends or filters reaches what is under it, as upstream's transparent canvas. */
+  render(f: FoliaEngineFrame): WorldLayer | null {
+    if (this.destroyed || !this.loaded || !this.hasLyrics || !this.gpu.usable) return null;
+    this.gpu.size(f.W, f.H, f.px);
     this.resize(f.W, f.H, f.px);
     this.update(f.t, f.lineLift);
     this.stage.alpha = f.alpha;
-    g.save();
-    const ox = f.ox ?? 0,
-      oy = f.oy ?? 0;
-    if (ox || oy) {
-      // (placed in part of the picture — the play page's lyric area: clipped to it)
-      g.setTransform(f.px, 0, 0, f.px, 0, 0);
-      g.beginPath();
-      g.rect(ox, oy, f.W, f.H);
-      g.clip();
-    }
-    this.renderer.render(this.stage, g, {
-      width: f.W,
-      height: f.H,
-      resolution: f.px,
-      clear: false,
-      transform: ox || oy ? new pixi.Matrix(1, 0, 0, 1, ox, oy) : undefined,
-    });
-    g.restore();
+    return this.gpu.render(this.stage, f.W, f.H, f.px);
   }
 
-  get stats() {
-    return this.renderer.stats;
+  /** The host's context attributes for a tuning, as upstream makes its Application's (antialias: off where
+   *  post-processing draws through its own target). */
+  private static hostOptions(tuning: { postProcessEnabled: boolean }) {
+    return { backBuffer: false, antialias: !tuning.postProcessEnabled };
+  }
+  /** A tuning that changes the context's attributes moves the stage to the renderer that has them. */
+  private followTuning() {
+    const o = SonnetEngine.hostOptions(this.tuning);
+    if (o.antialias === this.gpu.options.antialias && o.backBuffer === this.gpu.options.backBuffer) return;
+    const previous = this.gpu;
+    this.gpu = new HostHandle(this.spec.purpose, o);
+    previous.release();
   }
 
   destroy() {
@@ -486,6 +489,6 @@ export class SonnetEngine implements FoliaEngine {
     destroySonnetContainerChildren(this.overlayContainer);
     this.iconTextures.clear();
     releaseSonnetIconUrls(pixi, this.iconUrls);
-    this.renderer.clearCaches();
+    this.gpu.release();
   }
 }

@@ -15,11 +15,11 @@ export const SONNET_FIXED_GEO_VARIANTS = [
     'stripe-stack', 'corner-els', 'twin-wedges', 'cross-ring',
 ] as const;
 
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export interface SonnetFixedGeoOptions {
     pixi: PixiModule;
-    layer: import('../../../../pixi').Container;
+    layer: import('pixi.js').Container;
     variant: number;
     radius: number;
     seed: number;
@@ -41,7 +41,7 @@ const drawHatching = (
     w: number,
     h: number,
     spacing: number,
-    target: import('../../../../pixi').Container,
+    target: import('pixi.js').Container,
 ) => {
     const hatch = new AnimatedGraphics(pixi);
     for (let i = -w; i < w + h; i += spacing) {

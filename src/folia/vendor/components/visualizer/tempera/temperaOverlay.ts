@@ -9,11 +9,11 @@ import { destroyPixiContainerChildren } from '../pixi/pixiDisplayResources';
 
 // src/components/visualizer/tempera/temperaOverlay.ts
 // 场景之上的画框层：角标（随 showCornerMarks）与段落转场的擦除块。容器由运行时挂到舞台最上层。
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export class TemperaOverlay {
-    readonly container: import('../../../../pixi').Container;
-    private wipeGraphics: import('../../../../pixi').Graphics | null = null;
+    readonly container: import('pixi.js').Container;
+    private wipeGraphics: import('pixi.js').Graphics | null = null;
     /** The size and colour the wipe geometry was last built for. */
     private wipeKey = '';
 

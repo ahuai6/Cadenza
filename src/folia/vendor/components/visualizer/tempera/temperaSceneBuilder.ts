@@ -55,7 +55,7 @@ import { createSonnetPostProcessFilters } from '../sonnet/sonnetPostProcess';
 
 // src/components/visualizer/tempera/temperaSceneBuilder.ts
 // Builds one bounded paragraph scene; playback-time mutation remains in the runtime controller.
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 /**
  * The lyric's colour filter. In gradient mode the ramp only exists as this filter's tint, so
@@ -67,7 +67,7 @@ const createTemperaTextFilter = (
     pixi: PixiModule,
     palette: TemperaPalette,
     inversion: boolean,
-): import('../../../../pixi').Filter | null => {
+): import('pixi.js').Filter | null => {
     if (!inversion && !palette.textGradient) return null;
     return createTemperaDifferenceFilter(pixi, {
         ink: palette.ink,
@@ -79,14 +79,14 @@ const createTemperaTextFilter = (
 
 export interface TemperaShotView {
     shot: TemperaShot;
-    container: import('../../../../pixi').Container;
+    container: import('pixi.js').Container;
     glyphs: TemperaGlyphView[];
     blocks: TemperaBlocksView;
     images: TemperaImageLayerView;
     baseX: number;
     baseY: number;
     /** Carries the difference inversion filter; the runtime clears it on destroy. */
-    textLayer: import('../../../../pixi').Container;
+    textLayer: import('pixi.js').Container;
     /** The layers in front of and behind the lyric, offset per frame for parallax (temperaDepth.ts). */
     depth: TemperaDepthView;
     revealDoneTime: number;
@@ -96,13 +96,13 @@ export interface TemperaShotView {
 
 export interface TemperaSceneView extends TemperaSceneFilterTarget {
     paragraph: TemperaParagraph;
-    container: import('../../../../pixi').Container;
+    container: import('pixi.js').Container;
     shots: TemperaShotView[];
     palette: TemperaPalette;
     /** Everything the runtime has to destroy with the scene, blur included. */
-    postProcessFilters: import('../../../../pixi').Filter[];
+    postProcessFilters: import('pixi.js').Filter[];
     /** The baked depth-blur pictures (temperaDepth.ts); destroyed with the scene. */
-    bakedTextures: Set<import('../../../../pixi').Texture>;
+    bakedTextures: Set<import('pixi.js').Texture>;
     activeShotIndex: number;
 }
 
@@ -122,9 +122,9 @@ export interface TemperaSceneBuildOptions {
     /** Cover-art colours for the gradient colour mode; empty falls back to the theme hues. */
     coverColors: string[];
     /** Loaded textures for the user's placed images, keyed by placement id. */
-    imageTextures: Map<string, import('../../../../pixi').Texture>;
+    imageTextures: Map<string, import('pixi.js').Texture>;
     /** Bakes the depth blur of the watermark and pictures once per shot; null leaves them sharp. */
-    renderer: import('../../../../pixi').Renderer | null;
+    renderer: import('pixi.js').Renderer | null;
 }
 
 export interface TemperaCreditsMetadata {
@@ -154,8 +154,8 @@ export const hasTemperaCreditsMetadata = (metadata: TemperaCreditsMetadata) => B
  * in the top-left corner with half of it off screen.
  */
 export interface TemperaCreditsView {
-    container: import('../../../../pixi').Container;
-    filters: import('../../../../pixi').Filter[];
+    container: import('pixi.js').Container;
+    filters: import('pixi.js').Filter[];
     /** `elapsed` is seconds since the card started; negative before it appears. */
     updateTime: (elapsed: number) => void;
 }
@@ -171,7 +171,7 @@ export interface TemperaCreditsOptions {
 }
 
 interface CreditsItem {
-    node: import('../../../../pixi').Container;
+    node: import('pixi.js').Container;
     baseX: number;
     baseY: number;
     baseAlpha: number;
@@ -196,7 +196,7 @@ export const buildTemperaCreditsPoster = (
     const { palette, metadata, width, height } = options;
     const { Container, Text, TextStyle } = pixi;
     const container = new Container();
-    const filters: import('../../../../pixi').Filter[] = [];
+    const filters: import('pixi.js').Filter[] = [];
     const items: CreditsItem[] = [];
     const seed = hashTemperaSeed(`${metadata.title ?? ''}|${metadata.artist ?? ''}`);
     const diagonal = Math.hypot(width, height);
@@ -212,7 +212,7 @@ export const buildTemperaCreditsPoster = (
         : null;
 
     const add = (
-        node: import('../../../../pixi').Container,
+        node: import('pixi.js').Container,
         item: Partial<Omit<CreditsItem, 'node' | 'baseX' | 'baseY'>> = {},
     ) => {
         items.push({
@@ -264,7 +264,7 @@ export const buildTemperaCreditsPoster = (
             driftX: -Math.cos(angle) * diagonal * 0.024,
             driftY: -Math.sin(angle) * diagonal * 0.024,
         };
-        const place = (node: import('../../../../pixi').Graphics, itemDelay: number) => {
+        const place = (node: import('pixi.js').Graphics, itemDelay: number) => {
             node.position.set(cx, cy);
             add(node, { ...travel, delay: itemDelay });
         };
@@ -305,7 +305,7 @@ export const buildTemperaCreditsPoster = (
     }
 
     const fontFamily = resolveThemeFontStack(options.theme);
-    const fontWeight = String(resolveThemeFontWeight(options.theme, 600)) as import('../../../../pixi').TextStyleFontWeight;
+    const fontWeight = String(resolveThemeFontWeight(options.theme, 600)) as import('pixi.js').TextStyleFontWeight;
     const wrapWidth = Math.min(width * 0.72, diagonal * 0.52);
     const subtitle = [metadata.artist, metadata.album].filter(Boolean).join(' - ');
     const titleLayer = new Container();
@@ -362,7 +362,7 @@ export const buildTemperaCreditsPoster = (
 // Assembles the scene post-process chain from tuning; GLSL factories are shared with sonnet.
 const applyTemperaScenePostProcess = (
     pixi: PixiModule,
-    container: import('../../../../pixi').Container,
+    container: import('pixi.js').Container,
     tuning: TemperaTuning,
     seed: number,
     renderResolution: number,
@@ -420,8 +420,8 @@ export const buildTemperaScene = (
         container.addChild(screentone);
     }
 
-    const postProcessFilters: import('../../../../pixi').Filter[] = [];
-    const bakedTextures = new Set<import('../../../../pixi').Texture>();
+    const postProcessFilters: import('pixi.js').Filter[] = [];
+    const bakedTextures = new Set<import('pixi.js').Texture>();
     // 景深 at 0 bakes nothing: the pictures and watermark stay sharp.
     const depthBlur = tuning.depthOfField;
     const blurBaker = createTemperaBlurBaker(pixi, depthBlur > 0 ? options.renderer : null, {
@@ -612,7 +612,7 @@ export const buildTemperaScene = (
         };
     });
 
-    const baseFilters: import('../../../../pixi').Filter[] = [];
+    const baseFilters: import('pixi.js').Filter[] = [];
     if (tuning.postProcessEnabled && !options.staticMode) {
         const sceneFilters = applyTemperaScenePostProcess(pixi, container, tuning, sceneSeed, options.renderResolution);
         if (sceneFilters.length > 0) {

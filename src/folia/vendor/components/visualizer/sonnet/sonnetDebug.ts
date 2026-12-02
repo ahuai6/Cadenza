@@ -26,7 +26,7 @@ import { SONNET_FIXED_GEO_VARIANTS } from './sonnetFixedGeoVariants';
 // packing box (the same bounds the flow layouts use) on top of the shot.
 export const DEBUG_SONNET_MEASURED_BOUNDS = false;
 
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 const ROLE_COLORS: Record<SonnetTypographyPlacement['role'], number> = {
     hero: 0xff4466,

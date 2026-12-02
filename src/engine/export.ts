@@ -4,6 +4,8 @@
    straight to the file on the desktop, so exports of several GB never sit in memory). A video backdrop or MV is
    decoded front to back with WebCodecs instead of seeking an element for every frame. */
 import { drawFrame } from '../render/renderer';
+import { hostsReady, releaseEffectHost } from '../folia/host';
+import { prepareWorld } from '../render/engines';
 import { ssDown, ssFactor } from './ssaa';
 import { Engine } from './engine';
 import type { Session } from './session';
@@ -348,6 +350,15 @@ async function renderVideo(
     const mvK = engine.mv.k;
     if (engine.mv.on) engine.mv.k = 1;
     prog('render', 0, total);
+    // (what the frames draw on Pixi's renderers — a Folia world, Folia's screen effects — is made asynchronously
+    // (folia/host.ts): the first frame is drawn once unseen to ask for them, and the render waits for them and for the
+    // world's preparation, so no frame leaves them out)
+    {
+      const f = engine.frameAt(0, { offline: true, px: (h * N) / s.plan.H })!;
+      withGfx('default', () => drawFrame(big ? big.getContext('2d')! : c, f, { sig: s.sig }));
+      await hostsReady();
+      await prepareWorld(f);
+    }
     for (let i = 0; i < total; i++) {
       if (sig?.aborted || encErr || sinkErr) break;
       const t = i / fps;
@@ -464,7 +475,9 @@ async function renderVideo(
       /* ignore */
     }
     if (audioEncoder && audioEncoder.state !== 'closed') audioEncoder.close();
+    // (its world runtimes go with its engine; the renderer its screen effects drew with goes too)
     engine.destroy();
+    releaseEffectHost('offline');
     for (const url of urls) URL.revokeObjectURL(url);
     cnv.width = cnv.height = 1;
     if (big) big.width = big.height = 1;

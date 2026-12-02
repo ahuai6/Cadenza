@@ -1,13 +1,14 @@
-// Folia's visualizers on Cadenza: the Pixi-compatible stage keeps Pixi v8's semantics where Folia relies on them,
-// the lyric model reaches Folia intact, and a style's composition depends on the song alone.
+// Folia's visualizers on Cadenza (drawn by real Pixi 8 since 4.0.0 phase 5): the lyric model reaches Folia intact, and
+// a style's composition depends on the song alone.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { Graphics, Container, BlurFilter, ColorMatrixFilter, Color, Matrix, GlProgram } from '../../src/folia/pixi';
 import { parse } from '../../src/lyrics/parse';
 import { buildLyrics } from '../../src/lyrics/model';
 import { RhythmMap } from '../../src/rhythm/map';
-import { foliaLines } from '../../src/folia/adapt';
+import { foliaLines, foliaTheme } from '../../src/folia/adapt';
+import { resolveThemeFontStack } from '../../src/folia/vendor/utils/fontStacks';
+import { backTextureSize } from '../../src/folia/host';
 import { beatEvents, FoliaFrameMusic, installBeats } from '../../src/folia/live';
 import {
   getBeatFxHeard,
@@ -39,78 +40,25 @@ it('binds each stage to its own media time and strength even across an interleav
   expect(inspect()).toEqual(start);
 });
 
-describe('the stage keeps Pixi v8 semantics', () => {
-  it('a fill right after a stroke reuses its path, and cut() punches the last fill', () => {
-    const g = new Graphics().rect(0, 0, 10, 10).stroke({ color: 0xff0000, width: 2 }).fill(0x00ff00);
-    const ins = g.context.instructions;
-    expect(ins.map((i) => i.action)).toEqual(['stroke', 'fill']);
-    expect(ins[0].action !== 'texture' && ins[1].action !== 'texture' && ins[0].data.path === ins[1].data.path).toBe(
-      true,
-    );
-    const h = new Graphics()
-      .poly([0, 0, 20, 0, 20, 20])
-      .fill({ color: 0xffffff, alpha: 0.5 })
-      .poly([5, 2, 15, 2, 15, 12])
-      .cut();
-    const f = h.context.instructions[0];
-    expect(f.action === 'fill' && f.data.hole?.ops.length).toBeGreaterThan(0);
-    expect(f.action === 'fill' && f.data.style.alpha).toBe(0.5);
-  });
-  it('bounds follow transforms, pivots and the stroke width', () => {
-    const c = new Container();
-    const g = c.addChild(new Graphics().rect(0, 0, 100, 50).stroke({ width: 4 }));
-    g.position.set(10, 20);
-    g.pivot.set(50, 25);
-    g.scale.set(2);
-    const b = c.getLocalBounds();
-    expect(b.x).toBeCloseTo(10 - 2 * 52, 5);
-    expect(b.width).toBeCloseTo(2 * 104, 5);
-    expect(b.height).toBeCloseTo(2 * 54, 5);
-  });
-  it('invisible children and masks are not measured', () => {
-    const c = new Container();
-    c.addChild(new Graphics().rect(0, 0, 10, 10).fill(0));
-    const hidden = c.addChild(new Graphics().rect(0, 0, 1000, 1000).fill(0));
-    hidden.visible = false;
-    const m = c.addChild(new Graphics().rect(0, 0, 500, 500).fill(0));
-    c.children[0].mask = m;
-    expect(c.getLocalBounds().width).toBe(10);
-  });
-  it('the local transform is Pixi’s (rotation, skew, pivot)', () => {
-    const c = new Container();
-    c.position.set(5, 7);
-    c.rotation = Math.PI / 2;
-    c.pivot.set(1, 0);
-    const m = c.updateLocalTransform(new Matrix());
-    const p = m.apply({ x: 1, y: 0 });
-    expect(p.x).toBeCloseTo(5, 6);
-    expect(p.y).toBeCloseTo(7, 6);
-  });
-  it('filters: blur padding and spread, colour-matrix contrast, colours', () => {
-    const b = new BlurFilter({ strength: 6, quality: 2 });
-    expect(b.padding).toBe(12);
-    b.repeatEdgePixels = true;
-    expect(b.padding).toBe(0);
-    expect(b.sigma(6)).toBeCloseTo(6 * Math.sqrt(1.669 / 2), 6);
-    const cm = new ColorMatrixFilter();
-    cm.contrast(0.5);
-    expect(cm.matrix[0]).toBeCloseTo(1.5, 6);
-    expect(Color.shared.setValue('#ff8000').toNumber()).toBe(0xff8000);
-    expect(Color.shared.setValue('rgba(0, 128, 255, 0.5)').toArray()[3]).toBe(0.5);
-  });
-  // (4.0.0 phase 5: a program made anew for each shot's filter compiled its shaders again mid-song, 13-45 ms a time)
-  it('GlProgram.from returns one program per source pair, as Pixi 8 caches it', () => {
-    const a = GlProgram.from({ vertex: 'v-test', fragment: 'f-test-a', name: 'a' });
-    expect(GlProgram.from({ vertex: 'v-test', fragment: 'f-test-a', name: 'other' })).toBe(a);
-    const b = GlProgram.from({ vertex: 'v-test', fragment: 'f-test-b' });
-    expect(b).not.toBe(a);
-    expect(b.uid).not.toBe(a.uid);
-    a.destroy();
-    expect(GlProgram.from({ vertex: 'v-test', fragment: 'f-test-a' })).not.toBe(a);
-  });
-});
-
 describe('Cadenza’s lyrics reach Folia intact', () => {
+  // (4.0.0 phase 5: the whole stack given as one family made it one quoted name the canvas could not read; real Pixi's
+  // text then fell back to the canvas's 10 px)
+  it('the lyric font reaches Folia as its theme has it: each family by name, joined by Folia', () => {
+    const theme = foliaTheme({
+      name: 'x',
+      bg: '#000000',
+      text: '#ffffff',
+      accent: '#ff0000',
+      secondary: '#00ff00',
+      font: '"Noto Sans TC","Noto Sans SC","Microsoft YaHei",sans-serif',
+      weight: 700,
+      motion: 0.5,
+    });
+    expect(theme.fontFamily).toBe('Noto Sans TC');
+    expect(
+      resolveThemeFontStack(theme).startsWith('"Noto Sans TC", "Noto Sans SC", "Microsoft YaHei", sans-serif'),
+    ).toBe(true);
+  });
   it('each line’s segments are Cadenza’s words and join to its text', () => {
     const { doc } = docOf();
     const lines = foliaLines(doc);
@@ -187,4 +135,13 @@ describe('Folia backgrounds', () => {
     expect(monetTuning(defs('f-monet'))).toEqual(types.DEFAULT_MONET_BACKGROUND_TUNING);
     expect(nomandTuning(defs('f-nomand'))).toEqual(types.DEFAULT_NOMAND_BACKGROUND_TUNING);
   });
+});
+
+// (4.0.0 phase 5: at a fractional resolution content bounds came out a hair over a whole pixel, and Pixi copied one row
+// more into Tempera's difference-filter back buffer than its pooled texture had)
+it('copies into a back buffer no more pixels than the pool gave it', () => {
+  // (bounds of 500.0000001 px at resolution 2.048: 1024.0000002 device px, the pool's 1024)
+  expect(backTextureSize(1024.0000002 / 2.048, 2.048)).toBe(1024);
+  expect(backTextureSize(500, 2)).toBe(1000);
+  expect(backTextureSize(500.4, 2)).toBe(1001);
 });

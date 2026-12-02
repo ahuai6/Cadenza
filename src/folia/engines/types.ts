@@ -2,6 +2,7 @@
 // (src/render/engines.ts) builds these from the session: the same lyrics, look and rhythm every
 // other picture reads.
 import type { Line, Theme } from '../vendor/types';
+import type { LayerPurpose, WorldLayer } from '../../core/layer';
 
 export interface FoliaEngineSpec {
   /** the song's identity (Folia seeds its compositions with it) */
@@ -23,6 +24,8 @@ export interface FoliaEngineSpec {
   beatFx: boolean;
   /** the end credits poster (else Cadenza's own end card shows) */
   credits: boolean;
+  /** what it draws for: the screen, or an offline render (each has renderers of its own: folia/host.ts) */
+  purpose: LayerPurpose;
 }
 
 export interface FoliaEngineFrame {
@@ -35,10 +38,9 @@ export interface FoliaEngineFrame {
   px: number;
   /** how far the effect view is in (0..1) */
   alpha: number;
-  /** where its W×H frame sits on the picture (CSS px; 0, 0 for the whole picture), clipped to it */
-  ox?: number;
-  oy?: number;
   playing: boolean;
+  /** the screen, or an offline render: each has a runtime of its own (render/engines.ts) */
+  purpose: LayerPurpose;
 }
 
 export interface FoliaEngine {
@@ -46,7 +48,9 @@ export interface FoliaEngine {
   readonly hasLyrics: boolean;
   /** its assets are in (until then it draws nothing, and asks for another frame) */
   readonly ready: boolean;
-  draw(g: CanvasRenderingContext2D, f: FoliaEngineFrame): void;
+  /** Its picture of frame `f` on a surface of its own, the frame's size (docs/WORLD-LAYERS.md); null when it has
+   *  nothing to show (no lyrics, assets not in). */
+  render(f: FoliaEngineFrame): WorldLayer | null;
   /** Makes, between frames, what its first frame at `f` would make: its assets, its stage at the frame's size and the
    *  scene at `f.t` (its rasters are made by the engine's one unseen draw of that frame: Engine.prepare). */
   prepare(f: FoliaEngineFrame, signal: AbortSignal): Promise<void>;

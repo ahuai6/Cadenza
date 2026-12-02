@@ -53,15 +53,15 @@ export class SonnetTexturePool<T> {
     }
 }
 
-type PixiModule = typeof import('../../../../pixi');
-const pixiPools = new WeakMap<object, SonnetTexturePool<import('../../../../pixi').Texture>>();
+type PixiModule = typeof import('pixi.js');
+const pixiPools = new WeakMap<object, SonnetTexturePool<import('pixi.js').Texture>>();
 
 export const getSonnetTexturePool = (pixi: PixiModule) => {
     const assets = pixi.Assets as object;
     const cached = pixiPools.get(assets);
     if (cached) return cached;
-    const pool = new SonnetTexturePool<import('../../../../pixi').Texture>(
-        url => pixi.Assets.load<import('../../../../pixi').Texture>(url),
+    const pool = new SonnetTexturePool<import('pixi.js').Texture>(
+        url => pixi.Assets.load<import('pixi.js').Texture>(url),
         url => pixi.Assets.unload(url),
     );
     pixiPools.set(assets, pool);

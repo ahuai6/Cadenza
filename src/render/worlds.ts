@@ -13,6 +13,9 @@ export interface WorldCaps {
    *  a world whose picture it changes, as the next lyric line begins (one whose picture it does not change takes it
    *  at once: engine.ts trySwap) */
   swap: 'passage' | 'line';
+  /** the passes over the whole frame that come with the world's words: the director's beat flash, inversion, blur
+   *  transitions and waiting dots ('director'), or none (a world with its own runtime draws all it has in its layer) */
+  passes: 'director' | 'none';
 }
 export interface VisualWorld {
   id: string;
@@ -21,9 +24,16 @@ export interface VisualWorld {
   params: EngineParam[];
 }
 
-const DIRECTOR: VisualWorld = { id: 'director', caps: { layout: 'director', swap: 'passage' }, params: [] };
+const DIRECTOR: VisualWorld = {
+  id: 'director',
+  caps: { layout: 'director', swap: 'passage', passes: 'director' },
+  params: [],
+};
 const FOLIA = Object.fromEntries(
-  ENGINES.map((id) => [id, { id, caps: { layout: 'own', swap: 'line' }, params: ENGINE_PARAMS[id] } as VisualWorld]),
+  ENGINES.map((id) => [
+    id,
+    { id, caps: { layout: 'own', swap: 'line', passes: 'none' }, params: ENGINE_PARAMS[id] } as VisualWorld,
+  ]),
 );
 export const WORLDS: readonly VisualWorld[] = [DIRECTOR, ...Object.values(FOLIA)];
 
@@ -32,3 +42,5 @@ export const worldOf = (style: Pick<Style, 'engine'>): VisualWorld =>
   isFoliaEngine(style.engine) ? FOLIA[style.engine] : DIRECTOR;
 /** Who lays out and moves its words (worldOf(style).caps.layout). */
 export const layoutOf = (style: Pick<Style, 'engine'>) => worldOf(style).caps.layout;
+/** Whether the director's passes over the whole frame come with its words (worldOf(style).caps.passes). */
+export const passesOf = (style: Pick<Style, 'engine'>) => worldOf(style).caps.passes;

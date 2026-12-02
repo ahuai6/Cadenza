@@ -12,9 +12,9 @@
 // 这些节点的内容在一个 shot 里不变，只是整体平移、淡入，所以模糊在建 shot 时烘焙成一张图，之后只移动这张图，
 // 不再每帧离屏重算（temperaImageLayer.ts 换图或改大小时重新烘焙）。
 // 模糊半径和视差幅度都乘 tuning 的 depthOfField（景深，0..2）；0 时不烘焙模糊。
-type PixiModule = typeof import('../../../../pixi');
-type Container = import('../../../../pixi').Container;
-type Texture = import('../../../../pixi').Texture;
+type PixiModule = typeof import('pixi.js');
+type Container = import('pixi.js').Container;
+type Texture = import('pixi.js').Texture;
 
 /** How far each depth moves for the shot's own camera travel: 1 is the shot itself. */
 const BACK_PARALLAX = 0.55;
@@ -56,7 +56,7 @@ export type TemperaBlurBaker = {
  */
 const renderBlurred = (
     pixi: PixiModule,
-    renderer: import('../../../../pixi').Renderer,
+    renderer: import('pixi.js').Renderer,
     node: Container,
     strength: number,
     resolution: number,
@@ -98,7 +98,7 @@ const renderBlurred = (
  */
 export const createTemperaBlurBaker = (
     pixi: PixiModule,
-    renderer: import('../../../../pixi').Renderer | null,
+    renderer: import('pixi.js').Renderer | null,
     options: { staticMode: boolean; width: number; resolution: number; textures: Set<Texture> },
 ): TemperaBlurBaker => {
     if (options.staticMode || !renderer) return null;

@@ -8,10 +8,10 @@ import { sceneRandom } from '../../../../shim/sceneRandom';
 
 // src/components/visualizer/sonnet/sonnetGuides.ts
 // Creates short-lived semantic lead-in curves and locator marks before text arrival.
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export interface SonnetGuideView {
-    container: import('../../../../pixi').Container;
+    container: import('pixi.js').Container;
     startTime: number;
     endTime: number;
     maxAlpha: number;

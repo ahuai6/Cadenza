@@ -12,8 +12,8 @@ import {
 // src/components/visualizer/tempera/temperaShapes.ts
 // Pixi Graphics factories for the screentone language. Every factory returns a finished,
 // static node: playback only writes transforms and alpha, never geometry.
-type PixiModule = typeof import('../../../../pixi');
-type Graphics = import('../../../../pixi').Graphics;
+type PixiModule = typeof import('pixi.js');
+type Graphics = import('pixi.js').Graphics;
 
 export const toPixiColor = (pixi: PixiModule, color: string) => (
     pixi.Color.shared.setValue(color).toNumber()
@@ -41,7 +41,7 @@ export interface TemperaGradientFill {
 
 // One gradient per ramp and tone. The ramp is in the shape's local space, so every shape of a
 // shot that asks for the same tone can share it, rather than each baking its own texture.
-const gradientFills = new WeakMap<TemperaGradientFill, Map<string, import('../../../../pixi').FillGradient>>();
+const gradientFills = new WeakMap<TemperaGradientFill, Map<string, import('pixi.js').FillGradient>>();
 
 const buildGradientFill = (pixi: PixiModule, gradient: TemperaGradientFill, color: string) => {
     let byColor = gradientFills.get(gradient);
@@ -86,9 +86,9 @@ const createGradientFill = (pixi: PixiModule, gradient: TemperaGradientFill, col
  * Graphics drops its instruction list, which is the only place the fills can be found. Only for
  * trees that are going away for good - the fills are shared within a shot.
  */
-export const destroyTemperaGradientFills = (pixi: PixiModule, root: import('../../../../pixi').Container) => {
-    const fills = new Set<import('../../../../pixi').FillGradient>();
-    const stack: import('../../../../pixi').Container[] = [root];
+export const destroyTemperaGradientFills = (pixi: PixiModule, root: import('pixi.js').Container) => {
+    const fills = new Set<import('pixi.js').FillGradient>();
+    const stack: import('pixi.js').Container[] = [root];
     while (stack.length > 0) {
         const node = stack.pop()!;
         if (node.children.length > 0) stack.push(...node.children);

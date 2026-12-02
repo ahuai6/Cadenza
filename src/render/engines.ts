@@ -12,30 +12,7 @@ import type { EngineParam, FoliaEngine } from '../folia/engines/types';
 import { foliaLines, foliaTheme, rgbHex } from '../folia/adapt';
 import { FoliaFrameMusic, sonnetLineLift } from '../folia/live';
 import { fontStack } from '../text/fonts';
-import { setStageQuadRenderer } from '../folia/pixi/render';
-import { gpuQuads } from './gpu';
-import { gpuLyrics } from './gfx';
-
-setStageQuadRenderer((width, height, quads, target, x = 0, y = 0) => {
-  const gpu = gpuLyrics() && gpuQuads();
-  if (!gpu) return null;
-  gpu.begin(width, height, false, target);
-  let complete = true;
-  try {
-    for (const q of quads) {
-      const [a, b, c, d, tx, ty] = q.transform;
-      const pose: typeof q.transform = x || y ? [a, b, c, d, tx - x, ty - y] : q.transform;
-      if (
-        q.alpha > 0.002 &&
-        !gpu.quad(q.source as Parameters<typeof gpu.quad>[0], ...q.crop, ...q.rect, pose, q.alpha, q.tint)
-      )
-        complete = false;
-    }
-  } finally {
-    gpu.end();
-  }
-  return complete ? gpu.canvas : null;
-});
+import type { LayerPurpose, WorldLayer } from '../core/layer';
 
 interface Held {
   key: string;
@@ -53,9 +30,13 @@ interface Held {
   /** the plans drawing with it (it goes with the last) */
   plans: Set<ScenePlan>;
 }
-/** The runtimes, by what they draw (contentOf); and the one each plan draws with. */
+/** The runtimes, by what they draw and what for (contentOf, purposeOf); and the one each plan draws with, for each
+ *  purpose: the screen's and an export's are separate runtimes, so one never changes the other's size. */
 const runtimes = new Map<string, Held>();
-const heldBy = new WeakMap<ScenePlan, Held>();
+const heldBy: Record<LayerPurpose, WeakMap<ScenePlan, Held>> = { screen: new WeakMap(), offline: new WeakMap() };
+const PURPOSES: LayerPurpose[] = ['screen', 'offline'];
+const purposeOf = (f: Pick<RenderFrame, 'offline'>): LayerPurpose => (f.offline ? 'offline' : 'screen');
+const runtimeKey = (purpose: LayerPurpose, content: string) => purpose + '|' + content;
 const contents = new WeakMap<ScenePlan, { id: string; seg: boolean; content: string }>();
 /** What a style's runtime draws for a plan: its engine, the song (seed, length) and its lyrics as the style reads them. */
 function contentOf(plan: ScenePlan, id: EngineId, style: RenderFrame['style']) {
@@ -166,6 +147,7 @@ function build(f: RenderFrame, id: EngineId, theme: ReturnType<typeof foliaTheme
     beatFx: tuning.beatFx !== false,
     credits: tuning.credits !== false,
     tuning,
+    purpose: purposeOf(f),
   };
   const pal = f.pal;
   const coverColors = worlds[id].usesCover
@@ -176,23 +158,25 @@ function build(f: RenderFrame, id: EngineId, theme: ReturnType<typeof foliaTheme
 
 /** The frame's engine runtime (made or rebuilt as needed), or null for the director. */
 export function engineFor(f: RenderFrame): FoliaEngine | null {
-  const id = engineOf(f);
+  const id = engineOf(f),
+    purpose = purposeOf(f),
+    held = heldBy[purpose];
   if (!id) {
-    releaseWorld(f.plan);
+    releaseWorld(f.plan, purpose);
     return null;
   }
   // (the plan's own runtime, as long as it draws the same; the key is built once per style change, not per frame)
-  let h = heldBy.get(f.plan);
+  let h = held.get(f.plan);
   if (h && h.engine.id !== id) {
-    releaseWorld(f.plan);
+    releaseWorld(f.plan, purpose);
     h = undefined;
   }
   if (h && h.style === f.style && h.palette === f.pal && h.ambient === f.ambient) return h.engine;
   if (!h) {
-    h = runtimes.get(contentOf(f.plan, id, f.style));
+    h = runtimes.get(runtimeKey(purpose, contentOf(f.plan, id, f.style)));
     if (h) {
       h.plans.add(f.plan);
-      heldBy.set(f.plan, h);
+      held.set(f.plan, h);
     }
   }
   const { key, theme, tuning } = specOf(f, id);
@@ -222,32 +206,35 @@ export function engineFor(f: RenderFrame): FoliaEngine | null {
     abort: new AbortController(),
     plans: new Set([f.plan]),
   };
-  runtimes.set(content, next);
-  heldBy.set(f.plan, next);
+  runtimes.set(runtimeKey(purpose, content), next);
+  held.set(f.plan, next);
   return next.engine;
 }
 
-/** The plan draws no more: its runtime goes with the last plan drawing with it. */
-export function releaseWorld(plan: ScenePlan) {
-  const h = heldBy.get(plan);
-  if (!h) return;
-  heldBy.delete(plan);
-  h.plans.delete(plan);
-  if (h.plans.size) return;
-  h.abort.abort();
-  h.engine.destroy();
-  for (const [content, value] of runtimes) if (value === h) runtimes.delete(content);
+/** The plan draws no more (for one purpose, or at all): its runtime goes with the last plan drawing with it. An export
+ *  lets its own go when it ends (engine/export.ts). */
+export function releaseWorld(plan: ScenePlan, purpose?: LayerPurpose) {
+  for (const p of purpose ? [purpose] : PURPOSES) {
+    const h = heldBy[p].get(plan);
+    if (!h) continue;
+    heldBy[p].delete(plan);
+    h.plans.delete(plan);
+    if (h.plans.size) continue;
+    h.abort.abort();
+    h.engine.destroy();
+    for (const [key, value] of runtimes) if (value === h) runtimes.delete(key);
+  }
 }
 
 /** Whether a newer plan of the song draws with the runtime the one before drew with (a newer reading of the rhythm that
  *  leaves the lyrics as they were): it is handed over, and the picture does not change. */
 export function retainWorld(previous: ScenePlan, next: ScenePlan, style: RenderFrame['style']) {
-  const h = heldBy.get(previous),
+  const h = heldBy.screen.get(previous),
     id = style.engine;
   if (!h || !isFoliaEngine(id) || h.engine.id !== id) return false;
-  if (runtimes.get(contentOf(next, id, style)) !== h) return false;
+  if (runtimes.get(runtimeKey('screen', contentOf(next, id, style))) !== h) return false;
   h.plans.add(next);
-  heldBy.set(next, h);
+  heldBy.screen.set(next, h);
   return true;
 }
 /** Whether two plans of a song would draw the same with the style (no runtime needed: a staged reading asks before it
@@ -263,12 +250,15 @@ export function drawsSame(previous: ScenePlan, next: ScenePlan, style: RenderFra
  *  One preparation per runtime, whoever asks; it ends with the runtime. `signal` only stops this wait for it. */
 export async function prepareWorld(f: RenderFrame, signal?: AbortSignal) {
   if (!engineFor(f)) return;
-  const h = heldBy.get(f.plan);
+  const h = heldBy[purposeOf(f)].get(f.plan);
   if (!h || h.prepared) return;
   if (!h.preparing) {
     const held = h;
     held.preparing = held.engine
-      .prepare({ t: f.t, W: f.W, H: f.H, px: f.px, alpha: 1, playing: f.playing !== false }, held.abort.signal)
+      .prepare(
+        { t: f.t, W: f.W, H: f.H, px: f.px, alpha: 1, playing: f.playing !== false, purpose: purposeOf(f) },
+        held.abort.signal,
+      )
       .then(() => {
         held.prepared = true;
       })
@@ -300,8 +290,8 @@ export async function prepareWorld(f: RenderFrame, signal?: AbortSignal) {
 export const ENGINE_WAIT = { on: false };
 const musicByEngine = new WeakMap<FoliaEngine, FoliaFrameMusic>();
 
-/** Draws the frame's lyrics with its engine: the live inputs first (beats, bands), then the engine's own picture. */
-export function drawEngine(g: CanvasRenderingContext2D, f: RenderFrame, engine: FoliaEngine) {
+/** The engine's layer for the frame (docs/WORLD-LAYERS.md), or null when it has none to show yet. */
+export function engineLayer(f: RenderFrame, engine: FoliaEngine): WorldLayer | null {
   // (the beat effects a style asks for by id, at the strength its settings give)
   const tuning = f.style.engp?.[engine.id] ?? {};
   const world: World | undefined = isFoliaEngine(engine.id) ? worlds[engine.id] : undefined;
@@ -311,14 +301,25 @@ export function drawEngine(g: CanvasRenderingContext2D, f: RenderFrame, engine: 
   const lineLift =
     engine.id === 'sonnet' && !f.spectrum && f.plan.map.hasAudio ? sonnetLineLift(f.plan.map, f.t, playing) : undefined;
   // (a runtime made for the screen and not prepared yet: its preparation runs between frames, and the frame waits)
-  const h = heldBy.get(f.plan);
+  const h = heldBy[purposeOf(f)].get(f.plan);
   if (!f.offline && h?.engine === engine && !h.prepared) {
     if (!h.preparing) void prepareWorld(f);
     ENGINE_WAIT.on = true;
-    return;
+    return null;
   }
   ENGINE_WAIT.on = !engine.ready;
+  let layer: WorldLayer | null = null;
   music.frame(seedOf(f.plan), f.plan.map, world?.beatEffects?.(tuning) ?? {}, f.t, playing, f.spectrum, () => {
-    engine.draw(g, { t: f.t, W: f.W, H: f.H, px: f.px, alpha: f.view.effect, playing, lineLift });
+    layer = engine.render({
+      t: f.t,
+      W: f.W,
+      H: f.H,
+      px: f.px,
+      alpha: f.view.effect,
+      playing,
+      lineLift,
+      purpose: purposeOf(f),
+    });
   });
+  return layer;
 }

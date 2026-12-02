@@ -11,7 +11,7 @@ import { createSonnetPrintFilters, type SonnetPrintEffectAmounts } from './sonne
 
 // src/components/visualizer/sonnet/sonnetPostProcess.ts
 // Builds PV style Post Processing (Noise, Color shifts, high contrast)
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export interface SonnetPostProcessProfile {
     glowStrength: number;
@@ -73,7 +73,7 @@ export const createSonnetHaloLayer = (
     profile: SonnetPostProcessProfile,
 ) => {
     const layer = new pixi.Container();
-    const filters: import('../../../../pixi').Filter[] = [];
+    const filters: import('pixi.js').Filter[] = [];
     if (profile.glowStrength > 0) {
         const blur = new pixi.BlurFilter({
             strength: profile.glowStrength,
@@ -104,7 +104,7 @@ export const createSonnetPostProcessFilters = (
     amounts: SonnetPostProcessAmounts,
     seed: number,
 ) => {
-    const filters: import('../../../../pixi').Filter[] = [];
+    const filters: import('pixi.js').Filter[] = [];
 
     // Lens curvature runs before grading and print passes so halftone/vignette follow the warped frame.
     if (amounts.lensDistortion > 0 || amounts.lensDispersion > 0) {
@@ -144,7 +144,7 @@ export const createSonnetPostProcessFilters = (
 
 export const applySonnetScenePostProcess = (
     pixi: PixiModule,
-    container: import('../../../../pixi').Container,
+    container: import('pixi.js').Container,
     profile: SonnetPostProcessProfile,
     seed: number,
 ) => {

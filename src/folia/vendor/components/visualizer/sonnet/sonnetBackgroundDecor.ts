@@ -16,10 +16,10 @@ export const SONNET_BACKGROUND_DECOR_VARIANTS = [
     'scatter', 'orbit', 'edge-band', 'corner-clusters', 'constellation', 'twin-columns',
 ] as const;
 
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export interface SonnetIconAnimation {
-    node: import('../../../../pixi').Container;
+    node: import('pixi.js').Container;
     baseScale: number;
     baseAlpha: number;
     entryPhase: number;
@@ -35,11 +35,11 @@ export interface SonnetBackgroundDecorOptions {
     seed: number;
     primary: number;
     secondary: number;
-    iconTextures: import('../../../../pixi').Texture[];
+    iconTextures: import('pixi.js').Texture[];
 }
 
 export interface SonnetBackgroundDecorResult {
-    layer: import('../../../../pixi').Container;
+    layer: import('pixi.js').Container;
     iconAnimations: SonnetIconAnimation[];
 }
 
@@ -65,7 +65,7 @@ const SHAPE_PALETTES: readonly (readonly SonnetDecorShape[])[] = [
 
 // Draws one particle glyph centered on (0,0); `pSize` is the nominal half-size.
 const drawShape = (
-    g: import('../../../../pixi').Graphics,
+    g: import('pixi.js').Graphics,
     shape: SonnetDecorShape,
     pSize: number,
     color: number,
@@ -231,7 +231,7 @@ export const buildSonnetBackgroundDecor = (
     for (let i = 0; i < particleCount; i += 1) {
         const pSize = 4 + (seed + i) % 12;
         const iconTextureIndex = iconParticleIndices[i];
-        let node: import('../../../../pixi').Container;
+        let node: import('pixi.js').Container;
 
         if (hasIcons && iconTextureIndex !== null) {
             const texture = iconTextures[iconTextureIndex];

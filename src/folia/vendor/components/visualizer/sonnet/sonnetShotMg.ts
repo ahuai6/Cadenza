@@ -37,7 +37,7 @@ import { isBeatFxReady } from '../../../services/beatFx/beatFxLive';
 
 // src/components/visualizer/sonnet/sonnetShotMg.ts
 // Builds PV style high-density semantic decorative elements (HUD, Geometric Chaos, Particles)
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 const colorNumber = (pixi: PixiModule, color: string) => pixi.Color.shared.setValue(color).toNumber();
 const normalizeAudioLevel = (value: number) => Math.min(1, Math.max(0, value > 1 ? value / 255 : value));
@@ -49,7 +49,7 @@ export const buildSonnetShotMg = (
     width: number,
     height: number,
     seed: number,
-    iconTextures: Map<string, import('../../../../pixi').Texture>,
+    iconTextures: Map<string, import('pixi.js').Texture>,
     /** 智能动感模式: icons pop on lyric onsets, once the track's beats are installed. */
     smartBeatEnabled = false,
 ) => {
@@ -78,7 +78,7 @@ export const buildSonnetShotMg = (
     // --- Component: Geometric Chaos ---
     let geo: AnimatedGraphics | undefined;
     let fixedGeoParts: AnimatedGraphics[] = [];
-    let fixedGeoLayer: import('../../../../pixi').Container | undefined;
+    let fixedGeoLayer: import('pixi.js').Container | undefined;
     if (kind === 'type-impact' || kind === 'fragment-collage') {
         // Massive overlapping geometries
         geo = new AnimatedGraphics(pixi);

@@ -6,7 +6,7 @@ import { clamp01, easeSonnetInOut } from './sonnetMotion';
 
 // src/components/visualizer/sonnet/sonnetCredits.ts
 // Builds and times the deterministic end-credits poster shown after the final lyric.
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export interface SonnetCreditsFrame {
     active: boolean;
@@ -101,7 +101,7 @@ export const buildSonnetCreditsPoster = (
             text: artist.toLocaleUpperCase(),
             style: new pixi.TextStyle({
                 fontFamily,
-                fontWeight: String(detailWeight) as import('../../../../pixi').TextStyleFontWeight,
+                fontWeight: String(detailWeight) as import('pixi.js').TextStyleFontWeight,
                 fontSize: detailSize,
                 fill: theme.accentColor,
                 letterSpacing: Math.max(2, detailSize * 0.18),
@@ -118,7 +118,7 @@ export const buildSonnetCreditsPoster = (
             text: title,
             style: new pixi.TextStyle({
                 fontFamily,
-                fontWeight: String(titleWeight) as import('../../../../pixi').TextStyleFontWeight,
+                fontWeight: String(titleWeight) as import('pixi.js').TextStyleFontWeight,
                 fontSize: titleSize,
                 fill: theme.primaryColor,
                 leading: -Math.max(2, titleSize * 0.08),
@@ -137,7 +137,7 @@ export const buildSonnetCreditsPoster = (
             text: `— ${album}`,
             style: new pixi.TextStyle({
                 fontFamily,
-                fontWeight: String(detailWeight) as import('../../../../pixi').TextStyleFontWeight,
+                fontWeight: String(detailWeight) as import('pixi.js').TextStyleFontWeight,
                 fontSize: detailSize * 0.92,
                 fill: theme.secondaryColor,
                 letterSpacing: Math.max(1, detailSize * 0.1),

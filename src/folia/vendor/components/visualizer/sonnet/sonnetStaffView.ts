@@ -11,7 +11,7 @@ import {
 } from './sonnetStaffNotation';
 
 // src/components/visualizer/sonnet/sonnetStaffView.ts
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 interface TimedSonnetStaffNote extends SonnetStaffNote {
     startBeat: number;
@@ -26,7 +26,7 @@ export const buildSonnetStaffView = (
     baseFontSize: number,
     shotStartTime: number,
     width: number,
-    containerLayer: import('../../../../pixi').Container,
+    containerLayer: import('pixi.js').Container,
 ): GlyphView & { updateAnimation: (time: number) => void } => {
     const wrapper = new pixi.Container();
     wrapper.rotation = placement.rotation;

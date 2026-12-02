@@ -8,7 +8,7 @@ Folia（https://github.com/chthollyphile/folia-major，AGPL-3.0，与 Cadenza �
 | --- | --- | --- |
 | `src/folia/upstream.json` | 钉住的上游版本、要搬的文件、要抽出的声明、转接（shim）、少数必要的修补 | Cadenza |
 | `src/folia/vendor/` | 上游文件，路径与上游相同（去掉开头的 `src/`）；**不手改** | `scripts/folia-sync.mjs` 产生 |
-| `src/folia/pixi/` | 与 Pixi v8 兼容的舞台。稳定贴图和简单几何使用共享图集与 GPU 批次，GLSL 滤镜使用同上下文的帧缓冲。字形栅格、路径和特殊混合保留 Canvas2D 路径 | Cadenza |
+| `src/folia/host.ts` | Pixi 宿主（4.0.0 阶段 5 起）：上游代码直接用真正的 Pixi 8（`pixi.js` 钉在上游锁定的 8.21.0），渲染器不挂进页面、由 Cadenza 的帧驱动；按用途（屏幕、离线）和上下文属性共享，画面作为独立的透明图层交给合成器（[世界图层](WORLD-LAYERS.md)）。此前的 Pixi 兼容舞台 `src/folia/pixi/` 已退役 | Cadenza |
 | `src/folia/shim/` | 上游依赖、Cadenza 另有来源的模块：动态信号、节拍来源、图标、framer-motion 的类型 | Cadenza |
 | `src/folia/adapt.ts` | Cadenza 的歌词模型 → Folia 的 `Line`（用 Cadenza 的分词，含用户自订）；外观 → Folia 的 `Theme` | Cadenza |
 | `src/folia/live.ts` | 每个视觉实例各自推进节拍状态。频段和节拍按当前媒体时间采样，实际音乐特征优先取已覆盖的分析区间 | Cadenza |
@@ -42,13 +42,13 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `tempera/createTemperaPixiRuntime.ts` | `src/folia/engines/tempera.ts`（重写：场景缓存、预卷、色块扫过、墨迹与景深开关照搬；换歌与用户图层交给 Cadenza） |
 | `tempera/tuning.ts`、`Tempera*Panel/Controls/Dialog*.tsx`、`useTemperaLayerImageThumbnails.ts` | Cadenza 的风格页（不搬） |
 | `services/analysis/drumHits.ts`（浏览器内分离鼓轨） | `src/folia/shim/drumHits.ts`（鼓点来自 Cadenza 节奏分析的 htdemucs 鼓轨） |
-| `pixi.js` 的 `Mesh` + 自订着色器（墨迹闪光） | `src/folia/pixi/mesh.ts` + `gl.ts` 的网格绘制 |
+| `pixi.js` 的 `Mesh` + 自订着色器（墨迹闪光） | 真正的 Pixi 8（原样） |
 | `services/beatFx/beatFxLive.ts`、`clock.ts` | 拍点来自 `src/folia/live.ts`。同步清单补上可选的绝对媒体时间接入，复用上游包络常数和重音曲线 |
 | `services/beatFx/beatFxSource.ts`（Beat This! 推理、分轨） | `src/folia/shim/beatFxSource.ts`（只留类型；拍点来自 Cadenza 的节奏） |
 | `stores/motionSignals.ts` | `src/folia/shim/motionSignals.ts` |
 | `types.ts` | 由同步脚本抽出需要的声明到 `src/folia/vendor/types.ts` |
 | `utils/lyrics/graphemeTiming.ts`、`renderHints.ts`、`wordSegmentation.ts`、`utils/fontStacks.ts`、`colorMix.ts` | 原样 |
-| `pixi.js` | `src/folia/pixi/` |
+| `pixi.js` | 真正的 Pixi 8，经 `src/folia/host.ts` 的渲染器绘制；上游的 `pixiWebGLContext.ts`、`pixiProgramLinks.ts` 原样搬来，用于提前建上下文和在页面之外链接着色器 |
 | `components/visualizer/backgrounds/*`（通用、隐现、空、莫奈、漫游；React 图层） | `src/folia/backgrounds.ts` 逐格画在 Cadenza 的画布上（`src/render/effects/foliaBackdrops.ts` 登记成背景）；纯计算的部分（隐现的速度与配色、空的着色器、莫奈的上色与漂移、漫游的放大量、通用的封面柔焦）由同步脚本抽出原样使用 |
 | `@paper-design/shaders-react` | `src/folia/paper.ts`：用同一个套件的 `ShaderMount` 与片段着色器，依歌曲时间画一格 |
 | 背景配色 | 只用 Cadenza 外观的颜色（背景、文字、强调、闪光色）与封面取色；不接 Folia 的主题色生成 |

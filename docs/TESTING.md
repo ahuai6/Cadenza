@@ -2,6 +2,14 @@
 
 G7 的 Windows Electron 硬件渲染探针、上游逐帧对照、资源压力及 G6 缓存升级回归见 [G7 验证记录](G7.md)。历史 G0–G6 基准继续按原口径比较。
 
+## 阶段 5b、5c：世界图层与真正的 Pixi（`4.0.0-alpha.14`）
+
+- `npx vitest run tests/unit/world-prepare.test.ts tests/unit/worlds.test.ts tests/unit/folia.test.ts tests/unit/css.test.ts`：屏幕与离线各有自己的运行时；能力声明含 `passes`；Folia 主题的字体按上游的形式交出（整串字体当成一个名字时 Pixi 的文字会退成 10 px）；滤镜回读缓冲的复制不超过纹理池给的大小。兼容舞台的 Pixi 语义测试（含 5a 的 `GlProgram` 缓存）随它退役，真正的 Pixi 本身就按源码缓存。
+- `node tests/folia-compare.cjs <checkout> <输出>`：与上游真 Pixi 逐格对照，商籁粗略重合率 94.8%（中位 96.5%），凝彩 96.4%（中位 99.4%），与兼容舞台时期的 95%／98% 同一水平。差异来自上游把分辨率降到纹理池档位、两边绘制历史不同（见脚本开头的说明）。参考页的依赖不在了时，`CADENZA_FOLIA_REF_BUILT=1` 复用 checkout 里已建好且与 `tests/folia-ref/` 一致的参考页。
+- `tests/folia-stage-compare.cjs` 随兼容舞台退役。
+- `npm run test:render` 有 4 项在 5a 的基线上就已失败（liquid、c:punch:stage、c:waltz:geo 三项 GPU 与画布的差异，以及软件画布的性能项），5b 之后差异反而变小（4.3–4.5% → 3.0–3.2%）。原因未查，留待阶段 7。
+- 本机探针与数字见 [世界图层](WORLD-LAYERS.md) 第 10 节。
+
 ## 阶段 4c：下一首预建（`4.0.0-alpha.13`）
 
 - `node tests/continuity-desktop.cjs` 新增 `ahead`：特效歌词里一首歌自然播完接到下一首，下一首的场景是预建的那个（开始记录里有 `ahead` 这一步），并在它的声音开始后 300 毫秒内显示（本机 29 毫秒）。测试用的歌只有 20 秒，短于预建的 25 秒，所以 `next`、`album` 两项也走预建。
@@ -313,7 +321,6 @@ npm run build:app         # dist-app：端到端测试与桌面版都用它
 参考页（`tests/folia-ref/`）在 Folia 的 checkout 里建置，用真正的 Pixi 8 与 Folia 自己的 React 背景；Cadenza 这边用 harness（`npx vite build --mode harness`）。参考页需要的套件照 Folia 的 lockfile 版本另外装进 checkout 的 `node_modules`（在 checkout 里直接 `npm install` 会被它的 git 依赖挡住）。
 
 ```
-node tests/folia-stage-compare.cjs <checkout> <输出>                                # 舞台：文字、图形、模糊、滤镜、遮罩
 node tests/folia-compare.cjs <checkout> <输出> sonnet,tempera 0.5                    # 全曲逐格（静止）
 node tests/folia-compare.cjs <checkout> <输出> sonnet-beat,tempera-beat 2.1          # 播放中、拍点特效打开
 node tests/folia-bg-compare.cjs <checkout> <输出>                                   # 五种背景（静止）＋动态（几何图形、莫奈漂移）

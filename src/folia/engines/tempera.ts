@@ -4,8 +4,9 @@
 // with its neighbour pre-roll and the incoming scene's pre-roll under a transition, the per-shot hand-off, the
 // block wipe on the overlay, the ink flash on drum hits and the depth switch's ease. Upstream's song hand-over and
 // the user's layer images are left to Cadenza (its own song change; its backdrop).
-import * as pixi from '../pixi';
-import { StageRenderer } from '../pixi';
+import * as pixi from 'pixi.js';
+import type { WorldLayer } from '../../core/layer';
+import { HostHandle } from '../host';
 import type { TemperaTuning, Theme } from '../vendor/types';
 import { DEFAULT_TEMPERA_TUNING } from '../vendor/types';
 import type { TemperaProgram } from '../vendor/components/visualizer/tempera/types';
@@ -197,8 +198,8 @@ const tuningOf = (t: Record<string, unknown> | undefined): TemperaTuning => {
 
 export class TemperaEngine implements FoliaEngine {
   readonly id = 'tempera';
-  readonly ready = true;
-  private readonly renderer = new StageRenderer();
+  /** the Pixi renderer it draws on (folia/host.ts): its context's attributes follow the tuning, as upstream's */
+  private gpu: HostHandle;
   private readonly stage = new pixi.Container();
   private readonly sceneContainer = new pixi.Container();
   private readonly creditsLayer = new TemperaCreditsLayer(pixi);
@@ -243,6 +244,11 @@ export class TemperaEngine implements FoliaEngine {
     );
     this.depthOn = getBeatEffectStrength(BEAT_EFFECT_IDS.temperaInkFlash) > 0;
     this.depthMix = this.depthOn ? 1 : 0;
+    this.gpu = new HostHandle(spec.purpose, TemperaEngine.hostOptions(this.tuning));
+  }
+
+  get ready() {
+    return !!this.gpu.renderer;
   }
 
   get hasLyrics() {
@@ -262,7 +268,7 @@ export class TemperaEngine implements FoliaEngine {
         staticMode: this.spec.still,
         coverColors: this.spec.coverColors,
         imageTextures: this.imageTextures,
-        renderer: this.depthOn ? this.renderer : null,
+        renderer: this.depthOn ? this.gpu.renderer : null,
       },
       this.program.paragraphs[index],
     );
@@ -324,6 +330,7 @@ export class TemperaEngine implements FoliaEngine {
     if (JSON.stringify(next) === JSON.stringify(this.tuning)) return;
     const previous = this.tuning;
     this.tuning = next;
+    this.followTuning();
     if (requiresTemperaSceneRebuild(previous, next) || previous.depthOfField !== next.depthOfField) this.clearScenes();
     if (this.width > 0) {
       this.overlay.draw(this.width, this.height, this.tuning, this.theme);
@@ -439,41 +446,41 @@ export class TemperaEngine implements FoliaEngine {
   }
 
   async prepare(f: FoliaEngineFrame, signal: AbortSignal) {
+    await this.gpu.ready();
     if (this.destroyed || !this.hasLyrics) return;
     await nextTask(signal);
     if (this.destroyed) return;
+    this.gpu.size(f.W, f.H, f.px);
     this.resize(f.W, f.H, f.px);
     await nextTask(signal);
-    if (!this.destroyed) this.update(f.t);
+    if (this.destroyed) return;
+    this.update(f.t);
+    await this.gpu.link(this.stage, 'Tempera', signal);
   }
 
-  draw(g: CanvasRenderingContext2D, f: FoliaEngineFrame) {
-    if (this.destroyed || !this.hasLyrics) return;
+  /** Its picture of the frame, drawn by real Pixi on the host's renderer (docs/WORLD-LAYERS.md): the stage cleared and
+   *  drawn whole, so nothing it blends or filters reaches what is under it, as upstream's transparent canvas. */
+  render(f: FoliaEngineFrame): WorldLayer | null {
+    if (this.destroyed || !this.hasLyrics || !this.gpu.usable) return null;
+    this.gpu.size(f.W, f.H, f.px);
     this.resize(f.W, f.H, f.px);
     this.update(f.t);
     this.stage.alpha = f.alpha;
-    g.save();
-    const ox = f.ox ?? 0,
-      oy = f.oy ?? 0;
-    if (ox || oy) {
-      // (placed in part of the picture — the play page's lyric area: clipped to it)
-      g.setTransform(f.px, 0, 0, f.px, 0, 0);
-      g.beginPath();
-      g.rect(ox, oy, f.W, f.H);
-      g.clip();
-    }
-    this.renderer.render(this.stage, g, {
-      width: f.W,
-      height: f.H,
-      resolution: f.px,
-      clear: false,
-      transform: ox || oy ? new pixi.Matrix(1, 0, 0, 1, ox, oy) : undefined,
-    });
-    g.restore();
+    return this.gpu.render(this.stage, f.W, f.H, f.px);
   }
 
-  get stats() {
-    return this.renderer.stats;
+  /** The host's context attributes for a tuning, as upstream makes its Application's (antialias: off where
+   *  post-processing draws through its own target; a back buffer for the difference filter). */
+  private static hostOptions(tuning: { postProcessEnabled: boolean }) {
+    return { backBuffer: true, antialias: !tuning.postProcessEnabled };
+  }
+  /** A tuning that changes the context's attributes moves the stage to the renderer that has them. */
+  private followTuning() {
+    const o = TemperaEngine.hostOptions(this.tuning);
+    if (o.antialias === this.gpu.options.antialias && o.backBuffer === this.gpu.options.backBuffer) return;
+    const previous = this.gpu;
+    this.gpu = new HostHandle(this.spec.purpose, o);
+    previous.release();
   }
 
   destroy() {
@@ -483,6 +490,6 @@ export class TemperaEngine implements FoliaEngine {
     this.creditsLayer.dispose();
     this.overlay.release();
     this.inkFlash.destroy();
-    this.renderer.clearCaches();
+    this.gpu.release();
   }
 }

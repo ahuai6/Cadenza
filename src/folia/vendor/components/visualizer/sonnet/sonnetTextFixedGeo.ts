@@ -4,7 +4,7 @@ import type { Theme } from '../../../types';
 
 // src/components/visualizer/sonnet/sonnetTextFixedGeo.ts
 // Plans and draws deterministic fixed geometry that sits behind ordinary Sonnet text.
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export type SonnetTextFixedGeoPlan =
     | { category: 'hollow'; variant: 'straight-frame' | 'rotated-frame' | 'orbit-crosshair' | 'split-arches' }
@@ -47,7 +47,7 @@ export interface SonnetTextFixedGeoOptions {
 }
 
 const drawMusicSteps = (
-    graphic: import('../../../../pixi').Graphics,
+    graphic: import('pixi.js').Graphics,
     width: number,
     height: number,
     alpha: number,
@@ -67,7 +67,7 @@ const drawMusicSteps = (
 };
 
 const drawBentLines = (
-    graphic: import('../../../../pixi').Graphics,
+    graphic: import('pixi.js').Graphics,
     width: number,
     height: number,
     alpha: number,
@@ -89,7 +89,7 @@ const drawBentLines = (
 };
 
 const drawOrbitCrosshair = (
-    graphic: import('../../../../pixi').Graphics,
+    graphic: import('pixi.js').Graphics,
     width: number,
     height: number,
     alpha: number,
@@ -105,7 +105,7 @@ const drawOrbitCrosshair = (
 };
 
 const drawSplitArches = (
-    graphic: import('../../../../pixi').Graphics,
+    graphic: import('pixi.js').Graphics,
     width: number,
     height: number,
     alpha: number,

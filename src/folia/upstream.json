@@ -2,10 +2,7 @@
   "repo": "https://github.com/chthollyphile/folia-major",
   "commit": "a82d000d",
   "vendor": "src/folia/vendor",
-  "packages": [
-    "@chenglou/pretext",
-    "@paper-design/shaders"
-  ],
+  "packages": ["@chenglou/pretext", "@paper-design/shaders", "pixi.js"],
   "copy": [
     "src/components/visualizer/sonnet/*.ts",
     "!src/components/visualizer/sonnet/createSonnetPixiRuntime.ts",
@@ -21,6 +18,8 @@
     "src/components/visualizer/pixiSceneCache.ts",
     "src/components/visualizer/visualizerSeedHash.ts",
     "src/components/visualizer/pixi/pixiDisplayResources.ts",
+    "src/components/visualizer/pixi/pixiWebGLContext.ts",
+    "src/components/visualizer/pixi/pixiProgramLinks.ts",
     "src/utils/fontStacks.ts",
     "src/utils/colorMix.ts",
     "src/utils/textMeasureCache.ts",
@@ -62,15 +61,11 @@
     },
     {
       "file": "src/services/analysis/beatAccents.ts",
-      "names": [
-        "BeatAccents"
-      ]
+      "names": ["BeatAccents"]
     },
     {
       "file": "src/services/beatFx/beatEffects.ts",
-      "names": [
-        "BEAT_EFFECT_IDS"
-      ]
+      "names": ["BEAT_EFFECT_IDS"]
     },
     {
       "file": "src/components/visualizer/backgrounds/latent/LatentBackground.tsx",
@@ -88,39 +83,24 @@
     },
     {
       "file": "src/components/visualizer/backgrounds/sora/SoraBackground.tsx",
-      "names": [
-        "PARTICLE_COUNT",
-        "VERTEX_SHADER",
-        "FRAGMENT_SHADER"
-      ]
+      "names": ["PARTICLE_COUNT", "VERTEX_SHADER", "FRAGMENT_SHADER"]
     },
     {
       "file": "src/components/visualizer/backgrounds/common/FluidBackground.tsx",
-      "names": [
-        "COVER_CANVAS_WIDTH",
-        "COVER_SOURCE_MAX",
-        "bakeBlurredCover",
-        "drawCover"
-      ]
+      "names": ["COVER_CANVAS_WIDTH", "COVER_SOURCE_MAX", "bakeBlurredCover", "drawCover"]
     },
     {
       "file": "src/components/visualizer/backgrounds/common/GeometricBackground.tsx",
-      "names": [
-        "getShapeScaleKey",
-        "BackgroundShape",
-        "BackgroundParticle"
-      ]
+      "names": ["getShapeScaleKey", "BackgroundShape", "BackgroundParticle"]
     }
   ],
   "shims": {
-    "pixi.js": "src/folia/pixi/index.ts",
     "@cadenza/beat-timeline": "src/folia/beat-timeline.ts",
     "framer-motion": "src/folia/shim/framerMotion.ts",
     "lucide-react": "src/folia/shim/lucide.ts",
     "src/stores/motionSignals.ts": "src/folia/shim/motionSignals.ts",
     "src/services/beatFx/beatFxSource.ts": "src/folia/shim/beatFxSource.ts",
     "src/components/visualizer/sonnet/sonnetIcons.ts": "src/folia/shim/sonnetIcons.ts",
-    "pixi.js/advanced-blend-modes": "src/folia/pixi/advancedBlendModes.ts",
     "src/services/analysis/drumHits.ts": "src/folia/shim/drumHits.ts",
     "@cadenza/scene-random": "src/folia/shim/sceneRandom.ts"
   },

@@ -7,9 +7,9 @@ import type { TemperaGradientFill } from './temperaShapes';
 // src/components/visualizer/tempera/temperaCompositionContext.ts
 // The drawing contract shared by every composition family. Compositions only add finished,
 // static Graphics; all timing and motion state stays in temperaBlocks.
-type PixiModule = typeof import('../../../../pixi');
-type Graphics = import('../../../../pixi').Graphics;
-type Container = import('../../../../pixi').Container;
+type PixiModule = typeof import('pixi.js');
+type Graphics = import('pixi.js').Graphics;
+type Container = import('pixi.js').Container;
 
 export interface TemperaBlockOptions {
     alpha?: number;

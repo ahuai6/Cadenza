@@ -18,6 +18,8 @@ import type { RenderFrame } from './frame';
 import type { Ctx } from './effects/registry';
 import { gfx, gpuLyrics } from './gfx';
 import { gpuQuads } from './gpu';
+import { makeCanvas } from './palette';
+import type { WorldLayer } from '../core/layer';
 
 /** Culling can be switched off to prove it never removes anything visible (render tests). */
 let CULL = true;
@@ -329,6 +331,57 @@ export function drawLyrics(
  *  pass recorded and drawn as textured quads, set into the frame in one copy), else straight onto the frame.
  *  dry: only make (and upload) what these words will need — a look ahead, nothing drawn. */
 export const GPU_STATS = { on: false, quads: 0, uploads: 0, draws: 0, skipped: 0 };
+/** The lyric passes as one layer of the frame's size (docs/WORLD-LAYERS.md): on the GPU, the lyric layer's own canvas;
+ *  without it, a canvas kept for the purpose. `dry`: drawn for its bitmaps only (a look ahead), nothing kept. */
+export function lyricLayer(
+  width: number,
+  height: number,
+  f: RenderFrame,
+  vis: VisWord[],
+  passes: Parameters<typeof drawLyrics>[3][],
+  dry = false,
+): WorldLayer {
+  const L = gpuLyrics() ? gpuQuads() : null;
+  if (!L || !L.alive()) {
+    GPU_STATS.on = false;
+    // (a look ahead on a canvas of its own: the frame's is not resized to the look ahead's and back every frame)
+    const cv = dry ? DRY : FALLBACK;
+    if (cv.width !== width || cv.height !== height) {
+      cv.width = width;
+      cv.height = height;
+    }
+    const g = cv.getContext('2d')!;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, width, height);
+    for (const o of passes) drawLyrics(g, f, vis, o);
+    return { source: cv, width, height };
+  }
+  L.begin(width, height, dry);
+  try {
+    for (const o of passes) drawLyrics(L.ctx, f, vis, o);
+  } finally {
+    L.end();
+  }
+  // (a look ahead draws nothing: the frame's own counts stay)
+  if (!dry) Object.assign(GPU_STATS, { on: true }, L.stats);
+  return { source: L.canvas, width: L.w, height: L.h };
+}
+const FALLBACK = makeCanvas(16, 16) as HTMLCanvasElement,
+  DRY = makeCanvas(16, 16) as HTMLCanvasElement;
+
+/** Sets a world's layer into the frame: one plain copy over what is there. */
+export function setLayer(g: Ctx, layer: WorldLayer) {
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalAlpha = 1;
+  g.globalCompositeOperation = 'source-over';
+  g.drawImage(layer.source, 0, 0, layer.width, layer.height, 0, 0, layer.width, layer.height);
+  g.restore();
+}
+
+/** The lyric passes drawn into `g` (its canvas's size), as one layer. */
 export function paintLyrics(
   g: Ctx,
   f: RenderFrame,
@@ -336,28 +389,9 @@ export function paintLyrics(
   passes: Parameters<typeof drawLyrics>[3][],
   dry = false,
 ) {
-  const L = gpuLyrics() ? gpuQuads() : null;
-  if (!L || !L.alive()) {
-    GPU_STATS.on = false;
-    for (const o of passes) drawLyrics(g, f, vis, o);
-    return;
-  } // (dry too: drawn on a scratch, for its bitmaps)
   const cv = g.canvas as { width: number; height: number };
-  L.begin(cv.width, cv.height, dry);
-  try {
-    for (const o of passes) drawLyrics(L.ctx, f, vis, o);
-  } finally {
-    const img = L.end();
-    if (!dry) {
-      g.save();
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.globalAlpha = 1;
-      g.globalCompositeOperation = 'source-over';
-      g.drawImage(img, 0, 0, L.w, L.h, 0, 0, L.w, L.h);
-      g.restore();
-    }
-  }
-  if (!dry) Object.assign(GPU_STATS, { on: true }, L.stats); // (a look ahead draws nothing: the frame's own counts stay)
+  const layer = lyricLayer(cv.width, cv.height, f, vis, passes, dry);
+  if (!dry) setLayer(g, layer);
 }
 const HARM = 0.52; // a harmony's size against its word
 /** A harmony: small, right under the word, its first character under the word's first (sung together), in the

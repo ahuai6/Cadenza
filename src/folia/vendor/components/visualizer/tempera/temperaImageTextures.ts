@@ -6,7 +6,7 @@
 
 // src/components/visualizer/tempera/temperaImageTextures.ts
 // 用户放置图片的纹理池：运行时创建时从 blob 解码一次，所有段落场景共用，运行时销毁时一起释放。
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 /**
  * Decodes an image blob to something Pixi can wrap. `createImageBitmap` handles every raster
@@ -38,7 +38,7 @@ const closeImageBitmap = (source: unknown) => {
 
 export class TemperaImageTextures {
     /** Placement id -> texture, handed to every scene build as-is. */
-    readonly textures = new Map<string, import('../../../../pixi').Texture>();
+    readonly textures = new Map<string, import('pixi.js').Texture>();
 
     constructor(private readonly pixi: PixiModule) { }
 

@@ -20,7 +20,7 @@ import { destroyTemperaGradientFills } from './temperaShapes';
 // src/components/visualizer/tempera/temperaCreditsLayer.ts
 // 片尾海报层：建海报（可离屏建好留给换歌交接）、装进 credits 容器、按最后一段结束后的时间淡入。
 // 不持有歌曲或设置，每次调用都由运行时传入当下的值。
-type PixiModule = typeof import('../../../../pixi');
+type PixiModule = typeof import('pixi.js');
 
 export interface TemperaCreditsBuildInput {
     theme: Theme;
@@ -46,7 +46,7 @@ export const resolveTemperaCreditsFrame = (time: number, finalEndTime: number) =
 };
 
 export class TemperaCreditsLayer {
-    readonly container: import('../../../../pixi').Container;
+    readonly container: import('pixi.js').Container;
     private view: TemperaCreditsView | null = null;
 
     constructor(private readonly pixi: PixiModule) {
