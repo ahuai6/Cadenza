@@ -252,24 +252,24 @@ textarea {
   height: 100%;
 }
 [data-swap-in] {
-  animation: swap-in var(--t-slow) var(--ease) both;
+  animation: swap-in var(--t-swap) var(--ease) both;
 }
 [data-swap-out] {
   animation: swap-out var(--t-swap-out) var(--ease-in) both;
   pointer-events: none;
 }
+/* (only a move and a fade: a blur in these, its radius changing every frame, repainted the whole cover and title for
+   the length of every song change — 4.0.0 phase 6) */
 @keyframes swap-in {
   from {
     opacity: 0;
-    transform: translateX(calc(var(--sd, 0) * 18px));
-    filter: blur(var(--swap-blur, 2px));
+    transform: translateX(calc(var(--sd, 0) * 16px));
   }
 }
 @keyframes swap-out {
   to {
     opacity: 0;
     transform: translateX(calc(var(--sd, 0) * -12px));
-    filter: blur(var(--swap-blur, 2px));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -284,7 +284,6 @@ textarea {
 html[data-gfx='lite'] {
   --glass-blur: none;
   --glass: var(--glass-strong);
-  --swap-blur: 0px;
 }
 html[data-gfx='lite'] *,
 html[data-gfx='lite'] *::before,
@@ -298,7 +297,7 @@ html[data-gfx='lite'] *::after {
   animation: enter var(--t-panel) var(--ease) both;
 }
 [data-pop] {
-  animation: pop var(--t-med) var(--ease) both;
+  animation: pop var(--t-menu) var(--ease) both;
 }
 [data-presence][data-closing] {
   animation: leave var(--t-out) var(--ease-in) both;

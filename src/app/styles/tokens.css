@@ -92,6 +92,8 @@
   ); /* a gentle settle, for a long rise that should be seen (the lyrics coming in) */
   --t-fast: 120ms;
   --t-med: 220ms;
+  --t-menu: 180ms; /* a menu, a dropdown, a popover coming up */
+  --t-swap: 320ms; /* a change of song: the cover, the title and the colours crossing */
   --t-fade: 180ms; /* a scrim fading in */
   --t-out: 120ms; /* anything leaving: menus, modals, the old page */
   --t-exit: 220ms; /* chrome leaving */

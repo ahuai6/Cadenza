@@ -775,7 +775,7 @@
   @starting-style {
     .turnBox > .turn[data-turn='in'][data-enter] {
       opacity: 0;
-      transform: translateY(5px);
+      transform: translateY(8px);
     }
   }
 }

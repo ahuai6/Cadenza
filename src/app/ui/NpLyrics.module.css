@@ -44,9 +44,10 @@
   --bu: calc(0.52 - min(var(--d, 1), 4) * 0.055);
   --onk: 0;
   opacity: var(--o);
+  /* (the softness steps at once — a quarter of a pixel a line — while the light eases: a blur radius eased with it
+     repainted every line in every frame of the change, 4.0.0 phase 6) */
   filter: blur(calc(min(var(--d, 1), 5) * 0.26px));
   transition:
-    filter var(--t-slow) var(--ease),
     --o var(--t-slow) var(--ease),
     --bu var(--t-slow) var(--ease),
     --onk var(--t-slow) var(--ease),
@@ -65,7 +66,6 @@
   /* (its opacity stays var(--o), easing with --bu: set to 1 outright, the words to come — drawn at --bu / --o, still
      1 at that moment — lit up white for an instant before settling: the flash on every line change) */
   transition:
-    filter var(--t-fast) var(--ease),
     --o calc(var(--t-fast) / 2) var(--ease),
     --bu calc(var(--t-fast) / 2) var(--ease),
     --onk var(--t-fast) var(--ease),
@@ -73,7 +73,6 @@
 }
 .line[data-on='true'][data-soft='true'] {
   transition:
-    filter var(--t-slow) var(--ease),
     --o var(--t-slow) var(--ease),
     --bu var(--t-slow) var(--ease),
     --onk var(--t-slow) var(--ease),
