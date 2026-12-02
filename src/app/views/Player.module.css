@@ -142,16 +142,17 @@
 }
 
 /* The source of the spread is independently scrollable when text or the available height grows. */
+/* (one block from the top of the window to the bottom: the window's buttons sit on it, under the title bar) */
 .dock {
   position: fixed;
   z-index: var(--z-dock);
-  inset: var(--tb-h) 0 0 auto;
+  inset: 0 0 0 auto;
+  padding-top: var(--tb-h);
   width: var(--dock-w);
   background: var(--dock-ground);
   overflow: hidden;
 }
 .dock[data-expanding='true'] {
-  background: transparent;
   pointer-events: none;
 }
 .dockContent {
@@ -238,7 +239,6 @@
 }
 
 .card {
-  --stage: 0;
   position: fixed;
   z-index: var(--z-player);
   inset: auto var(--gutter) 0;
@@ -247,8 +247,6 @@
   grid-template-rows: 24px 1fr;
   padding-block-end: max(4px, env(safe-area-inset-bottom));
   color: var(--fg);
-  opacity: clamp(0, (var(--stage) - 0.44) * 2, 1);
-  transform: translateY(calc((1 - var(--stage)) * 8px));
 }
 .card[inert],
 .card[data-idle] {

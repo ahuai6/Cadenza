@@ -1,6 +1,7 @@
-// The listening dock and the lyric spread share one reversible motion. Layout is measured at its endpoints;
-// the frame loop only moves the artwork and reveals the spread within the expanding surface.
-import { Drive, duration, part, rectOf, restRect, type Box } from './motion';
+// The playing page is one sheet over the whole window (docs/DESIGN.md, 布局与组件): one reversible spring slides it
+// over the library from the right. Only its transform and the scrim's opacity change in a frame — nothing is measured,
+// clipped or re-laid out while it moves (the earlier spread grew a clip path every frame, a repaint of the whole page).
+import { Drive, duration } from './motion';
 import { engine } from './playback/stage';
 import { ui, settings } from './state';
 import { ASPECTS } from '../engine';
@@ -17,75 +18,44 @@ export const refs = {
   dockCover: null as HTMLElement | null,
   card: null as HTMLElement | null,
   fxUi: null as HTMLElement | null,
+  panel: null as HTMLElement | null,
+  scrim: null as HTMLElement | null,
 };
 
-let surface: Box | null = null;
-let artwork: { from: Box; to: Box } | null = null;
-let chromeBottom = 0;
-const centerY = (box: Box) => box.top + box.height / 2;
-function measure() {
-  chromeBottom = refs.titlebar?.getBoundingClientRect().bottom ?? 0;
-  surface = refs.dock ? rectOf(refs.dock) : null;
-  const from = refs.dockCover ? rectOf(refs.dockCover) : null;
-  const to = refs.npCover ? restRect(refs.npCover) : null;
-  // The desktop endpoints share an artwork centerline. A bottom dock or a stacked reading layout uses a fade.
-  artwork =
-    from && to && from.width > 0 && to.width > 0 && Math.abs(centerY(from) - centerY(to)) < 0.75 ? { from, to } : null;
+/** How much the library under the sheet is dimmed when the sheet is all the way in. */
+const SCRIM = 0.32;
+/** An attribute set only when it changes: a write, even of the same value, can make the page restyle. */
+function mark(el: HTMLElement | null, key: string, value: boolean) {
+  if (el && el.dataset[key] !== String(value)) el.dataset[key] = String(value);
 }
-
+/* A frame of the slide writes two things: the sheet's transform and the scrim's opacity (neither restyles anything);
+   the rest changes only when the sheet starts or finishes moving. (Inherited custom properties written every frame
+   used to restyle the whole page in each frame of the slide: 2-10 ms a frame.) */
 function applyNp(value: number) {
   const p = Math.max(0, Math.min(1, value));
-  const { titlebar, stage, np, spread, npCover, dock, card } = refs;
+  const { panel, scrim, stage, np, spread, dock } = refs;
   const fx = engine.view === 'effect';
-  const on = p > 0;
-  const remaining = 1 - p;
-  const from = surface || { left: innerWidth, top: chromeBottom, width: 0, height: innerHeight - chromeBottom };
-  const top = chromeBottom + Math.max(0, from.top - chromeBottom) * remaining;
-  const edge = `inset(${top.toFixed(2)}px ${((innerWidth - from.left - from.width) * remaining).toFixed(2)}px ${((innerHeight - from.top - from.height) * remaining).toFixed(2)}px ${(from.left * remaining).toFixed(2)}px)`;
-  const sample = p.toFixed(4);
-  if (titlebar) {
-    const shade = part(p, 0.12, 0.93);
-    titlebar.style.setProperty('--header-shade', shade.toFixed(4));
-    titlebar.toggleAttribute('data-dark-stage', shade >= 0.55);
+  const on = p > 0 || fx;
+  if (panel) {
+    mark(panel, 'vis', on);
+    mark(panel, 'moving', p > 0 && p < 1 && !fx);
+    // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the slide)
+    panel.style.transform = `translate3d(${fx ? 0 : Math.round((1 - p) * innerWidth)}px, 0, 0)`;
   }
-  if (spread) {
-    spread.style.clipPath = edge;
-    spread.style.setProperty('--spread', sample);
-    spread.dataset.vis = String(on && !fx);
+  if (scrim) {
+    mark(scrim, 'vis', p > 0 && !fx);
+    scrim.style.opacity = (p * SCRIM).toFixed(3);
   }
-  if (stage) {
-    stage.dataset.vis = String(on || fx);
-    stage.style.clipPath = on && !fx ? edge : '';
-    stage.style.setProperty('--picture-progress', part(p, 0.14, 0.92).toFixed(4));
-  }
-  if (np) {
-    np.dataset.vis = String(on && !fx);
-    np.style.setProperty('--spread', sample);
-    np.style.setProperty('--spread-info', part(p, 0.35, 0.92).toFixed(4));
-    np.style.setProperty('--spread-lyrics', part(p, 0.25, 0.92).toFixed(4));
-  }
-  if (dock) {
-    dock.dataset.expanding = String(on);
-    dock.style.setProperty('--dock-content', (1 - part(p, 0, 0.44)).toFixed(4));
-    dock.style.setProperty('--dock-cover', artwork ? (on ? '0' : '1') : (1 - part(p, 0.03, 0.26)).toFixed(4));
-  }
-  card?.style.setProperty('--stage', sample);
-  if (npCover) {
-    const a = artwork;
-    if (a && on && p < 1) {
-      const x = (a.from.left + a.from.width / 2 - a.to.left - a.to.width / 2) * remaining;
-      const scale = p + remaining * (a.from.width / a.to.width);
-      npCover.style.transform = `translateX(${x}px) scale(${scale})`;
-    } else npCover.style.transform = '';
-    npCover.style.setProperty('--spread-cover', a ? '1' : part(p, 0.24, 0.61).toFixed(4));
-  }
+  mark(spread, 'vis', on && !fx);
+  mark(stage, 'vis', on);
+  mark(np, 'vis', on && !fx);
+  mark(dock, 'expanding', p > 0);
 }
-const np = new Drive(0, applyNp, { stiffness: 188, damping: 24 });
+// (critically damped: it comes to rest at the edge without passing it, in about --t-panel)
+const np = new Drive(0, applyNp, { stiffness: 210, damping: 29 });
 export const npProgress = () => np.x;
 export const npDrive = np;
 export function refreshSpread() {
-  if (np.x <= 0) return;
-  measure();
   applyNp(np.x);
 }
 addEventListener('resize', refreshSpread);
@@ -115,7 +85,8 @@ function deepTone(): [number, number, number] {
 }
 const hex = (c: number[]) => '#' + c.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
 const veil = document.createElement('div');
-Object.assign(veil.style, { position: 'fixed', inset: '0', zIndex: '60', pointerEvents: 'none', display: 'none' });
+Object.assign(veil.style, { position: 'fixed', inset: '0', zIndex: '87', pointerEvents: 'none', display: 'none' });
+veil.dataset.test = 'veil';
 document.body.appendChild(veil);
 let veilK = 0;
 const setVeil = (k: number) => {
@@ -170,7 +141,6 @@ async function blurSwap(swap: () => void, my: number) {
 const fxRatio = () => ASPECTS[fxAspect()] || ASPECTS[DEFAULT_LYRIC_ASPECT];
 const toFx = () => {
   document.documentElement.dataset.fxmode = 'true';
-  if (refs.stage) refs.stage.style.clipPath = '';
   engine.setAspectBox(fxRatio(), hex(deepTone()));
   engine.setView('effect', {}, { instant: true });
   syncFx();
@@ -221,7 +191,6 @@ async function go(target: 'none' | 'np' | 'fx') {
     if (engine.view === 'effect') {
       if (!(await blurSwap(toNp, my))) return;
     }
-    measure();
     const done = await np.to(0);
     if (!done || my !== tok) return;
     engine.setView('hidden');
@@ -238,7 +207,7 @@ async function go(target: 'none' | 'np' | 'fx') {
       await frame();
       if (my !== tok) return;
     }
-    measure();
+    if (np.x < 0.0005 && !(await warmSheet(my))) return;
     const done = np.to(1);
     if (target === 'np') {
       await done;
@@ -252,6 +221,52 @@ async function go(target: 'none' | 'np' | 'fx') {
   }
   if (engine.view !== 'effect') await blurSwap(toFx, my);
 }
+/* The sheet's first picture is drawn before it moves. Shown for the first time, the whole page — the large lyric type,
+   the cover, the shadows, the faded edges of the lyric column — is rasterised by the graphics card in the first frames,
+   40-60 ms each, and the slide stuttered at its start. Here it is drawn in place at an opacity nothing can see for two
+   frames or so, then put off the edge and slid in: the stall comes before the motion, as a moment's delay, not in it. */
+async function warmSheet(my: number) {
+  const panel = refs.panel;
+  if (!panel || matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+  panel.dataset.vis = 'true';
+  panel.style.transform = 'translate3d(0, 0, 0)';
+  panel.style.opacity = '0.001';
+  panel.style.pointerEvents = 'none';
+  // (until the frames run at their pace again — two in a row under 20 ms — or a third of a second at most)
+  let last = await frame(),
+    calm = 0;
+  for (let i = 0; i < 20 && calm < 2; i++) {
+    const now = await frame();
+    calm = now - last < 20 ? calm + 1 : 0;
+    last = now;
+    if (my !== tok) break;
+  }
+  panel.style.opacity = '';
+  panel.style.pointerEvents = '';
+  if (my !== tok) {
+    applyNp(np.x);
+    return false;
+  }
+  applyNp(np.x);
+  return true;
+}
+/* The first time a song is up and the page has not been opened, the sheet is drawn once in idle time the same way: the
+   graphics card's one-time work for it (its shaders, the lyric type) is done before anyone asks for the page — the
+   later openings were smooth from the first frame, the first one alone had paid it. */
+let sheetWarm = false;
+engine.on('frame', () => {
+  if (sheetWarm || !refs.panel || !refs.np || np.x || np.target || ui.get().layer !== 'none' || !engine.session) return;
+  sheetWarm = true;
+  const run = async () => {
+    if (np.x || np.target || ui.get().layer !== 'none') {
+      sheetWarm = false;
+      return;
+    }
+    await warmSheet(tok);
+  };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => void run(), { timeout: 2000 });
+  else setTimeout(() => void run(), 600);
+});
 // (which layer is up, for the stylesheet: with none, the picture never takes the pointer — the page under it does)
 document.documentElement.dataset.layer = ui.get().layer;
 // back in a window that was hidden (closed to the tray, minimised): a close the hidden window never finished drawing is
@@ -272,15 +287,14 @@ ui.subscribe((s, prev) => {
     document.documentElement.dataset.layer = s.layer;
     go(s.layer);
   }
+  if (s.win.max !== prev.win.max) document.documentElement.dataset.winmax = String(s.win.max);
   if (s.win.full !== prev.win.full) {
     document.documentElement.dataset.winfull = String(s.win.full);
-    if (np.x > 0 && engine.view !== 'effect') {
-      measure();
-      applyNp(np.x);
-    }
+    applyNp(np.x);
   }
 });
 document.documentElement.dataset.winfull = String(ui.get().win.full);
+document.documentElement.dataset.winmax = String(ui.get().win.max);
 export const openNp = () => ui.set({ layer: 'np', queue: false });
 export const openFx = () => ui.set({ layer: 'fx', queue: false });
 /** One step back: effect lyrics → now playing → the page. */

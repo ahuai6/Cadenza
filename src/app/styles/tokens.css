@@ -5,8 +5,21 @@
   --font-cjk-serif: 'Noto Serif TC', 'Noto Serif SC', 'Noto Serif JP', 'Noto Serif KR', serif;
   --font-display: 'Fraunces Variable', 'Fraunces', var(--font-cjk-serif);
   --font-book: 'Source Serif 4', 'Source Serif 4 Variable', Georgia, var(--font-cjk-serif);
+  /* grid: one unit of 8 px; spacing only on these steps (docs/DESIGN.md, 网格) */
+  --u: 8px;
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 64px;
   --hit: 44px;
-  --gutter: clamp(20px, 3.65vw, 56px);
+  --row: 56px; /* a list row with a cover */
+  --row-text: 44px; /* a list row of text */
+  --item: 36px; /* a menu, dropdown or popover item */
+  --gutter: clamp(24px, calc(round(down, 3.65vw, 8px)), 56px);
   --chapter-top: clamp(22px, 4vh, 48px);
   --chapter-width: 1440px;
   --dock-w: clamp(320px, 29vw, 460px);
@@ -17,23 +30,24 @@
   --dock-heading: var(--hit);
   --spread-art-top: calc(var(--dock-block) + var(--dock-heading) + var(--dock-gap));
   --spread-info-room: 224px; /* title, format and actions below the cover */
-  --spread-bg: #1d1b18;
-  --spread-fg: #f3f1ec;
-  --spread-muted: #c9c3b9;
+  --spread-bg: #0b0b0b;
+  --spread-fg: #f2f2f2;
+  --spread-muted: #bdbdbd;
   --z-spread: 36;
   --z-dock: 37;
   --z-picture: 40;
   --z-reading: 41;
-  --z-player: 60;
-  --z-panel: 70;
   --z-chrome: 80;
+  --z-np: 84; /* the playing page's sheet: over the library and its title bar */
+  --z-player: 86; /* the play controls ride over the sheet */
+  --z-panel: 88; /* the queue opens over either */
   --z-menu: 112;
   --z-dialog: 100;
   --type-chapter: clamp(40px, 5.1vw, 72px);
   --type-head: 20px;
   --type-body: 15px;
   --type-note: 13px;
-  --shadow-art: 0 20px 44px -24px #18150f81;
+  --shadow-art: 0 20px 44px -24px #00000080;
   --cover-paper-start: var(--surface-3);
   --cover-paper-end: var(--surface-2);
   --cover-paper-ink: var(--fg-3);
@@ -46,6 +60,7 @@
   --r-3: 14px;
   --r-4: 18px;
   --r-pill: 999px;
+  --r-win: 8px; /* a Windows window's corner: the playing page's corners while it is not maximised or full screen */
   --corner: round;
   /* (the earlier names, onto the same four steps: a component not yet rewritten still lands on the scale) */
   --r-xs: var(--r-2);
@@ -105,17 +120,59 @@
   --kicker: 600 10.5px/1.2 var(--font-ui);
   --kicker-track: 0.14em;
 
-  /* Dark paper */
+  /* Dark, neutral (the default tone, white): black, greys and white in large blocks */
+  --bg: #0e0e0e;
+  --block: #171717; /* the player bar, a side index, a group: blocks of ground, not lines */
+  --bg-side: var(--block);
+  --surface: #171717;
+  --surface-2: #222222;
+  --surface-3: #2e2e2e;
+  --float: #1a1a1a;
+  --float-2: #262626;
+  --dock-ground: var(--block);
+  --sheet-bg: var(--bg);
+  --stage-ground: var(--spread-bg);
+  --pick: #f2f2f2;
+  --on-pick: #0e0e0e;
+  --fg: #f2f2f2;
+  --fg-2: #b3b3b3;
+  --fg-3: #8f8f8f;
+  --line: #ffffff1a;
+  --line-2: #ffffff33;
+  --hover: #ffffff0f;
+  --press: #ffffff1c;
+  --accent: #f2f2f2;
+  --accent-2: #d9d9d9;
+  --accent-3: #bfbfbf;
+  --on-accent: #0e0e0e;
+  --accent-soft: #ffffff1f;
+  --accent-ink: #f2f2f2;
+  --danger: #ff6670;
+  --ok: #6fcf97;
+  --warn: #f2b766;
+  --glass: rgba(18, 18, 18, 0.74);
+  --glass-strong: rgba(20, 20, 20, 0.92);
+  --glass-edge: rgba(255, 255, 255, 0.1);
+  --glass-blur: blur(28px) saturate(1.2);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 1px 1px rgba(0, 0, 0, 0.3), 0 12px 32px -6px rgba(0, 0, 0, 0.6), 0 28px 64px -18px rgba(0, 0, 0, 0.55);
+  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg);
+  --menu-bg: var(--float);
+  --menu-fg: var(--fg);
+  --brand: linear-gradient(90deg, var(--fg), var(--fg-2));
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  color-scheme: dark;
+}
+/* Dark paper (the tone that keeps the earlier warm palette) */
+:root[data-tone='paper'] {
   --bg: #24211e;
-  --bg-side: #292622;
+  --block: #292622;
   --surface: #2f2b26;
   --surface-2: #38332d;
   --surface-3: #494239;
   --float: #322e28;
   --float-2: #413a32;
   --dock-ground: var(--bg);
-  --sheet-bg: var(--bg);
-  --stage-ground: var(--spread-bg);
   --pick: #f3f1ec;
   --on-pick: #1d1b18;
   --fg: #f3f1ec;
@@ -131,30 +188,59 @@
   --on-accent: #291d17;
   --accent-soft: #efa17f28;
   --accent-ink: #efa17f;
-  --danger: #ff6670;
-  --ok: #6fcf97;
-  --warn: #f2b766;
   --glass: rgba(20, 20, 19, 0.72);
   --glass-strong: rgba(22, 22, 21, 0.9);
-  --glass-edge: rgba(255, 255, 255, 0.1);
   --glass-blur: blur(28px) saturate(1.5);
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-2: 0 1px 1px rgba(0, 0, 0, 0.3), 0 12px 32px -6px rgba(0, 0, 0, 0.55), 0 28px 64px -18px rgba(0, 0, 0, 0.5);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
-  --menu-bg: var(--float);
-  --menu-fg: var(--fg);
   --brand: linear-gradient(90deg, var(--accent), var(--accent-3));
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  color-scheme: dark;
+  --spread-bg: #1d1b18;
+  --spread-fg: #f3f1ec;
+  --spread-muted: #c9c3b9;
 }
+/* Light, neutral (the default tone, white) */
 :root[data-theme='light'] {
+  --bg: #ffffff;
+  --block: #f4f4f4;
+  --surface: #ffffff;
+  --surface-2: #ebebeb;
+  --surface-3: #e0e0e0;
+  --float: #ffffff;
+  --float-2: #f4f4f4;
+  --pick: #111111;
+  --on-pick: #ffffff;
+  --fg: #111111;
+  --fg-2: #555555;
+  --fg-3: #6b6b6b;
+  --line: #0000001a;
+  --line-2: #00000033;
+  --hover: #0000000a;
+  --press: #00000014;
+  --accent: #111111;
+  --accent-2: #333333;
+  --accent-3: #555555;
+  --on-accent: #ffffff;
+  --accent-soft: #0000000f;
+  --accent-ink: #111111;
+  --danger: #c8323f;
+  --ok: #2a8a5a;
+  --warn: #a86a12;
+  --glass: rgba(255, 255, 255, 0.8);
+  --glass-strong: rgba(255, 255, 255, 0.95);
+  --glass-edge: rgba(0, 0, 0, 0.08);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-2: 0 1px 1px rgba(0, 0, 0, 0.05), 0 12px 32px -8px rgba(0, 0, 0, 0.16), 0 28px 64px -20px rgba(0, 0, 0, 0.18);
+  color-scheme: light;
+}
+/* Light paper */
+:root[data-theme='light'][data-tone='paper'] {
   --bg: #f3f1ec;
-  --bg-side: #ebe7df;
+  --block: #ebe7df;
   --surface: #faf8f3;
   --surface-2: #eae5dc;
   --surface-3: #ded8cc;
   --float: var(--bg);
   --float-2: #ede9e0;
+  --dock-ground: var(--bg);
   --pick: #1d1b18;
   --on-pick: #f3f1ec;
   --fg: #1d1b18;
@@ -170,25 +256,12 @@
   --on-accent: #ffffff;
   --accent-soft: #a03d181a;
   --accent-ink: #973612;
-  --danger: #c8323f;
-  --ok: #2a8a5a;
-  --warn: #a86a12;
   --glass: rgba(253, 252, 249, 0.78);
   --glass-strong: rgba(253, 252, 249, 0.94);
   --glass-edge: rgba(26, 25, 22, 0.08);
   --shadow-1: 0 1px 2px rgba(26, 25, 22, 0.08);
   --shadow-2: 0 1px 1px rgba(26, 25, 22, 0.05), 0 12px 32px -8px rgba(26, 25, 22, 0.18),
     0 28px 64px -20px rgba(26, 25, 22, 0.2);
-  color-scheme: light;
-}
-:root[data-theme='light'][data-tone='white'] {
-  --bg: #fff;
-  --bg-side: #f7f7f7;
-  --surface: #fff;
-  --surface-2: #f2f2f2;
-  --surface-3: #e8e8e8;
-  --float: #fff;
-  --float-2: #f7f7f7;
 }
 /* Overlay controls read on a stable ink surface in either appearance. */
 .on-picture,
@@ -200,18 +273,18 @@
   --line-2: rgba(255, 255, 255, 0.2);
   --hover: rgba(255, 255, 255, 0.1);
   --press: rgba(255, 255, 255, 0.16);
-  --glass: #211e1adc;
-  --glass-strong: #25211e;
+  --glass: #161616dc;
+  --glass-strong: #1c1c1c;
   --glass-edge: rgba(255, 255, 255, 0.12);
-  --float: #2b2722;
+  --float: #222222;
   --float-2: rgba(255, 255, 255, 0.08);
   --surface: rgba(255, 255, 255, 0.08);
   --surface-2: rgba(255, 255, 255, 0.11);
   --surface-3: rgba(255, 255, 255, 0.17);
-  --accent: #efa17f;
-  --on-accent: #121114;
-  --pick: #f4f1ea;
-  --on-pick: #1b1917;
+  --accent: #f2f2f2;
+  --on-accent: #111111;
+  --pick: #f2f2f2;
+  --on-pick: #111111;
   --accent-soft: rgba(255, 255, 255, 0.16);
   --accent-ink: #ffffff;
   --bg: var(--spread-bg);

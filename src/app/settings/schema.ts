@@ -74,7 +74,8 @@ export const SCHEMA = {
     label: 's.set.theme',
     optionLabel: (o) => ['s.set.' + o],
   }),
-  tone: choice(['paper', 'white'], 'paper', { group: 'look', only: 'classic', label: 's.set.tone' }),
+  // (4.0.0 phase 6: white by default — black, greys and white in blocks; paper keeps the warm palette)
+  tone: choice(['white', 'paper'], 'white', { group: 'look', label: 's.set.tone' }),
   uiFont: text('default', { group: 'look', only: 'classic' }),
   lang: text('', { group: 'look' }),
   // lyrics

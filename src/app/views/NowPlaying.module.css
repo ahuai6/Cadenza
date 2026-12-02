@@ -1,8 +1,9 @@
-/* The reveal surface, the optional engine backdrop and the reading layer have separate lifetimes. */
+/* The ground, the optional engine backdrop and the reading layer have separate lifetimes; all three sit in the
+   playing page's sheet (Shell: NpPanel), which slides as one. */
 .stage,
 .spread,
 .np {
-  position: fixed;
+  position: absolute;
   inset: 0;
   visibility: hidden;
 }
@@ -12,37 +13,27 @@
   visibility: visible;
 }
 .spread {
-  z-index: var(--z-spread);
+  z-index: 1;
   pointer-events: none;
-  background: var(--dock-ground);
-}
-.spread::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  opacity: var(--spread, 0);
   background: var(--spread-bg);
 }
+/* the picture reaches the top of the window: the title bar's place is part of the page */
 .stage {
-  z-index: var(--z-picture);
+  z-index: 2;
   background: var(--spread-bg);
-  mask-image: linear-gradient(transparent var(--tb-h), #000 calc(var(--tb-h) + 60px));
-  opacity: calc(var(--picture-progress, 0) * 0.23);
+  opacity: 0.23;
   contain: strict;
   pointer-events: none;
 }
 .stage:not([data-backdrop='ambient']) {
-  opacity: calc(var(--picture-progress, 0) * 0.82);
+  opacity: 0.82;
 }
 :global(html[data-fxmode='true']) .stage {
-  mask-image: none;
   opacity: 1;
 }
 .np {
-  z-index: var(--z-reading);
+  z-index: 3;
   pointer-events: none;
-  --spread-info: 0;
-  --spread-lyrics: 0;
 }
 .np[data-vis='true']:not([inert]) {
   pointer-events: auto;
@@ -87,14 +78,12 @@
   inset: 0;
   border-radius: inherit;
   overflow: clip;
-  --cover-progress: calc(var(--spread, 0) * 100%);
+  --cover-progress: 100%;
   --cover-start: color-mix(in oklab, var(--cover-paper-start), #5c5a57 var(--cover-progress));
   --cover-end: color-mix(in oklab, var(--cover-paper-end), #4e4c49 var(--cover-progress));
   --cover-ink: color-mix(in oklab, var(--cover-paper-ink), var(--spread-muted) var(--cover-progress));
 }
 .info {
-  opacity: var(--spread-info);
-  translate: 0 calc((1 - var(--spread-info)) * 8px);
 }
 .infoIn,
 .meta > div {
@@ -156,8 +145,6 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  opacity: var(--spread-lyrics);
-  translate: 0 calc((1 - var(--spread-lyrics)) * 12px);
   mask-image: var(--reading-fade);
 }
 .swapIn {
@@ -214,11 +201,5 @@
   }
   .right {
     width: 100%;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .info,
-  .right {
-    translate: none;
   }
 }

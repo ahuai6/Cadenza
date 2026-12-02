@@ -22,6 +22,7 @@ import { Guard } from '../ui/Guard';
 import { back, openNp, refs, refreshSpread } from '../layers';
 import { MiniLyrics } from '../ui/MiniLyrics';
 import { EditModeButton } from '../ui/EditModeButton';
+import { WindowButtons } from './WindowButtons';
 import s from './Shell.module.css';
 
 function resolveTheme(t: string) {
@@ -120,22 +121,26 @@ export function Shell() {
       </main>
       {page !== 'workshop' && hasTrack && <ListeningDock />}
       {/* (each large part in a Guard: one failing shows nothing of itself until the next song — never a white window) */}
-      {hasTrack && (
-        <Guard name="player bar" k={songId}>
-          <PlayerCard />
-        </Guard>
-      )}
-      <Stage />
-      {hasTrack && (
-        <Guard name="now playing" k={songId}>
-          <NowPlaying />
-        </Guard>
-      )}
-      {hasTrack && (
-        <Guard name="effect lyrics" k={songId}>
-          <EffectView />
-        </Guard>
-      )}
+      {/* the playing page: one sheet the height of the window that slides over the library from the right (layers.ts) */}
+      <NpPanel>
+        <Stage />
+        {/* (the play controls at the foot of the page slide with it) */}
+        {hasTrack && (
+          <Guard name="player bar" k={songId}>
+            <PlayerCard />
+          </Guard>
+        )}
+        {hasTrack && (
+          <Guard name="now playing" k={songId}>
+            <NowPlaying />
+          </Guard>
+        )}
+        {hasTrack && (
+          <Guard name="effect lyrics" k={songId}>
+            <EffectView />
+          </Guard>
+        )}
+      </NpPanel>
       <Guard name="queue" k={songId}>
         <QueuePanel />
       </Guard>
@@ -163,6 +168,51 @@ function ChapterWash() {
   );
 }
 
+/** The playing page's sheet: over the whole window, the title bar's place included, with its own bar — the way back,
+ *  a place to drag the window by, and the window's buttons. layers.ts slides it; its scrim dims the library it covers. */
+function NpPanel({ children }: { children: React.ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null),
+    scrim = useRef<HTMLDivElement>(null);
+  const layer = useStore(ui, (x) => x.layer);
+  useLayoutEffect(() => {
+    refs.panel = panel.current;
+    refs.scrim = scrim.current;
+    refreshSpread();
+    return () => {
+      refs.panel = null;
+      refs.scrim = null;
+    };
+  }, []);
+  return (
+    <>
+      <div className={s.npScrim} ref={scrim} data-vis="false" aria-hidden="true" onClick={back} />
+      <div className={s.npPanel} ref={panel} data-vis="false" data-test="np-panel">
+        {children}
+        <div
+          className={s.npBar}
+          data-test="np-bar"
+          onDoubleClick={(e) => {
+            if (!(e.target as HTMLElement).closest('button,input')) D?.win('max');
+          }}
+        >
+          <button
+            type="button"
+            className={s.npBack}
+            data-test="np-collapse"
+            aria-label={tx('s.collapse')}
+            inert={layer !== 'np'}
+            onClick={back}
+          >
+            <Icon n="chevronRight" size={18} />
+            <span>{tx('s.collapse')}</span>
+          </button>
+          <WindowButtons className={s.winbtns} />
+        </div>
+      </div>
+    </>
+  );
+}
+
 /** The places to go, in the middle of the title bar: the song playing, and the pages of the sheet. */
 const NAV: [Page, string][] = [
   ['library', 's.library'],
@@ -172,8 +222,7 @@ const NAV: [Page, string][] = [
 let beforeSettings: Page = 'library';
 function TitleBar() {
   const bar = useRef<HTMLElement>(null);
-  const st = useStore(ui, (x) => x.win),
-    page = useStore(ui, (x) => x.page),
+  const page = useStore(ui, (x) => x.page),
     layer = useStore(ui, (x) => x.layer),
     song = useStore(player, (x) => x.shownId || x.id),
     hasTrack = useStore(lib, () => !!trackOf(song));
@@ -248,50 +297,7 @@ function TitleBar() {
         >
           <Icon n="settings" size={18} />
         </button>
-        <div className={s.winbtns}>
-          {/* the small window on top: the app stays in the foreground (Windows throttles a background app's Bluetooth audio) */}
-          <button
-            type="button"
-            aria-pressed={!!st.mini}
-            title={tx(st.mini ? 's.unmini' : 's.mini')}
-            aria-label={tx(st.mini ? 's.unmini' : 's.mini')}
-            onClick={() => D?.win('mini')}
-          >
-            <Icon n="pip" size={16} />
-          </button>
-          <button
-            type="button"
-            title={tx(st.full ? 's.unfullscreen' : 's.fullscreen')}
-            aria-label={tx(st.full ? 's.unfullscreen' : 's.fullscreen')}
-            onClick={() => D?.win('full')}
-          >
-            <Icon n={st.full ? 'unfull' : 'full'} size={16} />
-          </button>
-          {!st.full && (
-            <>
-              <button type="button" title={tx('s.min')} aria-label={tx('s.min')} onClick={() => D?.win('min')}>
-                <Icon n="min" size={16} />
-              </button>
-              <button
-                type="button"
-                title={tx(st.max ? 's.restore' : 's.max')}
-                aria-label={tx(st.max ? 's.restore' : 's.max')}
-                onClick={() => D?.win('max')}
-              >
-                <Icon n={st.max ? 'restore' : 'max'} size={15} />
-              </button>
-              <button
-                type="button"
-                data-close
-                title={tx('s.quit')}
-                aria-label={tx('s.quit')}
-                onClick={() => D?.win('close')}
-              >
-                <Icon n="close" size={16} />
-              </button>
-            </>
-          )}
-        </div>
+        <WindowButtons className={s.winbtns} />
       </div>
     </header>
   );

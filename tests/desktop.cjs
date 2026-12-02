@@ -492,48 +492,44 @@ const ok = (name, pass, detail) => {
     const progress = window.__cadenza.layers.npProgress();
     return progress > 0.16 && progress < 0.9;
   });
+  // (4.0.0 phase 6: the playing page is a sheet the height of the window, the title bar's place included, that slides
+  // over the library from the right with a scrim over what it leaves; it used to grow out of the dock under the title
+  // bar, a clip path widening and the cover flying across)
   const mid = await C(() => {
     const c = window.__cadenza,
       find = (name) => document.querySelector('[data-test="' + name + '"]'),
-      dock = find('listening-dock').getBoundingClientRect(),
-      origin = find('dock-cover').getBoundingClientRect(),
-      cover = find('np-cover').getBoundingClientRect(),
+      panel = find('np-panel'),
+      box = panel.getBoundingClientRect(),
       sheet = find('sheet').getBoundingClientRect(),
-      spread = find('spread-surface'),
-      edge = spread.style.clipPath.slice(6, -1).split(' ').map(parseFloat);
+      scrim = panel.previousElementSibling;
     return {
       p: c.layers.npProgress(),
-      left: edge[3],
-      top: edge[0],
-      chrome: find('titlebar').getBoundingClientRect().bottom,
-      headerShade: +find('titlebar').style.getPropertyValue('--header-shade'),
-      dock: dock.left,
-      cover: cover.left,
-      from: origin.left,
-      deltaY: cover.top + cover.height / 2 - origin.top - origin.height / 2,
+      left: box.left,
+      top: box.top,
+      height: box.height,
+      W: innerWidth,
+      H: innerHeight,
+      scrim: +scrim.style.opacity,
       sheet: sheet.left,
       paperStill: getComputedStyle(find('sheet')).transform === 'none',
-      sourceHidden: getComputedStyle(find('dock-cover')).opacity === '0',
-      opening: spread.dataset.vis,
+      showing: panel.dataset.vis,
     };
   });
   await win.keyboard.press('Escape');
   await W(140);
   const rev = await C(() => window.__cadenza.layers.npProgress());
   ok(
-    'opening: the dock grows left, the artwork moves horizontally, the library holds still',
+    'opening: the playing page slides over the whole window from the right, the library holds still under a scrim',
     mid.p > 0 &&
       mid.p < 1 &&
-      Math.abs(mid.left - mid.dock * (1 - mid.p)) < 2 &&
-      Math.abs(mid.top - mid.chrome) < 0.1 &&
-      mid.headerShade > 0 &&
-      mid.headerShade < 1 &&
-      mid.cover < mid.from &&
-      Math.abs(mid.deltaY) < 0.75 &&
+      Math.abs(mid.left - mid.W * (1 - mid.p)) < 2 &&
+      mid.top === 0 &&
+      mid.height === mid.H &&
+      mid.scrim > 0 &&
+      Math.abs(mid.scrim - mid.p * 0.32) < 0.02 &&
       mid.paperStill &&
       mid.sheet === 0 &&
-      mid.sourceHidden &&
-      mid.opening === 'true',
+      mid.showing === 'true',
     JSON.stringify(mid),
   );
   const closed = await layerIs('none');
@@ -641,7 +637,7 @@ const ok = (name, pass, detail) => {
         const seen = [];
         const t0 = performance.now();
         const tick = () => {
-          const v = [...document.body.children].find((x) => x.style && x.style.zIndex === '60');
+          const v = document.querySelector('[data-test=veil]');
           seen.push({
             b:
               v && v.style.display !== 'none'
@@ -1301,7 +1297,7 @@ const ok = (name, pass, detail) => {
           brand = tb.children[0],
           mid = tb.children[1];
         const tick = () => {
-          const v = [...document.body.children].find((x) => x.style && x.style.zIndex === '60'),
+          const v = document.querySelector('[data-test=veil]'),
             b =
               v && v.style.display !== 'none'
                 ? parseFloat((v.style.backdropFilter.match(/blur\(([\d.]+)/) || [0, 0])[1])
@@ -1352,7 +1348,7 @@ const ok = (name, pass, detail) => {
   await layerIs('np');
   await W(1200);
   const veilLeft = await C(() => {
-    const v = [...document.body.children].find((x) => x.style && x.style.zIndex === '60');
+    const v = document.querySelector('[data-test=veil]');
     return v ? { shown: v.style.display !== 'none', f: v.style.backdropFilter } : null;
   });
   ok(
@@ -1363,7 +1359,8 @@ const ok = (name, pass, detail) => {
   const npEdge = await C(() => {
     const r = document.querySelector('[data-test=stage]').getBoundingClientRect(),
       n = document.querySelector('[data-test=np]').getBoundingClientRect(),
-      b = document.querySelector('[data-close]'),
+      // (the page's own bar holds the window's buttons since 4.0.0 phase 6: it covers the title bar)
+      b = document.querySelector('[data-test=np-bar] [data-close]'),
       br = b && b.getBoundingClientRect(),
       hit = br && document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
     return {
@@ -1961,7 +1958,8 @@ const ok = (name, pass, detail) => {
   await W(600);
   await shot('settings-light');
   {
-    await win.getByRole('radio', { name: '白色' }).click();
+    // (4.0.0 phase 6: the tone is 'neutral', the default — white pages, the dock a grey block; it was 'white')
+    await win.getByRole('radio', { name: '中性' }).click();
     await W(500);
     await shot('settings-white');
     const white = await C(() => ({
@@ -1980,10 +1978,10 @@ const ok = (name, pass, detail) => {
     const queueFill = await win.locator('[data-test=queue]').evaluate((el) => getComputedStyle(el).backgroundColor);
     await win.keyboard.press('Escape');
     ok(
-      'settings: the light theme in white (as before) or paper',
+      'settings: the light theme neutral (white pages, a grey dock) or paper',
       white.tone === 'white' &&
         ['#fff', '#ffffff'].includes(white.bg) &&
-        white.dock === 'rgb(255, 255, 255)' &&
+        white.dock === 'rgb(244, 244, 244)' &&
         paper.tone === 'paper' &&
         paper.bg === '#faf8f3' &&
         paper.dock === 'rgb(243, 241, 236)' &&

@@ -48,7 +48,6 @@
   align-items: center;
   gap: clamp(16px, 3vw, 52px);
   color: var(--fg);
-  background-color: color-mix(in oklab, var(--spread-bg) calc(var(--header-shade, 0) * 100%), transparent);
   app-region: drag;
   transition:
     opacity var(--t-med) var(--ease),
@@ -312,5 +311,118 @@
     max-width: 100px;
     white-space: normal;
     padding-inline: 8px;
+  }
+}
+
+/* ---------- the playing page's sheet (layers.ts slides it) ---------- */
+.npScrim,
+.npPanel {
+  position: fixed;
+  inset: 0;
+  visibility: hidden;
+}
+.npScrim[data-vis='true'],
+.npPanel[data-vis='true'] {
+  visibility: visible;
+}
+.npScrim {
+  z-index: calc(var(--z-np) - 1);
+  background: #000;
+  opacity: 0;
+}
+.npPanel {
+  z-index: var(--z-np);
+  overflow: clip;
+  background: var(--spread-bg);
+  color: var(--spread-fg);
+  /* a window's small corners, none when the window fills the screen */
+  border-radius: var(--r-win);
+  box-shadow:
+    -1px 0 0 rgba(255, 255, 255, 0.04),
+    -24px 0 48px -12px rgba(0, 0, 0, 0.45),
+    -4px 0 12px -4px rgba(0, 0, 0, 0.3);
+  contain: layout paint;
+}
+/* (a layer of its own for as long as it shows: promoted only while it moved, it was rasterised again as it started) */
+.npPanel[data-vis='true'] {
+  will-change: transform;
+}
+/* a hair of light along the leading edge, brightest at the top: the sheet has a thickness */
+.npPanel::before {
+  content: '';
+  position: absolute;
+  z-index: 50;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: linear-gradient(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.06) 40%, rgba(255, 255, 255, 0.02));
+  border-radius: var(--r-win) 0 0 var(--r-win);
+  pointer-events: none;
+}
+:global(html[data-winmax='true']) .npPanel,
+:global(html[data-winfull='true']) .npPanel,
+:global(html[data-winmax='true']) .npPanel::before,
+:global(html[data-winfull='true']) .npPanel::before {
+  border-radius: 0;
+}
+.npBar {
+  position: absolute;
+  z-index: 49;
+  inset: 0 0 auto;
+  height: var(--tb-h);
+  padding-inline: var(--gutter) 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  --fg: var(--spread-fg);
+  --fg-2: var(--spread-muted);
+  --hover: #ffffff14;
+  color: var(--fg);
+  app-region: drag;
+  transition: opacity var(--t-med) var(--ease);
+}
+.npBar :is(button, input) {
+  app-region: no-drag;
+}
+.shell:is([data-top='modal'], [data-top='menu'], [data-mini]) .npBar {
+  app-region: no-drag;
+}
+.shell[data-idle] .npBar {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+.npBack {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 36px;
+  padding-inline: var(--s-3) var(--s-4);
+  border-radius: var(--r-pill);
+  font-weight: 600;
+  color: var(--fg);
+  background: #ffffff14;
+  transition:
+    background var(--t-fast) var(--ease),
+    opacity var(--t-out) var(--ease),
+    visibility 0s;
+}
+.npBack:hover {
+  background: #ffffff24;
+}
+/* in the effect lyrics the bar keeps only the window's buttons (the view has its own way back) */
+.shell[data-layer='fx'] .npBack,
+.npBack[inert] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--t-out) var(--ease),
+    visibility 0s var(--t-out);
+}
+.npBar .winbtns {
+  margin-inline-start: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .npPanel {
+    box-shadow: none;
   }
 }
