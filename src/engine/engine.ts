@@ -37,10 +37,12 @@ import { GPU_STATS } from '../render/lyrics';
 import { DEBUG, r3 } from './debug';
 import { EM } from '../text/metrics';
 
-const idle = (fn: (d?: { timeRemaining(): number }) => void) =>
+/** Work for a moment the page is not busy: within 400 ms whatever happens (urgent), or only when there is idle time —
+ *  never forced into a frame that has none (at 144 Hz and over, forced work is a stutter in whatever is on screen). */
+const idle = (fn: (d?: { timeRemaining(): number }) => void, urgent = true) =>
   typeof requestIdleCallback !== 'undefined'
-    ? requestIdleCallback((d) => fn(d), { timeout: 400 })
-    : setTimeout(() => fn(), 30);
+    ? requestIdleCallback((d) => fn(d), urgent ? { timeout: 400 } : undefined)
+    : setTimeout(() => fn(), urgent ? 30 : 120);
 
 export type View = 'hidden' | 'ambient' | 'effect';
 export type AspectBox = 'fill' | number | { cover: number };
@@ -614,6 +616,8 @@ export class Engine extends Emitter<EngineEvents> {
     this.view = v;
     this.dirty = true;
     DEBUG.event('view', { from: prev, to: v });
+    // (the effect lyrics come up with a bake still waiting for idle time: it is urgent from now on)
+    if (v === 'effect' && prev !== 'effect' && this.bake) idle(this.runBake, true);
     if (o.instant) {
       this.handoff.jump(v === 'effect' ? 1 : 0);
       return Promise.resolve();
@@ -1346,7 +1350,7 @@ export class Engine extends Emitter<EngineEvents> {
           }
         if (all.length) {
           const sdf = prewarmSdf(spec.font, all);
-          steps.push(() => sdf(3));
+          steps.push(() => sdf(this.bakeSlice()));
           heavy.push(false);
         }
       }
@@ -1356,7 +1360,7 @@ export class Engine extends Emitter<EngineEvents> {
           spec.edge,
           { stroke: spec.ink, w: 2.4 },
         ]);
-        steps.push(() => sharp(3));
+        steps.push(() => sharp(this.bakeSlice()));
         heavy.push(false);
       }
       // (the emphasised words' own fill, at the same sizes)
@@ -1365,14 +1369,14 @@ export class Engine extends Emitter<EngineEvents> {
       const emBig = gpu ? emItems.filter(([, G]) => G >= SDF_MAX) : emItems;
       if (emBig.length) {
         const sharpE = prewarmSharp(spec.font, emBig.slice(0, 200), [spec.emph.grad]);
-        steps.push(() => sharpE(3));
+        steps.push(() => sharpE(this.bakeSlice()));
         heavy.push(false);
       }
     }
     // the emphasised words' blur levels in the flash's colour
     if (spec.emph.chars.length) {
       const emG = prewarmGlyphs(spec.font, [], spec.emph.chars, [1, 2, 3, 4, 5], spec.emph.grad);
-      steps.push(() => emG(3));
+      steps.push(() => emG(this.bakeSlice()));
       heavy.push(false);
     }
     // (the first transition at several depths of its blur: each depth works at its own size)
@@ -1401,7 +1405,14 @@ export class Engine extends Emitter<EngineEvents> {
     });
     heavy.push(true);
     this.bake = { plan, steps, i: 0, heavy, since: performance.now() };
-    idle(this.runBake);
+    idle(this.runBake, this.view === 'effect');
+  }
+  /* The bake is for the effect lyrics' first moments. While they are not on screen (the library, the playing page) it is
+     done only in idle time with room to spare, never forced: done there as it was, three glyphs or a whole probe frame
+     in a frame that had no time to spare, it was the stutter of a song change in the library (32 forced slices, up to
+     38 ms each, in the half second after it). Once the effect lyrics are up it is urgent again, as it was. */
+  private bakeSlice() {
+    return this.view === 'effect' ? 3 : 1;
   }
   private runBake = (dl?: { timeRemaining(): number }) => {
     const b = this.bake,
@@ -1413,12 +1424,15 @@ export class Engine extends Emitter<EngineEvents> {
     // at 144 or 240 Hz the time between frames is never 16 ms, and the bake waited for it for ever (so the first blur and
     // the first shatter were made in the frames that showed them, as if never baked); and one left waiting over a second
     // and a half runs anyway, between two frames
-    const room = Math.min(16, Math.max(3, this.ema * 1.5)),
-      overdue = performance.now() - b.since > 1500;
+    const shown = this.view === 'effect',
+      room = Math.min(16, Math.max(3, this.ema * 1.5)),
+      overdue = shown && performance.now() - b.since > 1500;
     let n = 0;
     while (b.i < b.steps.length) {
-      if (b.heavy[b.i] && this.playing && budget() < room && !overdue) break;
-      if (!b.heavy[b.i] && budget() < 1 && n) break; // (one small slice at least, each call)
+      if (b.heavy[b.i] && (this.playing || !shown) && budget() < room && !overdue) break;
+      // (one small slice at least, each call, while the effect lyrics are up; off screen, only with room for one: a
+      // glyph's distance field takes a few ms, and one made in the last millisecond of an idle moment ran into the frame)
+      if (!b.heavy[b.i] && (shown ? budget() < 1 && n : budget() < 3)) break;
       const h = b.heavy[b.i];
       n++;
       try {
@@ -1432,7 +1446,7 @@ export class Engine extends Emitter<EngineEvents> {
         break;
       }
     }
-    if (b.i < b.steps.length) idle(this.runBake);
+    if (b.i < b.steps.length) idle(this.runBake, shown);
     else this.probeCv = null;
   };
   private probe(s: Session, t: number, mid: boolean) {

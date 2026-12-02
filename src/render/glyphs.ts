@@ -6,6 +6,8 @@
 import { clamp } from '../core/math';
 import { makeCanvas } from './palette';
 import { distanceField } from './sdf';
+import SdfWorker from './sdf.worker.ts?worker&inline';
+import type { SdfReply, SdfRequest } from './sdf.worker';
 import type { Ctx } from './effects/registry';
 import { EM } from '../text/metrics';
 
@@ -461,6 +463,15 @@ export function sdfGlyph(font: string, txt: string, k: SdfTier): Sdf | null {
   if (late()) return null;
   STATS.miss++;
   STATS.keys?.push('sdf|' + k + '|' + txt);
+  const m = sdfMask(font, txt, k);
+  e = { sdf: distanceField(m.a, m.w, m.h, SDF_SPREAD, m.ss), width: m.w, height: m.h, s: EM / SDF_EM[k] };
+  keepSdf(key, e);
+  return e;
+}
+/** The coverage mask a field is found from: the character drawn SDF_FINE times finer each way than the field (its
+ *  edge is then found to a fraction of a field pixel on slants and round corners — sdf.ts. The close-up tier is drawn at
+ *  the field's own size: three times finer it took some 90 ms a character). */
+function sdfMask(font: string, txt: string, k: SdfTier) {
   const E = SDF_EM[k],
     q = E / EM;
   if (sg.font !== font) sg.font = font;
@@ -468,9 +479,6 @@ export function sdfGlyph(font: string, txt: string, k: SdfTier): Sdf | null {
     pad = SDF_SPREAD + 2,
     w = Math.ceil(Math.max(E, wem * E) + pad * 2),
     h = Math.ceil(E * 1.4 + pad * 2);
-  // (the character drawn SDF_FINE times finer each way than the field: its edge is then found to a fraction of a field
-  // pixel on slants and round corners — sdf.ts. The close-up tier is drawn at the field's own size: three times finer
-  // it took some 90 ms a character)
   const ss = SDF_FINE[k],
     oc: any = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w * ss, h * ss) : makeCanvas(w * ss, h * ss),
     c = oc.getContext('2d', CPU) as CanvasRenderingContext2D;
@@ -480,16 +488,59 @@ export function sdfGlyph(font: string, txt: string, k: SdfTier): Sdf | null {
   c.setTransform(q * ss, 0, 0, q * ss, (w * ss) / 2, (h * ss) / 2);
   c.fillStyle = '#fff';
   c.fillText(txt, 0, 0);
-  const a = c.getImageData(0, 0, w * ss, h * ss).data;
-  e = { sdf: distanceField(a, w, h, SDF_SPREAD, ss), width: w, height: h, s: EM / E };
+  return { a: c.getImageData(0, 0, w * ss, h * ss).data, w, h, ss };
+}
+function keepSdf(key: string, e: Sdf) {
   SDFS.set(key, e);
-  SDF_PIX += w * h;
+  SDF_PIX += e.width * e.height;
   while (SDF_PIX > SDF_CAP && SDFS.size > 1) {
     const [k0, o] = SDFS.entries().next().value!;
     SDFS.delete(k0);
     SDF_PIX -= o.width * o.height;
   }
-  return e;
+}
+
+/* The bake's fields are worked out off the page's thread (sdf.worker.ts): the distance transforms of a song's glyphs
+   were some 150 ms of the page's time after each song change, in slices that ran into the frames of whatever was on
+   screen. Here only the mask is drawn; the field comes back a moment later. Where there is no worker, or it failed, the
+   field is made on the page as before. */
+let worker: Worker | null | undefined;
+const waiting = new Map<number, { key: string; w: number; h: number; k: SdfTier }>();
+let nextId = 0;
+function sdfWorker(): Worker | null {
+  if (worker !== undefined) return worker;
+  try {
+    worker = typeof Worker !== 'undefined' ? new SdfWorker() : null;
+  } catch {
+    worker = null;
+  }
+  if (worker) {
+    worker.onmessage = (ev: MessageEvent<SdfReply>) => {
+      const job = waiting.get(ev.data.id);
+      if (!job) return;
+      waiting.delete(ev.data.id);
+      if (!SDFS.has(job.key))
+        keepSdf(job.key, { sdf: ev.data.sdf, width: job.w, height: job.h, s: EM / SDF_EM[job.k] });
+    };
+    worker.onerror = () => {
+      worker = null;
+      waiting.clear();
+    };
+  }
+  return worker;
+}
+/** The field of `txt` asked for off the page: false where it cannot be (made on the page instead). */
+function sdfAhead(font: string, txt: string, k: SdfTier): boolean {
+  const key = k + '|' + font + '|' + txt;
+  if (SDFS.has(key)) return true;
+  const wk = sdfWorker();
+  if (!wk) return false;
+  const m = sdfMask(font, txt, k),
+    id = nextId++;
+  waiting.set(id, { key, w: m.w, h: m.h, k });
+  const req: SdfRequest = { id, a: m.a, w: m.w, h: m.h, spread: SDF_SPREAD, ss: m.ss };
+  wk.postMessage(req, [m.a.buffer]);
+  return true;
 }
 /** Bake the distance fields a song's glyphs will be drawn from: [character, size seen] pairs, a slice at a time. */
 export function prewarmSdf(font: string, items: [string, number][]) {
@@ -508,12 +559,13 @@ export function prewarmSdf(font: string, items: [string, number][]) {
     }
   }
   let i = 0;
+  // (true while there is more: masks still to draw, or fields still on their way back)
   return (budgetMs = 4) => {
     const t0 = performance.now();
     while (i < todo.length && performance.now() - t0 < budgetMs) {
       const [c, k] = todo[i++];
-      sdfGlyph(font, c, k);
+      if (!sdfAhead(font, c, k)) sdfGlyph(font, c, k);
     }
-    return i < todo.length;
+    return i < todo.length || waiting.size > 0;
   };
 }
