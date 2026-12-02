@@ -1,6 +1,6 @@
 // The director: plans a song ahead (layout, camera, transitions, cues, titles) and evaluates the plan at any time.
 export * from './types';
-export { plan, planCuesFor, measuresFor, ASPECTS, type PlanInput } from './plan';
+export { plan, stagePlan, planCuesFor, measuresFor, ASPECTS, type PlanInput } from './plan';
 export { cameraAt, idleK, lerpCam, type CamFrame } from './evaluate';
 export { basePose } from './camera';
 export { cameraProgram, cameraPrograms, registerCamera, type CameraProgram } from './cameras';

@@ -189,14 +189,12 @@ async function openVisual({ request, output, abort }: VisualJob) {
       look: album?.look || undefined,
     },
     sessionEnv(),
-    { signal, analyzeAudio: false },
+    { signal, analyzeAudio: false, choose: (opened) => applySongChoices(id, opened) },
   );
   signal.throwIfAborted();
   session = s;
   // (read while the scene was being made)
   if (opening && !s.analysis) stageOpening(s, opening, signal);
-  await applySongChoices(id, s);
-  signal.throwIfAborted();
   if (tr) tr.cached = !!cached;
   for (const [name, ms] of Object.entries(s.timings)) tracePhase(tr, name, ms);
   const font = ui.get().npLyr.font;

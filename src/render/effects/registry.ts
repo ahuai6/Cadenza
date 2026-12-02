@@ -83,7 +83,7 @@ export function register(e: Effect) {
 export const effect = (id: string) => REG.get(id);
 export const effects = (kind?: Effect['kind']) => [...REG.values()].filter((e) => !kind || e.kind === kind);
 /** Independent worlds can compose public backgrounds and screen effects, with opt-in world-space decorations. */
-export const effectSupported = (e: Effect, owner: 'director' | 'world') =>
+export const effectSupported = (e: Effect, owner: 'director' | 'own') =>
   owner === 'director' ||
   (e.world !== 'director' && (e.layer === 'backdrop' || e.layer === 'screen' || e.world === 'shared'));
 export function paramsFor(e: Effect, stored?: Record<string, number | string | boolean>) {

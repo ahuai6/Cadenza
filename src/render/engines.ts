@@ -1,7 +1,9 @@
 /* Lyric engines: who lays out, moves and draws the words. The director (the default) is drawn by the layers in
    renderer.ts; a Folia style (style.engine) is a runtime of its own over the same backdrop, fed the same lyric model,
-   look and rhythm. One runtime per song plan, made on first use and rebuilt only when what it was built from changes
-   (the look's colours or font, the engine's settings); dropped with its plan. */
+   look and rhythm (its capabilities: render/worlds.ts). One runtime for what it draws — the song's lyrics as the style
+   reads them — shared by every plan of that song that draws the same (a newer reading of the rhythm makes a new plan,
+   not new lyrics); made on first use, rebuilt in place only when what it was built from changes (the look's colours or
+   font, the engine's settings), dropped with the last plan that drew it. */
 import type { RenderFrame } from './frame';
 import type { ScenePlan } from '../director/types';
 import { SonnetEngine, SONNET_PARAMS } from '../folia/engines/sonnet';
@@ -42,8 +44,28 @@ interface Held {
   /** the style object it was last checked against (styles are replaced, never changed in place) */
   style: RenderFrame['style'];
   engine: FoliaEngine;
+  /** the plans drawing with it (it goes with the last) */
+  plans: Set<ScenePlan>;
 }
-const held = new WeakMap<ScenePlan, Held>();
+/** The runtimes, by what they draw (contentOf); and the one each plan draws with. */
+const runtimes = new Map<string, Held>();
+const heldBy = new WeakMap<ScenePlan, Held>();
+const contents = new WeakMap<ScenePlan, { id: string; seg: boolean; content: string }>();
+/** What a style's runtime draws for a plan: its engine, the song (seed, length) and its lyrics as the style reads them. */
+function contentOf(plan: ScenePlan, id: EngineId, style: RenderFrame['style']) {
+  const seg = style.engp?.[id]?.foliaSeg === true,
+    hit = contents.get(plan);
+  if (hit && hit.id === id && hit.seg === seg) return hit.content;
+  const content = JSON.stringify([
+    id,
+    seedOf(plan),
+    plan.dur,
+    plan.doc.meta.album || plan.doc.meta.al || '',
+    foliaLines(plan.doc, { foliaSeg: seg }),
+  ]);
+  contents.set(plan, { id, seg, content });
+  return content;
+}
 
 /** The engines a style can name (the director is none of them). */
 type WorldInput = ConstructorParameters<typeof SonnetEngine>[0] & { coverColors: string[] };
@@ -79,7 +101,6 @@ export type { EngineParam };
 
 /** Whether the frame's lyrics are an engine's (the director's word layers, transitions and dots are then left out). */
 export const engineOf = (f: RenderFrame) => (isFoliaEngine(f.style.engine) ? f.style.engine : null);
-export const cameraOwner = (style: RenderFrame['style']) => (isFoliaEngine(style.engine) ? 'world' : 'director');
 
 function seedOf(plan: ScenePlan) {
   const d = plan.doc;
@@ -154,9 +175,20 @@ export function engineFor(f: RenderFrame): FoliaEngine | null {
     releaseWorld(f.plan);
     return null;
   }
-  // (the key is cheap; it is built once per style change, not per frame)
-  const h = held.get(f.plan);
+  // (the plan's own runtime, as long as it draws the same; the key is built once per style change, not per frame)
+  let h = heldBy.get(f.plan);
+  if (h && h.engine.id !== id) {
+    releaseWorld(f.plan);
+    h = undefined;
+  }
   if (h && h.style === f.style && h.palette === f.pal && h.ambient === f.ambient) return h.engine;
+  if (!h) {
+    h = runtimes.get(contentOf(f.plan, id, f.style));
+    if (h) {
+      h.plans.add(f.plan);
+      heldBy.set(f.plan, h);
+    }
+  }
   const { key, theme, tuning } = specOf(f, id);
   if (h && h.key === key) {
     h.style = f.style;
@@ -165,33 +197,53 @@ export function engineFor(f: RenderFrame): FoliaEngine | null {
     h.engine.setTuning(tuning);
     return h.engine;
   }
-  h?.engine.destroy();
-  const next: Held = { key, style: f.style, palette: f.pal, ambient: f.ambient, engine: build(f, id, theme, tuning) };
-  held.set(f.plan, next);
+  if (h) {
+    // (built from something else — another look, other settings: rebuilt in place, for every plan drawing with it)
+    h.engine.destroy();
+    Object.assign(h, { key, style: f.style, palette: f.pal, ambient: f.ambient, engine: build(f, id, theme, tuning) });
+    return h.engine;
+  }
+  const content = contentOf(f.plan, id, f.style);
+  const next: Held = {
+    key,
+    style: f.style,
+    palette: f.pal,
+    ambient: f.ambient,
+    engine: build(f, id, theme, tuning),
+    plans: new Set([f.plan]),
+  };
+  runtimes.set(content, next);
+  heldBy.set(f.plan, next);
   return next.engine;
 }
 
+/** The plan draws no more: its runtime goes with the last plan drawing with it. */
 export function releaseWorld(plan: ScenePlan) {
-  held.get(plan)?.engine.destroy();
-  held.delete(plan);
+  const h = heldBy.get(plan);
+  if (!h) return;
+  heldBy.delete(plan);
+  h.plans.delete(plan);
+  if (h.plans.size) return;
+  h.engine.destroy();
+  for (const [content, value] of runtimes) if (value === h) runtimes.delete(content);
 }
 
-/** A new music reading can share the existing stage when the Folia director's own inputs match. */
+/** Whether a newer plan of the song draws with the runtime the one before drew with (a newer reading of the rhythm that
+ *  leaves the lyrics as they were): it is handed over, and the picture does not change. */
 export function retainWorld(previous: ScenePlan, next: ScenePlan, style: RenderFrame['style']) {
-  const value = held.get(previous);
-  const id = style.engine;
-  if (!value || !isFoliaEngine(id) || value.engine.id !== id || previous.dur !== next.dur) return false;
-  const options = { foliaSeg: style.engp?.[id]?.foliaSeg === true };
-  if (
-    seedOf(previous) !== seedOf(next) ||
-    previous.doc.meta.album !== next.doc.meta.album ||
-    previous.doc.meta.al !== next.doc.meta.al ||
-    JSON.stringify(foliaLines(previous.doc, options)) !== JSON.stringify(foliaLines(next.doc, options))
-  )
-    return false;
-  held.delete(previous);
-  held.set(next, value);
+  const h = heldBy.get(previous),
+    id = style.engine;
+  if (!h || !isFoliaEngine(id) || h.engine.id !== id) return false;
+  if (runtimes.get(contentOf(next, id, style)) !== h) return false;
+  h.plans.add(next);
+  heldBy.set(next, h);
   return true;
+}
+/** Whether two plans of a song would draw the same with the style (no runtime needed: a staged reading asks before it
+ *  is put in place — render/worlds.ts, engine.ts trySwap). */
+export function drawsSame(previous: ScenePlan, next: ScenePlan, style: RenderFrame['style']) {
+  const id = style.engine;
+  return isFoliaEngine(id) && contentOf(previous, id, style) === contentOf(next, id, style);
 }
 
 /** An engine still loading its assets (the engine keeps drawing frames until it is in, even paused). */

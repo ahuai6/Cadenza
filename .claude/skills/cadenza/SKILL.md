@@ -117,7 +117,7 @@ rigs/       镜头控制器：walk（自由行走）、director（固定视角�
 
 **新增一种风格（动态）**（现况）：在 `theme/style.ts` 的 `MOTIONS` 加一笔；需要的话在 `director/recommend.ts` 加推荐条件。新增属于风格的字段时，也要加进 `motionPart` 与 `withSavedMotion`（我的风格），并给默认值让旧数据读得进来。
 
-**新增 Folia 风格**：先读 `docs/FOLIA.md` 和 `docs/G7.md`。执行层登记在 `render/engines.ts`，插件通过公共图层及能力契约组合。新风格随歌曲时间运行，拥有本身的镜头和转场，复用二维 GPU 设备及已有音乐、歌词和 Session 数据。登记上游来源并跑画面对照与上下文生命周期测试。
+**新增 Folia 风格**：先读 `docs/FOLIA.md` 和 `docs/G7.md`。执行层登记在 `render/engines.ts`，能力（谁排版运镜、新读取在哪里换上）登记在 `render/worlds.ts`，代码只读能力、不判断风格 id；它的歌曲规划是 `stagePlan`，不经过导演（`docs/VISUAL-WORLDS.md`）。插件通过公共图层及能力契约组合。新风格随歌曲时间运行，拥有本身的镜头和转场，复用二维 GPU 设备及已有音乐、歌词和 Session 数据。登记上游来源并跑画面对照与上下文生命周期测试。
 
 **新增一种外观**（现况）：在 `PRESETS` 加一笔。颜色默认取自封面（`render/palette.ts`）。
 

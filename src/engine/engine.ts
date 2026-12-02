@@ -11,7 +11,8 @@ import { frameLoop, type FrameLoop } from '../core/frames';
 import { cameraAt, settleAt, worldFrame, type CamFrame } from '../director/evaluate';
 import { pathDiag, basePose } from '../director/camera';
 import { drawFrame, PROFILE } from '../render/renderer';
-import { cameraOwner, ENGINE_WAIT, releaseWorld, retainWorld } from '../render/engines';
+import { ENGINE_WAIT, drawsSame, releaseWorld, retainWorld } from '../render/engines';
+import { layoutOf, worldOf } from '../render/worlds';
 import { observeWebgl } from '../core/webgl';
 import { setGpuLyrics, gpuLyrics } from '../render/gfx';
 import { MV_LOOK, type RenderFrame, type MvLook, type BackdropPose } from '../render/frame';
@@ -691,7 +692,7 @@ export class Engine extends Emitter<EngineEvents> {
     if (!s) return null;
     const plan = s.plan,
       motion = RM ? 0.25 : 1;
-    let cf = cameraOwner(s.style) === 'world' ? worldFrame(plan, s.sig, t) : cameraAt(plan, s.sig, t, motion);
+    let cf = layoutOf(s.style) === 'own' ? worldFrame(plan, s.sig, t) : cameraAt(plan, s.sig, t, motion);
     // (a value that is not a number anywhere in the frame's camera, motion or rhythm sample: drawn with the last good
     // frame's instead — a canvas silently ignores what is drawn with a NaN in it, the picture stuck or black — and noted)
     const bad = nonFinite(cf);
@@ -922,7 +923,7 @@ export class Engine extends Emitter<EngineEvents> {
     }
     // before each blur transition, whatever the frame's spare time: the picture after the cut is drawn once ahead into a
     // tiny canvas (its words' glyphs made then, not in the frame where the blur clears and they first show)
-    if (vis && this.view === 'effect' && this.playing && cameraOwner(s.style) === 'director')
+    if (vis && this.view === 'effect' && this.playing && layoutOf(s.style) === 'director')
       for (const P of s.plan.passages) {
         if (this.t < P.t - P.inn - 0.8 || this.t > P.t - P.inn || this.warmedPass.has(P)) continue;
         // (a few ms a frame until all of it is made: never one long frame of new glyphs)
@@ -943,7 +944,7 @@ export class Engine extends Emitter<EngineEvents> {
     // a half seconds on — a line's words come in over a while, at sizes that change as they do. Every frame that has any
     // time left, with less of it on a busy one: only on frames under 9 ms, a busy machine never looked ahead, and each new
     // line made all its glyphs in the frame it came in (the hitch as lines appear)
-    if (vis && this.view === 'effect' && this.render.prerender && this.playing && cameraOwner(s.style) === 'director') {
+    if (vis && this.view === 'effect' && this.render.prerender && this.playing && layoutOf(s.style) === 'director') {
       const used = performance.now() - t0;
       if (used < 14)
         try {
@@ -1119,12 +1120,27 @@ export class Engine extends Emitter<EngineEvents> {
   private trySwap(s: Session) {
     if (!s.staged || s.needsFlush) return;
     const t = this.t,
-      live = this.view === 'effect' && this.playing;
-    if (live && cameraOwner(s.style) === 'director') {
+      live = this.view === 'effect' && this.playing,
+      { swap } = worldOf(s.style).caps;
+    if (live && swap === 'passage') {
       const P = s.plan.passages.find((P) => P.t >= t - 0.03);
       if (P && (s.analysis || P.t - t < 8)) {
         if (Math.abs(t - P.t) > 0.04) return;
         this.swapNow(s, SWAP_UNDER);
+        return;
+      }
+    }
+    if (live && swap === 'line') {
+      // (a world that lays out its own words: a reading that leaves them as they were changes only what moves with the
+      // beat, and goes in at once; one that changes them — the lines phrased anew on the voice — as the next line begins)
+      if (drawsSame(s.plan, s.staged.plan, s.style)) {
+        this.swapNow(s, 0);
+        return;
+      }
+      const L = s.plan.doc.lines.find((L) => L.t >= t - 0.03);
+      if (L && (s.analysis || L.t - t < 8)) {
+        if (Math.abs(t - L.t) > 0.04) return;
+        this.swapNow(s, SWAP_FADE);
         return;
       }
     }
@@ -1391,7 +1407,7 @@ export class Engine extends Emitter<EngineEvents> {
     drawFrame(g, f, { sig: s.sig });
   }
   private lookAhead(s: Session, t: number, px?: number) {
-    if (t >= s.dur || cameraOwner(s.style) === 'world') return;
+    if (t >= s.dur || layoutOf(s.style) === 'own') return;
     if (!this.warm) this.warm = (makeCanvas(2, 2) as HTMLCanvasElement).getContext('2d')!;
     const f = this.frameAt(t);
     if (!f) return;

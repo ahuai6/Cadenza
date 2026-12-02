@@ -116,7 +116,7 @@ G5 将条目、完整音频内容与文件快照分开，持久化分析用主�
 | 转场的样子 | `render/transitions.ts` 的 `registerTransition()` | 转场菜单 |
 | 风格（动态） | `theme/style.ts` 的 `MOTIONS`（可带 `engine`） | 风格分页 |
 | 外观 | `theme/style.ts` 的 `PRESETS` | 外观分页 |
-| 歌词引擎（Folia 风格） | `render/engines.ts` | 〈风格名〉的设置 |
+| 视觉世界（谁排版、运镜、在哪里换上新读取） | `render/worlds.ts` 的 `WORLDS`（Folia 风格的运行时在 `render/engines.ts`） | 〈风格名〉的设置 |
 | 用户动作 | `app/commands/` 的 `define()` | 两种界面的菜单 |
 | 设置 | `app/settings/schema.ts` | 设置页字段、类型、默认值 |
 | 分词规则 | `lyrics/rules.ts` 的 `WORD_RULES` | — |

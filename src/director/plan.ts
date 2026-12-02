@@ -41,6 +41,47 @@ export interface PlanInput {
   labels: { composer: string; lyricist: string; artist: string };
 }
 
+/** The plan of a song for a visual world that lays out and moves its own words (a Folia style): what every world shares
+ *  — the lyric model, the frame, the titles, the screen effects' cues — and no layout, camera or passages of the
+ *  director's. Quick enough to make on the page (no measuring: nothing is laid out). */
+export function stagePlan(inp: Omit<PlanInput, 'measure'>): ScenePlan {
+  const H = REF_H,
+    W = Math.round(REF_H * inp.aspect),
+    { doc, map, style } = inp;
+  const first = doc.lines.length ? doc.lines[0].t : null;
+  const camera: CameraPlan = {
+    style: style.cut,
+    start: { x: 0, y: 0, z: 1, r: 0, d: 0 },
+    stops: [],
+    moves: [],
+    drifts: [],
+    cuts: [],
+    idle: [],
+    dyn: { cone: 0, coneRoll: 0, float: 0, sway: 0 },
+  };
+  return {
+    doc,
+    map,
+    style,
+    W,
+    H,
+    dur: inp.musicEnd + inp.endLen,
+    endLen: inp.endLen,
+    musicEnd: inp.musicEnd,
+    lines: [],
+    words: [],
+    drawOrder: [],
+    passages: [],
+    camera,
+    // (the screen's own effects — flash, glass, colour split, glitch, rings — strike on the rhythm alone; the glyph
+    // panes, the one cue read off the layout, are the director's)
+    cues: planCues(map, style, [], inp.musicEnd, [], doc.marks || []),
+    titles: planTitles(inp.song, first, map, inp.musicEnd, inp.labels),
+    dmin: 0,
+    hasSubs: doc.lines.some((L) => !!L.reads?.length || L.subs.length > 0),
+  };
+}
+
 export function plan(inp: PlanInput): ScenePlan {
   const H = REF_H,
     W = Math.round(REF_H * inp.aspect),

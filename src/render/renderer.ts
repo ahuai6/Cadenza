@@ -42,7 +42,8 @@ import { cameraAt } from '../director/evaluate';
 import type { Signals } from '../rhythm/signals';
 import { gfx, LITE_OFF } from './gfx';
 import { glyphFrame } from './glyphs';
-import { cameraOwner, engineFor, drawEngine } from './engines';
+import { engineFor, drawEngine } from './engines';
+import { layoutOf } from './worlds';
 import { transition, transPhase } from './transitions';
 import { cameraProgram } from '../director/cameras';
 
@@ -81,8 +82,8 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   };
   if (PR) for (const k in PR) PR[k as keyof typeof PR] = 0;
   glyphFrame(); // (this frame's budget for new large glyph bitmaps: glyphs.ts)
-  const owner = cameraOwner(st);
-  const independent = owner === 'world';
+  const owner = layoutOf(st);
+  const independent = owner === 'own';
   g.setTransform(f.px, 0, 0, f.px, 0, 0);
   g.globalAlpha = 1;
   g.globalCompositeOperation = 'source-over';

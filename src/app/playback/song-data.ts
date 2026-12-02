@@ -76,10 +76,10 @@ export function chooseSongPreset(choice: PresetChoice) {
   bumpScene();
 }
 /** The listening choices made for a song, applied to its new session. */
-export async function applySongChoices(id: string, s: Session) {
-  const selections = songChoices<PresetChoice>(id);
-  for (const selection of selections) applyExistingPreset(s, selection);
-  if (selections.length) await s.flush();
+/** The song's own choices (a look, a theme, a motion style), put on a session as it opens (Session.open `choose`):
+ *  part of its style before it is planned. */
+export function applySongChoices(id: string, s: Session) {
+  for (const selection of songChoices<PresetChoice>(id)) applyExistingPreset(s, selection);
 }
 
 export function setLyricOffset(lshift: number) {

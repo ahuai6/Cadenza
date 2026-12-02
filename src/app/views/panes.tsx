@@ -11,7 +11,7 @@ import {
   effects,
   effect,
   effectSupported,
-  cameraOwner,
+  layoutOf,
   cameraPrograms,
   transitions,
   LYRIC_TYPES,
@@ -733,7 +733,7 @@ const FX_GROUPS: [string, string[]][] = [
 export function EffectsPane({ s: ss, edit }: PaneProps) {
   const st = ss.style,
     custom = st.preset === 'custom',
-    owner = cameraOwner(st),
+    owner = layoutOf(st),
     list = effects('effect').filter((e) => !COMPANIONS.has(e.id)),
     known = new Set(FX_GROUPS.flatMap((g) => g[1]));
   const groups: [string, typeof list][] = [
@@ -747,7 +747,7 @@ export function EffectsPane({ s: ss, edit }: PaneProps) {
       {!custom && <Note>{tx('th.locked')}</Note>}
       <fieldset disabled={!custom} className={s.set}>
         {st.engine && <EngineSection s={ss} edit={edit} group="fx" />}
-        {owner === 'world' && <Note>{tx('fx.nativeOnly')}</Note>}
+        {owner === 'own' && <Note>{tx('fx.nativeOnly')}</Note>}
         {groups
           .filter(([, es]) => es.length)
           .map(([g, es]) => (

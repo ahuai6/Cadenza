@@ -10,7 +10,7 @@ import { basePose } from '../../director/camera';
 import { accentClock } from '../../rhythm/accentclock';
 import { stagger, band, lifeFade, loop } from './drift';
 import { gfx } from '../gfx';
-import { cameraOwner } from '../engines';
+import { layoutOf } from '../worlds';
 
 const C2 = (c: HTMLCanvasElement | OffscreenCanvas) => (c as HTMLCanvasElement).getContext('2d')!;
 const lowSize = (cv: HTMLCanvasElement, W0: number, H0: number, base: number) => {
@@ -473,7 +473,7 @@ register({
       cam = f.cam.cont;
     const one = (P: ReturnType<typeof geoPattern>, e: number) => {
       if (!P.on || e <= 0.001) return;
-      const c0 = cameraOwner(f.style) === 'world' ? cam : basePose(f.plan.camera, P.start),
+      const c0 = layoutOf(f.style) === 'own' ? cam : basePose(f.plan.camera, P.start),
         s = cam.z * 0.35; // pinned to the world: they slide and turn with the camera
       g.save();
       g.translate(w / 2, h / 2);
@@ -864,7 +864,7 @@ export function drawVideo(
   let lagx = 0,
     lagy = 0,
     lz = 1;
-  if (cameraOwner(f.style) === 'director') {
+  if (layoutOf(f.style) === 'director') {
     let tb = Math.max(0, t - 0.7);
     for (const p of f.plan.passages) if (p.t <= t && p.t > tb) tb = p.t;
     const c0 = basePose(f.plan.camera, t),

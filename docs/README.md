@@ -20,6 +20,7 @@
 | 改 Session、重建、导出、交接 | [`parts/engine.md`](parts/engine.md) |
 | 改界面（经典）、设置页、指令 | [`parts/app.md`](parts/app.md)、[`DESIGN.md`](DESIGN.md) |
 | 改空间界面 | [`SPACE.md`](SPACE.md) |
+| 视觉世界（导演与 Folia 风格的接口、阶段 4） | [`VISUAL-WORLDS.md`](VISUAL-WORLDS.md) |
 | 搬 Folia 的东西、跟上游更新 | [`FOLIA.md`](FOLIA.md) |
 | 风格、外观、旋钮的结构 | [`STYLE-SYSTEM.md`](STYLE-SYSTEM.md) |
 | 界面上的任何一个字 | [`COPY.md`](COPY.md)（词汇表；先查再用，没有就先加） |

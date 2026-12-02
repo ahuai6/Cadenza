@@ -9,7 +9,7 @@ import { buildLyrics, type LyricDoc } from '../lyrics/model';
 import { RhythmMap, Signals, analyzeInBackground, isCurrent, type RhythmAnalysis } from '../rhythm';
 import { emptyRhythm } from '../rhythm/analyze';
 import type { RhythmPreview } from '../rhythm/preview';
-import { planCuesFor, recommendMotion, ASPECTS, type ScenePlan } from '../director';
+import { planCuesFor, recommendMotion, stagePlan, ASPECTS, type ScenePlan } from '../director';
 import { planSong, type MapOrigin } from './planner';
 import type { SongInfo } from '../director/titles';
 import {
@@ -44,6 +44,7 @@ import {
   type Ambient,
 } from '../render/palette';
 import { clearGlyphCache } from '../render/glyphs';
+import { layoutOf } from '../render/worlds';
 import type { AudioLike } from './audio';
 
 export interface SessionSpec {
@@ -151,7 +152,16 @@ export class Session {
   static async open(
     spec: SessionSpec,
     env: SessionEnv,
-    { signal, analyzeAudio = true }: { signal?: AbortSignal; analyzeAudio?: boolean } = {},
+    {
+      signal,
+      analyzeAudio = true,
+      choose,
+    }: {
+      signal?: AbortSignal;
+      analyzeAudio?: boolean;
+      /** the song's own choices (a look, a theme, a motion style), applied before it is planned */
+      choose?: (s: Session) => void;
+    } = {},
   ): Promise<Session> {
     const s = new Session(spec, env);
     const tc = performance.now();
@@ -179,17 +189,23 @@ export class Session {
       if (a) env.onAnalysis?.(a);
     }
     s.analysis = a;
-    await s.build(signal);
+    // The words and the map first, the plan once the style is all there: the motion style that fits the song and the
+    // song's own choices can change who plans it (a Folia style is never planned by the director: render/worlds.ts),
+    // and a plan thrown away straight after was most of the time a new song took.
+    await s.build(signal, false);
     signal?.throwIfAborted();
     // a song with no style of its own takes the motion style that fits it (director/recommend.ts), not one for all
     if (!spec.style) {
       const rec = s.recommended;
-      if (motionOf(s.style) !== rec) {
-        s.style = withMotion(s.style, rec);
-        await s.replan(signal);
-        signal?.throwIfAborted();
-      }
+      if (motionOf(s.style) !== rec) s.style = withMotion(s.style, rec);
     }
+    choose?.(s);
+    // (a choice that changes what the words are made from — a theme's face — reads them again; else only the plan)
+    const d = s.dirty;
+    s.dirty = 0;
+    if (d & BUILD) await s.build(signal);
+    else await s.replan(signal);
+    signal?.throwIfAborted();
     return s;
   }
   /** Back to what a new song gets: its look (the record for an instrumental, else the cover) and the motion style that fits it. */
@@ -240,8 +256,9 @@ export class Session {
     return s;
   }
 
-  /** Everything from the lyrics down: timing, rhythm map, lyric model, plan. */
-  async build(signal?: AbortSignal) {
+  /** Everything from the lyrics down: timing, rhythm map, lyric model, plan (`planned` false: all but the plan — the
+   *  opening of a song, whose style is not all there yet). */
+  async build(signal?: AbortSignal, planned = true) {
     const sp = this.spec,
       r = parseRange(sp.range),
       buf = sp.audio;
@@ -271,11 +288,11 @@ export class Session {
     signal?.throwIfAborted();
     this.timings.font = performance.now() - tf;
     this.parsed = parsed;
-    await this.retime(signal);
+    await this.retime(signal, planned);
   }
   /** From the timing down (the lyric shift, the ending, the rhythm map, the lyric model, the plan) — the words read from
    *  the lyrics as they were: what the timing sliders change, without reading and breaking the lyrics again. */
-  private async retime(signal?: AbortSignal) {
+  private async retime(signal?: AbortSignal, planned = true) {
     const sp = this.spec,
       r = parseRange(sp.range),
       buf = sp.audio,
@@ -300,13 +317,18 @@ export class Session {
         : new RhythmMap(origin.analysis, origin.offset, this.analysis ? undefined : this.spec.preview);
     if (map.repairs.length) console.warn('[rhythm] analysis repaired as read:', map.repairs.join('; '));
     const doc = buildLyrics(parsed, map, musicEnd);
+    if (!planned) {
+      Object.assign(this, { audioStart, endLen, musicEnd, dur, map, sig: new Signals(map), doc, rec: null });
+      return;
+    }
     const tp = performance.now();
     const plan = await this.planOf(doc, map, origin, musicEnd, endLen, signal);
     this.timings.plan = performance.now() - tp;
     Object.assign(this, { audioStart, endLen, musicEnd, dur, map, sig: new Signals(map), doc, plan, rec: null });
     this.version++;
   }
-  /** The plan for these words and this map, in the style as it is now (planner.ts: off the page's thread). */
+  /** The plan for these words and this map, in the style as it is now: the director's (planner.ts: off the page's
+   *  thread), or, for a world that lays out its own words, the plan every world shares (stagePlan, made here). */
   private planOf(
     doc: LyricDoc,
     map: RhythmMap,
@@ -330,21 +352,18 @@ export class Session {
       clearGlyphCache();
       this.fontsLate = false;
     }
-    return planSong(
-      {
-        doc,
-        map,
-        style: this.style,
-        measure: canvasMeasurer(`${fc.w} ${EM}px ${fc.stack}`),
-        aspect,
-        musicEnd,
-        endLen,
-        song: this.spec.song,
-        labels: this.env.labels,
-      },
-      origin,
-      signal,
-    );
+    const input = {
+      doc,
+      map,
+      style: this.style,
+      aspect,
+      musicEnd,
+      endLen,
+      song: this.spec.song,
+      labels: this.env.labels,
+    };
+    if (layoutOf(this.style) === 'own') return Promise.resolve(stagePlan(input));
+    return planSong({ ...input, measure: canvasMeasurer(`${fc.w} ${EM}px ${fc.stack}`) }, origin, signal);
   }
   private get origin(): MapOrigin {
     return this.analysis
@@ -401,7 +420,9 @@ export class Session {
   async replan(signal?: AbortSignal) {
     const doc = this.doc,
       map = this.map,
+      tp = performance.now(),
       plan = await this.planOf(doc, map, this.origin, this.musicEnd, this.endLen, signal);
+    this.timings.plan = performance.now() - tp;
     // (a rebuild of the words or the timing meanwhile is newer: it keeps its own)
     if (this.doc !== doc || this.map !== map) return;
     this.plan = plan;
