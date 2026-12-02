@@ -34,7 +34,8 @@ accentClock(map, t): number                 // 漂浮物共用的时间：重拍
   - **每拍重音**：包括「感受到的拍」（6/8 拍或被数成两倍速的慢歌会换算回来）、HPSS 律动门槛，以及模型拿不准的段落。
   - **鼓点**：HTDemucs 分出鼓声后，分底鼓、军鼓、钹三类找出鼓点；没有鼓的歌不给鼓点。
   - **执行方式**：在自己的 Worker 中执行，独占一个 GPU device，以 `auto` 切片提交，不抢歌词绘制的帧。
-  - **本机加速**（桌面版，2.11）：两个网络改由 ONNX Runtime 在独立的 utility process 执行（`electron/infer.cjs`；Windows 用 DirectML，macOS 用 Core ML，其他或失败时用 CPU）。只换「跑网络」这一步：梅尔频谱、30 秒窗口（补到 1500 帧）、HTDemucs 分段、峰值选取、鼓点与人声判读都还在 Worker 里，Worker 以 RPC（`{rpc, op, args}`）经页面的 `NativeRuntime`（`src/app/engineConfig.ts` → `window.cadenzaInfer` → `infer:run`）调用主行程（`electron/inferHost.cjs`），一次一个请求，闲置两分钟后结束该行程。HTDemucs 分段长度用 ONNX 导出版的 343980 样本。DirectML 跑不动 HTDemucs 时（8 GB 笔记本 RTX 3070 Ti 上，末尾 `real_istft/ConvTranspose` 报 8007000E，优化图与原始图都一样），这一段立刻改在 CPU 上重跑，以后都走 CPU（每段 7.8 秒音频约 2–5 秒，最多 4 个线程），并在 `models/native/cache` 写下 `*.unusable` 标记，下一个推理进程直接用 CPU；换推理设备会清除标记。
+  - **本机加速**（桌面版，2.11）：两个网络改由 ONNX Runtime 在独立的 utility process 执行（`electron/infer.cjs`；Windows 用 DirectML，macOS 用 Core ML，其他或失败时用 CPU）。只换「跑网络」这一步：梅尔频谱、30 秒窗口（补到 1500 帧）、HTDemucs 分段、峰值选取、鼓点与人声判读都还在 Worker 里，Worker 以 RPC（`{rpc, op, args}`）经页面的 `NativeRuntime`（`src/app/engineConfig.ts` → `window.cadenzaInfer` → `infer:run`）调用主行程（`electron/inferHost.cjs`），一次一个请求，闲置两分钟后结束该行程。HTDemucs 分段长度用 ONNX 导出版的 343980 样本。
+  - **HTDemucs 在 DirectML 上**（4.0.0-alpha.9）：原图有两个问题。一是末尾的反短时傅里叶变换（`real_istft`，两个 2049 通道、4096 抽头的 ConvTranspose，外加约两万个计算窗口平方和的节点）在 8 GB 笔记本 RTX 3070 Ti 上显存不足（8007000E）；二是 DirectML 的图融合把时域分支算错，误差上千，而且不报错，所以显存够的机器上以前分出的鼓轨也可能是错的。现在第一次用时从下载的模型生成一份截断图 `cache/htdemucs-split.onnx`（`electron/onnx-outputs.cjs`：只改图的输出，并剪掉用不到的节点和权重），输出频域分支的频谱 `/Pad_2_output_0` 和时域分支 `/Add_4_output_0`；会话关掉图融合（`ep.dml.disable_graph_fusion`），逆变换在推理进程里用 FFT 完成（`electron/htdemucs-istft.cjs`，只算鼓和人声两轨，与原图整网输出相差约 4e-5，即原图 fp16 的 DFT 核本身的量化误差）。每段约 0.3 秒，CPU 上 2.5–5 秒。每台设备第一次分出的那段与 CPU 对照一次，相差超过最大值的千分之一就判为不可用，写下 `*.unusable` 改用 CPU（最多 4 个线程），通过则写下 `*.checked`；GPU 报错时同样转 CPU。换推理设备时两种标记都清除。Beat This! 在同一设备上融合与否结果一致（误差约 2e-5），保持原样。
   - **本机模型**：用户在「设置 → 节奏引擎」按下载才取得（`beat_this.onnx`、`htdemucs.onnx`，约 356 MB，各自钉选上游 revision 并校验 SHA-256，先写 `.part` 再改名），存在 `userData/models/native`（测试可用 `CADENZA_NATIVE_MODELS` 指定）。首次加载时把优化后的图存到 `cache/`（依执行提供者与 ORT 版本分档），之后以 `graphOptimizationLevel: 'disabled'` 直接打开，加载从数十秒降到不到一秒。
   - **选择**：设置 `rhythmRuntime`（`auto` 本机优先／`webgpu` 只用浏览器 GPU）与 `rhythmDevice`（`auto` GPU 优先／`cpu`）。模型未下载、平台没有对应的二进位档或启动失败时，可回到 WebGPU 核心；`neuralStatus()` 的 `native` 标记决定 Worker 走哪条路。
 - **内置引擎**（`analyze.ts` 第 3–5 步）：没有 WebGPU、没有模型档，或用户在设置中选择「内置」时使用。
@@ -46,6 +47,8 @@ accentClock(map, t): number                 // 漂浮物共用的时间：重拍
 - **模型档**：`beat_this-wgsl.bin` 和 `htdemucs-wgsl.bin` 都是 MIT 授权，不进 git。`scripts/models.mjs` 按 `src/rhythm/neural/models.json` 的 SHA-256 下载并校验，打包进 `resources/models`，再由主行程以 `cadenza://model/` 提供（只提供这两个文件）。
 
 **开头读取**（4.0.0-alpha.8）：播放一首没读过的歌时，分析 Worker 读完开头 30 秒（`OPENING_SECONDS`）就先用内置分析给出一份读取（`AnalysisFeatures.reading()`），页面用 `extendHead` 按它最后一段拍子的周期与相位延伸到整首，标成 partial、从不写入缓存。场景带着它出现，所以开头就有拍点，拖到哪里都有（延伸出的）拍点。完整读取到达后，`Session.stage` 按质量排序（无 < 开头延伸 < 内置 < 神经网络 < 神经网络带鼓轨）决定是否替换。
+
+**带鼓点的开头读取**（4.0.0-alpha.9）：神经网络模式下，前两个 30 秒窗口读完（`EARLY_WINDOWS`，覆盖开头 54 秒，本机 GPU 上约 9–11 秒）时，Worker 用这两个窗口合并出的神经网络读取（`NeuralWindows.sofar()`，拍点、鼓点、人声）再给一份开头读取（`AnalysisFeatures.reading({ neural, seconds })`，截在 54 秒），页面同样用 `extendHead` 延伸到全曲。开头延伸的读取之间按同样的顺序排（内置 < 神经网络 < 带鼓轨），都低于任何完整读取，所以它会换掉内置的开头读取，之后再被完整读取换掉。只交这一次，因为每份读取都要重新规划一次场景。自动模式第一次播放走内置分析，不经过这一步。
 
 **衍生信号**（`Signals`）由事件流以解析式脉冲响应叠加得到，**决定性**（导出与预览一致）：
 - `pulse(t)`：快速起音、指数衰减的脉冲（背景呼吸、光环、频谱）；

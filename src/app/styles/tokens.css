@@ -69,6 +69,12 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
   --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-rise: cubic-bezier(
+    0.5,
+    1,
+    0.89,
+    1
+  ); /* a gentle settle, for a long rise that should be seen (the lyrics coming in) */
   --t-fast: 120ms;
   --t-med: 220ms;
   --t-fade: 180ms; /* a scrim fading in */
@@ -78,6 +84,7 @@
   --t-fill: 300ms; /* a progress fill moving */
   --t-show: 280ms; /* controls fading in */
   --t-stagger: 420ms; /* each item of a staggered list */
+  --t-lyrics-in: 720ms; /* a newly opened song's lyrics rising into place on the playing page */
   --t-enter: 300ms; /* a page or block easing in */
   --t-slow: 420ms; /* larger moves: lyric lines, panels, chrome coming back */
   --t-panel: 420ms; /* a side panel sliding */

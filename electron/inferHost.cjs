@@ -213,10 +213,11 @@ function start(ipcMain, getWin, settings) {
       }
       ep = null;
       errors.beat = errors.separate = null;
-      // (a network the GPU could not run is tried on it again: the device chosen may be another)
+      // (a network the GPU could not run, or ran wrong, is tried and checked on it again: the device chosen may be another)
       try {
         for (const f of fs.readdirSync(path.join(dir(), 'cache')))
-          if (f.endsWith('.unusable')) fs.rmSync(path.join(dir(), 'cache', f), { force: true });
+          if (f.endsWith('.unusable') || f.endsWith('.checked'))
+            fs.rmSync(path.join(dir(), 'cache', f), { force: true });
       } catch {
         /* no cache yet */
       }

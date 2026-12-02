@@ -15,6 +15,9 @@ export class NeuralWindows {
   private groups = new Map<string, number>();
   private scales = 0;
   private weights = 0;
+  /** windows read and merged, and the seconds of the song they own */
+  private done = 0;
+  private owned = 0;
 
   constructor(
     private rate: number,
@@ -25,6 +28,8 @@ export class NeuralWindows {
       onBeats: (result: NeuralRhythm) => void,
     ) => Promise<NeuralRhythm | null>,
     private readonly preview?: (beats: RhythmPreviewBeats) => void,
+    /** each window read before the last one: how many so far */
+    private readonly onWindow?: (windows: number) => void,
   ) {
     this.span = rate * 30;
     this.context = rate * 2;
@@ -152,19 +157,34 @@ export class NeuralWindows {
     }
     merged.ms.beats += result.ms.beats;
     merged.ms.drums += result.ms.drums;
+    if (!final) {
+      this.done++;
+      this.owned = at(end / this.rate);
+      this.onWindow?.(this.done);
+    }
 
     return true;
   }
 
+  /** What the windows merged so far add up to (each window weighed by the seconds it owns). */
+  private settled(result: NeuralRhythm) {
+    if (!this.weights) return result;
+    result.trackScale = this.scales / this.weights;
+    const [shape] = [...this.groups].sort((a, b) => b[1] - a[1])[0];
+    [result.group, result.usual] = JSON.parse(shape);
+    if (result.drums) result.drums.coverage /= this.weights;
+    return result;
+  }
+
+  /** The reading of the windows read so far and the seconds of the song it covers, for an early reading of the song's
+   *  head (the merging goes on untouched); null before a window is read, or once one has failed. */
+  sofar(): { reading: NeuralRhythm; seconds: number } | null {
+    if (this.failed || !this.result || !this.done) return null;
+    return { reading: this.settled(structuredClone(this.result)), seconds: this.owned };
+  }
+
   async finish() {
     if ((this.pending && !(await this.pending)) || this.failed || !(await this.flush(true))) return null;
-    const result = this.result;
-    if (result && this.weights) {
-      result.trackScale = this.scales / this.weights;
-      const [shape] = [...this.groups].sort((a, b) => b[1] - a[1])[0];
-      [result.group, result.usual] = JSON.parse(shape);
-      if (result.drums) result.drums.coverage /= this.weights;
-    }
-    return result;
+    return this.result && this.settled(this.result);
   }
 }

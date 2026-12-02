@@ -21,7 +21,7 @@ G7 在同一渲染进程中让原生字形、Folia 舞台批次、网格和滤�
 
 - **Electron + React + TypeScript（strict）**。渲染与导出需要确定性：Electron 自带固定版本的 Chromium（WebView2 随系统变）。纯逻辑模块（节奏、歌词、导演）不依赖 DOM，能在 Node 直接单元测试。
 - **高保真输出**是独立的 Rust 进程 `native/cadenza-audio`。它管理 WASAPI 独占和共享流、自适应采样率及设备恢复，主进程通过管道发送命令并接收带代次的观测结果。
-- **神经网络节奏**在桌面版由 ONNX Runtime 在 utility process 执行（`electron/infer*.cjs`；Windows 用 DirectML），没有时退回浏览器 WebGPU，再退回内置的信号分析。GPU 跑不动的网络（部分机器上 HTDemucs 的反短时傅里叶变换在 DirectML 上显存不足）改在 CPU 上用少量线程运行，并在模型旁记下，换推理设备时重新尝试。
+- **神经网络节奏**在桌面版由 ONNX Runtime 在 utility process 执行（`electron/infer*.cjs`；Windows 用 DirectML），没有时退回浏览器 WebGPU，再退回内置的信号分析。HTDemucs 在 DirectML 上跑一份截断在反短时傅里叶变换之前的图，逆变换在推理进程里用 FFT 完成，并关掉 DirectML 的图融合（融合后结果会出错）；每台设备第一次与 CPU 对照一次。GPU 跑不动或对照不上时改在 CPU 上用少量线程运行，并在模型旁记下，换推理设备时重新尝试。
 
 ## 分层
 

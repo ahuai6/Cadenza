@@ -58,12 +58,12 @@ const ok = (name, pass, detail) => {
   });
   await p.exposeFunction('report', (s) => console.log('  … ' + s));
   // NATIVE=<models dir>: the networks run by the desktop app's native runtime (electron/infer.cjs, ONNX Runtime on the
-  // CPU here) instead of the WebGPU kernels — the same song, the same checks
+  // CPU here; NATIVE_PREFER=auto for the machine's GPU) instead of the WebGPU kernels — the same song, the same checks
   const NATIVE = process.env.NATIVE;
   let nat = null;
   if (NATIVE) {
     const ops = require('../electron/infer.cjs'),
-      init = ops.init({ modelsDir: NATIVE, prefer: 'cpu' });
+      init = ops.init({ modelsDir: NATIVE, prefer: process.env.NATIVE_PREFER || 'cpu' });
     nat = { ms: { beat: [], separate: [] } };
     const timed =
       (k, f) =>
@@ -459,14 +459,18 @@ const ok = (name, pass, detail) => {
           getChannelData: (c) =>
             buf.getChannelData(c).subarray(Math.round((INTRO + k) * SR), Math.round((INTRO + k + secs) * SR)),
         });
-        const run = (name, k, o) =>
-          H.neuralRhythm(clip(k), null, { drums: false, ...o }).then((r) => {
+        const run = (name, k, o, progress = null) =>
+          H.neuralRhythm(clip(k), progress, { drums: false, ...o }).then((r) => {
             order.push(name);
             return r;
           });
-        const bg1 = run('bg1', 0, {}),
+        // (the song about to play asked for while the first is running: at its first progress — the native GPU reads a
+        // clip in well under the second and a half the WebGPU kernels were given — or after that at the latest)
+        let running;
+        const started = new Promise((r) => (running = r));
+        const bg1 = run('bg1', 0, {}, () => running()),
           bg2 = run('bg2', 2, {});
-        await new Promise((r) => setTimeout(r, 1500));
+        await Promise.race([started, new Promise((r) => setTimeout(r, 1500))]);
         const urgent = run('urgent', 4, { urgent: true });
         const rs = await Promise.all([bg1, bg2, urgent]);
         const gap = (r) => {

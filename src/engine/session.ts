@@ -360,16 +360,13 @@ export class Session {
   staged: { analysis: RhythmAnalysis; map: RhythmMap; sig: Signals; doc: LyricDoc; plan: ScenePlan } | null = null;
   async stage(a: RhythmAnalysis, signal?: AbortSignal): Promise<boolean> {
     if (!this.parsed || !isCurrent(a)) return false;
-    const quality = (result?: RhythmAnalysis | null) =>
-      !result
-        ? -2
-        : result.partial
-          ? -1
-          : result.engine !== 'neural'
-            ? 0
-            : result.stems === 'drums' || result.stems === 'drumless'
-              ? 2
-              : 1;
+    // (built-in < neural < neural with the drum stem; a reading of the opening carried over the song below any reading
+    // of the whole, ranked the same way among themselves: the opening read again with the drums takes the plain one's place)
+    const quality = (result?: RhythmAnalysis | null) => {
+      if (!result) return -2;
+      const rank = result.engine !== 'neural' ? 0 : result.stems === 'drums' || result.stems === 'drumless' ? 2 : 1;
+      return result.partial ? -1 + rank / 4 : rank;
+    };
     const improves = () => quality(a) > quality(this.staged?.analysis ?? this.analysis);
     if (!improves()) return false;
     const version = this.version;

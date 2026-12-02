@@ -9,6 +9,11 @@ const PCM_BLOCK = 4096;
 /** How much of a song's opening is read before a first reading of it is given (s): the song starts on that reading,
  *  carried over the rest of the song on its own beat (rhythm/stream.ts extendHead), until the whole one arrives. */
 export const OPENING_SECONDS = 30;
+/** After this many of the neural engine's 30 s windows (the first 54 s of the song, about 9 s of work on a GPU), the
+ *  song about to play gets a second reading of its opening, with the neural beats and the drums of the stem: the picture
+ *  follows the kit from the next transition on, long before the whole song is read. Once only: each reading means a new
+ *  plan of the scene. */
+export const EARLY_WINDOWS = 2;
 
 export class AnalysisFeatures {
   private readonly mono: MonoResampler;
@@ -84,21 +89,28 @@ export class AnalysisFeatures {
   get seconds() {
     return this.samples / DSP_RATE;
   }
-  /** The built-in reading of what has been read so far (the features go on being collected): the song's opening. */
-  reading(): RhythmAnalysis | null {
-    if (this.onlyLoudness || !this.frames) return null;
-    const rms = new Float32Array(this.frames);
-    const energy = new Float32Array(this.frames * dspBands.length);
+  /** A reading of what has been read so far, the features going on being collected: the song's opening. The built-in
+   *  one, or (`neural`) with the neural engine's reading of its first `seconds`, which it then ends at. */
+  reading(
+    early: { neural: NonNullable<AnalyzeOptions['neural']>; seconds: number } | null = null,
+  ): RhythmAnalysis | null {
+    const frames = early ? Math.min(this.frames, Math.floor((early.seconds * DSP_RATE) / DSP_HOP)) : this.frames;
+    if (this.onlyLoudness || !frames) return null;
+    const rms = new Float32Array(frames);
+    const energy = new Float32Array(frames * dspBands.length);
     let offset = 0;
     for (const part of this.chunks) {
-      rms.set(part.rms, offset);
-      energy.set(part.E, offset * dspBands.length);
-      offset += part.frames;
+      if (offset >= frames) break;
+      const n = Math.min(part.frames, frames - offset);
+      rms.set(part.rms.subarray(0, n), offset);
+      energy.set(part.E.subarray(0, n * dspBands.length), offset * dspBands.length);
+      offset += n;
     }
     return analyzeSpectrum(
-      { fps: DSP_RATE / DSP_HOP, frames: this.frames, bands: dspBands, rms, E: energy },
-      (this.frames * DSP_HOP) / DSP_RATE,
+      { fps: DSP_RATE / DSP_HOP, frames, bands: dspBands, rms, E: energy },
+      (frames * DSP_HOP) / DSP_RATE,
       this.loudness(),
+      early ? { neural: early.neural } : {},
     );
   }
   finish(options: AnalyzeOptions = {}) {

@@ -113,3 +113,86 @@ test('neural windows discard overlap context and preserve absolute beat and drum
   expect(merged.drums?.times).toEqual(merged.beats);
   expect(merged.trackScale).toBeCloseTo(0.8);
 });
+
+test('the windows read so far make an early reading, and the merging goes on untouched', async () => {
+  const fixture = async ([samples]: Float32Array[], rate: number) => {
+    const beats = Array.from({ length: Math.floor(samples.length / rate) }, (_, i) => i + 0.1);
+    const ones = () => beats.map(() => 1);
+    return {
+      model: 'fixture',
+      beats,
+      downbeats: beats.filter((_, i) => i % 4 === 0),
+      impact: ones(),
+      low: ones(),
+      mid: ones(),
+      high: ones(),
+      rhythmic: ones(),
+      pulse: ones(),
+      confidence: ones(),
+      trackScale: 0.8,
+      group: 1,
+      usual: 4,
+      drumless: false,
+      drumsRun: true,
+      drums: { times: beats, strengths: ones(), kinds: beats.map(() => 0 as const), coverage: 0.5 },
+      ms: { beats: 1, drums: 1 },
+    };
+  };
+  const early: { windows: number; seconds: number; beats: number; coverage?: number }[] = [];
+  const windows: NeuralWindows = new NeuralWindows(100, 1, fixture, undefined, (n) => {
+    const s = windows.sofar()!;
+    early.push({ windows: n, seconds: s.seconds, beats: s.reading.beats.length, coverage: s.reading.drums?.coverage });
+  });
+  expect(windows.sofar()).toBeNull();
+  for (let start = 0; start < 9100; start += 137) await windows.push([new Float32Array(Math.min(137, 9100 - start))]);
+  const merged = (await windows.finish())!;
+  // (each window owns its 30 s less two of context at either side, the first none before it: 0–28, 28–54, 54–80)
+  expect(early).toEqual([
+    { windows: 1, seconds: 28, beats: 28, coverage: 0.5 },
+    { windows: 2, seconds: 54, beats: 54, coverage: 0.5 },
+    { windows: 3, seconds: 80, beats: 80, coverage: 0.5 },
+  ]);
+  expect(merged.beats.length).toBe(91);
+  expect(merged.drums?.coverage).toBeCloseTo(0.5);
+  expect(merged.trackScale).toBeCloseTo(0.8);
+});
+
+test('an early reading of the opening ends where the neural reading it is given does', () => {
+  const rate = 8000,
+    seconds = 40,
+    input = Float32Array.from(
+      { length: rate * seconds },
+      (_, i) => Math.sin(i / 3) * Math.exp(-((i / rate) % 0.5) * 30),
+    );
+  const features = new AnalysisFeatures(1, rate, false);
+  for (let i = 0; i < input.length; i += 4096) features.push([input.subarray(i, i + 4096)]);
+  const beats = Array.from({ length: 50 }, (_, i) => 0.25 + i * 0.5),
+    ones = () => beats.map(() => 1);
+  const neural = {
+    model: 'fixture',
+    beats,
+    downbeats: beats.filter((_, i) => i % 4 === 0),
+    impact: ones(),
+    low: ones(),
+    mid: ones(),
+    high: ones(),
+    rhythmic: ones(),
+    pulse: ones(),
+    confidence: ones(),
+    trackScale: 1,
+    group: 1,
+    usual: 4,
+    drumless: false,
+    drumsRun: true,
+    drums: { times: beats, strengths: ones(), kinds: beats.map(() => 0 as const), coverage: 1 },
+    ms: { beats: 1, drums: 1 },
+  };
+  const head = features.reading({ neural, seconds: 25 })!;
+  expect(head.duration).toBeCloseTo(25, 1);
+  expect(head.engine).toBe('neural');
+  expect(head.stems).toBe('drums');
+  expect(Math.max(...head.beats)).toBeLessThan(25);
+  expect(checkAnalysis(head)).toBeNull();
+  // (the built-in reading of all that was read, as before: up to the last whole second of features collected)
+  expect(features.reading()!.duration).toBeGreaterThan(seconds - 1.5);
+});

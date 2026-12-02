@@ -1,5 +1,5 @@
 import { AudioSampleSink, Input, UrlSource, OGG, MATROSKA, MP4, ADTS } from 'mediabunny';
-import { AnalysisFeatures, consumePcm, OPENING_SECONDS } from './file-analysis';
+import { AnalysisFeatures, consumePcm, EARLY_WINDOWS, OPENING_SECONDS } from './file-analysis';
 import { NeuralWindows } from './neural-windows';
 import type { NeuralRhythm } from './neural/types';
 
@@ -118,6 +118,16 @@ async function run({ url, duration, engine, onlyLoudness, browser, drums, previe
             );
           }),
         preview ? (slice) => self.postMessage({ preview: slice }) : undefined,
+        // (and, a few windows in, the opening read again with them — while the song goes on well past them)
+        preview && !onlyLoudness
+          ? (windows) => {
+              if (windows !== EARLY_WINDOWS) return;
+              const sofar = neural?.sofar();
+              if (!sofar || duration < sofar.seconds + 10) return;
+              const head = features.reading({ neural: sofar.reading, seconds: sofar.seconds });
+              if (head) self.postMessage({ head });
+            }
+          : undefined,
       );
   };
   const push = async (channels: Float32Array[]) => {

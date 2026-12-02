@@ -1,7 +1,9 @@
 // A song not read before (4.0.0 phase 3): with the effect lyrics open, its scene shows on a reading of its opening,
 // carried over the whole song on its own beat — so the picture has beats from its first frame and wherever the song is
 // taken — and the whole reading takes its place at the peak of a blur transition, not in a plain crossfade. Two plays
-// of a synthetic 4-minute song in an isolated profile: one taken to 2:30 four seconds in, one left to play.
+// of a synthetic 4-minute song in an isolated profile: one taken to 2:30 four seconds in, one left to play; and with
+// CADENZA_NATIVE_MODELS (a folder with beat_this.onnx and htdemucs.onnx) a third with the neural engine, where the
+// opening is read again with the drums two windows in (4.0.0 phase 4).
 // Needs FFmpeg, the desktop suites' fixtures (tests/.cache, see docs/TESTING.md) and a Playwright that Node can resolve.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,7 +16,7 @@ const { identifyBuild, initializeProfile } = require('../electron/profile.cjs');
 const root = path.join(__dirname, '..');
 const source = path.join(__dirname, '.cache', 'songpop86.wav');
 
-async function play(seek) {
+async function play(seek, engine = 'dsp') {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cadenza-opening-'));
   const profile = path.join(scratch, 'profile'),
     music = path.join(scratch, 'music');
@@ -46,7 +48,7 @@ async function play(seek) {
   );
   fs.writeFileSync(
     path.join(profile, 'settings.json'),
-    JSON.stringify({ closeToTray: false, rhythmEngine: 'dsp', audioOut: 'standard', lang: 'en' }),
+    JSON.stringify({ closeToTray: false, rhythmEngine: engine, audioOut: 'standard', lang: 'en' }),
   );
   const app = await _electron.launch({
     executablePath: require('electron'),
@@ -60,7 +62,7 @@ async function play(seek) {
     const id = await page.evaluate(() => window.__cadenza.lib.get().tracks[0].id);
     await page.evaluate(() => window.__cadenza.api.setVolume(0.15));
     return await page.evaluate(
-      async ({ id, seek }) => {
+      async ({ id, seek, neural }) => {
         const { api, engine, layers } = window.__cadenza;
         layers.openFx();
         const t0 = performance.now();
@@ -75,6 +77,14 @@ async function play(seek) {
             out.scene = Math.round(ms);
             out.partialAtScene = !!s.analysis?.partial;
           }
+          // (the neural engine: the opening read again with the drums, in place before the whole song is read)
+          if (s && s.analysis?.partial && s.analysis.stems === 'drums' && !out.early)
+            out.early = {
+              ms: Math.round(ms),
+              t: +engine.time.toFixed(2),
+              drums: s.analysis.drums?.t.length ?? 0,
+              atPassage: s.plan.passages.some((P) => Math.abs(P.t - engine.time) < 0.2),
+            };
           if (s && out.beatsAtStart === null && engine.time > 1)
             out.beatsAtStart = s.map.eventsIn(0, engine.time + 2, 0).length;
           if (s && seek && ms > 4000 && out.seekAt === undefined) {
@@ -95,10 +105,10 @@ async function play(seek) {
           }
           plan = s?.plan ?? plan;
           // (a seek is a cut in the picture: the reading may be put in place with it, before the beats there are counted)
-          if ((out.swap && (!seek || out.beatsAfterSeek !== null)) || ms > 60000) return out;
+          if ((out.swap && (!seek || out.beatsAfterSeek !== null)) || ms > (neural ? 300000 : 60000)) return out;
         }
       },
-      { id, seek },
+      { id, seek, neural: engine === 'neural' },
     );
   } finally {
     await app.close();
@@ -117,6 +127,19 @@ async function main() {
   console.log('steady', JSON.stringify(steady));
   assert.ok(steady.partialAtScene, 'the scene shows on the reading of the opening');
   assert.ok(steady.swap?.atPassage, 'the whole reading takes its place at a blur transition');
+
+  // (the neural engine, where the machine has its models: CADENZA_NATIVE_MODELS, or the profile's own are not used)
+  const models = process.env.CADENZA_NATIVE_MODELS;
+  if (!models || !['beat_this.onnx', 'htdemucs.onnx'].every((f) => fs.existsSync(path.join(models, f)))) {
+    console.log('neural skipped (no CADENZA_NATIVE_MODELS)');
+    return;
+  }
+  const neural = await play(false, 'neural');
+  console.log('neural', JSON.stringify(neural));
+  assert.ok(neural.partialAtScene, 'the scene shows on the reading of the opening');
+  assert.ok(neural.early?.drums > 0, "the opening is read again with the drum stem's hits");
+  assert.ok(neural.early.ms < neural.swap?.ms, 'before the whole song is read');
+  assert.ok(neural.early.atPassage, 'and takes its place at a blur transition');
 }
 
 main().catch((error) => {

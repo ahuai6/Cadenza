@@ -451,9 +451,9 @@ export function NpLyrics({
       place = dock ? 'dock' : compact ? 'compact' : 'page';
     if (!el || !song || !lines.length || shownSong.get(place) === song) return;
     shownSong.set(place, song);
-    const ms = duration('--t-stagger');
+    const ms = duration('--t-lyrics-in');
     if (!ms) return;
-    const ease = getComputedStyle(document.documentElement).getPropertyValue('--ease').trim() || 'ease-out';
+    const ease = getComputedStyle(document.documentElement).getPropertyValue('--ease-rise').trim() || 'ease-out';
     const rise = el.animate(
       [
         { opacity: 0, translate: '0 14px' },
