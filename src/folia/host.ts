@@ -1,4 +1,4 @@
-/* The Pixi host (docs/WORLD-LAYERS.md): Folia's styles draw with real Pixi 8, as upstream does, on renderers Cadenza
+/* The Pixi host (docs/records/WORLD-LAYERS.md): Folia's styles draw with real Pixi 8, as upstream does, on renderers Cadenza
    keeps — never on the page, no ticker or events of their own, driven by Cadenza's frame. A renderer is made for each
    purpose (the screen, an offline render) and each set of context attributes a style asks for (upstream's: a back
    buffer for Tempera's difference filter; antialiasing unless post-processing replaces it), and shared by every

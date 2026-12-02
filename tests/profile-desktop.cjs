@@ -24,6 +24,8 @@ function appFolder(label, version, stage, generation = 1) {
   fs.cpSync(path.join(root, 'electron'), path.join(dir, 'electron'), { recursive: true });
   fs.symlinkSync(renderer, path.join(dir, 'dist-app'), 'junction');
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
+  // (the main process reads data kept with the page's sources: the neural models' list since G6, electron/library.cjs)
+  fs.symlinkSync(path.join(root, 'src'), path.join(dir, 'src'), 'junction');
   fs.writeFileSync(
     path.join(dir, 'package.json'),
     JSON.stringify({
@@ -115,22 +117,23 @@ test('real desktop opens after legacy, generation and release-stage resets, then
   assert.equal(fs.existsSync(f.file('library/songs/abc.json')), false);
   f.seed('alpha');
   assert.deepEqual(await f.run(alpha), { version: '4.0.0-alpha.1', empty: false, theme: 'light' });
-  assert.equal((await f.run(alpha2)).empty, true);
-  assert.equal(f.record().version, '4.0.0-alpha.2');
-  f.seed('alpha2');
-  assert.deepEqual(await f.run(alpha2), { version: '4.0.0-alpha.2', empty: false, theme: 'light' });
-  assert.equal((await f.run(alpha3)).empty, true);
-  assert.equal(f.record().version, '4.0.0-alpha.3');
-  f.seed('alpha3');
-  assert.deepEqual(await f.run(alpha3), { version: '4.0.0-alpha.3', empty: false, theme: 'light' });
-  assert.equal((await f.run(alpha4)).empty, true);
-  assert.equal(f.record().version, '4.0.0-alpha.4');
-  f.seed('alpha4');
-  assert.deepEqual(await f.run(alpha4), { version: '4.0.0-alpha.4', empty: false, theme: 'light' });
+  // (since 4.0.0-alpha.5, phase 0: a development build keeps the profile across version bumps, so testers carry their
+  // library between alphas; only a new data generation, a release stage or --reset-data clears it. Until then each
+  // bump cleared it, and this test asserted that; the copies below all run the current profile code.)
+  for (const [dir, version] of [
+    [alpha2, '4.0.0-alpha.2'],
+    [alpha3, '4.0.0-alpha.3'],
+    [alpha4, '4.0.0-alpha.4'],
+  ]) {
+    assert.deepEqual(await f.run(dir), { version, empty: false, theme: 'light' });
+    assert.equal(f.record().version, version);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(f.file('library/songs/abc.json'))).style, 'alpha');
   assert.equal((await f.run(nextGeneration)).empty, true);
   assert.equal(f.record().generation, 2);
   f.seed('generation 2');
-  assert.equal((await f.run(candidate)).empty, true);
+  // (the release candidate is still a development build of the same generation: it keeps the profile too)
+  assert.deepEqual(await f.run(candidate), { version: '4.0.0', empty: false, theme: 'light' });
   f.seed('candidate');
   assert.equal((await f.run(formal)).empty, true);
   assert.equal(f.record().stage, 'boundary');

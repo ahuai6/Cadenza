@@ -10,13 +10,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { test } = require('node:test');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cadenza-g4-native-'));
-const bin =
-  process.env.CADENZA_NATIVE_TEST_BIN ||
-  path.resolve(
-    __dirname,
-    '../native/cadenza-audio/target/release/',
-    process.platform === 'win32' ? 'cadenza-audio.exe' : 'cadenza-audio',
-  );
+const bin = require('./native-bin.cjs').nativeBin();
 const rate = 48_000;
 
 function wav(name, bits, channels = 2, seconds = 5) {

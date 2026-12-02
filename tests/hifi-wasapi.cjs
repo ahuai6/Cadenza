@@ -8,9 +8,7 @@ const { once } = require('node:events');
 const readline = require('node:readline');
 const { setTimeout: delay } = require('node:timers/promises');
 
-const bin =
-  process.env.CADENZA_NATIVE_TEST_BIN ||
-  path.resolve(__dirname, '../native/cadenza-audio/target/release/cadenza-audio.exe');
+const bin = require('./native-bin.cjs').nativeBin();
 async function check(mode) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cadenza-wasapi-'));
   const file = path.join(scratch, 'tone.wav');

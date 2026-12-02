@@ -25,8 +25,7 @@ G2 的桌面播放协调器负责输出、队列、播放意图与代次。音�
 最常用的指令：
 
 ```
-npm run typecheck       # 类型检查
-npm test                # 单元测试
+npm run check           # 格式、类型、单元测试；--changed 加上改动涉及的套件，--full 跑全部（docs/TESTING.md）
 npm run build:native    # Windows GNU 目标的 Rust 音频程序
 npm run electron        # 构建桌面界面并启动 Electron
 ```
@@ -39,4 +38,4 @@ npm run electron        # 构建桌面界面并启动 Electron
 - 汇报给用户优先用简体中文；文档（`docs/`、`README.md`、这份文件、开发范式、发布说明）一律用简体中文与大陆惯用词；代码注释用英文。
 - 提交消息与代码里不写模型名称。
 
-本地曲库负责播放、元数据和视觉。在线歌词与 AI 翻译仅在用户请求时启动。新增服务遵循 [独立接口、凭据和验证边界](docs/G55-F.md)。
+本地曲库负责播放、元数据和视觉。在线歌词与 AI 翻译仅在用户请求时启动。新增服务遵循 [独立接口、凭据和验证边界](docs/SERVICES.md)。

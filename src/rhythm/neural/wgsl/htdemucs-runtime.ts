@@ -37,7 +37,7 @@ import {
 //
 // Of the decoders' four sources only `source` is turned back into audio (the iSTFT and the
 // overlap-add are per source); the network itself has to run whole either way.
-// @note Since the analysis service's phase 3 (docs/analysis-service-plan.md) `sources` asks for
+// @note Since the analysis service's phase 3 (a plan in the Folia project this was ported from) `sources` asks for
 // several - automix wants all four, the drum hits the drums - each through the same iSTFT and
 // overlap-add in turn into its own stretch of the output, the first of them returned as left/right
 // as before. A few dispatches more than one source, against the whole network that runs either way.

@@ -19,19 +19,8 @@ const ok = (name, pass, detail) => {
 (async () => {
   if (!fs.existsSync(path.join(CACHE, 'lib')))
     execFileSync('sh', [path.join(__dirname, 'fixtures', 'gen', 'library.sh'), CACHE], { stdio: 'inherit' });
-  const BIN = path.join(
-    ROOT,
-    'native',
-    'cadenza-audio',
-    'target',
-    'release',
-    process.platform === 'win32' ? 'cadenza-audio.exe' : 'cadenza-audio',
-  );
-  if (!fs.existsSync(BIN))
-    execFileSync('cargo', ['build', '--release'], {
-      cwd: path.join(ROOT, 'native', 'cadenza-audio'),
-      stdio: 'inherit',
-    });
+  // (the app under test picks the newer build itself: electron/audio.cjs)
+  require('./native-bin.cjs').ensureNativeBin();
   fs.mkdirSync(SHOTS, { recursive: true });
   // a library of two songs: the CD-rate MP3 with lyrics, and a 24-bit 96 kHz FLAC
   const L = path.join(CACHE, 'hifilib');

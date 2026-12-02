@@ -308,7 +308,7 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   }
   f.ink = !invert && flash > 0.32 && f.pal.invertOnFlash ? f.pal.bg : f.pal.text;
   /* ---- the lyric world ---- */
-  // (each world draws its words on a layer of its own, set into the frame between the shared layers (docs/WORLD-LAYERS.md):
+  // (each world draws its words on a layer of its own, set into the frame between the shared layers (docs/records/WORLD-LAYERS.md):
   // a lyric engine of the style's own — a Folia style — lays out, moves and draws the words itself, its transitions,
   // waiting dots and end card with them; the backdrop, captions and screen stay Cadenza's)
   const eng = engineFor(f);

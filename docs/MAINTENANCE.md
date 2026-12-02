@@ -1,8 +1,6 @@
 # 维护
 
-歌词与 AI 上游按需核对单个协议，并用隔离的合成响应验证，不设构建前公网探测。 [维护与验收](G55-F.md)
-
-发布、跟上游、依赖、数据与缓存、开发环境的坑。写给接手维护的人（或 Agent）。
+发布、跟上游、依赖、数据与缓存、开发环境的坑。写给接手维护的人（或 Agent）。歌词与 AI 上游按需核对单个协议，并用隔离的合成响应验证，不设构建前公网探测（[在线服务](SERVICES.md)）。
 
 ## 本机开发与验收
 
@@ -35,7 +33,7 @@ Vercel 的实际标识用 `npx skills add vercel-labs/agent-skills --list` 查�
 ### 4.0.0 重构期间
 
 - 从保留完整历史的 G0 提交开始，G1–G9 在 `refactor/4.0.0` 上按独立授权开发。每个 Goal 在 Windows 本机构建、启动并完成对应测试后提交，只推送 `origin/refactor/4.0.0`。报告提交 SHA、GitHub 链接、实际验证和剩余问题，随后停在该阶段验收。
-- G4 和 G4R 使用 `4.0.0-alpha.4`，数据代次与结构版本仍为 1。`alpha.3` 应用资料会在首次运行 `alpha.4` 时按 G1 规则清理一次。G4R 只递增曲库内部标签扫描版本，保留应用资料。Electron 和原生程序一起构建，主进程在握手时检查原生时钟协议，ALAC 媒体源也需要更新后的原生程序。运行开发验证使用独立资料目录。 [G4R 复审记录](G4R.md)
+- G4 和 G4R 使用 `4.0.0-alpha.4`，数据代次与结构版本仍为 1。`alpha.3` 应用资料会在首次运行 `alpha.4` 时按 G1 规则清理一次。G4R 只递增曲库内部标签扫描版本，保留应用资料。Electron 和原生程序一起构建，主进程在握手时检查原生时钟协议，ALAC 媒体源也需要更新后的原生程序。运行开发验证使用独立资料目录。 [G4R 复审记录](records/G4R.md)
 - G8 之后的阶段按 [开发交接](HANDOVER.md) 的流程推进，每个阶段在本机打包一个 alpha 版本供用户试用。`alpha.5` 改为跨版本保留开发资料，数据代次仍为 1。`alpha.7` 新增的曲库日志与 `library/kept/` 是旧构建可以忽略的新增存储，数据代次仍为 1。
 - G5 保持同一程序版本及资料代次，单独迁移曲库索引到 v2。旧索引备份位于应用资料的 `library/db.v1.json`。身份索引和节奏缓存需要配套的原生程序。遇到损坏的索引时保留文件并显示错误，先核对备份及错误位置。 [内容身份与修订](IDENTITY.md)
 - 阶段构建、运行和测试全部在本机。每次阶段开始核对仓库工作流的触发条件。当前 `release` 的自动触发只监听 `main`，另有手动入口，`preview` 与 `release-notes` 仅手动触发。保持工作流原样，重构期间不推送远端 `main` 或标签，不触发 Actions、预览或发布。
@@ -55,7 +53,7 @@ Vercel 的实际标识用 `npx skills add vercel-labs/agent-skills --list` 查�
 
 1. 版本号改 `package.json` 与 `package-lock.json`（两处的 `version`）。
 2. `docs/RELEASE.md` 最上面加一段 `## Cadenza x.y.z`：写给用户看，改了什么、为什么，不写实现细节。发布页的说明就是这一段（工作流只取这个版本自己的那一段）。
-3. 跑完 `docs/TESTING.md` 的必过项目和改动对应的测试，完成本机验收。
+3. `npm run check -- --full` 全部通过，再按 `docs/TESTING.md` 跑涉及硬件的手动套件，完成本机验收。
 4. 提交并推送 `main`（`git push origin main`）。`release` 工作流在 Windows 上跑类型检查和单元测试，构建桌面端、下载模型、编译 Rust 播放核心并打包，然后创建 `vX.Y.Z` 发布（安装包、blockmap、便携版）。同一个版本已有发布时会跳过构建与发布。
 5. 等工作流完成，把发布页链接汇报给用户。
 
@@ -74,13 +72,13 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 
 - 只改 `src/folia/upstream.json`（commit、要搬的文件、要抽出的声明、shim、修补），跑 `node scripts/folia-sync.mjs <checkout>`；`src/folia/vendor/` 是产生的，**不手改**。
 - 同步脚本遇到未对应的 import、找不到的声明、不再吻合的修补会失败并列出来。
-- 更新后在指定上游 checkout 运行 `node scripts/folia-sync.mjs <checkout> --check`、Folia 单测及上游画面对照。若触及舞台、图集或滤镜，再运行 [G7 的 Windows Electron 探针](G7.md)。对照记录保留上游 commit、设备、逻辑画布尺寸、时间和测量口径。
+- 更新后在指定上游 checkout 运行 `node scripts/folia-sync.mjs <checkout> --check`、Folia 单测及上游画面对照。若触及舞台、图集或滤镜，再运行 [G7 的 Windows Electron 探针](records/G7.md)。对照记录保留上游 commit、设备、逻辑画布尺寸、时间和测量口径。
 
 ## 依赖
 
 - 采用通过验证的稳定版本，精确锁定（`package.json` 不用 `^`，`Cargo.toml` 用 `=`）。升级单独提交并检查行为、兼容性及性能。能保护已支持设备和格式的适配代码需说明原因、验证方法和退役条件。`@types/node` 跟 Electron 内置的 Node 主版本。
 - 神经网络模型不进 git：`scripts/models.mjs` 依 `src/rhythm/neural/models.json` 的 SHA-256 下载并校验；桌面版的 ONNX 模型由用户在设置里下载。
-- G8 的设置诊断分别展示 Beat This! 和 HTDemucs 的完整性及推理错误。升级仍使用同一内容缓存。GPU 帧捕获、曲库吞吐与导出问题使用隔离资料复核，记录应用构建、设备、实际后端和素材授权。 [G8 验证记录](G8.md)
+- G8 的设置诊断分别展示 Beat This! 和 HTDemucs 的完整性及推理错误。升级仍使用同一内容缓存。GPU 帧捕获、曲库吞吐与导出问题使用隔离资料复核，记录应用构建、设备、实际后端和素材授权。 [G8 验证记录](records/G8.md)
 - 字体全部 SIL OFL 1.1，`npm run build:app` 时由 `scripts/fonts.mjs` 复制进 `dist-app/fonts`；收录表用 `npm run fonts:coverage` 重烤，菜单预览图用 `npm run fonts:previews`。
 - 设置纲要改了要跑 `npm run gen:settings`（单元测试会检查默认值档是否过期）。
 
@@ -97,12 +95,22 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 
 ### 当前曲库格式
 
-- 节奏分析使用验证后的音频内容身份、`RHYTHM_VERSION`、影响结果的分析参数和兼容签名。更新输入时基、算法、权重或输出契约时分别核对 G6 的签名与版本。 [节奏缓存与清理](G6.md)曲库条目及其用户记录另有独立 ID。G5.5-A 的后台重试耗尽后，可通过重新扫描或重启再次验证同一文件。 [内容身份](IDENTITY.md)
+- 节奏分析使用验证后的音频内容身份、`RHYTHM_VERSION`、影响结果的分析参数和兼容签名。更新输入时基、算法、权重或输出契约时分别核对 G6 的签名与版本。 [节奏缓存与清理](records/G6.md)曲库条目及其用户记录另有独立 ID。G5.5-A 的后台重试耗尽后，可通过重新扫描或重启再次验证同一文件。 [内容身份](IDENTITY.md)
 - 每首歌的风格与外观存在用户数据里；`theme/style.ts` 的规范化会把旧格式转成新格式（例如 3.5.0 起镜头 id 是字符串、新增 `transFx`）。**新增字段一律可省略、有默认值**，不要让旧数据读不进来。
 - 「我的风格」（`app/motions.ts`）存的是 `motionPart` 的字段；新增属于动态的字段时，也要加进 `motionPart` 与 `withSavedMotion`。
 - 用户可在设置里「清除临时数据」与「清除所有数据」；两者的说明不写「缓存」（见 `COPY.md`）。
 
-## 开发环境（云端容器）的坑
+## 开发环境的坑
+
+### Windows 本机
+
+- **PATH 的顺序**：原生构建把 `C:\msys64\ucrt64\bin` 放在 PATH **末尾**（只借它的 `dlltool` 与 `as`，见开发交接）；生成桌面测试素材和跑桌面套件时放在**最前面**（Windows 自带的 `python3` 是应用商店的占位程序）。`npm run check` 按后一种方式设好，并把 `~/.cargo/bin` 加进 PATH。
+- **Playwright 不在项目依赖里**：装在单独的工具目录，`CADENZA_NODE_TOOLS` 指向它（`npm run check` 会把它的 `node_modules` 加进 `NODE_PATH`）。
+- **桌面测试的窗口真实显示在屏幕上**：测试期间移动鼠标、切换窗口会干扰“静止后隐藏指针”这类检查。`npm run check` 对失败的桌面套件自动重跑一次并标出来，重跑才通过的要当成偶发问题看待。
+- **打包时下载卡住**：`electron-builder` 偶尔在下载阶段超时（10 分钟），缓存在 `%LOCALAPPDATA%\electron-builder\Cache`；前面的构建已经完成时，只重跑 `npx electron-builder --win --x64`。
+- **GPU 测量的波动**：本机状态（电源模式、刷新率、温度）让 GPU 时间在两次启动之间相差到 2 倍。比较改动前后用帧时探针在同一次启动里交替测（`node tests/frame-probe.cjs --modes …`）。
+
+### 云端容器
 
 - **没有显卡**：浏览器用 SwiftShader 软件绘图。性能只能比相对变化；显卡情境偶尔遗失（对照脚本会重画）。
 - **端到端测试要 X**：`Xvfb :99 -screen 0 1920x1080x24 &`，再以 `DISPLAY=:99` 执行。
@@ -116,4 +124,4 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 - `src/app/space/world.ts` 仍然很大、没有完整类型；改它之前先看 `SKILL.md` 第 3 节的结构，照将来的边界写。
 - 主进程能力要改三处（`ipcMain.handle`、`preload.cjs`、`bridge.ts`），还没有由一份契约产生。
 - 播放控制（上一首、循环方式）与快捷键还没进指令登记表。
-- 旧的审查与核对（`docs/history/`）只作纪录，不代表现况。
+- 旧的审查与核对（`docs/records/` 里的 2.9.2 审查与 2.22.1 核对）只作纪录，不代表现况。

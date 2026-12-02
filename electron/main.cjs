@@ -162,9 +162,15 @@ const SETTINGS = () => path.join(app.getPath('userData'), 'settings.json');
 // (every setting is declared in src/app/settings/schema.ts; this file is generated from it: npm run gen:settings)
 const DEFAULTS = require('./settings.defaults.json');
 let settings = { ...DEFAULTS };
+// (settings kept in the file only once the listener has chosen them, so a new default reaches everyone else: the
+// interface theme and tone, and the frame-rate cap)
+const CHOSEN_ONLY = ['theme', 'tone', 'fps'];
 let explicitLook = {};
 try {
   explicitLook = JSON.parse(fs.readFileSync(SETTINGS(), 'utf8')) || {};
+  // (4.0.0-alpha.16: the cap's default went from none to 120 frames. Files before then kept every setting, so a stored
+  // "none" cannot tell a choice from the old default; it is read as the default. A cap of 30, 60 or 120 was chosen.)
+  if (explicitLook.fps === 0) delete explicitLook.fps;
   settings = { ...DEFAULTS, ...explicitLook };
 } catch (e) {
   /* first run */
@@ -434,11 +440,11 @@ ipcMain.handle('lib:resetAll', () => {
 });
 ipcMain.handle('settings:get', () => ({ ...settings, platform: process.platform, version: app.getVersion() }));
 function saveSettings(patch) {
-  for (const key of ['theme', 'tone']) if (Object.hasOwn(patch || {}, key)) explicitLook[key] = patch[key];
+  for (const key of CHOSEN_ONLY) if (Object.hasOwn(patch || {}, key)) explicitLook[key] = patch[key];
   for (const k of Object.keys(patch || {})) if (k in DEFAULTS) settings[k] = patch[k];
   try {
     const saved = { ...settings };
-    for (const key of ['theme', 'tone']) if (!Object.hasOwn(explicitLook, key)) delete saved[key];
+    for (const key of CHOSEN_ONLY) if (!Object.hasOwn(explicitLook, key)) delete saved[key];
     fs.writeFileSync(SETTINGS(), JSON.stringify(saved));
   } catch (e) {
     /* read-only profile */

@@ -331,7 +331,7 @@ export function drawLyrics(
  *  pass recorded and drawn as textured quads, set into the frame in one copy), else straight onto the frame.
  *  dry: only make (and upload) what these words will need — a look ahead, nothing drawn. */
 export const GPU_STATS = { on: false, quads: 0, uploads: 0, draws: 0, skipped: 0 };
-/** The lyric passes as one layer of the frame's size (docs/WORLD-LAYERS.md): on the GPU, the lyric layer's own canvas;
+/** The lyric passes as one layer of the frame's size (docs/records/WORLD-LAYERS.md): on the GPU, the lyric layer's own canvas;
  *  without it, a canvas kept for the purpose. `dry`: drawn for its bitmaps only (a look ahead), nothing kept. */
 export function lyricLayer(
   width: number,

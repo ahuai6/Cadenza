@@ -1,4 +1,4 @@
-/* What a visual world hands the frame (docs/WORLD-LAYERS.md): its picture of the lyrics for one frame, drawn on a
+/* What a visual world hands the frame (docs/records/WORLD-LAYERS.md): its picture of the lyrics for one frame, drawn on a
    surface it owns — the whole frame, in device px, premultiplied alpha. The renderer sets it into the frame with one
    plain copy, between the shared layers under and over it; nothing a world draws reaches the backdrop below. */
 export interface WorldLayer {

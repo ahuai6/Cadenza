@@ -16,7 +16,7 @@
   "closeToTray": false,
   "gfx": "default",
   "scale": "auto",
-  "fps": 0,
+  "fps": 120,
   "fxAspect": "16:10",
   "prerender": true,
   "gpuLyrics": true,

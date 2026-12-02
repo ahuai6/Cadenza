@@ -4,7 +4,7 @@ Session 管理歌词、风格、节奏图和导演计划。Engine 管理视觉�
 
 普通输出播放原生核心解码的 PCM（阶段 1，`src/engine/stream/`）：Worker 读取，AudioWorklet 跨歌连续重采样，`AudioClock.pcmInput()` 接到既有歌曲增益和路由，`heardTime()` 按输出时间戳求出正在听到的位置。工坊继续走 `AudioBufferSourceNode`，可按项目时间独立预览。实时 `Session.audio` 只需时长，有声导出调用 `load()` 明确取得 PCM，视觉重建、逐字歌词及 MV 不占用播放器的数据流。
 
-ALAC 的 PCM 用主进程授权的可 seek WAVE 提供，解码器位于原生程序。Session 无需了解源编码。工坊、导出与分析分别按用途请求 PCM。访问信号、资源上限和格式细节见 [G4R](../G4R.md)。
+ALAC 的 PCM 用主进程授权的可 seek WAVE 提供，解码器位于原生程序。Session 无需了解源编码。工坊、导出与分析分别按用途请求 PCM。访问信号、资源上限和格式细节见 [G4R](../records/G4R.md)。
 
 Hi-Fi 的文件时间经 `hifi-clock.ts` 进入同一个播放传输接口。WASAPI 位置从设备流的单位换算到歌曲时间，同时受提交范围和运行代次约束。播放中允许短时插值，seek 后从新位置开始，设备恢复期间冻结。经典、空间和特效页读取当前播放传输，桌面歌词只消费时间快照及剩余插值预算。歌词偏移、导演计算和 Folia 风格仍在各自的视觉时间域工作。
 
@@ -58,7 +58,7 @@ engine.show(session) // 桌面已通过 followTransport() 绑定协调器，显�
 
 **画布上没有画面时**（4.0.0-alpha.10）：`Engine.pictured` 说明画布上现在有没有画面，变化时发出 `picture` 事件。有画面指画出了场景的一帧，或者上一首的画面还保留着（开始淡出就不算了）；场景的风格还在加载自己要画的东西（Folia 风格的 `ready` 为假，即 `ENGINE_WAIT`）时也不算。`ENGINE_WAIT` 现在每帧开画前先复位，只由当帧的 Folia 风格设置；之前它在离开一首还在加载的 Folia 歌之后会一直停在“等待中”。特效歌词层（`views/Effect.tsx` 的 `Waiting`）在没有画面时铺上这首歌的封面、标题和歌手，背景是封面的大幅模糊并压暗（精简画质下不模糊），在 120 毫秒内盖上，场景第一帧画出后在 560 毫秒内淡出。它跟随 `--h`，只在引擎真正切到特效歌词（换场的模糊之下）后出现，正在播放页展开时不会出现。`NpLyrics` 在显示的那一次播放换了（按 `Session.showing`：歌曲的键加这次打开的序号，同一首歌再播一次也算新的）时用 `--t-lyrics-in`（720 毫秒，4.0.0-alpha.9 起；之前与列表交错共用 420 毫秒的 `--t-stagger`）和 `--ease-rise` 做一次淡入上浮，同一次播放的重新规划不重播，系统要求减少动态效果时不播放。
 
-**视觉世界**（4.0.0-alpha.11，阶段 4a）：`Session.planOf` 按世界的能力规划，导演风格走 `planSong`，自己排版的世界（Folia）走 `stagePlan`。`Session.open` 先读歌词、建节奏图，再套推荐风格和歌曲自己的选择（`choose`），最后规划一次。替换新读取时，`trySwap` 读 `worldOf(style).caps.swap`：`passage` 照下段的规则；`line` 在新读取不改变画面上的歌词时立即换上，改变时在下一句开始处叠化。接口与取舍见 [视觉世界](../VISUAL-WORLDS.md)。
+**视觉世界**（4.0.0-alpha.11，阶段 4a）：`Session.planOf` 按世界的能力规划，导演风格走 `planSong`，自己排版的世界（Folia）走 `stagePlan`。`Session.open` 先读歌词、建节奏图，再套推荐风格和歌曲自己的选择（`choose`），最后规划一次。替换新读取时，`trySwap` 读 `worldOf(style).caps.swap`：`passage` 照下段的规则；`line` 在新读取不改变画面上的歌词时立即换上，改变时在下一句开始处叠化。接口与取舍见 [视觉世界](../records/VISUAL-WORLDS.md)。
 
 **显示之前的准备**（4.0.0-alpha.12，阶段 4b）：`Engine.prepare(session)` 在 `show` 之前、特效歌词开着时运行：Folia 世界先 `prepareWorld`（运行时、资源、舞台、当前段落的场景，每步之间等一帧），再把这一帧在看不见的画布上画一次（`probe`），片头标题将要出现时在它出现的时刻再画一次；最多等 1.5 秒。为屏幕创建的 Folia 运行时在第一次准备完成之前，实时画面不画它而是开始准备，等待画面盖住；离线的帧照旧边画边建。
 

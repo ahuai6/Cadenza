@@ -2,7 +2,7 @@
 
 把一帧（`RenderFrame`）画出来：背景、歌词、特效插件、转场与字幕。不决定时间与位置。总览在 `docs/ARCHITECTURE.md`。
 
-原生导演和 Folia 视觉世界分别计算镜头。公共背景独立合成，屏幕效果在最终视口内绘制。特效登记中的 `effectSupported` 表达层与世界的兼容性，歌词几何绑定的效果只跟随原生导演。图集、网格和滤镜共用 `src/core/webgl.ts` 的二维设备，滤镜逻辑视口与缓冲分配尺寸分开，可复用的纹理容量不改变画质。上下文丢失时保留可用的 2D 表达，恢复时按设备代次重建。渲染职责与实测见 [G7](../G7.md)。
+原生导演和 Folia 视觉世界分别计算镜头。公共背景独立合成，屏幕效果在最终视口内绘制。特效登记中的 `effectSupported` 表达层与世界的兼容性，歌词几何绑定的效果只跟随原生导演。图集、网格和滤镜共用 `src/core/webgl.ts` 的二维设备，滤镜逻辑视口与缓冲分配尺寸分开，可复用的纹理容量不改变画质。上下文丢失时保留可用的 2D 表达，恢复时按设备代次重建。渲染职责与实测见 [G7](../records/G7.md)。
 
 ## 图层与特效
 
@@ -22,6 +22,8 @@
 | screen | 颗粒、暗角、扫描线、色散、故障 | 固定在屏幕上；随特效视图淡入淡出，结尾淡出时一起淡出 |
 
 **歌词图层在显卡上**（2.13，`render/gpu.ts`）：歌词的绘制程序不变，改画进一个「看起来像 2D 画布」的录制环境。
+
+**世界图层**（阶段 5，[设计与实测](../records/WORLD-LAYERS.md)）：每个视觉世界把自己的画面交成一个图层（`core/layer.ts` 的 `WorldLayer`：一个可绘制的来源和它的大小），渲染器把它放进帧（`render/lyrics.ts` 的 `setLayer`）。导演的歌词经 `lyricLayer` 画成图层（显卡开着时就是 GPU 歌词层）；Folia 风格（商籁、凝彩）在 `folia/host.ts` 的真正 Pixi 8 渲染器上画自己的透明图层，由 `render/engines.ts` 的 `engineLayer` 取得。整帧处理（闪光、反色、模糊转场、等待的三点、片尾卡）只属于声明 `caps.passes: 'director'` 的世界（`render/worlds.ts`），Folia 世界是 `'none'`；背景、帷幕和屏幕特效是所有世界共用的。屏幕与导出各有自己的运行时（`LayerPurpose`：`screen`、`offline`），导出不会改动屏幕上那一份的大小或状态。
 - 它画的都是图片：字形的模糊阶梯、投影、厚度边、外框，在这个模式下连清晰字形也来自位图（`glyphs.ts` 的 `setAllBitmap`，小字的尺寸阶梯放宽为四分之一个八度）。每一次绘制变成一个带完整变换与不透明度的纹理四边形。
 - 位图放进 2048² 的图集（货架式摆放；太大的自成一张纹理），只上传一次。一帧的四边形依原本的绘制顺序，用少数几次实例化绘制画完（预乘 alpha 的 source-over，和画布相同），再一次复制进画面。
 - 等待中的四边形各自记得自己的纹理，绘制时才绑定，所以中途上传别的位图也不会取错图。
@@ -116,4 +118,4 @@ Folia 的三种用它自己的缓动（`easeSonnetInOut`）与数字。**新增�
 
 ## 歌词引擎：导演之外的画法
 
-风格可以带 `engine`（`theme/style.ts`）：没有时由导演规划、`lyrics.ts` 画；`sonnet`（商籁）或 `tempera`（凝彩）时由 `render/engines.ts` 交给 `src/folia/engines/` 的执行层，画在同一个背景之上，屏幕特效照常叠上去。引擎参数（`ENGINE_PARAMS`）有各自的与共用的（`SHARED_PARAMS`，例如「用 Folia 自己的分词」），改到会重建的参数列在重建键里。细节见 `docs/FOLIA.md`。
+风格可以带 `engine`（`theme/style.ts`）：没有时由导演规划、`lyrics.ts` 画；`sonnet`（商籁）或 `tempera`（凝彩）时由 `render/engines.ts` 交给 `src/folia/engines/` 的执行层，在 Pixi 宿主上画成自己的图层，叠在同一个背景之上，屏幕特效照常叠上去。引擎参数（`ENGINE_PARAMS`）有各自的与共用的（`SHARED_PARAMS`，例如「用 Folia 自己的分词」），改到会重建的参数列在重建键里。细节见 `docs/FOLIA.md`。

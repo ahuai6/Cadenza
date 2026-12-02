@@ -290,7 +290,7 @@ export async function prepareWorld(f: RenderFrame, signal?: AbortSignal) {
 export const ENGINE_WAIT = { on: false };
 const musicByEngine = new WeakMap<FoliaEngine, FoliaFrameMusic>();
 
-/** The engine's layer for the frame (docs/WORLD-LAYERS.md), or null when it has none to show yet. */
+/** The engine's layer for the frame (docs/records/WORLD-LAYERS.md), or null when it has none to show yet. */
 export function engineLayer(f: RenderFrame, engine: FoliaEngine): WorldLayer | null {
   // (the beat effects a style asks for by id, at the strength its settings give)
   const tuning = f.style.engp?.[engine.id] ?? {};

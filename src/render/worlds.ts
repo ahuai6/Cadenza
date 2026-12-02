@@ -2,7 +2,7 @@
    style with a runtime of its own (render/engines.ts). Each is registered once with what it can do, and everything
    that depends on it reads those capabilities, never the style's id: the planning (the director's whole plan, or a
    plan of what every world shares: director/plan.ts stagePlan), the camera, which effects compose over it, and where a
-   newer reading of the rhythm may take its place (docs/VISUAL-WORLDS.md). */
+   newer reading of the rhythm may take its place (docs/records/VISUAL-WORLDS.md). */
 import type { Style } from '../theme/style';
 import { ENGINES, ENGINE_PARAMS, isFoliaEngine, type EngineParam } from './engines';
 

@@ -104,7 +104,8 @@ export const SCHEMA = {
     label: 's.set.scale',
     optionLabel: (o) => (o === 'auto' ? ['s.set.scale.auto'] : ['s.set.scale.p', { n: Math.round(+o * 100) }]),
   }),
-  fps: choice([0, 120, 60, 30], 0, {
+  // (a cap by default: past 120 frames the picture looks no smoother, and the graphics card keeps working flat out)
+  fps: choice([0, 120, 60, 30], 120, {
     group: 'picture',
     only: 'classic',
     label: 's.set.fps',

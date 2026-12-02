@@ -117,7 +117,7 @@ rigs/       镜头控制器：walk（自由行走）、director（固定视角�
 
 **新增一种风格（动态）**（现况）：在 `theme/style.ts` 的 `MOTIONS` 加一笔；需要的话在 `director/recommend.ts` 加推荐条件。新增属于风格的字段时，也要加进 `motionPart` 与 `withSavedMotion`（我的风格），并给默认值让旧数据读得进来。
 
-**新增 Folia 风格**：先读 `docs/FOLIA.md` 和 `docs/G7.md`。执行层登记在 `render/engines.ts`，能力（谁排版运镜、新读取在哪里换上）登记在 `render/worlds.ts`，代码只读能力、不判断风格 id；它的歌曲规划是 `stagePlan`，不经过导演（`docs/VISUAL-WORLDS.md`）。插件通过公共图层及能力契约组合。新风格随歌曲时间运行，拥有本身的镜头和转场，复用二维 GPU 设备及已有音乐、歌词和 Session 数据。登记上游来源并跑画面对照与上下文生命周期测试。
+**新增 Folia 风格**：先读 `docs/FOLIA.md` 和 `docs/records/G7.md`。执行层登记在 `render/engines.ts`，能力（谁排版运镜、新读取在哪里换上）登记在 `render/worlds.ts`，代码只读能力、不判断风格 id；它的歌曲规划是 `stagePlan`，不经过导演（`docs/records/VISUAL-WORLDS.md`）。插件通过公共图层及能力契约组合。新风格随歌曲时间运行，拥有本身的镜头和转场，复用二维 GPU 设备及已有音乐、歌词和 Session 数据。登记上游来源并跑画面对照与上下文生命周期测试。
 
 **新增一种外观**（现况）：在 `PRESETS` 加一笔。颜色默认取自封面（`render/palette.ts`）。
 
@@ -137,30 +137,21 @@ rigs/       镜头控制器：walk（自由行走）、director（固定视角�
 - 数值有单位与来源：魔术数字抽成具名常量并注明意义（秒、公尺、NDC…）。
 - 动态用弹簧或有明确曲线的补间，不用线性、不用写死的 `setTimeout` 串。
 - 音乐相关场景按歌曲时间和节奏事件求值。界面动效用界面时间，离线导出按明确的帧时刻求值。
-- 曲库节奏分析复用 G5 内容缓存和现有后台任务。算法读取分块 PCM，只写经过校验的完整结果。临时无节奏时维持基础画面，显式创作网格才使用手动 BPM。修改模型、算法或时间语义时运行对应回归并核对缓存兼容签名。 [G6 节奏契约](../../../docs/G6.md)
+- 曲库节奏分析复用 G5 内容缓存和现有后台任务。算法读取分块 PCM，只写经过校验的完整结果。临时无节奏时维持基础画面，显式创作网格才使用手动 BPM。修改模型、算法或时间语义时运行对应回归并核对缓存兼容签名。 [G6 节奏契约](../../../docs/records/G6.md)
 
 ## 6. 测试流程
 
-每次改动至少：
+入口是 `npm run check`（`scripts/check.mjs`），每个套件测什么、依赖什么、对应哪些源码都登记在那里一次：
 
 ```
-npm run format
-npx tsc --noEmit -p .
-npx vitest run
-npm run build:app
+npm run format                  # 先排版
+npm run check                   # 每次改动：格式检查、类型、单元测试（约 1 分钟）
+npm run check -- --changed      # 提交前：再加上改动的文件涉及的套件（构建只做一次）
+npm run check -- --full         # 出 alpha 之前：全部无人值守的套件
+npm run check -- render space   # 指定套件；--list 列出全部
 ```
 
-依改到的地方加做：
-
-| 改到 | 加做 |
-|---|---|
-| 导演、渲染 | `npm run test:render`（对照画面） |
-| 经典界面 | `npm run test:desktop` |
-| 空间界面 | `npm run test:space <截图文件夹>`（约 5 分钟），跑完**打开截图看** |
-| Folia | `docs/TESTING.md` 的 Folia 对照，数字更新到该文档 |
-| 主进程、Hi-Fi | 只能在 Windows 实机确认，汇报时明说 |
-
-各套测试的内容、门槛与做法在 `docs/TESTING.md`。
+`--changed` 按清单里的源码前缀挑套件；改到清单没有覆盖的地方，或者改了某个套件依赖的公共部分，自己补上对应套件。只能在 Windows 实机确认的（主进程窗口行为、Hi-Fi 真实设备、声音）跑手动套件（`hifi-wasapi`、`output-handoff --real`），汇报时明说。空间测试跑完**打开截图看**（`tests/.cache/check/space-shots`）。各套件的内容、门槛与做法在 `docs/TESTING.md`。
 
 空间测试（`tests/space.cjs`）的做法：用 Playwright＋SwiftShader 开 `dist-app/index.html`，注入假的 `window.cadenzaDesktop` 与 `cadenzaLib`，用 `window.__cad` 的钩子（`go`、`stand`、`look`、`fakeNow`、`fakeBeats`、`hits`）摆位置与假歌曲。它检查：各房间、空中歌词与字幕、进度条拖动、交互距离、设置卡、播放列、小窗的可点区域、30 秒堆积大小、页面无错误。新增空间功能时在这里加一段检查。
 
@@ -209,4 +200,4 @@ npm run build:app
 - 画到 WebGL 的 canvas 来源图片必须 `crossOrigin='anonymous'`，否则每帧丢 SecurityError。
 - 软件绘图（测试环境）下看不出性能问题；性能结论只能来自实机。
 
-歌词查询仅返回与本地歌曲匹配的歌词候选。AI 凭据留在主进程；翻译先验证行 ID 和草稿修订，文件提交继续使用已有歌词字段事务。详见 `docs/G55-F.md`。
+歌词查询仅返回与本地歌曲匹配的歌词候选。AI 凭据留在主进程；翻译先验证行 ID 和草稿修订，文件提交继续使用已有歌词字段事务。详见 `docs/SERVICES.md`。

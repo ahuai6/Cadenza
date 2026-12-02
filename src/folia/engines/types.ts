@@ -48,7 +48,7 @@ export interface FoliaEngine {
   readonly hasLyrics: boolean;
   /** its assets are in (until then it draws nothing, and asks for another frame) */
   readonly ready: boolean;
-  /** Its picture of frame `f` on a surface of its own, the frame's size (docs/WORLD-LAYERS.md); null when it has
+  /** Its picture of frame `f` on a surface of its own, the frame's size (docs/records/WORLD-LAYERS.md); null when it has
    *  nothing to show (no lyrics, assets not in). */
   render(f: FoliaEngineFrame): WorldLayer | null;
   /** Makes, between frames, what its first frame at `f` would make: its assets, its stage at the frame's size and the

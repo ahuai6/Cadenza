@@ -223,9 +223,11 @@ async function run(route, crash = false) {
       [q[2], q[0], q[3]],
     );
     await wait(() => window.__cadenza.api.playback.get().phase === 'paused');
-    // (the queue is kept with the library since 4.0.0 phase 2; it is written a moment after the change)
+    // (the queue is kept with the library since 4.0.0 phase 2; it is written once the song's output is ready, which can
+    // come after the pause. 4.0.0-alpha.16: up to 8 s, was 2 s — with other suites running alongside, the third song's
+    // output took longer and the check failed once)
     const last = await run(async () => {
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 160; i++) {
         const queue = await window.cadenzaKept.get('queue');
         if (queue?.i === 2) return queue;
         await new Promise((resolve) => setTimeout(resolve, 50));

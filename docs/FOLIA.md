@@ -8,14 +8,14 @@ Folia（https://github.com/chthollyphile/folia-major，AGPL-3.0，与 Cadenza �
 | --- | --- | --- |
 | `src/folia/upstream.json` | 钉住的上游版本、要搬的文件、要抽出的声明、转接（shim）、少数必要的修补 | Cadenza |
 | `src/folia/vendor/` | 上游文件，路径与上游相同（去掉开头的 `src/`）；**不手改** | `scripts/folia-sync.mjs` 产生 |
-| `src/folia/host.ts` | Pixi 宿主（4.0.0 阶段 5 起）：上游代码直接用真正的 Pixi 8（`pixi.js` 钉在上游锁定的 8.21.0），渲染器不挂进页面、由 Cadenza 的帧驱动；按用途（屏幕、离线）和上下文属性共享，画面作为独立的透明图层交给合成器（[世界图层](WORLD-LAYERS.md)）。带回读缓冲的渲染器每次渲染前清空自己的画布（不挂进页面的画布不会被浏览器清空）；只对 8.21.0 修正 `FilterSystem` 的两处（回读复制的取整、复用栈条目里已销毁的纹理）。此前的 Pixi 兼容舞台 `src/folia/pixi/` 已退役 | Cadenza |
+| `src/folia/host.ts` | Pixi 宿主（4.0.0 阶段 5 起）：上游代码直接用真正的 Pixi 8（`pixi.js` 钉在上游锁定的 8.21.0），渲染器不挂进页面、由 Cadenza 的帧驱动；按用途（屏幕、离线）和上下文属性共享，画面作为独立的透明图层交给合成器（[世界图层](records/WORLD-LAYERS.md)）。带回读缓冲的渲染器每次渲染前清空自己的画布（不挂进页面的画布不会被浏览器清空）；只对 8.21.0 修正 `FilterSystem` 的两处（回读复制的取整、复用栈条目里已销毁的纹理）。此前的 Pixi 兼容舞台 `src/folia/pixi/` 已退役 | Cadenza |
 | `src/folia/shim/` | 上游依赖、Cadenza 另有来源的模块：动态信号、节拍来源、图标、framer-motion 的类型 | Cadenza |
 | `src/folia/adapt.ts` | Cadenza 的歌词模型 → Folia 的 `Line`（用 Cadenza 的分词，含用户自订）；外观 → Folia 的 `Theme` | Cadenza |
 | `src/folia/live.ts` | 每个视觉实例各自推进节拍状态。频段和节拍按当前媒体时间采样，实际音乐特征优先取已覆盖的分析区间 | Cadenza |
 | `src/folia/engines/` | 各风格的执行层（取代上游的 `create…PixiRuntime.ts`） | Cadenza |
 | `src/render/engines.ts` | 根据风格登记选择视觉世界、时间与参数接入。Folia 拥有自己的镜头和转场，公共背景及屏幕效果在外层合成 | Cadenza |
 
-G8 的同步清单登记了商籁装饰种子与音乐时间改动。对照工具可连续采样并输出 Shot、镜头和转场时刻。 [G8 原生场景验证](G8.md#folia-原生场景)
+G8 的同步清单登记了商籁装饰种子与音乐时间改动。对照工具可连续采样并输出 Shot、镜头和转场时刻。 [G8 原生场景验证](records/G8.md#folia-原生场景)
 
 分层：`folia` 在 `director` 旁、`render` 之下（`tests/unit/arch.test.ts`）。
 
@@ -62,7 +62,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 - **时间**：逐字计时的行用各字的时间；只有整行时间的行照 Folia 自己的 LRC 读法（`estimatedLineTiming.ts`）：持续到下一行，间隔很长时不超过读完的时间加两秒，字平均分在九成的时间里。每行都带 Folia 的 render hints（`renderHints.ts`）。
 - **分词**：默认用 Cadenza 的分词（含用户自订）；风格设置「用 Folia 自己的分词」打开时改给 Folia 的自动分词（同一个 icu-folia 分词器）。
 - **频段**：Folia 的五个频段（20–150、150–400、400–1200、1000–3500、3500–12000 Hz）与它的放大曲线，从 Cadenza 节奏分析的频谱读出；power 照 Folia 由低音与中低音算。
-- **分析共享**：同步锚点为上游 `a82d000d`（2026-11-28，阶段 4d）；与之前的 `6ee9404` 相比，商籁、凝彩、背景与节拍核心的代码没有改动，渲染对照沿用 `6ee9404` 的结果。网络推理、HPSS 门槛、分鼓模型及拍上重音计算留在节奏层，Folia 优先读取同一份 `RhythmAnalysis.accents`，通过自己的信号层表达构图与动效。DSP 路径仍从共享事件和频谱统计推导需要的视觉信号。 [G6 分析契约](G6.md)
+- **分析共享**：同步锚点为上游 `a82d000d`（2026-11-28，阶段 4d）；与之前的 `6ee9404` 相比，商籁、凝彩、背景与节拍核心的代码没有改动，渲染对照沿用 `6ee9404` 的结果。网络推理、HPSS 门槛、分鼓模型及拍上重音计算留在节奏层，Folia 优先读取同一份 `RhythmAnalysis.accents`，通过自己的信号层表达构图与动效。DSP 路径仍从共享事件和频谱统计推导需要的视觉信号。 [G6 分析契约](records/G6.md)
 - **拍点**：每拍的力道与音色照 Folia 的 beatAccents：拍上低、中、高音的上升（对前 40–120 毫秒）与周围的响度，各自在整首里规范化后混合；没有鼓的小节不触发拍点特效（以分离出的鼓轨判断）。
 
 ## 拆开与交叉搭配
@@ -80,7 +80,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 
 ## 还没搬的
 
-上游 `components/visualizer/` 下其余风格（cappella、claddagh、classic、diorama、fume、hanabi、lumiere、machi、metaphor、nebbia、partita、pendolo、still、tilt…）保留在后续积压。4.0.0 重构优先保证现有风格的还原、效果组合和上游同步，见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](BASELINE-3.6.0.md)。
+上游 `components/visualizer/` 下其余风格（cappella、claddagh、classic、diorama、fume、hanabi、lumiere、machi、metaphor、nebbia、partita、pendolo、still、tilt…）保留在后续积压。4.0.0 重构优先保证现有风格的还原、效果组合和上游同步，见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
 
 ## 授权与注意
 

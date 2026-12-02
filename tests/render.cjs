@@ -545,7 +545,7 @@ const CHECKS = {
       JSON.stringify(r),
     );
   },
-  // the world layers (docs/WORLD-LAYERS.md): what Pixi's renderers keep between frames, and the liquid field's shader
+  // the world layers (docs/records/WORLD-LAYERS.md): what Pixi's renderers keep between frames, and the liquid field's shader
   async layers(p) {
     const r = await p.evaluate(async () => {
       const { HostHandle, pixi } = H.folia;

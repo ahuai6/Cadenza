@@ -5,6 +5,7 @@
      with the shared-element handoff between ambient and effect;
    - render settings only change how many pixels are drawn and how often, never which effects;
    - coming moments are drawn ahead into a tiny canvas while there is time to spare, so their glyphs are ready. */
+import { frameDue } from './pace';
 import { clamp, sstep } from '../core/math';
 import { Emitter } from '../core/emitter';
 import { frameLoop, nextTask, type FrameLoop } from '../core/frames';
@@ -184,14 +185,15 @@ export class Engine extends Emitter<EngineEvents> {
     };
     idle(step);
   }
-  /** Drawing every frame, the page's work small, yet a frame comes a fifth or more later than the display's: the GPU. */
+  /** The lowest resolution scale: one CSS pixel, or 0.7 of it while the graphics card falls behind. */
   private floorScale() {
     return (this.gpuBehind() ? 0.7 : 1) / this.baseDpr();
   }
+  // (the page's work small, yet the frame callbacks come a fifth or more later than the display's frames: the GPU. Under a
+  // frame-rate cap the callbacks still come every display frame — the frames between are skipped, not waited for — so a
+  // cap does not read as falling behind)
   private gpuBehind() {
-    return (
-      this.render.fps === 0 && isFinite(this.refresh) && this.ivMed > this.refresh * 1.2 && this.ema < this.ivMed * 0.5
-    );
+    return isFinite(this.refresh) && this.ivMed > this.refresh * 1.2 && this.ema < this.ivMed * 0.5;
   }
   /** Frames that took too long (over 150 ms), the latest few, with what happened in them: for the performance overlay. */
   readonly stalls: {
@@ -896,8 +898,7 @@ export class Engine extends Emitter<EngineEvents> {
     if (this.playing && this.mv.k > 0) this.dirty = true;
     if (this.fadeOut || this.carry || ENGINE_WAIT.on) this.dirty = true;
     if (this.view === 'ambient') this.dirty = true; // the ambient field is alive even while paused
-    const cap = this.render.fps > 0 ? 1000 / this.render.fps : 0,
-      due = !cap || now - this.lastDraw >= cap - 1.5;
+    const due = frameDue(now, this.lastDraw, this.render.fps, this.refresh);
     let drew = false;
     if (vis && this.dirty && due) {
       this.dirty = false;
@@ -936,7 +937,8 @@ export class Engine extends Emitter<EngineEvents> {
     const inPass = s.plan.passages.some((P) => this.t > P.t - P.inn - 0.5 && this.t < P.t + P.out + 0.5);
     if (vis && this.render.scale === 'auto' && !inPass) {
       const d = performance.now() - t0;
-      this.ema = this.ema ? this.ema * 0.9 + d * 0.1 : d;
+      // (the frames drawn only: under a cap the frames in between cost nothing and would halve the average)
+      if (drew) this.ema = this.ema ? this.ema * 0.9 + d * 0.1 : d;
       if (!this.playing && this.pscale < 1) {
         this.pscale = 1;
         this.applyScale();

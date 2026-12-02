@@ -458,7 +458,7 @@ export class TemperaEngine implements FoliaEngine {
     await this.gpu.link(this.stage, 'Tempera', signal);
   }
 
-  /** Its picture of the frame, drawn by real Pixi on the host's renderer (docs/WORLD-LAYERS.md): the stage cleared and
+  /** Its picture of the frame, drawn by real Pixi on the host's renderer (docs/records/WORLD-LAYERS.md): the stage cleared and
    *  drawn whole, so nothing it blends or filters reaches what is under it, as upstream's transparent canvas. */
   render(f: FoliaEngineFrame): WorldLayer | null {
     if (this.destroyed || !this.hasLyrics || !this.gpu.usable) return null;

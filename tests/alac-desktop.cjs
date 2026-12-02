@@ -13,9 +13,7 @@ const root = path.resolve(__dirname, '..');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cadenza-alac-'));
 const music = path.join(scratch, 'music');
 const profile = path.join(scratch, 'profile');
-const native =
-  process.env.CADENZA_NATIVE_TEST_BIN ||
-  path.join(root, 'native', 'cadenza-audio', 'target', 'release', 'cadenza-audio.exe');
+const native = require('./native-bin.cjs').nativeBin();
 const text =
   '<?xml version="1.0" encoding="UTF-8"?>\n<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">\n<head><metadata></metadata></head>\n<body><div>\n\n<p begin="0.5s" end="1.5s"><span begin="0.5s" end="1s">first</span><span begin="1s" end="1.5s">word</span><span ttm:role="x-translation" xml:lang="zh">测试</span><span ttm:role="x-roman">ce shi</span></p>\n<p begin="2s" end="3s"></p>\n</div><div><p begin="4s" end="5s">second section</p></div></body>\n</tt>';
 const plain = 'Untimed line\n\n[00:02.00]\n\nLast line';

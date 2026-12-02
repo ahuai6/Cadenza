@@ -7,9 +7,7 @@ const path = require('node:path');
 const { fingerprint, revision, validId } = require('../electron/audio-identity.cjs');
 const { openLibrary, replace } = require('../electron/library-storage.cjs');
 
-const native =
-  process.env.CADENZA_NATIVE_TEST_BIN ||
-  path.resolve(__dirname, '../native/cadenza-audio/target/release/cadenza-audio.exe');
+const native = require('./native-bin.cjs').nativeBin();
 const ff = (...args) => execFileSync('ffmpeg', ['-v', 'error', ...args], { windowsHide: true });
 const id = async (file) => fingerprint(native, file, revision(await fs.stat(file)));
 
