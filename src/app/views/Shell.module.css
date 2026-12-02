@@ -117,21 +117,25 @@
   gap: 4px;
   flex: none;
 }
+/* the title bar's quieter controls: blocks of grey, no outlines; a mode that is on, a darker block and heavier type */
 .modeEntry {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: var(--hit);
-  padding-inline: 10px;
-  border-radius: var(--r-2);
+  gap: var(--s-2);
+  height: 36px;
+  padding-inline: var(--s-3);
+  border-radius: var(--r-pill);
   white-space: nowrap;
+  color: var(--fg-2);
 }
 .modeEntry:hover {
   background: var(--hover);
+  color: var(--fg);
 }
 .modeEntry[aria-pressed='true'] {
-  background: var(--pick);
-  color: var(--on-pick);
+  background: var(--surface-2);
+  color: var(--fg);
+  font-weight: 650;
 }
 @media (max-width: 1220px) {
   .modeEntry span {
@@ -141,10 +145,11 @@
 .spreadAction {
   display: grid;
   place-items: center;
-  min-height: var(--hit);
-  padding-inline: 16px;
-  border: 1px solid var(--line-2);
+  height: 36px;
+  padding-inline: var(--s-4);
   border-radius: var(--r-pill);
+  background: var(--surface-2);
+  font-weight: 600;
   white-space: nowrap;
   transition: background var(--t-fast) var(--ease);
 }
@@ -154,7 +159,9 @@
 .spreadAction [data-hidden] {
   visibility: hidden;
 }
-.spreadAction:hover,
+.spreadAction:hover {
+  background: var(--surface-3);
+}
 .round:hover,
 .winbtns button:hover {
   background: var(--hover);

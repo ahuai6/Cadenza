@@ -418,11 +418,14 @@
   margin-bottom: 28px;
 }
 .pills {
+  --pill-pad: clamp(8px, 1.05vw, 16px);
   position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: stretch;
   gap: 4px;
+  /* (the first shelf's word on the page's left edge, with the chapter's title and the list: its padding hangs out) */
+  margin-inline-start: calc(-1 * var(--pill-pad));
 }
 /* the chosen shelf's reverse: one pill under the buttons, sliding (and resizing) to the one chosen */
 .pick {
@@ -451,7 +454,7 @@
   position: relative;
   z-index: 1;
   height: var(--hit);
-  padding: 0 clamp(8px, 1.05vw, 16px);
+  padding: 0 var(--pill-pad);
   border-radius: var(--r-pill);
   color: var(--fg-2);
   font-weight: 560;
