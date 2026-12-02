@@ -1,6 +1,6 @@
 {
   "repo": "https://github.com/chthollyphile/folia-major",
-  "commit": "6ee9404",
+  "commit": "a82d000d",
   "vendor": "src/folia/vendor",
   "packages": [
     "@chenglou/pretext",
