@@ -351,3 +351,81 @@
   color: var(--on-pick);
   background: var(--pick);
 }
+
+/* the song's cover while the canvas has no picture yet (the scene not drawn, nothing held over): under the controls */
+.waiting {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--spread-bg);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  /* (going: as slowly as the scene's first frames come in; never a gap of an empty frame between the two) */
+  transition:
+    opacity var(--t-reveal) var(--ease),
+    visibility 0s linear var(--t-reveal);
+}
+.waiting[data-up='true'] {
+  /* (only once the picture is the effect lyrics': --h turns 1 under the blur of the hand-over, not as the page opens) */
+  opacity: var(--h);
+  visibility: visible;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    visibility 0s;
+}
+.waitingGround {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+  filter: blur(88px) saturate(0.9) brightness(0.42);
+  opacity: 0.9;
+}
+/* (the edges sink into the page tone, as the playing page's ground does: the cover and the title stay what is seen) */
+.waiting::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 45%, transparent 30%, rgba(0, 0, 0, 0.42) 100%);
+}
+:global(html[data-gfx='lite']) .waitingGround {
+  filter: brightness(0.35);
+  opacity: 0.6;
+}
+.waitingSong {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-width: min(80vw, 560px);
+  text-align: center;
+}
+.waitingCover {
+  width: clamp(160px, 34vh, 340px);
+  aspect-ratio: 1;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-2);
+}
+.waitingSong b {
+  color: var(--fg);
+  font-family: var(--font-book);
+  font-size: clamp(22px, 2.4vw, 34px);
+  font-weight: 750;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.waitingSong small {
+  color: var(--fg-2);
+  font-size: var(--type-body);
+}
+@media (prefers-reduced-motion: reduce) {
+  .waiting,
+  .waiting[data-up='true'] {
+    transition: none;
+  }
+}

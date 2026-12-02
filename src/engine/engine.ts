@@ -57,6 +57,8 @@ export interface EngineEvents extends Record<string, unknown> {
   ended: Session;
   session: Session | null;
   frame: number;
+  /** the canvas came to show a picture, or stopped (Engine.pictured) */
+  picture: boolean;
 }
 export interface RenderSettings {
   scale: 'auto' | number;
@@ -118,6 +120,14 @@ export class Engine extends Emitter<EngineEvents> {
   private scrub = false;
   private lastDraw = 0;
   private dirty = true;
+  /** Whether the canvas shows a picture: a scene drawn, or the song before's held over while the next is made (not once
+   *  it has begun to fade). Without one the canvas is empty, and the effect lyrics cover it with the song's cover. */
+  pictured = false;
+  private pictureIs(on: boolean) {
+    if (on === this.pictured) return;
+    this.pictured = on;
+    this.emit('picture', on);
+  }
   private pscale = 1;
   private ema = 0;
   private fast = 0;
@@ -331,7 +341,7 @@ export class Engine extends Emitter<EngineEvents> {
     const s = this.session;
     if (!s || this.view === 'hidden') return;
     try {
-      this.draw(s);
+      this.pictureIs(this.draw(s));
       this.dirty = false;
     } catch (e) {
       console.warn(e);
@@ -613,7 +623,7 @@ export class Engine extends Emitter<EngineEvents> {
     if (prev === 'hidden' && this.session) {
       this.handoff.jump(0);
       try {
-        this.draw(this.session);
+        this.pictureIs(this.draw(this.session));
         this.dirty = false;
       } catch (e) {
         console.warn(e);
@@ -636,7 +646,7 @@ export class Engine extends Emitter<EngineEvents> {
     const s = this.session;
     if (!s || s.needsFlush || this.view !== 'hidden') return false;
     try {
-      this.draw(s);
+      this.pictureIs(this.draw(s));
     } catch (e) {
       console.warn(e);
     }
@@ -794,6 +804,7 @@ export class Engine extends Emitter<EngineEvents> {
         this.g.clearRect(0, 0, this.canvas.width, this.canvas.height);
         this.drawHeld(now);
       }
+      this.pictureIs(!!this.carry || (!!this.fadeOut && this.fadeOut.t0 === null));
       if (this.transport)
         this.emit('tick', { t: this.t, dur: 0, musicEnd: 0, playing: this.playing, rs: null, session: null });
       return;
@@ -846,7 +857,7 @@ export class Engine extends Emitter<EngineEvents> {
       this.lastDraw = now;
       drew = true;
       try {
-        this.draw(s);
+        this.pictureIs(this.draw(s));
       } catch (e) {
         console.warn(e);
         DEBUG.event('draw threw', String((e as Error)?.stack || e));
@@ -966,9 +977,12 @@ export class Engine extends Emitter<EngineEvents> {
   /** album play: the backdrop's pose the song before ended on, eased away from over BD_CARRY seconds (renderer.ts) */
   private lastBd: BackdropPose | null = null;
   private bdCarry: (BackdropPose & { at: number }) | null = null;
-  private draw(s: Session) {
+  /** Draws the session's frame; whether it is a picture (false: no frame, or the style still loading what it draws). */
+  private draw(s: Session): boolean {
+    // (a style still loading says so as it draws, every frame: a frame of any other style is never waiting)
+    ENGINE_WAIT.on = false;
     const f = this.frameAt(this.t);
-    if (!f) return;
+    if (!f) return false;
     if (this.drawnPlan !== f.plan) {
       this.retireWorld(this.drawnPlan ?? undefined);
       this.drawnPlan = f.plan;
@@ -1071,6 +1085,8 @@ export class Engine extends Emitter<EngineEvents> {
         g.restore();
       }
     }
+    // (a style still loading draws nothing of its own: the picture is only what the song before left, while it lasts)
+    return !ENGINE_WAIT.on || !!this.fadeOut || !!this.carry;
   }
   /** The song before, over the new one: its whole picture for the first second (dissolving), then its words alone. */
   private swapFade: { s: Session; at: number; len: number } | null = null;

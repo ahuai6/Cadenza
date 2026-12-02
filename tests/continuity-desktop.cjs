@@ -2,7 +2,8 @@
 // engine's canvas is sampled every frame until the next song's scene is shown. Before alpha.6 the canvas was cleared
 // while the next scene was built (a black screen under music that had already moved on); now the song before is held
 // and fades over the next one. Also checks that the lyric list's lines come in with a rise, not in a single frame,
-// and that a seek and a restart (previous) leave the picture moving on from the new position (alpha.6 froze it).
+// and that a seek and a restart (previous) leave the picture moving on from the new position (alpha.6 froze it), and
+// that a canvas with no picture is covered by the song's cover until the scene's first frame (alpha.9).
 // Needs FFmpeg and a Playwright that Node can resolve (NODE_PATH), as the other desktop suites.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -182,6 +183,29 @@ async function main() {
       assert.ok(moved.after - moved.from > 0.6, `${action}: the picture's clock moves on from the new position`);
       await page.waitForTimeout(3500);
     }
+    // (4.0.0-alpha.9) the canvas left with no picture at all — nothing held over: the song's cover covers it, and goes
+    // as the next scene's first frame comes
+    const waiting = await page.evaluate(async (id) => {
+      const { api, engine } = window.__cadenza;
+      const layer = () => document.querySelector('[data-test="fx-waiting"]');
+      const opacity = () => +getComputedStyle(layer()).opacity;
+      engine.clear();
+      await new Promise((r) => setTimeout(r, 400));
+      const empty = { pictured: engine.pictured, opacity: opacity() };
+      void api.playIds([id], 0);
+      const t0 = performance.now();
+      while (!(engine.pictured && opacity() === 0) && performance.now() - t0 < 10000)
+        await new Promise((r) => requestAnimationFrame(r));
+      return {
+        empty,
+        shown: { pictured: engine.pictured, opacity: opacity(), ms: Math.round(performance.now() - t0) },
+      };
+    }, ids[1]);
+    console.log('waiting', JSON.stringify(waiting));
+    results.waiting = waiting;
+    assert.ok(!waiting.empty.pictured && waiting.empty.opacity > 0.99, 'an empty canvas is covered by the cover');
+    assert.ok(waiting.shown.pictured && waiting.shown.opacity === 0, 'which goes once the scene is drawn');
+    await page.waitForTimeout(1500);
     // the lyric list: its lines rise in when a new song's scene arrives
     await page.evaluate(() => window.__cadenza.layers.openNp());
     await page.waitForTimeout(800);

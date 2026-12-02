@@ -3,10 +3,10 @@ import { LyricSourcesEditor } from '../ui/LyricSources';
 // engine's (the hand-over from the now-playing page); these controls appear as it lands. The bottom bar rises whenever
 // the pointer moves and sinks after a still moment; the pointer itself hides with it and comes back on any movement.
 // The song's own settings slide in from the right edge.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useOutsideClose } from '../ui/outside';
 import { tx } from '../../i18n';
-import { D } from '../bridge';
+import { D, coverUrl } from '../bridge';
 import { ui, settings, useStore, trackOf, toast, openMenu } from '../state';
 import { Button, IconButton, Row, Slider, Note, Section, Dropdown, Cover, usePresence } from '../ui/kit';
 import { Icon } from '../ui/icons';
@@ -114,6 +114,7 @@ export function EffectView() {
       inert={!on}
       onPointerMove={(e) => setNear(e.clientY > innerHeight - 130)}
     >
+      <Waiting shown={on} cover={t.cover} title={t.title} artist={t.artist} />
       {hud && on && <PerfHud />}
       <div className={s.edge} onPointerEnter={(e) => e.pointerType === 'mouse' && setPanel(true)} />
       {listPresence.shown && hasLyrics && session && (
@@ -162,6 +163,37 @@ export function EffectView() {
         </div>
       </div>
       {on && session && <SongPanel open={panel} onClose={() => setPanel(false)} />}
+    </div>
+  );
+}
+
+/** While the canvas has no picture — the song's scene not drawn yet and nothing of the song before held over — the song's
+ *  cover over a blur of itself, as the playing page shows it, in place of an empty frame; it fades as the scene's first
+ *  frame comes. */
+function Waiting({
+  shown,
+  cover,
+  title,
+  artist,
+}: {
+  shown: boolean;
+  cover?: string | null;
+  title: string;
+  artist?: string;
+}) {
+  const pictured = useSyncExternalStore(
+    (on) => engine.on('picture', on),
+    () => engine.pictured,
+  );
+  const up = shown && !pictured;
+  return (
+    <div className={s.waiting} data-up={up} aria-hidden="true" data-test="fx-waiting">
+      {cover && <img className={s.waitingGround} src={coverUrl(cover, true)} alt="" draggable={false} />}
+      <div className={s.waitingSong}>
+        <Cover k={cover} full eager className={s.waitingCover} />
+        <b>{title}</b>
+        {artist && <small>{artist}</small>}
+      </div>
     </div>
   );
 }
