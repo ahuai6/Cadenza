@@ -8,7 +8,7 @@
 // The adapter knows nothing of the library, the cache or the window: it turns a session (the cookies sign-in gave) and
 // a question into plain records, and every failure into a SourceError with a code the interface can name.
 const crypto = require('node:crypto');
-const { weapi, eapi } = require('./netease-crypto.cjs');
+const { weapi, eapi, xeapi, xeapiSign, openXeapiKey, readXeapiAnswer } = require('./netease-crypto.cjs');
 
 class SourceError extends Error {
   /** code: signed-out | cooldown | locked | preview | gone | network | service | canceled */
@@ -18,7 +18,16 @@ class SourceError extends Error {
   }
 }
 
-const HOSTS = { web: 'https://music.163.com', eapi: 'https://interfacepc.music.163.com' };
+const HOSTS = {
+  web: 'https://music.163.com',
+  eapi: 'https://interfacepc.music.163.com',
+  api: 'https://interface.music.163.com',
+  xeapi: 'https://interface3.music.163.com',
+};
+// what the Android client says it is, for xeapi and its key (upstream util/request.js, module/register_xeapikey.js)
+const ANDROID = { osver: '16', appver: '9.1.65' };
+const ANDROID_UA =
+  'NeteaseMusic/9.5.61.260802021928(9005061);Dalvik/2.1.0 (Linux; U; Android 12; HBN-AL00 Build/cd737a2.0)';
 // what the desktop client says it is (upstream util/request.js osMap.pc and userAgentMap)
 const PC = { os: 'pc', appver: '3.1.17.204416', osver: 'Microsoft-Windows-10-Professional-build-19045-64bit' };
 const EAPI_UA = 'NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)';
@@ -45,8 +54,60 @@ function newDevice() {
   };
 }
 
-function createNetease({ fetch, hosts = HOSTS, publicKey, now = Date.now } = {}) {
+function createNetease({ fetch, hosts: given = {}, publicKey, now = Date.now } = {}) {
+  const hosts = { ...HOSTS, ...given };
   let coolUntil = 0;
+  /** the platform's xeapi key (asked for once, again after a refusal) and the session it set on an answer */
+  let xkey = null;
+  const xsession = { id: '', key: '' };
+
+  /** The server key xeapi requests are sealed to: asked for with a signed request, its answer checked and opened. */
+  async function serverKey(device, signal) {
+    if (xkey?.deviceId === device.deviceId) return xkey;
+    let nonce = '';
+    for (const b of crypto.randomBytes(16)) nonce += String(b % 10);
+    const timestamp = String(now());
+    const form = {
+      appVersion: '9.5.61',
+      currentKeyVersion: xkey?.version || '',
+      deviceId: device.deviceId,
+      nonce,
+      os: 'android',
+      requestType: 'active',
+      signature: xeapiSign(timestamp, nonce),
+      t1: '',
+      t2: '',
+      timestamp,
+      uid: '',
+    };
+    let json;
+    try {
+      const response = await fetch(`${hosts.api}/api/bsr/sk/get`, {
+        method: 'POST',
+        headers: {
+          'User-Agent': ANDROID_UA,
+          Cookie: 'deviceId=' + encodeURIComponent(device.deviceId),
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams(form),
+        redirect: 'error',
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
+      });
+      json = await response.json();
+    } catch {
+      if (signal?.aborted) throw new SourceError('canceled');
+      throw new SourceError('network', 'key');
+    }
+    const d = json?.data;
+    if (json?.code !== 200 || !d?.encryptedData || xeapiSign(d.timestamp, nonce) !== d.signature)
+      throw new SourceError('service', 'key ' + json?.code);
+    const record = openXeapiKey(d.encryptedData);
+    if (!record.sk && xkey?.sk) record.sk = xkey.sk;
+    if (!record.publicKey || !record.sk) throw new SourceError('service', 'key fields');
+    xkey = { ...record, deviceId: device.deviceId };
+    xsession.id = xsession.key = '';
+    return xkey;
+  }
 
   /** One request. `session`: { device, cookies } (cookies empty before sign-in). Answers the JSON and the cookies the
    *  platform set. */
@@ -77,6 +138,37 @@ function createNetease({ fetch, hosts = HOSTS, publicKey, now = Date.now } = {})
       url = `${hosts.eapi}/eapi/${uri.slice(5)}`;
       body = new URLSearchParams(eapi(uri, { ...data, header, e_r: false }));
       headers = { 'User-Agent': EAPI_UA, Cookie: cookieString(header) };
+    } else if (mode === 'xeapi') {
+      const state = await serverKey(device, signal);
+      const buildver = String(Math.floor(now() / 1000));
+      const jar = {
+        ...cookies,
+        __remember_me: 'true',
+        _ntes_nuid: device.nuid,
+        ...(device.issued ? { NMTID: device.issued } : {}),
+        os: 'android',
+        osver: ANDROID.osver,
+        appver: ANDROID.appver,
+        buildver,
+        deviceId: device.deviceId,
+        sDeviceId: device.deviceId,
+        channel: 'netease',
+      };
+      url = `${hosts.xeapi}/xeapi/${uri.slice(5)}`;
+      body = new URLSearchParams(xeapi(data, state, xsession));
+      headers = {
+        'User-Agent': ANDROID_UA,
+        'X-Client-Enc-State': 'ENCRYPTED',
+        'x-aeapi': 'true',
+        'x-deviceid': device.deviceId,
+        'x-os': 'android',
+        'x-osver': ANDROID.osver,
+        'x-appver': ANDROID.appver,
+        'x-sdeviceid': device.deviceId,
+        'x-buildver': buildver,
+        ...(cookies.MUSIC_U ? { 'x-music-u': cookies.MUSIC_U } : {}),
+        Cookie: cookieString(jar),
+      };
     } else {
       const jar = {
         ...cookies,
@@ -108,7 +200,12 @@ function createNetease({ fetch, hosts = HOSTS, publicKey, now = Date.now } = {})
     }
     let json;
     try {
-      json = await response.json();
+      if (mode === 'xeapi') {
+        json = readXeapiAnswer(Buffer.from(await response.arrayBuffer()));
+        const id = response.headers.get('x-encr-ssid'),
+          key = response.headers.get('x-encr-sskey');
+        if (id && key) Object.assign(xsession, { id, key });
+      } else json = await response.json();
     } catch {
       if (signal?.aborted) throw new SourceError('canceled');
       throw new SourceError('service', 'body ' + response.status);
@@ -118,6 +215,8 @@ function createNetease({ fetch, hosts = HOSTS, publicKey, now = Date.now } = {})
     if (set.NMTID) device.issued = set.NMTID;
     if (code === -460 || code === 405 || code === 509) {
       console.warn('[netease] asked to wait', mode, uri, code, String(json?.message || json?.msg || ''));
+      // (an xeapi refusal asks for a fresh server key next time)
+      if (mode === 'xeapi') xkey = null;
       coolUntil = now() + COOLDOWN_MS;
       throw new SourceError('cooldown');
     }
@@ -252,7 +351,9 @@ function createNetease({ fetch, hosts = HOSTS, publicKey, now = Date.now } = {})
       const level = TIERS.includes(tier) ? tier : 'exhigh';
       const json = ok(
         await call(
-          'eapi',
+          // (the platform answers addresses only to the Android client's encoding now — eapi drew -460,
+          // 4.0.0-alpha.26.2; upstream moved this one route to xeapi in 2026-05)
+          'xeapi',
           '/api/song/enhance/player/url/v1',
           { ids: `[${id}]`, level, encodeType: 'flac' },
           session,

@@ -45,7 +45,12 @@ function onlineHost({ vault, library, cacheRoot, settings, send, fetch, test, qr
   const sources = {
     netease: createNetease({
       fetch,
-      ...(test?.netease ? { hosts: { web: test.netease, eapi: test.netease }, publicKey: test.neteaseKey } : {}),
+      ...(test?.netease
+        ? {
+            hosts: { web: test.netease, eapi: test.netease, api: test.netease, xeapi: test.netease },
+            publicKey: test.neteaseKey,
+          }
+        : {}),
     }),
   };
   /** per source: { session, account, status, kept (whether the sign-in is saved for the next start) } */

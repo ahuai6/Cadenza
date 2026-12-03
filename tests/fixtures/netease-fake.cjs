@@ -5,7 +5,15 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const http = require('node:http');
 const { generateKeyPairSync } = require('node:crypto');
-const { readEapi, readWeapi } = require('../../electron/netease-crypto.cjs');
+const crypto = require('node:crypto');
+const {
+  readEapi,
+  readWeapi,
+  readXeapi,
+  sealXeapiAnswer,
+  sealXeapiKey,
+  xeapiSign,
+} = require('../../electron/netease-crypto.cjs');
 
 const testKeys = () =>
   generateKeyPairSync('rsa', {
@@ -26,6 +34,9 @@ function mp3(seconds) {
  *  700 + gone; 800 says it is whole but the file is 30 s; 900 is slow to send. */
 function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers = true }) {
   const state = { calls: [], scans: 0, signedIn: false, expired: false, busy: false, cdnHits: 0, slow: null };
+  // (the stand-in's own xeapi server key, handed out the way the platform does)
+  const xkeys = crypto.generateKeyPairSync('x25519');
+  const xpublic = Buffer.from(xkeys.publicKey.export({ format: 'der', type: 'spki' })).subarray(-32).toString('base64');
   const cookies = (h) =>
     Object.fromEntries(
       String(h.get('cookie') || '')
@@ -160,8 +171,25 @@ function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers
     assert.equal(u.origin, host);
     const form = new URLSearchParams(init.body);
     const jar = cookies(new Headers(init.headers));
+    if (u.pathname === '/api/bsr/sk/get') {
+      const timestamp = String(Date.now());
+      return json({
+        code: 200,
+        data: {
+          encryptedData: sealXeapiKey({ publicKey: xpublic, version: '7', sk: 'sk-1' }),
+          timestamp,
+          signature: xeapiSign(timestamp, form.get('nonce')),
+        },
+      });
+    }
     let request;
-    if (u.pathname.startsWith('/eapi/')) {
+    let sealed = false;
+    if (u.pathname.startsWith('/xeapi/')) {
+      const data = readXeapi({ C: form.get('C'), S: form.get('S') }, xkeys.privateKey);
+      assert.equal(new Headers(init.headers).get('x-os'), 'android');
+      request = { uri: '/api/' + u.pathname.slice(7), data };
+      sealed = true;
+    } else if (u.pathname.startsWith('/eapi/')) {
       request = readEapi(form.get('params'));
       assert.ok(request, 'eapi request reads back');
       assert.equal(request.uri, '/api/' + u.pathname.slice(6));
@@ -177,7 +205,9 @@ function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers
     const route = routes[request.uri];
     assert.ok(route, 'route ' + request.uri);
     if (state.busy) return json({ code: -460, message: 'Cheating' });
-    return route({ data: request.data, jar });
+    const answer = route({ data: request.data, jar });
+    // (an xeapi answer comes back sealed)
+    return sealed ? new Response(sealXeapiAnswer(await answer.json())) : answer;
   }
   return { fetch, state };
 }

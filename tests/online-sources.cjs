@@ -67,7 +67,11 @@ test('the two encodings read back to what was sent', () => {
 
 test('QR sign-in, account, search and playlist paging', async () => {
   const fake = fakeService();
-  const nm = createNetease({ fetch: fake.fetch, hosts: { web: HOST, eapi: HOST }, publicKey: keys.publicKey });
+  const nm = createNetease({
+    fetch: fake.fetch,
+    hosts: { web: HOST, eapi: HOST, api: HOST, xeapi: HOST },
+    publicKey: keys.publicKey,
+  });
   const s = session(nm, false);
   const code = await nm.qrStart(s);
   assert.equal(code.url, 'https://music.163.com/login?codekey=key-1');
@@ -116,7 +120,11 @@ test('QR sign-in, account, search and playlist paging', async () => {
 
 test('addresses: tiers within the account, previews and songs it may not play refused', async () => {
   const fake = fakeService();
-  const nm = createNetease({ fetch: fake.fetch, hosts: { web: HOST, eapi: HOST }, publicKey: keys.publicKey });
+  const nm = createNetease({
+    fetch: fake.fetch,
+    hosts: { web: HOST, eapi: HOST, api: HOST, xeapi: HOST },
+    publicKey: keys.publicKey,
+  });
   const s = session(nm);
   const lease = await nm.lease(s, '1', 'lossless', 180);
   assert.equal(lease.tier, 'exhigh');
@@ -142,7 +150,7 @@ test('the platform asking to wait, and a sign-in it no longer honours', async ()
   const fake = fakeService();
   const nm = createNetease({
     fetch: fake.fetch,
-    hosts: { web: HOST, eapi: HOST },
+    hosts: { web: HOST, eapi: HOST, api: HOST, xeapi: HOST },
     publicKey: keys.publicKey,
     now: () => clock,
   });
