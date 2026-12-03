@@ -19,12 +19,12 @@ Cadenza 聚焦本地播放、高保真输出、歌词、节奏分析和音乐视
 | --- | --- | --- |
 | LRCLIB | 匿名 `/api/search` | 逐行或增强 LRC、纯文本 |
 | LyricsFlow | 匿名 `/lyrics/by-metadata` | TTML、LRC 或纯文本，来源未报告匹配信息时降序并提示。只访问歌词接口 |
-| AMLL | 使用已查询的网易云、QQ 或 Apple 目录曲目标识，从上游对应目录读取 TTML | 歌词仓库未收录的歌曲正常跳过 |
+| AMLL | 官方接口 `api.amll.dev`：有 ISRC 时按 ISRC 精确取；按曲名搜索、本地比对歌手后按库内 id 取 TTML；已查询到的网易云、QQ 或 Apple 目录标识也经取词接口；同一条目只保留一条 | 未收录正常跳过；限流（429）按该来源失败处理。接口的歌手参数对日文歌手名不可靠，只传曲名 |
 | 网易云 | 匿名歌曲 ID 查找及歌词接口 | LRC、YRC，及接口确实返回的译文、音译 |
 | QQ 音乐 | 匿名歌曲搜索建议、公开歌词接口 | LRC 与实际返回的附属轨。公开入口未证实可取得 QRC |
 | 酷狗 | 匿名歌词正文搜索及候选读取 | 有界解包和重封装 KRC；保留原时间与语言数据。结构完整时可查看译文和音译 |
 
-上游地址和解析集中于 `electron/lyric-service.cjs`，生产构建不访问这些服务。协议修改先用合成响应回归，再使用公开样本观察 HTTP 状态、格式、时间精度和是否带有语言轨，验证过程不保存商业歌词。非官方接口可能退化或限速，来源错误不影响本地播放。 [LRCLIB API](https://lrclib.net/docs) · [LyricsFlow OpenAPI](https://api.trylyricsflow.com/openapi.json) · [AMLL 歌词仓库](https://github.com/amll-dev/amll-ttml-db)
+上游地址和解析集中于 `electron/lyric-service.cjs`，生产构建不访问这些服务。协议修改先用合成响应回归，再使用公开样本观察 HTTP 状态、格式、时间精度和是否带有语言轨，验证过程不保存商业歌词。非官方接口可能退化或限速，来源错误不影响本地播放。 [LRCLIB API](https://lrclib.net/docs) · [LyricsFlow OpenAPI](https://api.trylyricsflow.com/openapi.json) · [AMLL 歌词仓库](https://github.com/amll-dev/amll-ttml-db) · [AMLL HTTP API](https://amll.dev/reference/http-api/overview)
 
 ## AI 授权与翻译
 
