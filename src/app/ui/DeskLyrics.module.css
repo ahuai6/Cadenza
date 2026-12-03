@@ -41,21 +41,33 @@
   font-weight: 700;
   font-size: calc(var(--scale) * 0.62);
   line-height: 1.2;
-  color: rgba(255, 255, 255, 0.62);
-  -webkit-text-stroke: calc(var(--scale) * 0.03) rgba(0, 0, 0, 0.55);
-  paint-order: stroke fill;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.42));
+  color: rgba(255, 255, 255, 0.84);
+  /* (readable over any desktop: a hair of dark outline drawn as shadows — one pixel each way, crisp at the glyph's
+     edge — and a soft dark halo under it for light windows behind. A stroke over the glyph and a shadow filter on the
+     whole line, as before, drew ragged edges and blurred the type, 4.0.0-alpha.24) */
+  text-shadow:
+    1px 0 0 rgba(0, 0, 0, 0.72),
+    -1px 0 0 rgba(0, 0, 0, 0.72),
+    0 1px 0 rgba(0, 0, 0, 0.72),
+    0 -1px 0 rgba(0, 0, 0, 0.72),
+    0 1px calc(var(--scale) * 0.1) rgba(0, 0, 0, 0.7),
+    0 0 calc(var(--scale) * 0.22) rgba(0, 0, 0, 0.55),
+    0 0 calc(var(--scale) * 0.5) rgba(0, 0, 0, 0.38);
+  text-rendering: geometricPrecision;
 }
 .ink {
   display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  padding-inline: 2px;
+  /* (room inside the clip — kept for a long line's ellipsis — for the whole of the halo, taken back by the margin:
+     with less, the halo stopped at the clip's edge, a box round each line, 4.0.0-alpha.24) */
+  padding: calc(var(--scale) * 0.62) calc(var(--scale) * 0.7);
+  margin: calc(var(--scale) * -0.62) calc(var(--scale) * -0.7);
 }
 .line[data-now] {
   font-size: var(--scale);
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.66);
 }
 /* (a line and its translation: two rows fill the window as three did; the translation a little smaller, in full) */
 .lines[data-paired] {
@@ -63,7 +75,7 @@
 }
 .line[data-sub] {
   font-size: calc(var(--scale) * 0.7);
-  color: rgba(255, 255, 255, 0.86);
+  color: rgba(255, 255, 255, 0.92);
 }
 /* (the line being sung: each character lights as it is sung; a line timed only as a whole is lit together) */
 .line[data-now]:not(:has([data-t])) {

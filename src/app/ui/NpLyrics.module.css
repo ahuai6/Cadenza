@@ -152,7 +152,8 @@
   margin-top: 2px;
 } /* a translation's bracketed part, as a harmony is */
 .compact .line {
-  font-size: calc(17px * var(--np-fs, 1));
+  /* (--compact-fs: the small window sets it from its own size) */
+  font-size: calc(var(--compact-fs, 17px) * var(--np-fs, 1));
   padding: 7px 10px;
 }
 .dock {
@@ -193,7 +194,7 @@
 }
 .compact .dots {
   left: 18px;
-  font-size: calc(17px * var(--np-fs, 1));
+  font-size: calc(var(--compact-fs, 17px) * var(--np-fs, 1));
 }
 .dock .dots {
   left: 6px;

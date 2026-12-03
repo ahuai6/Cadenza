@@ -9,8 +9,9 @@ import { Icon } from '../ui/icons';
 import { locatePlaying, playingPlace } from './Library';
 import s from './PageFloat.module.css';
 
-/** how far the page is scrolled before the way back up is offered: most of a screen */
-const AWAY = 0.8;
+/** how far the page is scrolled before the way back up is offered: a third of a screen (it was most of one, and on a
+ *  short page that came only near its end — 4.0.0-alpha.24) */
+const AWAY = 0.33;
 
 export function PageFloat({ scroller }: { scroller: React.RefObject<HTMLElement | null> }) {
   const [up, setUp] = useState(false),

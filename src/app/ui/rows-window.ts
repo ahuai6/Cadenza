@@ -98,10 +98,14 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
     if (!el || !scroller) return 0;
     const h = strideOf(el, height.current),
       pad = on ? 0 : parseFloat(getComputedStyle(el).paddingTop) || 0;
-    return Math.max(
-      0,
-      Math.min(count - 1, Math.floor((viewTop(scroller) + 1 - el.getBoundingClientRect().top - pad) / h)),
-    );
+    // (the line read: the top of the view at the top of the page, its foot at the end, moving down the view as the
+    // page scrolls — read at the top alone, the list ended before its last letters ever came up, 4.0.0-alpha.24)
+    const top = viewTop(scroller),
+      bottom = scroller.getBoundingClientRect().bottom,
+      room = scroller.scrollHeight - scroller.clientHeight,
+      k = room > 0 ? Math.min(1, scroller.scrollTop / room) : 0;
+    const line = top + 1 + (bottom - top - h) * k * k;
+    return Math.max(0, Math.min(count - 1, Math.floor((line - el.getBoundingClientRect().top - pad) / h)));
   }, [box, on, count]);
   return {
     toTop,

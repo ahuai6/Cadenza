@@ -385,6 +385,7 @@
   box-shadow: var(--shadow-2);
 }
 .detailHead > div {
+  min-width: 0;
   display: grid;
   gap: 10px;
   justify-items: start;
@@ -479,8 +480,10 @@
   pointer-events: none;
   opacity: 0;
 }
-.pick[data-ready] {
+.pick[data-placed] {
   opacity: 1;
+}
+.pick[data-ready] {
   transition:
     transform var(--t-stage) var(--ease),
     width var(--t-stage) var(--ease),

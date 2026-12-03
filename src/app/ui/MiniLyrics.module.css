@@ -1,5 +1,8 @@
 /* the small window: the lyrics on a liquid of the cover's colours */
 .mini {
+  /* (the lyrics as large as the window allows: a fifteenth of its width, within reason — they were a fixed 17 px,
+     small in any window, 4.0.0-alpha.24) */
+  --compact-fs: clamp(22px, min(6.6vw, 10.5vh), 48px);
   position: fixed;
   inset: 0;
   z-index: 400;

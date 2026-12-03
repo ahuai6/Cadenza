@@ -63,45 +63,49 @@
 .tb :is(button, input, nav) {
   app-region: no-drag;
 }
-/* the bar's ground, over the page only (not over the player bar's block): nothing at the top of a page, frosted glass
-   once the page has scrolled under it (the page shows through, blurred and a little brighter, as an app's bar on
-   macOS and iOS does) */
-.tb::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: 0 var(--tb-ground-end, 0px) 0 0;
+/* the bar's ground (Shell's tbGround), over the page only — not over the player bar's block, which lies above it with
+   its shadow: frosted glass, the page passing under it blurred and a little brighter, as an app's bar on macOS and iOS;
+   the same at the top of a page as further down */
+.tbGround {
+  position: fixed;
+  z-index: calc(var(--z-dock) - 1);
+  inset: 0 var(--tb-ground-end, 0px) auto 0;
+  height: var(--tb-h);
   background: color-mix(in srgb, var(--bg) 72%, transparent);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
-  opacity: 0;
-  transition: opacity var(--t-med) var(--ease);
   pointer-events: none;
+  transition: opacity var(--t-out) var(--ease);
+  /* (the rule's colour, eased when the song changes: a registered colour, so it can be — Shell.module.css's @property) */
+  --rule-c: var(--song-tint, var(--line-2));
+  transition:
+    opacity var(--t-out) var(--ease),
+    --rule-c var(--t-slow) var(--ease);
 }
-.tb[data-scrolled='true']::before {
-  opacity: 1;
-}
-/* and the rule along its foot, one line through the bar from under the name to the page's edge: the song's colour at
-   the name, fading into the paper's line and out (the bar's thread; without a song, the line alone) */
-.tb::after {
+/* and the rule along its foot, one line through the whole bar: the song's colour at the left, fading into the paper's
+   line and out at the page's edge (the bar's thread; without a song, the line alone) */
+.tbGround::after {
   content: '';
   position: absolute;
-  inset: auto var(--tb-ground-end, 0px) 0 var(--gutter);
+  inset: auto 0 0;
   height: 1px;
   background: linear-gradient(
     90deg,
-    var(--song-tint, var(--line-2)),
-    color-mix(in srgb, var(--song-tint, var(--line-2)) 45%, var(--line)) 22%,
-    var(--line) 55%,
+    var(--rule-c),
+    color-mix(in srgb, var(--rule-c) 45%, var(--line)) 24%,
+    var(--line) 60%,
     transparent
   );
-  opacity: 0.9;
-  transition: opacity var(--t-med) var(--ease);
-  pointer-events: none;
 }
-.tb[data-scrolled='true']::after {
-  inset-inline-start: 0;
-  opacity: 1;
+@property --rule-c {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+@property --mark-c {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
 }
 .shell:is([data-top='modal'], [data-top='menu'], [data-mini]) .tb {
   app-region: no-drag;
@@ -124,10 +128,11 @@
   height: calc(var(--brand-size) * 1.02);
   margin-inline-end: calc(var(--brand-size) * -0.1);
   translate: 0 calc(var(--brand-size) * 0.16);
-  background: var(--song-tint, currentColor);
+  --mark-c: var(--song-tint, currentColor);
+  background: var(--mark-c);
   -webkit-mask: var(--mark) center / contain no-repeat;
   mask: var(--mark) center / contain no-repeat;
-  transition: background-color var(--t-slow) var(--ease);
+  transition: --mark-c var(--t-slow) var(--ease);
 }
 .brand span {
   font: italic 650 var(--brand-size) / 1 var(--font-book);
@@ -281,10 +286,8 @@
   pointer-events: none;
   app-region: no-drag;
 }
-:global(html[data-fxbar='true']) .tb::before,
-:global(html[data-fxbar='true']) .tb::after,
-.shell[data-layer='fx'] .tb::before,
-.shell[data-layer='fx'] .tb::after {
+:global(html[data-fxbar='true']) .tbGround,
+.shell[data-layer='fx'] .tbGround {
   opacity: 0;
 }
 :global(html[data-fxbar='true']) .winbtns,
@@ -319,6 +322,9 @@
   overflow: auto;
   scrollbar-gutter: stable;
   scroll-padding-top: var(--tb-h);
+  /* (no scroll anchoring: the lists keep their rows' places themselves; a song started with a double click changed
+     the row the browser had chosen to hold still, and it scrolled the page 2 px under the pointer, 4.0.0-alpha.24) */
+  overflow-anchor: none;
   /* (the standard scrollbar properties turn off the styled one, which alone can start its track below the bar) */
   scrollbar-width: auto;
   scrollbar-color: auto;

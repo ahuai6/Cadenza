@@ -16,6 +16,7 @@ import { menuFor, run } from '../commands';
 import { askText } from './Modals';
 import { AlbumLine } from './AlbumLine';
 import { PlaylistCover } from '../ui/PlaylistCover';
+import { Marquee } from '../ui/Marquee';
 import s from './Library.module.css';
 
 export const SECTIONS: [string, string, string][] = [
@@ -90,7 +91,15 @@ export function LibraryView() {
 function Shelves({ section }: { section: string }) {
   const search = useStore(ui, (x) => x.search),
     nav = useRef<HTMLElement>(null),
-    [pick, setPick] = useState<CSSProperties | null>(null);
+    [pick, setPick] = useState<CSSProperties | null>(null),
+    // (the pill slides only once it has been placed: shown again, it is where the shelf chosen is at once — it used to
+    // come from the first shelf every time the library was opened, 4.0.0-alpha.24)
+    [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!pick || ready) return;
+    const f = requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)));
+    return () => cancelAnimationFrame(f);
+  }, [pick, ready]);
   // (measured from the chosen button: its box, in the row's own coordinates; again when the row's size changes)
   useLayoutEffect(() => {
     const row = nav.current;
@@ -113,7 +122,13 @@ function Shelves({ section }: { section: string }) {
     <div className={s.shelves}>
       <nav className={s.pills} aria-label={tx('s.library')} data-test="shelves" ref={nav}>
         {/* the chosen one's reverse: one pill that slides to the shelf chosen */}
-        <i className={s.pick} style={pick ?? undefined} data-ready={!!pick || undefined} aria-hidden />
+        <i
+          className={s.pick}
+          style={pick ?? undefined}
+          data-placed={!!pick || undefined}
+          data-ready={ready || undefined}
+          aria-hidden
+        />
         {SECTIONS.map(([k, label]) => (
           <button
             key={k}
@@ -360,7 +375,9 @@ const TrackRow = memo(function TrackRow({
       // (a press takes the focus without scrolling: a row partly under the title bar was scrolled into view by its
       // focus as it was clicked, and the list jumped under the pointer — 4.0.0-alpha.23)
       onMouseDown={(e) => {
-        if (e.button !== 0 || (e.target as HTMLElement).closest('button, input, a')) return;
+        // (its buttons too — the cover's play button above all: a press on one took the focus and scrolled; they still
+        // get their click)
+        if (e.button !== 0 || (e.target as HTMLElement).closest('input, textarea')) return;
         e.preventDefault();
         e.currentTarget.focus({ preventScroll: true });
       }}
@@ -820,7 +837,11 @@ function Detail({
               .filter(Boolean)
               .join(' · ')}
           </span>
-          <h1 className="display">{title}</h1>
+          {/* (a long title on one line, sliding to its end and back as the player bar's does: set out in full, a long
+              single's name filled the head with six lines — 4.0.0-alpha.24) */}
+          <h1 className="display">
+            <Marquee>{title}</Marquee>
+          </h1>
           {sub && <p className={s.by}>{sub}</p>}
           <div className={s.ops}>
             <PlayButtons ids={tracks.map((t) => t.id)} album={detail.kind === 'album'} />

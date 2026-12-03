@@ -392,8 +392,17 @@ const ok = (name, pass, detail) => {
         .locator('p')
         .first()
         .evaluate((p) => {
-          const s = getComputedStyle(p);
-          return s.overflow === 'visible' && s.filter.startsWith('drop-shadow');
+          // (4.0.0-alpha.24: the readable edge is a text shadow and a halo, no longer a drop-shadow filter — the filter
+          // blurred the type; what must hold is that the line itself does not clip and its text's clip leaves room
+          // for the whole halo, half the line's size each way)
+          const s = getComputedStyle(p),
+            ink = getComputedStyle(p.firstElementChild);
+          return (
+            s.overflow === 'visible' &&
+            s.textShadow !== 'none' &&
+            parseFloat(ink.paddingTop) >= parseFloat(s.fontSize) * 0.5 &&
+            parseFloat(ink.paddingLeft) >= parseFloat(s.fontSize) * 0.5
+          );
         });
       await desk.screenshot({ path: path.join(SHOTS, 'cz-desktop-lyrics.png') });
       await desk.evaluate(() => window.cadenzaDesktop.deskOp('lock'));

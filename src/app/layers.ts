@@ -60,6 +60,8 @@ const ramp = (p: number, a: number, b: number) => Math.max(0, Math.min(1, (p - a
  *  this much of the move, the second the rest. */
 const TALL = 0.2;
 const smooth = (k: number) => k * k * (3 - 2 * k);
+/** Soft at its start, as fast as the spring at its end (which slows by itself): k² (2 − k). */
+const softIn = (k: number) => k * k * (2 - k);
 function measureGrow() {
   const { dock, dockCover, npCover, panel } = refs;
   grow = null;
@@ -119,8 +121,11 @@ function applyNp(value: number) {
   const W = innerWidth;
   const g = !fx && p > 0 && p < 1 ? grow : null;
   // (the two strokes of the growth: tall, then wide)
-  const tall = smooth(ramp(p, 0, TALL)),
-    wide = ramp(p, TALL, 1);
+  // (each stroke eased where it meets the other: closing, the sweep back used to stop dead where the second stroke took over, and
+  // the whole close read as a move with no curve, 4.0.0-alpha.24; the first stroke ends a little before the spring
+  // does, which comes to rest slowly)
+  const tall = smooth(ramp(p, 0.02, TALL)),
+    wide = softIn(ramp(p, TALL, 1));
   // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the move)
   const x = fx ? 0 : g ? Math.round(g.x0 * (1 - wide)) : Math.round((1 - p) * W);
   // the visible sheet's edges in the window: the bar's block at 0, the whole window at 1

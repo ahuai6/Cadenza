@@ -310,90 +310,76 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
       refs.titlebar = null;
     };
   }, []);
-  // (the page scrolled under it: the bar turns to frosted glass over what passes beneath — written to the bar itself,
-  // no render per scroll)
-  useEffect(() => {
-    const sc = sheet.current,
-      el = bar.current;
-    if (!sc || !el) return;
-    const read = () => {
-      const on = sc.scrollTop > 2;
-      if ((el.dataset.scrolled === 'true') !== on) el.dataset.scrolled = String(on);
-    };
-    read();
-    sc.addEventListener('scroll', read, { passive: true });
-    const off = ui.subscribe((a, b) => {
-      if (a.page !== b.page) requestAnimationFrame(read);
-    });
-    return () => {
-      sc.removeEventListener('scroll', read);
-      off();
-    };
-  }, [sheet]);
   return (
-    <header
-      data-test="titlebar"
-      ref={bar}
-      className={s.tb}
-      onDoubleClick={(e) => {
-        if (!(e.target as HTMLElement).closest('button,input')) D?.win('max');
-      }}
-    >
-      {/* the name, its C the mark itself (a mask: in the song's colour, or the bar's ink without one) */}
-      <div className={s.brand} aria-label="Cadenza" role="img">
-        <i className={s.mark} style={{ ['--mark' as string]: `url("${mark}")` }} aria-hidden="true" />
-        <span className="display" aria-hidden="true">
-          adenza
-        </span>
-      </div>
-      <nav className={s.places} aria-label="Cadenza" data-test="places">
-        {NAV.filter(([k]) => k !== 'workshop' || editing).map(([k, label]) => (
+    <>
+      {/* the bar's ground — frosted glass over the page, and the rule through it — a layer of its own under the player
+        bar's block, so the block's shadow falls on it (over it, the glass cut the shadow off along the bar, and the
+        playing page, growing over both, set it back at once — 4.0.0-alpha.24) */}
+      <div className={s.tbGround} aria-hidden="true" />
+      <header
+        data-test="titlebar"
+        ref={bar}
+        className={s.tb}
+        onDoubleClick={(e) => {
+          if (!(e.target as HTMLElement).closest('button,input')) D?.win('max');
+        }}
+      >
+        {/* the name, its C the mark itself (a mask: in the song's colour, or the bar's ink without one) */}
+        <div className={s.brand} aria-label="Cadenza" role="img">
+          <i className={s.mark} style={{ ['--mark' as string]: `url("${mark}")` }} aria-hidden="true" />
+          <span className="display" aria-hidden="true">
+            adenza
+          </span>
+        </div>
+        <nav className={s.places} aria-label="Cadenza" data-test="places">
+          {NAV.filter(([k]) => k !== 'workshop' || editing).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              data-page={k}
+              aria-current={page === k ? 'page' : undefined}
+              onClick={() => {
+                const u = ui.get();
+                // (the page open, asked for again: the playing page closes if it was up, else back to its top)
+                if (u.page !== k) go(k);
+                else if (u.layer !== 'none' || u.queue) ui.set({ layer: 'none', queue: false });
+                else toTop(sheet.current);
+              }}
+            >
+              {tx(label)}
+            </button>
+          ))}
+        </nav>
+        <div className={s.tbEnd}>
+          <BackgroundActivity className={s.busy} />
+          {/* (where the way to the playing page was: it is on the player bar's head now — 4.0.0-alpha.23) */}
+          <EditModeButton className={s.modeEntry} />
           <button
-            key={k}
             type="button"
-            data-page={k}
-            aria-current={page === k ? 'page' : undefined}
+            className={s.round}
+            data-page="settings"
+            aria-current={page === 'settings' ? 'page' : undefined}
+            title={tx('s.settings')}
+            aria-label={tx('s.settings')}
             onClick={() => {
               const u = ui.get();
-              // (the page open, asked for again: the playing page closes if it was up, else back to its top)
-              if (u.page !== k) go(k);
-              else if (u.layer !== 'none' || u.queue) ui.set({ layer: 'none', queue: false });
-              else toTop(sheet.current);
+              // (the settings are opened by this button, and closed by it: back to the page they were opened over)
+              if (u.page === 'settings' && u.layer === 'none') go(beforeSettings);
+              else if (u.page === 'settings') ui.set({ layer: 'none', queue: false });
+              else {
+                beforeSettings = u.page;
+                go('settings');
+              }
             }}
           >
-            {tx(label)}
+            <Icon n="settings" size={18} />
           </button>
-        ))}
-      </nav>
-      <div className={s.tbEnd}>
-        <BackgroundActivity className={s.busy} />
-        {/* (where the way to the playing page was: it is on the player bar's head now — 4.0.0-alpha.23) */}
-        <EditModeButton className={s.modeEntry} />
-        <button
-          type="button"
-          className={s.round}
-          data-page="settings"
-          aria-current={page === 'settings' ? 'page' : undefined}
-          title={tx('s.settings')}
-          aria-label={tx('s.settings')}
-          onClick={() => {
-            const u = ui.get();
-            // (the settings are opened by this button, and closed by it: back to the page they were opened over)
-            if (u.page === 'settings' && u.layer === 'none') go(beforeSettings);
-            else if (u.page === 'settings') ui.set({ layer: 'none', queue: false });
-            else {
-              beforeSettings = u.page;
-              go('settings');
-            }
-          }}
-        >
-          <Icon n="settings" size={18} />
-        </button>
-      </div>
-      {/* (the window's buttons sit at the window's corner — over the player bar's block when it is there — and the
+        </div>
+        {/* (the window's buttons sit at the window's corner — over the player bar's block when it is there — and the
           title bar's own controls end at the page's edge, never across the two) */}
-      <WindowButtons className={s.winbtns + ' ' + s.tbWin} />
-    </header>
+        <WindowButtons className={s.winbtns + ' ' + s.tbWin} />
+      </header>
+    </>
   );
 }
 

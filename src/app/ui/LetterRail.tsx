@@ -21,7 +21,8 @@ export function LetterRail({
   const rail = useRef<HTMLDivElement>(null),
     [cur, setCur] = useState<string | null>(null),
     [held, setHeld] = useState<string | null>(null);
-  const read = useRef(here);
+  const read = useRef(here),
+    pinned = useRef(false);
   read.current = here;
   useEffect(() => {
     const sc = rail.current?.closest<HTMLElement>('[data-scroll]');
@@ -29,16 +30,22 @@ export function LetterRail({
     let frame = 0;
     const update = () => {
       frame = 0;
-      setCur(read.current());
+      // (a letter just chosen on the rail stays marked until the page is scrolled by hand)
+      if (!pinned.current) setCur(read.current());
+    };
+    const byHand = () => {
+      pinned.current = false;
     };
     const later = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
     update();
     sc.addEventListener('scroll', later, { passive: true });
+    for (const e of ['wheel', 'keydown', 'touchstart'] as const) sc.addEventListener(e, byHand, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
       sc.removeEventListener('scroll', later);
+      for (const e of ['wheel', 'keydown', 'touchstart'] as const) sc.removeEventListener(e, byHand);
     };
   }, [letters]);
   /** the letter under a pointer at clientY, and where it goes: its own first song, or the next letter's */
@@ -55,6 +62,7 @@ export function LetterRail({
     const hit = at(y);
     if (!hit) return;
     setHeld(hit.shown);
+    pinned.current = true;
     jump(letters.get(hit.to)!);
     setCur(hit.to);
   };
