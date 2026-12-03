@@ -1103,10 +1103,10 @@ const ok = (name, pass, detail) => {
   await win.locator('[data-test=song-panel]').getByRole('tab', { name: '歌詞' }).click();
   await W(300);
   await shot('fx-panel-lyrics');
-  // (4.0.0-alpha.20: the draft is under 編輯與進階, below the lyrics to choose from)
+  // (4.0.0-alpha.20: the draft is under 編輯歌詞, below the lyrics to choose from)
   await win
     .locator('[data-test=song-panel]')
-    .getByRole('button', { name: /^編輯與進階/ })
+    .getByRole('button', { name: /^編輯歌詞/ })
     .first()
     .click();
   await W(300);

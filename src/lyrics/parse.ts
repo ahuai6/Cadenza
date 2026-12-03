@@ -388,6 +388,14 @@ function wordLyricsForPlayback(src: string, relative: boolean): string {
     })
     .join('\n');
 }
+/** Word-timed lyrics of the YRC and KRC kinds as the LRC they play as (each word's own time kept): what an editor or
+ *  a list of lines reads them as, and what a translation is laid into. Any other text as it is. */
+export function asTimedLrc(src: string): string {
+  const text = src.replace(/^﻿/, '');
+  if (/^\[\d+,\d+\]\(\d+,\d+,\d+\)/m.test(text)) return wordLyricsForPlayback(text, false);
+  if (/^\[\d+,\d+\]<\d+,\d+,\d+>/m.test(text)) return wordLyricsForPlayback(text, true);
+  return src;
+}
 export function parseLyrics(src: string, off = 0, len = Infinity): Parsed {
   if (isTtml(src)) return parseTtml(src, off, len);
   src = src.replace(/^\uFEFF/, '');

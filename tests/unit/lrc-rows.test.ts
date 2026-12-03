@@ -82,3 +82,19 @@ describe('withLrcLines', () => {
     expect(r.text).toBe('[00:01.00]one\r\n[00:01.00]uno\r\n[00:01.00]一\r\n[00:02.00]two');
   });
 });
+
+describe('asTimedLrc', () => {
+  it('reads YRC and KRC as the word-timed LRC they play as, and leaves LRC as it is', async () => {
+    const { asTimedLrc } = await import('../../src/lyrics/parse');
+    const yrc = '[1000,1200](1000,400,0)晨(1400,800,0)光';
+    const rows = parseLrcRows(asTimedLrc(yrc)).rows;
+    expect(rows[0].times[0]).toBe('0:01.000');
+    expect(lrcRowText(rows[0])).toBe('晨光');
+    expect(rows[0].words.map((w) => w.at)).toContain('0:01.400');
+    const krc = '[2000,500]<0,250,0>a<250,250,0>b';
+    expect(lrcRowText(parseLrcRows(asTimedLrc(krc)).rows[0])).toBe('ab');
+    expect(asTimedLrc('[00:01.00]x')).toBe('[00:01.00]x');
+    // (and a translation goes into it as into any LRC)
+    expect(withLrcLines(asTimedLrc(yrc), '[00:01.00]morning').added).toBe(1);
+  });
+});

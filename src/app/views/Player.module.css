@@ -166,7 +166,10 @@
   background: transparent;
   box-shadow: none;
 }
-.dock[data-riding='true'] > * {
+/* (and while the sheet is warmed before it first grows, its content is made a layer of its own the same way — but
+   the bar stays as it is: made see-through then, over a sheet nobody can see yet, its grey and its shadow went for a
+   frame or two as the page was asked for, 4.0.0-alpha.20) */
+.dock:is([data-riding='true'], [data-riding='warm']) > * {
   will-change: opacity;
 }
 .dockContent {
@@ -179,9 +182,12 @@
 }
 .dockBody {
   display: grid;
+  /* (one column no wider than the bar: an automatic one took the width of a long title or album — the text set on
+     one line, to scroll — and the whole bar's content ran off its right side, 4.0.0-alpha.20) */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--dock-gap);
-  overflow: auto;
+  overflow: hidden auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line-2) transparent;
   margin-inline: calc(-1 * var(--dock-gutter));

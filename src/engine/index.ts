@@ -46,7 +46,7 @@ export {
   type RhythmEngine,
   type NativeRuntime,
 } from '../rhythm';
-export { parseLyrics, CUE_SYMBOLS } from '../lyrics/parse';
+export { parseLyrics, asTimedLrc, CUE_SYMBOLS } from '../lyrics/parse';
 export { isTtml, ttmlToLrc, lrcToTtml } from '../lyrics/ttml';
 export {
   addTranslations,

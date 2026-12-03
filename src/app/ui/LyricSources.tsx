@@ -25,6 +25,7 @@ import {
   lrcRowText,
   isLrcTime,
   withLrcLines,
+  asTimedLrc,
 } from '../../engine';
 import { tx } from '../../i18n';
 import { Lib, LyricAI, type LyricField, type LyricSources, type LyricTarget, type LyricsFound } from '../bridge';
@@ -99,6 +100,16 @@ export function LyricSourcesEditor({ id }: { id: string }) {
   const [hits, setHits] = useState<LyricsFound[]>([]);
   const [message, notice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editorOpen, openEditor] = useState(false);
+  // (what is being heard for now, by its choice; it ends when the panel closes — a preview is for while choosing)
+  const [listening, setListening] = useState('');
+  const heard = useRef(false);
+  useEffect(
+    () => () => {
+      if (heard.current) void resetLyricPreview(id).catch(() => {});
+    },
+    [id],
+  );
   const editing = useEditing();
   const library = useStore(lib, (value) => value.tracks.find((track) => track.id === id)?.lyricsRevision);
   const request = useRef(0);
@@ -142,21 +153,47 @@ export function LyricSourcesEditor({ id }: { id: string }) {
       : tx('ly.new'),
   ]);
   // (a draft whose lyrics are of another format than its source takes: kept, in a source that takes them)
-  const retarget = (value: string) => {
-    const format = lyricFormat(value),
-      place =
-        lyricPlace(data, format, target && target.id.startsWith('sidecar:') ? 'file' : 'tag') ??
-        lyricPlace(data, format, target && target.id.startsWith('sidecar:') ? 'tag' : 'file');
+  const retarget = (value: string, prefer?: LyricPlace) => {
+    const near: LyricPlace = prefer ?? (target && target.id.startsWith('sidecar:') ? 'file' : 'tag'),
+      format = lyricFormat(value),
+      place = lyricPlace(data, format, near) ?? lyricPlace(data, format, near === 'tag' ? 'file' : 'tag');
     if (!place) return false;
     if (!stageLyricDraft('lyric-source:' + id + ':' + place.id + ':' + (place.revision ?? 'new'), value)) return false;
     choose(place.id);
-    notice(tx('ly.retargeted', { format: format.toUpperCase(), name: place.label }));
+    notice(tx(prefer ? 'ly.draftFor' : 'ly.retargeted', { format: format.toUpperCase(), name: place.label }));
     return true;
   };
   // (the chosen lyrics — their lines, their tracks, what can be done with them — under the group they are in)
+  const choiceKey = choice ? choice.kind + ':' + choice.id : '';
+  const listen = (text: string | null) => {
+    if (text === null) {
+      setListening('');
+      heard.current = false;
+      void resetLyricPreview(id)
+        .then(() => notice(tx('ly.previewEnded')))
+        .catch(() => notice(tx('ly.restoreFailed')));
+      return;
+    }
+    void previewLyrics(id, text)
+      .then((ok) => {
+        if (!ok) return notice(tx('ly.songChanged'));
+        heard.current = true;
+        setListening(choiceKey);
+        notice(tx('ly.listening'));
+      })
+      .catch(() => notice(tx('ly.previewFailed')));
+  };
+  // (editing the chosen lyrics: the song's own in their own source; found ones in a draft where they would be kept)
+  const edit = (text: string) => {
+    if (choice?.kind === 'field') {
+      choose(choice.id);
+      notice('');
+    } else if (!retarget(text, 'tag')) return notice(tx('ly.noPlace', { format: lyricFormat(text).toUpperCase() }));
+    openEditor(true);
+  };
   const chosen = choice && (
     <LyricChoice
-      key={choice.kind + ':' + choice.id}
+      key={choiceKey}
       id={id}
       data={data}
       field={choice.kind === 'field' ? own.find((f) => f.id === choice.id) : undefined}
@@ -165,6 +202,9 @@ export function LyricSourcesEditor({ id }: { id: string }) {
       setBusy={setBusy}
       notice={notice}
       reload={reload}
+      listening={listening === choiceKey}
+      listen={listen}
+      edit={edit}
     />
   );
   return (
@@ -213,7 +253,7 @@ export function LyricSourcesEditor({ id }: { id: string }) {
       </section>
       {message && <Note>{message}</Note>}
       {/* editing, importing, translations: below the rest */}
-      <Disclosure title={tx('ly.advanced')} note={tx('ly.advanced.d')}>
+      <Disclosure title={tx('ly.advanced')} note={tx('ly.advanced.d')} open={editorOpen} onToggle={openEditor}>
         {!editing ? (
           <>
             <Note>{tx('edit.required')}</Note>
@@ -323,16 +363,17 @@ function firstLines(text: string, n: number) {
       .slice(0, n)
       .map((row) => row.slots.map((slot) => slot.value).join(''))
       .join(' / ');
-  return parseLrcRows(text)
+  return parseLrcRows(asTimedLrc(text))
     .rows.filter((row) => row.raw === undefined && !row.sub && lrcRowText(row).trim())
     .slice(0, n)
     .map(lrcRowText)
     .join(' / ');
 }
 
-type Track = 'main' | 'translation' | 'transliteration' | string;
-/** The chosen lyrics: their lines with the tracks asked for, a preview of them in the song, and — the song's own — the
- *  one that plays; — found online — kept in the song (in its file, or a lyrics file beside it). */
+type Track = 'main' | 'translation' | 'transliteration' | 'both' | string;
+/** The chosen lyrics: their lines with the tracks asked for, and what can be done with them — one main action (the
+ *  song's own: use them for playback; found online: keep them in the song and use them), a preview that is on or off
+ *  (it ends with the panel), and editing these very lyrics. */
 function LyricChoice({
   id,
   data,
@@ -342,6 +383,9 @@ function LyricChoice({
   setBusy,
   notice,
   reload,
+  listening,
+  listen,
+  edit,
 }: {
   id: string;
   data: LyricSources;
@@ -351,13 +395,18 @@ function LyricChoice({
   setBusy: (v: boolean) => void;
   notice: (m: string) => void;
   reload: () => Promise<unknown>;
+  /** whether these lyrics are the ones being heard for now */
+  listening: boolean;
+  listen: (text: string | null) => void;
+  /** open the editor on these lyrics (the song's own: their source; found online: a draft where they would be kept) */
+  edit: (text: string) => void;
 }) {
   const editing = useEditing();
   const base = field?.text ?? hit?.synced ?? hit?.plain ?? '';
   const ttml = isTtml(base);
   const [track, setTrack] = useState<Track>(ttml ? '' : 'main');
   const [place, setPlace] = useState<LyricPlace>('tag');
-  // the tracks there are: a TTML's language tracks; an online result's translation and reading
+  // the tracks there are: a TTML's language tracks; an online result's translation and reading, either or both
   const ttmlTracks = useMemo(
     () =>
       ttml
@@ -371,25 +420,41 @@ function LyricChoice({
         : [],
     [ttml, base],
   );
-  const trackOptions: Opt[] = ttml
-    ? [['', tx('ly.allTracks')], ...ttmlTracks.map((t) => [t, t] as Opt)]
-    : [
-        ['main', tx('ly.trackMain')],
-        ...(hit?.translation ? [['translation', tx('ly.withTranslation')] as Opt] : []),
-        ...(hit?.transliteration ? [['transliteration', tx('ly.withReading')] as Opt] : []),
-      ];
+  const lrcTracks: [Track, string][] = [
+    ['main', tx('ly.trackMain')],
+    ...(hit?.translation ? [['translation', tx('ly.withTranslation')] as [Track, string]] : []),
+    ...(hit?.transliteration ? [['transliteration', tx('ly.withReading')] as [Track, string]] : []),
+    ...(hit?.translation && hit?.transliteration ? [['both', tx('ly.withBoth')] as [Track, string]] : []),
+  ];
   const text = useMemo(() => {
     if (ttml) {
       if (!track) return base;
       const [kind, lang] = track.split(':');
       return keepTtmlLanguage(base, kind, lang);
     }
-    const extra = track === 'translation' ? hit?.translation : track === 'transliteration' ? hit?.transliteration : '';
-    return extra ? withLrcLines(base, extra).text : base;
+    const extras = [
+      ...(track === 'translation' || track === 'both' ? [hit?.translation] : []),
+      ...(track === 'transliteration' || track === 'both' ? [hit?.transliteration] : []),
+    ].filter((x): x is string => !!x);
+    // (a translation is laid in as lines of the lyric's own LRC: word-timed YRC and KRC are read as theirs first)
+    return extras.reduce((lrc, extra) => withLrcLines(lrc, extra).text, extras.length ? asTimedLrc(base) : base);
   }, [base, ttml, track, hit]);
   const format = lyricFormat(text);
   const dest = hit ? lyricPlace(data, format, place) : null;
-  const isPrimary = field && field.id === data.primary;
+  const isPrimary = !!field && field.id === data.primary;
+  async function use() {
+    if (!field || busy) return;
+    setBusy(true);
+    try {
+      if (!(await switchLyricSource(id, field.id))) notice(tx('ly.switchFailed'));
+      else notice(tx('ly.nowUsed'));
+      await reload();
+    } catch {
+      notice(tx('ly.switchFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function save() {
     if (!dest || busy || !canEdit()) return;
     setBusy(true);
@@ -399,11 +464,11 @@ function LyricChoice({
         notice(tx('ly.saveFailed', { why: lyricWhy(r.why) }));
         return;
       }
-      await reload();
       // (what was kept is what plays: the lyrics were chosen to be the song's)
       const fresh = await Lib?.lyricSources(id).catch(() => null);
       const kept = fresh?.fields.find((f) => f.id === dest.id || f.label === dest.label);
       if (kept && kept.id !== fresh?.primary) await switchLyricSource(id, kept.id);
+      listen(null);
       await reload();
       notice(tx('ly.keptAs', { name: dest.label }));
     } catch {
@@ -414,54 +479,20 @@ function LyricChoice({
   }
   return (
     <section className={s.chosen} aria-label={tx('ly.chosen')}>
-      {trackOptions.length > 1 && (
-        <Dropdown label={tx('ly.track')} value={track} options={trackOptions} onChange={setTrack} />
-      )}
+      {ttml
+        ? ttmlTracks.length > 0 && (
+            <Dropdown
+              label={tx('ly.track')}
+              value={track}
+              options={[['', tx('ly.allTracks')], ...ttmlTracks.map((t) => [t, t] as Opt)]}
+              onChange={setTrack}
+            />
+          )
+        : lrcTracks.length > 1 && (
+            <Seg fit size="sm" label={tx('ly.track')} value={track} onChange={setTrack} options={lrcTracks} />
+          )}
       <LyricLines text={text} />
-      <Row>
-        {field && !isPrimary && (
-          <Button
-            kind="primary"
-            size="sm"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                if (!(await switchLyricSource(id, field.id))) notice(tx('ly.switchFailed'));
-                await reload();
-              } catch {
-                notice(tx('ly.switchFailed'));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            {tx('ly.use')}
-          </Button>
-        )}
-        <Button
-          size="sm"
-          onClick={() =>
-            void previewLyrics(id, text)
-              .then((ok) => notice(ok ? tx('ly.previewing') : tx('ly.songChanged')))
-              .catch(() => notice(tx('ly.previewFailed')))
-          }
-        >
-          {tx('ly.previewGo')}
-        </Button>
-        <Button
-          size="sm"
-          kind="ghost"
-          onClick={() =>
-            void resetLyricPreview(id)
-              .then(() => notice(tx('ly.previewEnded')))
-              .catch(() => notice(tx('ly.restoreFailed')))
-          }
-        >
-          {tx('ly.previewEnd')}
-        </Button>
-      </Row>
-      {hit && (
+      {hit && editing && (
         <div className={s.keep}>
           <Seg
             size="sm"
@@ -473,24 +504,38 @@ function LyricChoice({
               ['file', tx('ly.place.file')],
             ]}
           />
-          {!editing ? (
-            <>
-              <Note>{tx('ly.keepNeedsEdit')}</Note>
-              <Row>
-                <EditModeButton />
-              </Row>
-            </>
-          ) : dest ? (
-            <Row>
-              <Button kind="primary" size="sm" disabled={busy} onClick={() => void save()}>
-                {tx('ly.keepIn', { name: dest.label })}
-              </Button>
-            </Row>
-          ) : (
-            <Note>{tx('ly.noPlace', { format: format.toUpperCase() })}</Note>
-          )}
+          <Note>
+            {dest ? tx('ly.keepWhere', { name: dest.label }) : tx('ly.noPlace', { format: format.toUpperCase() })}
+          </Note>
         </div>
       )}
+      {hit && !editing && <Note>{tx('ly.keepNeedsEdit')}</Note>}
+      <div className={s.actions}>
+        {field &&
+          (isPrimary ? (
+            <Badge>{tx('ly.playing')}</Badge>
+          ) : (
+            <Button kind="primary" size="sm" disabled={busy} onClick={() => void use()}>
+              {tx('ly.use')}
+            </Button>
+          ))}
+        {hit &&
+          (editing ? (
+            <Button kind="primary" size="sm" disabled={busy || !dest} onClick={() => void save()}>
+              {tx('ly.saveUse')}
+            </Button>
+          ) : (
+            <EditModeButton />
+          ))}
+        <Button size="sm" aria-pressed={listening} onClick={() => listen(listening ? null : text)}>
+          {tx(listening ? 'ly.listenEnd' : 'ly.listen')}
+        </Button>
+        {editing && (
+          <Button size="sm" kind="ghost" icon="pencil" onClick={() => edit(text)}>
+            {tx('ly.editThis')}
+          </Button>
+        )}
+      </div>
     </section>
   );
 }
@@ -505,7 +550,7 @@ function LyricLines({ text }: { text: string }) {
         text: row.slots.map((slot) => slot.value).join(''),
         sub: row.kind !== 'main',
       }));
-    return parseLrcRows(text)
+    return parseLrcRows(asTimedLrc(text))
       .rows.filter((row) => row.raw === undefined)
       .map((row) => ({ at: row.times[0] ?? '', text: lrcRowText(row), sub: !!row.sub }));
   }, [text]);

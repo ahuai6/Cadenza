@@ -403,7 +403,7 @@ async function warmSheet(my: number) {
   // (and the player bar riding over it, its content a layer of its own, as while the sheet grows out of it)
   const bar = refs.dock,
     barContent = bar?.firstElementChild as HTMLElement | null | undefined;
-  if (bar) bar.dataset.riding = 'true';
+  if (bar) bar.dataset.riding = 'warm';
   if (barContent) barContent.style.opacity = '0.999';
   // (until the frames run at their pace again — two in a row under 20 ms — or a third of a second at most)
   let last = await frame(),

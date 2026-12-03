@@ -199,8 +199,8 @@ async function quiet(win) {
     await win.locator('#p-extra button').first().click();
     const panel = win.locator('[data-test=space-lyrics]');
     await panel.locator('header button').first().click();
-    // (4.0.0-alpha.20: the draft is under 编辑与高级, below the lyrics to choose from)
-    await openPart(panel, '编辑与高级');
+    // (4.0.0-alpha.20: the draft is under 编辑歌词, below the lyrics to choose from)
+    await openPart(panel, '编辑歌词');
     await openPart(panel, '从增强 LRC 迁移译文');
     await pick(panel, '参考来源', original.fields[1].label);
     await panel.getByRole('button', { name: '生成匹配预览' }).click();
@@ -430,7 +430,7 @@ async function quiet(win) {
       await activate(win, track);
       await win.locator('#p-extra button').first().click();
       await panel.locator('[data-test=open-lyric-sources]').click();
-      await openPart(panel, '编辑与高级');
+      await openPart(panel, '编辑歌词');
       await panel.getByRole('combobox', { name: '编辑的来源', exact: true }).waitFor();
       await openPart(panel, '从增强 LRC 迁移译文');
       await pick(panel, '参考来源', 'LYRICS');

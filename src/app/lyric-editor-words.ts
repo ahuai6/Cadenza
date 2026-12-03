@@ -679,7 +679,7 @@ add({
     '저장하지 못했습니다: {why}',
     'No se pudo guardar: {why}',
   ],
-  'ly.advanced': ['編輯與進階', '编辑与高级', 'Editing and more', '編集と詳細', '편집 및 고급', 'Edición y más'],
+  'ly.advanced': ['編輯歌詞', '编辑歌词', 'Edit lyrics', '歌詞を編集', '가사 편집', 'Editar la letra'],
   'ly.advanced.d': [
     '逐行編輯、匯入與匯出、加入譯文',
     '逐行编辑、导入与导出、加入译文',
@@ -768,5 +768,53 @@ add({
     '不明なエラーが発生しました',
     '알 수 없는 오류가 발생했습니다',
     'algo salió mal',
+  ],
+});
+
+// (4.0.0-alpha.21: one main action a choice, a preview that is on or off, editing the chosen lyrics, all three tracks)
+add({
+  'ly.withBoth': [
+    '原文、譯文與音譯',
+    '原文、译文与音译',
+    'With both',
+    '原文・訳文・読み',
+    '원문, 번역, 음역',
+    'Con ambas',
+  ],
+  'ly.listen': ['試聽', '试听', 'Try it', '試聴', '미리 듣기', 'Probar'],
+  'ly.listenEnd': ['結束試聽', '结束试听', 'Stop trying', '試聴を終了', '미리 듣기 끝내기', 'Dejar de probar'],
+  'ly.listening': [
+    '正在試聽這份歌詞。關閉面板後會恢復原來的歌詞。',
+    '正在试听这份歌词。关闭面板后会恢复原来的歌词。',
+    'Trying these lyrics. Closing the panel brings back the ones before.',
+    'この歌詞を試聴しています。パネルを閉じると元の歌詞に戻ります。',
+    '이 가사를 미리 듣는 중입니다. 패널을 닫으면 원래 가사로 돌아갑니다.',
+    'Probando esta letra. Al cerrar el panel vuelve la anterior.',
+  ],
+  'ly.saveUse': ['儲存並使用', '保存并使用', 'Keep and use', '保存して使う', '저장하고 사용', 'Guardar y usar'],
+  'ly.keepWhere': [
+    '將儲存到 {name}。',
+    '将保存到 {name}。',
+    'Will be kept in {name}.',
+    '{name} に保存します。',
+    '{name}에 저장합니다.',
+    'Se guardará en {name}.',
+  ],
+  'ly.editThis': ['編輯這份', '编辑这份', 'Edit these', 'この歌詞を編集', '이 가사 편집', 'Editar esta'],
+  'ly.nowUsed': [
+    '已用於播放。',
+    '已用于播放。',
+    'Now used for playback.',
+    '再生に使います。',
+    '재생에 사용합니다.',
+    'Ahora en uso.',
+  ],
+  'ly.draftFor': [
+    '已在 {name} 建立草稿（{format}），編輯後寫入即可。',
+    '已在 {name} 建立草稿（{format}），编辑后写入即可。',
+    'A draft for {name} ({format}) is ready: edit it, then write it.',
+    '{name} の下書き（{format}）を作りました。編集してから書き込んでください。',
+    '{name}에 초안({format})을 만들었습니다. 편집한 뒤 기록하세요.',
+    'Hay un borrador para {name} ({format}): edítalo y escríbelo.',
   ],
 });

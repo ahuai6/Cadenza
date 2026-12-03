@@ -5,7 +5,16 @@ export interface NativeObservation {
   limit: number;
 }
 
-/** Interpolate only between native observations and within submitted PCM for this run. */
+/** How far past its last report a running stream's time goes on at the playing rate (s). The device's buffer holds
+ *  about 60 ms; the reports come every 20 ms, but each is relayed through the main process to the page, and on an idle
+ *  computer (power management, no input) one often came 50-150 ms late — bounded by the frames submitted as of the
+ *  last report, the picture stopped and then jumped, until the mouse was moved (4.0.0-alpha.21). A stream that runs
+ *  plays on: its time goes on through a late report. A stream that has really stopped is reported as such (paused,
+ *  buffering, the device lost) and sets the time back where it is; one that stalls without a word is caught by the
+ *  native player within a second. */
+const LATE_GRACE = 0.16;
+/** Interpolate between native observations: a running stream on at the playing rate, up to LATE_GRACE past its last
+ *  report; a stopped one where it is. */
 export class HifiClock {
   private epoch = 0;
   private anchor = 0;
@@ -28,7 +37,7 @@ export class HifiClock {
     this.epoch = epoch;
     this.anchor = t;
     this.received = received;
-    this.upper = run ? Math.min(limit, t + 0.055) : t;
+    this.upper = run ? t + LATE_GRACE : t;
     return true;
   }
 
