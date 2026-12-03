@@ -151,29 +151,68 @@ function lyricService(fetcher = fetch) {
     };
     return [item, ...(await amll('am-lyrics', item, data.trackId, signal))];
   }
-  async function amll(directory, item, ref, signal) {
+  /* AMLL TTML DB, through its official HTTP API (https://amll.dev/reference/http-api/overview): community word-timed
+     TTML, often with translations and readings. Its search finds songs by name and artist (no lyrics in the results);
+     its get returns one song's TTML by the DB's own id, or by a platform's id or an ISRC. A song reached on several
+     ways (a search, a NetEase or QQ id) is the same entry: its id is the DB's. (It used to be read only by a platform
+     id, as a raw file of the DB's repository: a song no other source had matched was never found. 4.0.0 online.) */
+  const AMLL = 'https://api.amll.dev/v1/lyrics/';
+  const amllHeaders = { headers: { 'User-Agent': 'Cadenza (+https://github.com/ahuai6/Cadenza)' } };
+  const isTtml = (value) => /^\s*(?:<\?xml[^>]*>\s*)?<(?:\w+:)?tt\b/i.test(value);
+  const names = (list) => (Array.isArray(list) ? list.map(field).filter(Boolean) : []);
+  async function amllGet(params, item, signal) {
     try {
-      const value = await get(
-        'https://raw.githubusercontent.com/amll-dev/amll-ttml-db/main/' + directory + '/' + ref + '.ttml',
-        signal,
-        {},
-        true,
-      );
-      return value && /^\s*(?:<\?xml[^>]*>\s*)?<(?:\w+:)?tt\b/i.test(value)
-        ? [
-            {
-              ...item,
-              id: 'amll:' + directory + ':' + ref,
-              source: 'AMLL',
-              synced: value,
-              format: 'ttml',
-              precision: ttmlPrecision(value),
-            },
-          ]
-        : [];
+      const body = await get(url(AMLL + 'get', params), signal, amllHeaders);
+      const song = body?.status === 200 ? body.data : null;
+      const value = text(song?.lyrics);
+      if (!song || !Number.isSafeInteger(song.id) || !isTtml(value)) return [];
+      return [
+        {
+          ...item,
+          title: names(song.musicNames)[0] || item.title,
+          artist: names(song.artistNames).join(' / ') || item.artist,
+          album: names(song.albumNames)[0] || item.album,
+          isrc: names(song.isrcs)[0] || item.isrc,
+          id: 'amll:' + song.id,
+          source: 'AMLL',
+          synced: value,
+          format: 'ttml',
+          precision: ttmlPrecision(value),
+        },
+      ];
     } catch {
       return [];
     }
+  }
+  // (the lyrics of a song another source matched, by that source's own id)
+  const AMLL_KEYS = { 'ncm-lyrics': 'ncmMusicId', 'qq-lyrics': 'qqMusicId', 'am-lyrics': 'appleMusicId' };
+  const amll = (directory, item, ref, signal) => amllGet({ [AMLL_KEYS[directory]]: ref }, item, signal);
+  async function amllSearch(q, signal) {
+    // (by the recording's ISRC when it is known: exact; and by name and artist, the best few by the usual match)
+    const exact = q.isrc ? amllGet({ isrc: q.isrc }, { duration: 0 }, signal) : Promise.resolve([]);
+    const body = await get(
+      // (by name only: its artist filter missed a Japanese artist it holds, checked 2026-12-03; the artist is weighed here)
+      url(AMLL + 'search', { musicName: q.title, pageSize: 20 }),
+      signal,
+      amllHeaders,
+    );
+    if (body && body.status !== 200) throw new Error('lyric-contract');
+    const best = (Array.isArray(body?.data?.items) ? body.data.items : [])
+      .filter((song) => Number.isSafeInteger(song?.id))
+      .map((song) => ({
+        ref: song.id,
+        ...match(q, {
+          title: names(song.musicNames)[0] || '',
+          artist: names(song.artistNames).join(' / '),
+          album: names(song.albumNames)[0] || '',
+          duration: 0,
+          isrc: names(song.isrcs)[0] || '',
+        }),
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    const found = await Promise.all([exact, ...best.map((song) => amllGet({ id: song.ref }, { duration: 0 }, signal))]);
+    return found.flat();
   }
   async function netease(q, signal) {
     function call(route, data) {
@@ -368,6 +407,7 @@ function lyricService(fetcher = fetch) {
     const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
     const found = await settle([
       lrclib(q, signal),
+      amllSearch(q, signal),
       flow(q, signal),
       netease(q, signal),
       qq(q, signal),
@@ -391,11 +431,12 @@ function lyricService(fetcher = fetch) {
             .slice(0, index)
             .some(
               (prior) =>
-                prior.source === item.source &&
-                prior.synced === item.synced &&
-                prior.plain === item.plain &&
-                normalized(prior.title) === normalized(item.title) &&
-                normalized(prior.artist) === normalized(item.artist),
+                (item.id.startsWith('amll:') && prior.id === item.id) ||
+                (prior.source === item.source &&
+                  prior.synced === item.synced &&
+                  prior.plain === item.plain &&
+                  normalized(prior.title) === normalized(item.title) &&
+                  normalized(prior.artist) === normalized(item.artist)),
             ),
       )
       .slice(0, 24);

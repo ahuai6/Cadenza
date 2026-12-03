@@ -283,7 +283,7 @@ test('lyric candidates preserve raw structure, rank by recording and survive ind
         { id: 8, trackName: 'Song', artistName: 'Artist', duration: 117, syncedLyrics: original },
       ]);
     if (u.hostname === 'api.trylyricsflow.com') return new Response(null, { status: 503 });
-    assert.ok(['c.y.qq.com', 'music.163.com', 'lyrics.kugou.com'].includes(u.hostname));
+    assert.ok(['c.y.qq.com', 'music.163.com', 'lyrics.kugou.com', 'api.amll.dev'].includes(u.hostname));
     throw new Error('offline');
   };
   const result = await lyricService(http)({ title: 'Song', artist: 'Artist', duration: 117 });
@@ -297,6 +297,68 @@ test('lyric candidates preserve raw structure, rank by recording and survive ind
     match({ title: 'Song', artist: 'Artist', duration: 120 }, { title: 'Song', artist: 'Artist', duration: 118 }).delta,
     2,
   );
+});
+
+// (4.0.0 online: AMLL TTML DB through its official API — a search by name and artist, the lyrics by the DB's id, by an
+// ISRC, and by a NetEase id; one entry however it was reached)
+test('AMLL lyrics are found by search, by ISRC and by a platform id, and kept once', async () => {
+  const ttml = (who) =>
+    '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="00:01.000" end="00:02.000"><span begin="00:01.000" end="00:01.500">' +
+    who +
+    '</span></p></div></body></tt>';
+  const entry = (id, name, artist, isrc) => ({
+    id,
+    filename: id + '.ttml',
+    musicNames: [name],
+    artistNames: [artist],
+    albumNames: ['Album'],
+    isrcs: isrc ? [isrc] : [],
+    ncmMusicIds: id === 7 ? ['12345'] : [],
+  });
+  const asked = [];
+  const http = async (address) => {
+    const u = new URL(address);
+    if (u.hostname === 'api.amll.dev') {
+      asked.push(u.pathname + u.search);
+      if (u.pathname === '/v1/lyrics/search') {
+        assert.equal(u.searchParams.get('musicName'), 'Song');
+        return Response.json({
+          status: 200,
+          data: { items: [entry(9, 'Other', 'Someone'), entry(7, 'Song', 'Artist')], pagination: { hasMore: false } },
+        });
+      }
+      if (u.pathname === '/v1/lyrics/get') {
+        const id = u.searchParams.get('id'),
+          isrc = u.searchParams.get('isrc'),
+          ncm = u.searchParams.get('ncmMusicId');
+        if (id === '7' || ncm === '12345')
+          return Response.json({ status: 200, data: { ...entry(7, 'Song', 'Artist'), lyrics: ttml('seven') } });
+        if (id === '9')
+          return Response.json({ status: 200, data: { ...entry(9, 'Other', 'Someone'), lyrics: ttml('nine') } });
+        if (isrc === 'USX0000001')
+          return Response.json({
+            status: 200,
+            data: { ...entry(5, 'Song', 'Artist', 'USX0000001'), lyrics: ttml('five') },
+          });
+        return new Response(null, { status: 404 });
+      }
+    }
+    if (u.hostname === 'music.163.com') {
+      if (u.pathname.endsWith('cloudsearch/pc'))
+        return Response.json({
+          result: { songs: [{ id: 12345, name: 'Song', ar: [{ name: 'Artist' }], al: { name: 'Album' }, dt: 117000 }] },
+        });
+      return Response.json({});
+    }
+    throw new Error('offline');
+  };
+  const result = await lyricService(http)({ title: 'Song', artist: 'Artist', duration: 117, isrc: 'usx0000001' });
+  const amll = result.filter((item) => item.source === 'AMLL');
+  // (the ISRC's entry, the search's two — the matching one first — and the NetEase id's, which is entry 7 again)
+  assert.deepEqual(amll.map((item) => item.id).sort(), ['amll:5', 'amll:7', 'amll:9']);
+  assert.ok(amll.every((item) => item.format === 'ttml' && item.precision === 'word'));
+  assert.ok(result.findIndex((item) => item.id === 'amll:5') < result.findIndex((item) => item.id === 'amll:9'));
+  assert.ok(asked.some((q) => q.includes('ncmMusicId=12345')));
 });
 
 test('legacy cleanup touches only retired files and preserves AI, metadata and external references', async (t) => {
