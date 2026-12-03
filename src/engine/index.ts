@@ -73,6 +73,7 @@ export {
   lrcSeconds,
   isLrcTime,
   withLrcLines,
+  retimeLrc,
   type LrcRow,
 } from '../lyrics/lrc-rows';
 export { autoSpacing, spacingKey, type Spacing } from '../lyrics/spacing';

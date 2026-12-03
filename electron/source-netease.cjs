@@ -259,6 +259,9 @@ function createNetease({ fetch, hosts: given = {}, publicKey, now = Date.now } =
     newDevice,
     /** a picture's small copy, for lists (the platform's image service scales on request) */
     thumb: (url) => (url ? url + (url.includes('?') ? '&' : '?') + 'param=300y300' : ''),
+    /** a picture as a song's cover: scaled to a size a cover is shown at (an album's original can be many megabytes,
+     *  over what a cover takes; 4.0.0-alpha.27 lost such covers) */
+    cover: (url) => (url ? url + (url.includes('?') ? '&' : '?') + 'param=1200y1200' : ''),
 
     /** Start a QR sign-in: the key to ask about and the address the code shows. */
     async qrStart(session, signal) {
@@ -420,7 +423,11 @@ function safeImage(u) {
   if (typeof u !== 'string') return '';
   try {
     const url = new URL(u.replace(/^http:/, 'https:'));
-    return url.protocol === 'https:' && /(^|\.)126\.net$|(^|\.)163\.com$/.test(url.hostname) ? url.href : '';
+    if (url.protocol !== 'https:' || !/(^|\.)126\.net$|(^|\.)163\.com$/.test(url.hostname)) return '';
+    // (the platform names one picture on any of its mirrors, p1 to p4, a new one each time it is asked: one name kept,
+    // so a picture listed again is the same address and is not loaded and drawn again)
+    if (/^p\d+\.music\.126\.net$/.test(url.hostname)) url.hostname = 'p1.music.126.net';
+    return url.href;
   } catch {
     return '';
   }

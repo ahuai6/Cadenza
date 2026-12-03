@@ -219,6 +219,8 @@ export interface LibApi {
     text: string;
     translation?: string;
     transliteration?: string;
+    /** word-timed lyrics: the line-timed LRC beside them that the translation and reading were timed on */
+    timing?: string;
   } | null>;
   lyricSources(id: string): Promise<LyricSources | null>;
   selectLyrics(id: string, source: string): Promise<boolean>;

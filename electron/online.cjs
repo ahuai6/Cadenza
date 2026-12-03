@@ -314,18 +314,19 @@ function onlineHost({
       catalogue.set(id, { source, song: s.id, meta: s });
       saveCatalogue();
     }
-    void repairCover(id, s.cover);
+    void repairCover(id, source, s.cover);
     return pageRecord(id, source, s);
   }
-  /** A kept song whose own cover does not show (a tag's picture can be a link, as some bought songs' are) takes the
-   *  source's picture, once per run, when the song is listed. */
+  /** A kept song whose own cover does not show (a tag's picture can be a link, as some bought songs' are; or the
+   *  source's picture was too large, 4.0.0-alpha.27) takes the source's picture, once per run, when the song is listed
+   *  or played. */
   const coverAsked = new Set();
-  async function repairCover(id, url) {
-    if (!url || coverAsked.has(id) || !library.needsCover) return;
+  async function repairCover(id, source, url) {
+    if (!url || coverAsked.has(id) || !library.needsCover || !sources[source]) return;
     coverAsked.add(id);
     try {
       if (!(await library.needsCover(id))) return;
-      const data = await picture(url, AbortSignal.timeout(15000));
+      const data = await picture(sources[source].cover(url), AbortSignal.timeout(15000));
       if (data) await library.onlineCover(id, data);
     } catch {
       /* tried again next run */
@@ -376,7 +377,11 @@ function onlineHost({
    */
   async function fetchSong(key, token) {
     const kept = await library.onlineView(key);
-    if (kept) return kept;
+    if (kept) {
+      const listed = known.get(key) || catalogue.get(key);
+      if (listed) void repairCover(key, listed.source, listed.meta.cover);
+      return kept;
+    }
     await readCatalogue();
     const entry = entryOf(key);
     if (!entry) throw new SourceError('gone');
@@ -395,6 +400,7 @@ function onlineHost({
       await job.promise;
       const view = await library.onlineView(key);
       if (!view) throw new SourceError('service', 'not kept');
+      void repairCover(key, entry.source, entry.meta.cover);
       return view;
     } finally {
       job.waiters.delete(token);
@@ -445,7 +451,7 @@ function onlineHost({
       throw signal.aborted ? new SourceError('canceled') : error;
     }
     await writeLyrics(entry, file, signal).catch(() => {});
-    const cover = meta.cover ? await picture(meta.cover, signal).catch(() => null) : null;
+    const cover = meta.cover ? await picture(sources[entry.source].cover(meta.cover), signal).catch(() => null) : null;
     signal.throwIfAborted();
     await library.adoptOnline({
       id: key,

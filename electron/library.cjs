@@ -97,6 +97,15 @@ async function load() {
   store = createLibraryStore(P.db(), { check: process.env.CADENZA_STORE_CHECK === '1' });
   db = await store.open();
   db.derived ??= {};
+  // (online songs kept before their lyrics had a home of their own, 4.0.0-alpha.26: named now, as a new fetch would)
+  let named = false;
+  for (const t of Object.values(db.tracks))
+    if (t.origin && !t.origin.home) {
+      t.origin.home = homeName(t.title, path.extname(t.path));
+      store.mark('tracks', t.id);
+      named = true;
+    }
+  if (named) save();
 }
 
 // Every change to the index is marked where it is made: the song, the user's edits of it, a recording's content
@@ -1554,11 +1563,17 @@ async function readLyrics(id) {
   const family = field.format === 'ttml' ? null : field.id.match(/^(sidecar|platform):/)?.[1];
   const companion = (role) =>
     (family && sources.fields.find((item) => item.id === family + ':' + role)?.text.trim()) || undefined;
+  const translation = companion('translation'),
+    transliteration = companion('transliteration');
+  // (word-timed lyrics with a line-timed LRC beside them: the cut their translation and reading were timed on, as a
+  // source gives them, so they can be moved onto the word-timed lines)
+  const wordTimed = family && wordSidecarFormats.some((format) => field.id === family + ':' + format);
   return {
     source: field.format === 'ttml' ? 'ttml' : /^(sidecar|platform):/.test(field.id) ? 'lrc' : 'embedded',
     text: field.text,
-    translation: companion('translation'),
-    transliteration: companion('transliteration'),
+    translation,
+    transliteration,
+    timing: (wordTimed && (translation || transliteration) && companion('lrc')) || undefined,
   };
 }
 async function selectLyrics(id, source) {
@@ -2488,7 +2503,9 @@ async function adoptOnline({ id, file, origin, meta, cover }) {
       ...(before?.origin?.replaced ? { replaced: before.origin.replaced } : {}),
     },
   };
-  track.coverKey = (await storeCover(tags.cover).catch(() => null)) || (await storeCover(cover).catch(() => null));
+  // (the source's picture first, as its names stand over the tags: the cover shown before the song was kept stays the
+  // one shown after; the file's own picture only where the source has none)
+  track.coverKey = (await storeCover(cover).catch(() => null)) || (await storeCover(tags.cover).catch(() => null));
   delete tags.cover;
   Object.assign(track, tags);
   for (const k of ['title', 'artist', 'album']) if (meta?.[k]) track[k] = String(meta[k]);

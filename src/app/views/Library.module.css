@@ -392,6 +392,10 @@
   min-width: 0;
 }
 .detailHead h1 {
+  /* (held to its column: sized to its text, the title ran past the page's edge and never slid — 4.0.0-alpha.27) */
+  justify-self: stretch;
+  min-width: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
   font-size: clamp(44px, 4.6vw, 64px);
   line-height: 1.02;

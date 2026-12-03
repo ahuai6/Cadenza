@@ -30,6 +30,8 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
       ref={box}
       className={s.mq + (className ? ' ' + className : '')}
       data-run={run || undefined}
+      // (longer than its place: the tooltips show the whole of it, as they do a text cut with an ellipsis — tips.ts)
+      data-cut={run || undefined}
       style={run ? ({ '--mq-d': `${d}px`, '--mq-t': `${(4 + d / 28).toFixed(1)}s` } as React.CSSProperties) : undefined}
     >
       <span ref={inner} className={s.in}>

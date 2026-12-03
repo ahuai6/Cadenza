@@ -26,8 +26,10 @@ function takeTitle(el: HTMLElement) {
   if (t.trim() && !el.hasAttribute('aria-label') && !el.hasAttribute('aria-description'))
     el.setAttribute('aria-description', t);
 }
-/** An element whose text is cut short where it is drawn: an ellipsis at its end, or lines clamped. */
+/** An element whose text is cut short where it is drawn: an ellipsis at its end, lines clamped, or sliding. */
 function cut(el: HTMLElement) {
+  // (a text that slides because it does not fit says so: Marquee.tsx)
+  if (el.hasAttribute('data-cut')) return true;
   if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1) return false;
   const st = getComputedStyle(el);
   return (

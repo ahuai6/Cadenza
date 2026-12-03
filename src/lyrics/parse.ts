@@ -247,7 +247,7 @@ export function parse(src: string, off = 0, len = Infinity): Parsed {
     meta: Record<string, string> = {},
     marks: { t: number; level: number }[] = [],
     curtains: { t: number; kind: number }[] = [];
-  const add = (tt: number, body: string, shift: number) => {
+  const add = (tt: number, body: string, shift: number, reading = false) => {
     // a curtain ('@N', N a digit): at the stamp it is written after — the word's, in a word-timed line, else the line's —
     // and taken out of the text (read once per line, not again for a line's repeats under other stamps' translations)
     if (CURTAIN.test(body)) {
@@ -269,7 +269,7 @@ export function parse(src: string, off = 0, len = Infinity): Parsed {
         .trim();
     if (e) {
       if (plain)
-        e.subs.push(
+        (reading ? (e.reads ||= []) : e.subs).push(
           stripped
             .replace(/#[1-3]?/g, '')
             .replace(NO_BOX, '')
@@ -313,13 +313,15 @@ export function parse(src: string, off = 0, len = Infinity): Parsed {
     const lead = row.match(/^\s*((?:\[\d+:\d+(?:[.:]\d+)?\]\s*)+)(.*)$/);
     if (!lead) continue;
     const stamps = [...lead[1].matchAll(STAMP)].map((m) => tsec(m[1], m[2], m[3]));
+    // (a line marked as a reading: lrc-rows.ts READING_MARK)
+    const reading = lead[2].startsWith('{read}');
     let body = lead[2].replace(/\{\w+\}/g, '');
     // word stamps written as [mm:ss] inside the line are read as karaoke tags
     if (/\[\d+:\d+(?:[.:]\d+)?\]/.test(body))
       body =
         `<${Math.floor(stamps[0] / 60)}:${(stamps[0] % 60).toFixed(3)}>` +
         body.replace(STAMP, (_m, a, b, c) => `<${a}:${b}${c ? '.' + c : ''}>`);
-    for (const tt of stamps) add(tt, body, tt - stamps[0]);
+    for (const tt of stamps) add(tt, body, tt - stamps[0], reading);
   }
   const out = [...map.values()].sort((a, b) => a.t - b.t);
   if (!out.length) return { lines: out, meta, marks: [], curtains: [] };

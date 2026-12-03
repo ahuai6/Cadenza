@@ -4,7 +4,7 @@
 // first, each line after the lyric line of its time), so a library song and an online one read the same. Lyrics that
 // carry a translation (or reading) of their own keep it and take no second one.
 import { Lib } from '../bridge';
-import { asTimedLrc, parseLyrics, withLrcLines } from '../../engine';
+import { asTimedLrc, parseLyrics, retimeLrc, withLrcLines } from '../../engine';
 
 export type SongLyrics = Awaited<ReturnType<NonNullable<typeof Lib>['lyrics']>>;
 
@@ -15,12 +15,17 @@ export async function songLyrics(id: string): Promise<SongLyrics> {
 }
 export function withCompanions(lyr: NonNullable<SongLyrics>): string {
   const { text, translation, transliteration } = lyr;
+  // (`timing`: the line-timed cut the companions were timed on, beside word-timed lyrics — library.cjs readLyrics)
   if (lyr.source === 'ttml' || (!translation && !transliteration)) return text;
   const own = parseLyrics(text).lines;
+  // (a reading laid in marked as one, so it shows as the line's reading and not as a second translation)
   const extras = [
-    !own.some((l) => l.subs.length) && translation,
-    !own.some((l) => l.reads?.length) && transliteration,
-  ].filter((x): x is string => !!x);
+    !own.some((l) => l.subs.length) && translation && { text: translation, reading: false },
+    !own.some((l) => l.reads?.length) && transliteration && { text: transliteration, reading: true },
+  ].filter((x): x is { text: string; reading: boolean } => !!x);
   if (!extras.length) return text;
-  return extras.reduce((lrc, extra) => withLrcLines(lrc, extra).text, asTimedLrc(text));
+  const main = asTimedLrc(text);
+  // (word-timed lyrics whose translation was timed on their line-timed cut: moved onto these lyrics' own lines first)
+  const timed = (extra: string) => (lyr.timing ? retimeLrc(extra, lyr.timing, main) : extra);
+  return extras.reduce((lrc, extra) => withLrcLines(lrc, timed(extra.text), { reading: extra.reading }).text, main);
 }

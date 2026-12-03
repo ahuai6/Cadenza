@@ -7,6 +7,7 @@ import {
   lrcSeconds,
   parseLrcRows,
   removeLrcRow,
+  retimeLrc,
   writeLrcRows,
 } from '../../src/lyrics/lrc-rows';
 
@@ -80,6 +81,38 @@ describe('withLrcLines', () => {
   it('goes after a line own translation, and keeps the line ending', () => {
     const r = withLrcLines('[00:01.00]one\r\n[00:01.00]uno\r\n[00:02.00]two', '[00:01.00]一');
     expect(r.text).toBe('[00:01.00]one\r\n[00:01.00]uno\r\n[00:01.00]一\r\n[00:02.00]two');
+  });
+  // 4.0.0-alpha.27.1: a source's translation is timed on its line-timed LRC, a few tenths off its word-timed lyrics
+  it('pairs a line a few tenths off when the two are each other nearest', () => {
+    const main = '[00:30.43]one\n[00:37.33]two\n[00:44.29]three';
+    const r = withLrcLines(main, '[00:30.63]一\n[00:37.49]二\n[00:44.44]三');
+    expect(r.added).toBe(3);
+    expect(r.text).toBe('[00:30.43]one\n[00:30.43]一\n[00:37.33]two\n[00:37.33]二\n[00:44.29]three\n[00:44.29]三');
+    // (a line nearer another lyric line than to the one it is nearest to waits, and is not forced onto a neighbour)
+    const tight = withLrcLines('[00:01.00]a\n[00:01.40]b', '[00:01.30]x');
+    expect(tight.text).toBe('[00:01.00]a\n[00:01.40]b\n[00:01.40]x');
+  });
+  it('marks a reading laid in, which the parser keeps apart from translations', async () => {
+    const { parseLyrics } = await import('../../src/lyrics/parse');
+    const r = withLrcLines('[00:01.00]晨光', '[00:01.00]san gwong', { reading: true });
+    expect(r.text).toBe('[00:01.00]晨光\n[00:01.00]{read}san gwong');
+    const [line] = parseLyrics(withLrcLines(r.text, '[00:01.00]morning').text).lines;
+    expect(line.subs).toEqual(['morning']);
+    expect(line.reads).toEqual(['san gwong']);
+  });
+});
+
+describe('retimeLrc', () => {
+  it('moves a translation onto the word-timed cut by pairing the two cuts line by line', async () => {
+    const { asTimedLrc } = await import('../../src/lyrics/parse');
+    // (the line-timed cut drifts twelve seconds from the word-timed one after its second line)
+    const timing = '[00:10.00]Morning light\n[00:20.00]You changed\n[00:30.00]Not the same';
+    const yrc =
+      '[10100,900](10100,900,0)Morning light\n[20200,900](20200,900,0)You changed\n[42000,900](42000,900,0)Not the same';
+    const main = asTimedLrc(yrc);
+    const moved = retimeLrc('[by:x]\n[00:10.00]晨光\n[00:20.00]你变了\n[00:30.00]不复往昔', timing, main);
+    expect(moved).toBe('[by:x]\n[0:10.100]晨光\n[0:20.200]你变了\n[0:42.000]不复往昔');
+    expect(withLrcLines(main, moved).added).toBe(3);
   });
 });
 
