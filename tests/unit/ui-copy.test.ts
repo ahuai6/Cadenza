@@ -25,6 +25,10 @@ const DATA_LINES: [string, RegExp][] = [
 const code = (line: string) => line.replace(/\/\/.*$/, '').trim();
 const isComment = (line: string) => /^\s*(\/\/|\*|\/\*)/.test(line);
 
+/** Words of the dictionary that are names (an option, a setting, a button, a page) rather than sentences: short, no
+ *  sentence punctuation, not a description (`.d`) or a help text. A name carries no bracket (docs/COPY.md 文案标准). */
+const DICT = JSON.parse(readFileSync('src/i18n/dict.json', 'utf8')).dict as Record<string, Record<string, string>>;
+const SENTENCE_KEY = /(\.d|help|Help|note|Note|hint|tip|desc|privacy|msg|fail|err|done|saved)$/;
 describe('interface rules', () => {
   it('uses the kit for lists and disclosures, not the system controls', () => {
     const found = FILES.filter((f) => f.endsWith('.tsx')).flatMap((f) =>
@@ -44,6 +48,15 @@ describe('interface rules', () => {
         .filter(([, l]) => !isComment(l) && /[぀-ヿ一-鿿]/.test(code(l)))
         .filter(([at, l]) => !DATA_LINES.some(([file, re]) => at.startsWith(file + ':') && re.test(l.trim())))
         .map(([at, l]) => at + '  ' + l.trim().slice(0, 60)),
+    );
+    expect(found).toEqual([]);
+  });
+  it('names no bracket: a name is a name, what it means is its description', () => {
+    const found = Object.entries(DICT).flatMap(([lang, words]) =>
+      Object.entries(words)
+        .filter(([k, v]) => !SENTENCE_KEY.test(k) && v.length <= 40 && !/[。；.!?！？]\s*$|[。；]/.test(v))
+        .filter(([, v]) => /[（(][^）)]{2,}[）)]/.test(v))
+        .map(([k, v]) => lang + ' ' + k + '  ' + v),
     );
     expect(found).toEqual([]);
   });

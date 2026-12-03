@@ -266,8 +266,14 @@
 .card[data-idle] {
   pointer-events: none;
 }
+/* the pointer still (full screen, or over the effect lyrics): the bar fades away, unhurried, and comes back quickly on
+   any movement (Shell keeps the idle; the same timings as the top bar's) */
+.card {
+  transition: opacity var(--t-menu) var(--ease);
+}
 .card[data-idle] {
   opacity: 0;
+  transition-duration: var(--t-idle);
 }
 .line {
   align-self: start;

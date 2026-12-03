@@ -237,8 +237,8 @@ function MvButton() {
       canEdit() && mv.bound && { label: tx('s.mvUnbind'), icon: 'trash', danger: true, run: () => unbindMv() },
     ]);
   const button = (
+    // (the same ground as the frame-shape dropdown beside it on the player bar: the element grey over the picture)
     <Button
-      glass
       className={s.mvb}
       aria-pressed={mv.on}
       title={mv.bound ? mv.name : tx('s.mvBind')}
@@ -488,7 +488,7 @@ export function LyricsTab() {
           max={1500}
           step={10}
           value={offset}
-          format={(v) => `${v > 0 ? '+' : ''}${Math.round(v)}`}
+          format={(v) => `${v > 0 ? '+' : ''}${Math.round(v)} ms`}
           onCommit={setLyricOffset}
         />
         {hasLyrics && <SpacingEditor />}

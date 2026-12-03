@@ -33,7 +33,7 @@ import {
 import { desktop, offerFile, pickSavePath, fileSink, D } from '../bridge';
 import { remember, keep, toast } from '../state';
 import { Icon } from '../ui/icons';
-import { Button, Section, Row, Select, Slider, Check, TextField, Note, kit } from '../ui/kit';
+import { Button, Section, Row, Select, Slider, Check, TextField, Note, kit, option, type Opt } from '../ui/kit';
 import { ColorField } from '../ui/color';
 import { FontPicker } from '../ui/fonts';
 import { useThemes, saveTheme, deleteTheme } from '../themes';
@@ -80,7 +80,7 @@ const COVER_EDGE = ['album', 'float', 'blend'],
 const TIN = ['mix', 'blur', 'drift', 'rise', 'track', 'pop'];
 const f2 = (v: number) => (+v).toFixed(2),
   fmtK = (v: number) => `${(+v).toFixed(2)}×`;
-const opts = (list: string[], prefix: string): [string, string][] => list.map((v) => [v, tx(prefix + v)]);
+const opts = (list: string[], prefix: string): Opt[] => list.map((v) => option(v, prefix + v));
 
 /** A theme of one's own, as the looks are shown: the mark of the look it was made from, in its own accent on its own
  *  ground (never a strip of colour blocks) */
@@ -623,7 +623,7 @@ export function MotionPane({
                       <Select
                         label={tx('cut')}
                         value={st.cut}
-                        options={cameraPrograms().map((c) => [c.id, tx(c.label)] as [string, string])}
+                        options={cameraPrograms().map((c) => option(c.id, c.label))}
                         onChange={(v) => set('cut', v)}
                       />
                       <Row>
@@ -636,7 +636,7 @@ export function MotionPane({
                         <Select
                           label={tx('trf')}
                           value={st.transFx || 'frost'}
-                          options={transitions().map((t) => [t.id, tx(t.label)] as [string, string])}
+                          options={transitions().map((t) => option(t.id, t.label))}
                           onChange={(v) => set('transFx', v)}
                         />
                       </Row>
@@ -960,7 +960,7 @@ function ParamControl({
       <Select
         label={tx(p.label)}
         value={String(value)}
-        options={(p.options || []).map(([v, k]) => [v, tx(k)])}
+        options={(p.options || []).map(([v, k]) => option(v, k))}
         onChange={onCommit}
       />
     );
@@ -1157,17 +1157,13 @@ export function ExportPanel({
           <Select
             label={tx('x.q')}
             value={o.quality}
-            options={EXPORT.quality.map((v, i) => [v, tx('x.q.' + (i + 1))])}
+            options={EXPORT.quality.map((v, i) => option(v, 'x.q.' + (i + 1)))}
             onChange={(v) => set('quality', v)}
           />
           <Select
             label={tx('x.codec')}
             value={o.codec}
-            options={[
-              ['auto', tx('x.codec.auto')],
-              ['hevc', 'H.265 / HEVC'],
-              ['avc', 'H.264 / AVC'],
-            ]}
+            options={[option('auto', 'x.codec.auto'), ['hevc', 'H.265 / HEVC'], ['avc', 'H.264 / AVC']]}
             onChange={(v) => set('codec', v)}
           />
         </Row>

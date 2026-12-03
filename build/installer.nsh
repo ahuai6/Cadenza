@@ -2,7 +2,7 @@
 ; install folder, the copying page, and a page to open the app — instead of the stock wizard pages.
 ; electron-builder includes this file (package.json build.nsis.include) and calls the macros below where its own
 ; pages would be. The pictures are drawn by build/installer/draw.cjs; the places of the live controls laid over them
-; come from the layout.nsh it writes. Words: docs/COPY.md, 安裝程式.
+; come from the layout.nsh it writes. Words: docs/COPY.md, 安装程序 (Simplified Chinese since 4.0.0).
 
 ManifestDPIAware true
 ; (the PNGs become BMPs while this compiles: NSIS shows nothing else)
@@ -141,8 +141,8 @@ ManifestDPIAware true
     ; every page fills the window
     GetDlgItem $0 $HWNDPARENT 1018
     System::Call 'user32::SetWindowPos(p r0, p 0, i 0, i 0, i r1, i r2, i 0x14)'
-    CreateFont $czFont "Microsoft JhengHei UI" 10 400
-    CreateFont $czFontS "Microsoft JhengHei UI" 10 600
+    CreateFont $czFont "Microsoft YaHei UI" 10 400
+    CreateFont $czFontS "Microsoft YaHei UI" 10 600
     CreateFont $czFontX "Segoe UI" 13 300
   FunctionEnd
 
@@ -169,7 +169,7 @@ ManifestDPIAware true
     Pop $1 ; the picture
     nsDialogs::Create 1018
     Pop $czDlg
-    SetCtlColors $czDlg "" 0x1C1739
+    SetCtlColors $czDlg "" 0xFFFFFF
     ${NSD_CreateBitmap} 0 0 100% 100% ""
     Pop $0
     ${NSD_SetStretchedImage} $0 $1 $czImg
@@ -181,7 +181,7 @@ ManifestDPIAware true
     Pop $0
     !insertmacro czPlace $0 close
     SendMessage $0 ${WM_SETFONT} $czFontX 1
-    SetCtlColors $0 0xC9C0D8 transparent
+    SetCtlColors $0 0x6B6B6B transparent
     ${NSD_AddStyle} $0 ${SS_CENTER}
     ${NSD_OnClick} $0 czQuit
   FunctionEnd
@@ -206,12 +206,12 @@ ManifestDPIAware true
     !insertmacro czPlace $czPath path
     ${NSD_AddStyle} $czPath 0x8000 ; (a long folder loses its middle, not its end)
     SendMessage $czPath ${WM_SETFONT} $czFont 1
-    SetCtlColors $czPath 0xF2EAE4 transparent
-    ${NSD_CreateLabel} 0 0 1 1 "變更"
+    SetCtlColors $czPath 0x111111 transparent
+    ${NSD_CreateLabel} 0 0 1 1 "更改"
     Pop $0
     !insertmacro czPlace $0 change
     SendMessage $0 ${WM_SETFONT} $czFontS 1
-    SetCtlColors $0 0xFFB784 transparent
+    SetCtlColors $0 0x111111 transparent
     ${NSD_OnClick} $0 czChange
     ${NSD_CreateBitmap} 0 0 1 1 ""
     Pop $0
@@ -222,14 +222,14 @@ ManifestDPIAware true
     Pop $0
     !insertmacro czPlace $0 version
     SendMessage $0 ${WM_SETFONT} $czFont 1
-    SetCtlColors $0 0x8E86A6 transparent
+    SetCtlColors $0 0x8A8A8A transparent
     nsDialogs::Show
     ${NSD_FreeImage} $czImg
     ${NSD_FreeImage} $czImg2
   FunctionEnd
 
   Function czChange
-    nsDialogs::SelectFolderDialog "選擇 Cadenza 的安裝位置" $INSTDIR
+    nsDialogs::SelectFolderDialog "选择 Cadenza 的安装位置" $INSTDIR
     Pop $0
     ${if} $0 == "error"
       Return
@@ -281,8 +281,8 @@ ManifestDPIAware true
     System::Call 'user32::GetWindowLong(p r1, i -16) i .r2'
     IntOp $2 $2 & 0xFF7FFFFF
     System::Call 'user32::SetWindowLong(p r1, i -16, i r2)'
-    SendMessage $1 0x409 0 0x84B7FF   ; PBM_SETBARCOLOR (#FFB784)
-    SendMessage $1 0x2001 0 0x4B3533  ; PBM_SETBKCOLOR (#33354B)
+    SendMessage $1 0x409 0 0x111111   ; PBM_SETBARCOLOR (#111111)
+    SendMessage $1 0x2001 0 0xE3E3E3  ; PBM_SETBKCOLOR (#E3E3E3)
     !insertmacro czPlace $1 bar
   FunctionEnd
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW czInstShow
@@ -304,7 +304,7 @@ ManifestDPIAware true
     Pop $0
     !insertmacro czPlace $0 done
     SendMessage $0 ${WM_SETFONT} $czFontS 1
-    SetCtlColors $0 0xD8CFE6 transparent
+    SetCtlColors $0 0x111111 transparent
     ${NSD_OnClick} $0 czNext
     nsDialogs::Show
     ${NSD_FreeImage} $czImg
@@ -321,7 +321,7 @@ ManifestDPIAware true
 
 ; ---- the uninstaller: the stock pages, in our words
 !macro customUnWelcomePage
-  !define MUI_WELCOMEPAGE_TITLE "移除 Cadenza"
-  !define MUI_WELCOMEPAGE_TEXT "接下來會從這台電腦移除 Cadenza。$\r$\n$\r$\n你的音樂檔案不會受影響。$\r$\n$\r$\n按「下一步」繼續。"
+  !define MUI_WELCOMEPAGE_TITLE "卸载 Cadenza"
+  !define MUI_WELCOMEPAGE_TEXT "将从这台电脑卸载 Cadenza。$\r$\n$\r$\n你的音乐文件不会受到影响。$\r$\n$\r$\n点击“下一步”继续。"
   !insertmacro MUI_UNPAGE_WELCOME
 !macroend

@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { tx, currentLang } from '../../i18n';
 import { FONTS, FONT_KINDS, fontStack, ensureFont } from '../../engine';
-import { Dropdown, type Opt } from './kit';
+import { Dropdown, describe, type Opt } from './kit';
 import BAKED from './font-previews/index.json';
 import { loadCoverage, coverageReady, fontCoverage } from './fontCoverage';
 
@@ -58,7 +58,7 @@ export function fontOptions(extra: Opt[] = [], text = ''): Opt[] {
         tx('fontn.' + k),
         preview(k) ?? { fontFamily: st.stack, fontWeight: st.w, fontSize: 15 },
         [
-          tx('fontk.' + f.kind),
+          describe('fontn.' + k) || tx('fontk.' + f.kind),
           f.only ? tx('fonto.' + f.only) : '',
           cov[k] < 1 ? tx('fontc.partial', { pct: miss }) : '',
         ]

@@ -7,7 +7,7 @@ import { settings, useStore } from '../state';
 import type { Settings } from '../bridge';
 import { setSettings } from '../actions/settings';
 import { SCHEMA, type SettingKey } from '../settings/schema';
-import { Seg, Toggle, Slider } from './kit';
+import { Seg, Toggle, Slider, describe } from './kit';
 
 /** A page's row for a labelled control (the switch and the slider carry their own label). */
 export type Frame = (p: { label: string; help?: string; children: ReactNode }) => ReactNode;
@@ -37,7 +37,7 @@ export function SettingField({ k, frame, fit = true }: { k: SettingKey; frame: F
     value = raw ?? d.default,
     put = (v: unknown) => setSettings({ [k]: v } as Partial<Settings>);
   if (d.kind === 'toggle')
-    return <Toggle label={tx(d.label)} help={d.help ? tx(d.help) : undefined} on={!!value} set={put} />;
+    return <Toggle label={tx(d.label)} help={d.help ? tx(d.help) : describe(d.label)} on={!!value} set={put} />;
   if (d.kind === 'range')
     return (
       <Slider
@@ -58,7 +58,7 @@ export function SettingField({ k, frame, fit = true }: { k: SettingKey; frame: F
     // (the options as strings for the control; the value written back in the option's own type)
     const opts = d.options!,
       cur = opts.find((o) => String(o) === String(value)) ?? (d.default as string | number),
-      help = d.optionHelp ? tx(d.optionHelp(cur)) : d.help ? tx(d.help) : undefined;
+      help = d.optionHelp ? tx(d.optionHelp(cur)) : d.help ? tx(d.help) : describe(d.label);
     return frame({
       label: tx(d.label),
       help,
@@ -68,7 +68,10 @@ export function SettingField({ k, frame, fit = true }: { k: SettingKey; frame: F
           fit={fit}
           value={String(cur)}
           onChange={(v) => put(opts.find((o) => String(o) === v))}
-          options={opts.map((o) => [String(o), name(o)])}
+          options={opts.map((o) => {
+            const [key, vars] = d.optionLabel ? d.optionLabel(o) : [d.label + '.' + o];
+            return [String(o), name(o), undefined, describe(key, vars)];
+          })}
         />
       ),
     });

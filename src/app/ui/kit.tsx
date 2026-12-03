@@ -15,12 +15,23 @@ import {
 import { createPortal } from 'react-dom';
 import { Icon } from './icons';
 import { coverUrl } from '../bridge';
-import { tx } from '../../i18n';
+import { tx, has } from '../../i18n';
 import { ui, useStore, type MenuItem } from '../state';
 import { duration } from '../motion';
 import s from './kit.module.css';
 export { s as kit };
 
+/** A choice's description (docs/COPY.md 文案标准): a name is a name — what it means is said apart, under it in a
+ *  list (a dropdown's note) or as its tooltip (a segmented control), from the key `<name's key>.d` where there is one. */
+export const describe = (key: string, vars?: Record<string, string | number>) =>
+  has(key + '.d') ? tx(key + '.d', vars) : undefined;
+/** An option for a list: its value, its name and its description, from the name's key. */
+// (a tuple both the dropdown and the segmented control take: nothing in the third place, the description in the fourth)
+export const option = <V extends string>(
+  value: V,
+  key: string,
+  vars?: Record<string, string | number>,
+): [V, string, undefined, string | undefined] => [value, tx(key, vars), undefined, describe(key, vars)];
 /** How long a thing takes to leave (--t-out): it stays mounted that long, marked closing. */
 /** A label with a long note in brackets at its end ("懸停（鏡頭停在歌詞中間，帶圓舞般的弧線移動）"): the label alone,
  *  the note shown when the pointer rests on it — a settings list read as names, not as sentences. A short bracket
@@ -171,7 +182,7 @@ export function Seg<T extends string | number>({
             aria-selected={item === 'tab' ? value === v : undefined}
             aria-checked={item === 'radio' ? value === v : undefined}
             title={tip ? (note && !tip0 ? `${text}：${note}` : tip) : text}
-            aria-label={tip0 || undefined}
+            aria-label={!text ? tip0 || undefined : undefined}
             onClick={() => onChange(v)}
           >
             {ic && <Icon n={ic} size={size === 'sm' ? 14 : 15} />}

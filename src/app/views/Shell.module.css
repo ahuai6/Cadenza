@@ -70,9 +70,13 @@
   gap: 9px;
   flex: none;
 }
-.brand img {
-  width: 20px;
-  height: 20px;
+.brand .mark {
+  width: 28px;
+  height: 28px;
+  margin-block-start: 2px;
+  background: currentColor;
+  -webkit-mask: var(--mark) center / contain no-repeat;
+  mask: var(--mark) center / contain no-repeat;
 }
 .brand span {
   font: italic 650 clamp(21px, 2.1vw, 29px) / 1 var(--font-book);
@@ -431,7 +435,6 @@
   --hover: #ffffff14;
   color: var(--fg);
   app-region: drag;
-  transition: opacity var(--t-med) var(--ease);
 }
 .npBar :is(button, input) {
   app-region: no-drag;
@@ -439,10 +442,19 @@
 .shell:is([data-top='modal'], [data-top='menu'], [data-mini]) .npBar {
   app-region: no-drag;
 }
+.npBar {
+  transition:
+    opacity var(--t-menu) var(--ease),
+    visibility 0s;
+}
+/* (it fades, then is put out of the way: hidden at once, the fade never showed) */
 .shell[data-idle] .npBar {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
+  transition:
+    opacity var(--t-idle) var(--ease),
+    visibility 0s var(--t-idle);
 }
 .npBack {
   display: inline-flex;

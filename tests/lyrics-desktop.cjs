@@ -260,7 +260,7 @@ async function quiet(win) {
     await apiSettings.getByLabel('Base URL', { exact: true }).fill('https://fixture.invalid/v1');
     await apiSettings.getByLabel('API Key', { exact: true }).fill('isolated-key');
     await apiSettings.getByLabel('模型', { exact: true }).fill('fixture-model');
-    await apiSettings.getByLabel('目标语言（语言代码）', { exact: true }).fill('es');
+    await apiSettings.getByLabel('目标语言代码', { exact: true }).fill('es');
     await apiSettings.getByRole('button', { name: '保存设置' }).click();
     await ai
       .getByRole('combobox', { name: '服务', exact: true })
@@ -310,7 +310,7 @@ async function quiet(win) {
     await panel.getByRole('radio', { name: '文本', exact: true }).click();
     const area = panel.getByRole('textbox', { name: '歌词正文' });
     await openPart(panel, '整体调整时间');
-    await panel.getByLabel('偏移（毫秒）', { exact: true }).fill('240');
+    await panel.getByLabel('偏移毫秒数', { exact: true }).fill('240');
     await panel.getByRole('button', { name: '应用偏移', exact: true }).click();
     assert.ok((await area.inputValue()).includes('[00:01.640]First line'));
     await area.press('Control+z');

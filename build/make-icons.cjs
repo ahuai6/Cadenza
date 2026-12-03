@@ -1,7 +1,7 @@
 // Renders the Cadenza mark (build/icon.cjs) at every size the platforms ask for and writes:
 //   build/icon.png (1024), build/icon.ico            the installer and the exe
 //   electron/assets/icon.ico, icon.png, tray.png     the window and the tray
-//   src/app/brand/mark.svg                           the mark inside the app
+//   src/app/brand/mark.svg                           the letter alone, for the app (drawn in its ink by a mask)
 // Windows picks the .ico image drawn for the display scale (16 px at 100 % up to 64 px at 400 %).
 //   node build/make-icons.cjs
 const { chromium } = require('playwright'); const path = require('path'); const fs = require('fs');
@@ -25,6 +25,6 @@ const ROOT = path.resolve(__dirname, '..'), ICO = [16, 20, 24, 32, 40, 48, 64, 1
   const A = path.join(ROOT, 'electron', 'assets'), M = path.join(ROOT, 'src', 'app', 'brand'); fs.mkdirSync(A, { recursive: true }); fs.mkdirSync(M, { recursive: true });
   fs.writeFileSync(path.join(__dirname, 'icon.ico'), ico); fs.writeFileSync(path.join(__dirname, 'icon.png'), png[1024]);
   fs.writeFileSync(path.join(A, 'icon.ico'), ico); fs.writeFileSync(path.join(A, 'icon.png'), png[512]); fs.writeFileSync(path.join(A, 'tray.png'), png[32]);
-  fs.writeFileSync(path.join(M, 'mark.svg'), svg(64));
+  fs.writeFileSync(path.join(M, 'mark.svg'), svg(64, 'cz', { tile: false }));
   console.log('icons:', ICO.join(' '), '+ 512 1024;', (ico.length / 1024).toFixed(0) + ' KB ico');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -369,14 +369,7 @@ add({
     '모든 시간 이동',
     'Desplazar todos los tiempos',
   ],
-  'ly.shiftMs': [
-    '偏移（毫秒）',
-    '偏移（毫秒）',
-    'Shift (ms)',
-    'ずらす量（ミリ秒）',
-    '이동(밀리초)',
-    'Desplazamiento (ms)',
-  ],
+  'ly.shiftMs': ['偏移毫秒數', '偏移毫秒数', 'Shift in ms', 'ずらすミリ秒', '이동할 밀리초', 'Milisegundos de desfase'],
   'ly.shiftApply': ['套用偏移', '应用偏移', 'Apply', '適用', '적용', 'Aplicar'],
   'ly.shiftRange': [
     '部分時間超出可表示的範圍，草稿保持原樣。',

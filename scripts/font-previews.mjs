@@ -16,7 +16,9 @@ const DIST = path.join(ROOT, 'dist-harness'),
   FONTS = path.join(ROOT, 'dist-app/fonts');
 if (!fs.existsSync(FONTS)) throw new Error('dist-app/fonts missing: npm run build:app first');
 execSync('npx vite build --mode harness', { cwd: ROOT, stdio: 'ignore' });
-if (!fs.existsSync(path.join(DIST, 'fonts'))) fs.symlinkSync(FONTS, path.join(DIST, 'fonts'), 'dir');
+// (a junction on Windows: a directory symlink there needs the right to make one, a junction does not)
+if (!fs.existsSync(path.join(DIST, 'fonts')))
+  fs.symlinkSync(FONTS, path.join(DIST, 'fonts'), process.platform === 'win32' ? 'junction' : 'dir');
 const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/i18n/dict.json'), 'utf8'));
 const SCALE = 2,
   SIZE = 15,

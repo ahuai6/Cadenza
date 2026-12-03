@@ -5,7 +5,7 @@ import { UI_FONTS, applyUiFont } from '../uifont';
 import { D, Lib, Infer, type Settings } from '../bridge';
 import { settings, lib, useStore, remember, keep } from '../state';
 import { Icon } from '../ui/icons';
-import { Button, Seg, Toggle, Note, Slider, Dropdown, splitNote, usePresence } from '../ui/kit';
+import { Button, Seg, Toggle, Note, Slider, Dropdown, splitNote, usePresence, option } from '../ui/kit';
 import { hifi, refresh as hifiRefresh } from '../playback/hifi';
 import { refreshAnalysisCapability } from '../playback/analysis';
 import { neuralStatus, neuralRecheck, DEBUG } from '../../engine';
@@ -83,7 +83,7 @@ export function SettingsView() {
             <Dropdown
               label={tx('s.set.uiFont')}
               value={st.uiFont || 'default'}
-              options={Object.keys(UI_FONTS).map((k) => [k, tx('s.set.uiFont.' + k)])}
+              options={Object.keys(UI_FONTS).map((k) => option(k, 's.set.uiFont.' + k))}
               onChange={async (v) => {
                 await applyUiFont(currentLang(), v, words(currentLang()));
                 set({ uiFont: v });
@@ -258,7 +258,7 @@ function RhythmGroup({ st }: { st: Settings }) {
           value={eng}
           onChange={(v) => setSettings({ rhythmEngine: v })}
           options={[
-            ['auto', tx('s.set.engine.auto')],
+            option('auto', 's.set.engine.auto'),
             ['neural', tx('s.set.engine.neural')],
             ['dsp', tx('s.set.engine.dsp')],
           ]}
@@ -327,10 +327,7 @@ function NativeRows({ st, onChange }: { st: Settings; onChange: () => void }) {
           fit
           value={rt}
           onChange={(v) => setSettings({ rhythmRuntime: v })}
-          options={[
-            ['auto', tx('s.set.native.auto')],
-            ['webgpu', tx('s.set.native.webgpu')],
-          ]}
+          options={[option('auto', 's.set.native.auto'), ['webgpu', tx('s.set.native.webgpu')]]}
         />
       </Field>
       {rt === 'auto' &&
@@ -341,10 +338,7 @@ function NativeRows({ st, onChange }: { st: Settings; onChange: () => void }) {
               fit
               value={st.rhythmDevice === 'cpu' ? 'cpu' : 'auto'}
               onChange={(v) => setSettings({ rhythmDevice: v })}
-              options={[
-                ['auto', tx('s.set.native.devAuto')],
-                ['cpu', tx('s.set.native.devCpu')],
-              ]}
+              options={[option('auto', 's.set.native.devAuto'), ['cpu', tx('s.set.native.devCpu')]]}
             />
           </Field>
         ) : (
@@ -429,10 +423,7 @@ function AudioGroup({ st }: { st: Settings }) {
               fit
               value={st.audioMode === 'shared' ? 'shared' : 'exclusive'}
               onChange={(v) => set({ audioMode: v })}
-              options={[
-                ['exclusive', tx('s.set.mode.ex')],
-                ['shared', tx('s.set.mode.sh')],
-              ]}
+              options={[option('exclusive', 's.set.mode.ex'), ['shared', tx('s.set.mode.sh')]]}
             />
           </Field>
           <Toggle

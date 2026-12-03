@@ -12,7 +12,7 @@ import { bindMv, setMvOffset } from '../playback/mv';
 import { fxAspect, FX_ASPECTS, setFxAspect, wholeRhythm, waitForVisual } from '../playback/visual';
 import { ExportPanel, exportBusy } from './panes';
 import { LyricsTab } from './Effect';
-import { Row, Slider, Check, Select } from '../ui/kit';
+import { Row, Slider, Check, Select, option } from '../ui/kit';
 import { FontPicker } from '../ui/fonts';
 import { ensureFont } from '../../engine';
 import { canEdit, useEditing } from '../editing';
@@ -74,7 +74,7 @@ export function NpViewOptions() {
       <Select
         label={tx('np.bg')}
         value={o.bg || 'ambient'}
-        options={NP_BACKDROPS.map((v) => [v, tx(v === 'ambient' ? 'np.bg.ambient' : 'bg.' + v)])}
+        options={NP_BACKDROPS.map((v) => option(v, v === 'ambient' ? 'np.bg.ambient' : 'bg.' + v))}
         onChange={(v) => set({ bg: v })}
       />
       <div className={s.field}>

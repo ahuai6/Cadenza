@@ -266,7 +266,8 @@ function TitleBar() {
       }}
     >
       <div className={s.brand}>
-        <img src={mark} alt="" />
+        {/* (the letter alone, in the title bar's ink: a mask, so it reads on either theme) */}
+        <i className={s.mark} style={{ ['--mark' as string]: `url("${mark}")` }} aria-hidden="true" />
         <span className="display">Cadenza</span>
       </div>
       <nav className={s.places} aria-label="Cadenza" data-test="places">

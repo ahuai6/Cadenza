@@ -1886,12 +1886,13 @@ const ok = (name, pass, detail) => {
   {
     // Keep the fixture's beat grid stable during playback, then enable the settings being exercised here.
     await C(() => window.__cadenza.setSettings({ rhythmEngine: 'auto' }));
-    await win.getByRole('radio', { name: '本機加速（自動）' }).first().waitFor({ state: 'visible' });
+    // (4.0.0-alpha.18: names carry no bracketed notes; the note is the option's description)
+    await win.getByRole('radio', { name: '本機加速' }).first().waitFor({ state: 'visible' });
     const st = await C(() => window.cadenzaInfer.status()),
       have = !!process.env.CADENZA_NATIVE_MODELS;
     const rows = {
-      mode: await win.getByRole('radio', { name: '本機加速（自動）' }).count(),
-      get: await win.getByRole('button', { name: /^下載（約 \d+ MB）$/ }).count(),
+      mode: await win.getByRole('radio', { name: '本機加速' }).count(),
+      get: await win.getByRole('button', { name: /^下載 · 約 \d+ MB$/ }).count(),
       dev: await win.getByRole('radio', { name: '僅 CPU' }).count(),
     };
     let run = null;
@@ -1930,10 +1931,7 @@ const ok = (name, pass, detail) => {
         (await fetch('cadenza://model/' + f, { method: 'HEAD' }).catch(() => ({ status: 0 }))).status;
       const txt = document.body.innerText;
       return {
-        seg:
-          !!document.querySelector('[role=radio][aria-checked]') &&
-          txt.includes('讀取節奏') &&
-          txt.includes('精確（自動）'),
+        seg: !!document.querySelector('[role=radio][aria-checked]') && txt.includes('讀取節奏') && txt.includes('精確'),
         status: /使用 .+ 讀取|無法使用精確方式/.test(txt),
         beat: await head('beat_this-wgsl.bin'),
         demucs: await head('htdemucs-wgsl.bin'),
