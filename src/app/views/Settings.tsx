@@ -16,6 +16,7 @@ import type { SettingKey } from '../settings/schema';
 import { SettingField as SharedField } from '../ui/SettingField';
 import { useEditing } from '../editing';
 import { EditControls } from '../ui/EditModeButton';
+import { viewTop } from '../ui/rows-window';
 import s from './Settings.module.css';
 
 const pc = (v: number | string) => Math.round(+v * 100) + '%';
@@ -488,7 +489,7 @@ function SettingsIndex() {
         return;
       }
       const gs = groups(),
-        top = (sc?.getBoundingClientRect().top ?? 0) + 120;
+        top = (sc ? viewTop(sc) : 0) + 120;
       let k = 0;
       gs.forEach((g, i) => {
         if (g.getBoundingClientRect().top <= top) k = i;

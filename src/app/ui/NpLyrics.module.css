@@ -159,7 +159,9 @@
   --lyrics-ink: var(--fg);
   inset-inline: -6px;
   padding-inline: 0;
-  mask-image: var(--reading-fade);
+  /* (the line before the sung one fades out well before the controls above: cut half way at the edge it read as a
+     mistake, 4.0.0-alpha.23) */
+  mask-image: linear-gradient(transparent, #000 24%, #000 86%, transparent);
 }
 .dock .line {
   font-size: clamp(16px, calc(1.5vw * var(--np-fs, 1)), 26px);

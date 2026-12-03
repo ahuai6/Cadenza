@@ -63,6 +63,8 @@ const pending = new Set<Promise<unknown>>();
 let flush = async () => true;
 
 export const canEdit = () => mode.get().enabled && !mode.get().switching;
+/** The edit mode is on (switching or not). */
+export const editingOn = () => mode.get().enabled;
 export const useEditing = () => useStore(mode, (s) => s.enabled);
 export const useEditSwitch = () => useStore(mode, (s) => s.switching);
 

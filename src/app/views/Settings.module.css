@@ -10,7 +10,8 @@
 } /* (the index a quarter, the document three) */
 .index {
   position: sticky;
-  top: 0;
+  /* (below the title bar: the page scrolls under it) */
+  top: var(--tb-h);
   align-self: start;
   padding-top: 112px;
 }

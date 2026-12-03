@@ -66,6 +66,8 @@ export interface Playlist {
   name: string;
   created: number;
   tracks: string[];
+  /** a cover the user chose for it (a cover key); without one it shows its songs' covers */
+  cover?: string;
 }
 export interface LibView {
   folders: string[];
@@ -144,7 +146,7 @@ export interface DesktopApi {
   deskState?(): Promise<DeskState>;
   deskOp?(op: 'lock' | 'bigger' | 'smaller' | 'close'): Promise<boolean>;
 }
-/** What the desktop lyrics show: three lines from the one being sung (each its words and, timed word by word, each
+/** What the desktop lyrics show: three lines from the one being sung (or it and its translation) (each its words and, timed word by word, each
  *  character's time), the song's time and whether it plays (they run on from it between feeds). */
 export interface DeskFeed {
   id: string | null;
@@ -152,7 +154,10 @@ export interface DeskFeed {
   playing: boolean;
   advanceMs?: number;
   revision?: number;
-  lines: { t: number; text: string; units: { c: string; t: number | null; sp: boolean }[] }[];
+  /** a line and its translation (two rows) instead of three lines */
+  paired?: boolean;
+  /** `sub`: a row that is the line above's translation */
+  lines: { t: number; text: string; units: { c: string; t: number | null; sp: boolean }[]; sub?: boolean }[];
   /** the index in `lines` of the line being sung (-1: none yet) */ cur: number;
 }
 export interface DeskState {

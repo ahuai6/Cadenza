@@ -1,0 +1,30 @@
+/* the tooltip card: the floating paper, a soft shadow, the interface's small type; it rises a few pixels in as it fades
+   in, and fades out at once */
+.tip {
+  position: fixed;
+  z-index: calc(var(--z-menu) + 4);
+  left: 0;
+  top: 0;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 6px 10px;
+  border-radius: var(--r-2);
+  background: var(--float);
+  color: var(--fg);
+  box-shadow: var(--shadow-2);
+  font: 500 12.5px / 1.45 var(--font-ui);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  translate: 0 3px;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    translate var(--t-fast) var(--ease);
+}
+.tip[data-side='above'] {
+  translate: 0 -3px;
+}
+.tip[data-on='true'] {
+  opacity: 1;
+  translate: 0 0;
+}

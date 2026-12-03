@@ -92,6 +92,8 @@ type IbProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 /** An icon button's look, for a control of its own that sits among icon buttons (EditModeButton on a player bar). */
 export const iconButtonLook = s.ib;
+/** A cover's frame (its corner, its hairline edge, the paper under it), for a cover drawn of several pictures. */
+export const coverLook = s.cover;
 /** An icon button: its label is its tooltip and its accessible name. */
 export function IconButton({
   n,

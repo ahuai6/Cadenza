@@ -2,6 +2,7 @@
 // still work), the rows it passes make room, the scroller scrolls at its edges, and the new order shows at once
 // (onReorder saves it behind).
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPE } from 'react';
+import { viewTop } from './rows-window';
 
 interface Drag {
   i: number;
@@ -63,7 +64,7 @@ export function useReorder<T>(
         const p = d.page;
         if (p) {
           const r = p.getBoundingClientRect(),
-            v = d.last < r.top + 50 ? -750 : d.last > r.bottom - 60 ? 750 : 0;
+            v = d.last < viewTop(p) + 50 ? -750 : d.last > r.bottom - 60 ? 750 : 0;
           if (v) {
             p.scrollTop += v * dt;
             layout();

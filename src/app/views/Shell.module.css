@@ -35,6 +35,13 @@
 .wash > span {
   visibility: hidden;
 }
+:global(html) {
+  /* (the lightness the song's colour takes on this theme's paper: --song-tint, set by Shell) */
+  --song-l: 44%;
+}
+:global(html[data-theme='dark']) {
+  --song-l: 66%;
+}
 :global(html[data-theme='light']) .ambience {
   --wash-opacity: 0.19;
 }
@@ -56,6 +63,46 @@
 .tb :is(button, input, nav) {
   app-region: no-drag;
 }
+/* the bar's ground, over the page only (not over the player bar's block): nothing at the top of a page, frosted glass
+   once the page has scrolled under it (the page shows through, blurred and a little brighter, as an app's bar on
+   macOS and iOS does) */
+.tb::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 var(--tb-ground-end, 0px) 0 0;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  opacity: 0;
+  transition: opacity var(--t-med) var(--ease);
+  pointer-events: none;
+}
+.tb[data-scrolled='true']::before {
+  opacity: 1;
+}
+/* and the rule along its foot, one line through the bar from under the name to the page's edge: the song's colour at
+   the name, fading into the paper's line and out (the bar's thread; without a song, the line alone) */
+.tb::after {
+  content: '';
+  position: absolute;
+  inset: auto var(--tb-ground-end, 0px) 0 var(--gutter);
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    var(--song-tint, var(--line-2)),
+    color-mix(in srgb, var(--song-tint, var(--line-2)) 45%, var(--line)) 22%,
+    var(--line) 55%,
+    transparent
+  );
+  opacity: 0.9;
+  transition: opacity var(--t-med) var(--ease);
+  pointer-events: none;
+}
+.tb[data-scrolled='true']::after {
+  inset-inline-start: 0;
+  opacity: 1;
+}
 .shell:is([data-top='modal'], [data-top='menu'], [data-mini]) .tb {
   app-region: no-drag;
 }
@@ -65,21 +112,25 @@
   visibility: hidden;
 }
 .brand {
+  --brand-size: clamp(21px, 2.1vw, 29px);
   display: flex;
-  align-items: center;
-  gap: 9px;
+  align-items: baseline;
   flex: none;
 }
+/* (the mark is the name's C: as tall as the face's capitals, set on its baseline and kerned into the a — in the playing
+   song's colour, as the rule under the bar is) */
 .brand .mark {
-  width: 28px;
-  height: 28px;
-  margin-block-start: 2px;
-  background: currentColor;
+  width: calc(var(--brand-size) * 1.02);
+  height: calc(var(--brand-size) * 1.02);
+  margin-inline-end: calc(var(--brand-size) * -0.1);
+  translate: 0 calc(var(--brand-size) * 0.16);
+  background: var(--song-tint, currentColor);
   -webkit-mask: var(--mark) center / contain no-repeat;
   mask: var(--mark) center / contain no-repeat;
+  transition: background-color var(--t-slow) var(--ease);
 }
 .brand span {
-  font: italic 650 clamp(21px, 2.1vw, 29px) / 1 var(--font-book);
+  font: italic 650 var(--brand-size) / 1 var(--font-book);
 }
 .places {
   display: flex;
@@ -122,6 +173,11 @@
 }
 .shell[data-card='true'] .tb {
   --tb-end: calc(var(--dock-w) + var(--dock-inset) + var(--gutter) - 8px);
+  --tb-ground-end: calc(var(--dock-w) + var(--dock-inset));
+}
+/* (the page's floating buttons stand clear of the player bar's block) */
+.shell[data-card='true'] {
+  --float-end: calc(var(--dock-w) + var(--dock-inset));
 }
 .tbWin {
   position: absolute;
@@ -139,9 +195,6 @@
   align-items: center;
   color: var(--fg);
   pointer-events: none;
-}
-.shell[data-page='workshop'] .spreadAction {
-  display: none;
 }
 /* the title bar's quieter controls: blocks of grey, no outlines; a mode that is on, a darker block and heavier type */
 .modeEntry {
@@ -169,26 +222,6 @@
   .modeEntry span {
     display: none;
   }
-}
-.spreadAction {
-  display: grid;
-  place-items: center;
-  height: 36px;
-  padding-inline: var(--s-4);
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background var(--t-fast) var(--ease);
-}
-.spreadAction span {
-  grid-area: 1 / 1;
-}
-.spreadAction [data-hidden] {
-  visibility: hidden;
-}
-.spreadAction:hover {
-  background: var(--surface-3);
 }
 .round:hover,
 .winbtns button:hover {
@@ -248,6 +281,12 @@
   pointer-events: none;
   app-region: no-drag;
 }
+:global(html[data-fxbar='true']) .tb::before,
+:global(html[data-fxbar='true']) .tb::after,
+.shell[data-layer='fx'] .tb::before,
+.shell[data-layer='fx'] .tb::after {
+  opacity: 0;
+}
 :global(html[data-fxbar='true']) .winbtns,
 .shell[data-layer='fx'] .winbtns {
   pointer-events: auto;
@@ -256,7 +295,6 @@
 .places,
 .round,
 .modeEntry,
-.spreadAction,
 .busy {
   transition:
     opacity var(--t-out) var(--ease),
@@ -264,8 +302,8 @@
     background-color var(--t-fast) var(--ease),
     visibility 0s;
 }
-:global(html[data-fxbar='true']) .shell :is(.brand, .places, .round, .modeEntry, .spreadAction, .busy),
-.shell[data-layer='fx'] :is(.brand, .places, .round, .modeEntry, .spreadAction, .busy) {
+:global(html[data-fxbar='true']) .shell :is(.brand, .places, .round, .modeEntry, .busy),
+.shell[data-layer='fx'] :is(.brand, .places, .round, .modeEntry, .busy) {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -273,11 +311,20 @@
     opacity var(--t-out) var(--ease),
     visibility 0s var(--t-out);
 }
+/* the page runs up under the title bar (which frosts over it once it scrolls); what scrolls into view, and the
+   scrollbar's track, start below the bar */
 .page {
   position: fixed;
-  inset: var(--tb-h) 0 0;
+  inset: 0;
   overflow: auto;
   scrollbar-gutter: stable;
+  scroll-padding-top: var(--tb-h);
+  /* (the standard scrollbar properties turn off the styled one, which alone can start its track below the bar) */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.page::-webkit-scrollbar-track {
+  margin-top: var(--tb-h);
 }
 .shell[data-card='true'] .page {
   inset-inline-end: calc(var(--dock-w) + var(--dock-inset));
@@ -285,9 +332,10 @@
 .pageInner {
   max-width: var(--chapter-width);
   margin: 0 auto;
-  padding: var(--chapter-top) var(--gutter) 52px;
+  padding: calc(var(--tb-h) + var(--chapter-top)) var(--gutter) 52px;
 }
 .shell[data-page='workshop'] .page {
+  inset-block-start: var(--tb-h);
   overflow: hidden;
 }
 .shell[data-page='workshop'] .pageBox {
@@ -306,6 +354,11 @@
   }
   .shell[data-card='true'] .tb {
     --tb-end: 200px;
+    --tb-ground-end: 0px;
+  }
+  .shell[data-card='true'] {
+    --float-end: 0px;
+    --float-foot: calc(var(--dock-compact) + var(--dock-inset));
   }
 }
 @media (max-width: 860px) {
@@ -320,12 +373,6 @@
   }
   .places button {
     min-height: var(--hit);
-  }
-  .spreadAction {
-    display: none;
-  }
-  :global(html[data-layer='np']) .spreadAction {
-    display: grid;
   }
 }
 @media (max-width: 650px) {
@@ -343,11 +390,6 @@
   }
   .shell[data-mini='true'] .winbtns button:first-child {
     display: grid;
-  }
-  .tb .spreadAction {
-    max-width: 100px;
-    white-space: normal;
-    padding-inline: 8px;
   }
 }
 
@@ -425,7 +467,11 @@
 .npPanel[data-vis='true'] {
   will-change: transform;
 }
-/* a hair of light along the leading edge, brightest at the top: the sheet has a thickness */
+/* a hair of light along the leading edge, brightest at the top: the sheet has a thickness — while it slides (at rest it
+   lies on the window's own left edge, a bright line at the screen's corner when the window fills it, 4.0.0-alpha.22) */
+.npPanel:not([data-moving='true'])::before {
+  opacity: 0;
+}
 .npPanel::before {
   content: '';
   position: absolute;

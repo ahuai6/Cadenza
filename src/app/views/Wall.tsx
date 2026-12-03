@@ -153,7 +153,11 @@ function Poster({
     </button>
   );
 }
-// the gallery: a position that eases toward the chosen poster; every poster is placed from its distance to it
+/** the posters drawn either side of where the gallery is (beyond them they have faded out of sight) */
+const GALLERY_REACH = 9;
+// the gallery: a position that eases toward the chosen poster; every poster is placed from its distance to it. Only the
+// posters within reach of the position are drawn and placed — a gallery of thousands of songs drew and restyled every
+// one of them each frame (4.0.0-alpha.23)
 function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
   const [i, setI] = useState(() =>
     Math.max(
@@ -164,12 +168,15 @@ function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
   const pos = useRef(i),
     raf = useRef(0),
     box = useRef<HTMLDivElement>(null),
-    els = useRef<(HTMLButtonElement | null)[]>([]),
+    els = useRef(new Map<number, HTMLButtonElement>()),
+    // (the poster the moving position is nearest: the drawn range follows it as well as the chosen one)
+    [near, setNear] = useState(i),
     drag = useRef<{ x: number; s: number; on: boolean } | null>(null),
     dragged = useRef(0);
   const n = list.length,
     target = useRef(i);
   const wake = useRef(() => {});
+  const placeNow = useRef(() => {});
   const go = (k: number) => {
     target.current = Math.max(0, Math.min(n - 1, k));
     setI(Math.round(target.current));
@@ -179,24 +186,23 @@ function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
     // (eased by time, not by frames — the same pace at 60, 144 or 240 Hz — and resting once there: no frame is spent on
     // a gallery that is not moving; a choice, a drag or a new size wakes it)
     let last = 0;
+    let w = box.current ? box.current.clientWidth : 1200;
     const place = () => {
-      const w = box.current ? box.current.clientWidth : 1200;
       els.current.forEach((el, k) => {
-        if (!el) return;
         const d = k - pos.current,
           ad = Math.abs(d);
-        if (ad > 9) {
-          el.style.display = 'none';
-          return;
-        }
-        el.style.display = '';
         const x = Math.sign(d) * (Math.min(ad, 1) * w * 0.2 + Math.max(0, ad - 1) * w * 0.085),
           z = -Math.min(ad, 1) * 220 - Math.max(0, ad - 1) * 90,
           ry = -Math.sign(d) * Math.min(ad, 1) * 52;
-        el.style.transform = `translate3d(${x}px,0,${z}px) rotateY(${ry}deg)`;
-        el.style.zIndex = String(100 - Math.round(ad * 10));
-        el.style.opacity = String(Math.max(0, 1 - Math.max(0, ad - 5) * 0.25));
+        el.style.transform = `translate3d(${x.toFixed(1)}px,0,${z.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg)`;
+        // (the stacking and the fade change in steps: written only when they do)
+        const zi = String(100 - Math.round(ad * 10)),
+          op = Math.max(0, 1 - Math.max(0, ad - 5) * 0.25).toFixed(2);
+        if (el.style.zIndex !== zi) el.style.zIndex = zi;
+        if (el.style.opacity !== op) el.style.opacity = op;
       });
+      const k = Math.round(pos.current);
+      setNear((v) => (v === k ? v : k));
     };
     const step = (now: number) => {
       const dt = Math.min(0.1, last ? (now - last) / 1000 : 1 / 60);
@@ -213,15 +219,20 @@ function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
         raf.current = requestAnimationFrame(step);
       }
     };
+    placeNow.current = place;
     place();
     wake.current();
-    const ro = new ResizeObserver(() => wake.current());
+    const ro = new ResizeObserver(() => {
+      w = box.current ? box.current.clientWidth : w;
+      wake.current();
+    });
     if (box.current) ro.observe(box.current);
     return () => {
       cancelAnimationFrame(raf.current);
       raf.current = 0;
       ro.disconnect();
       wake.current = () => {};
+      placeNow.current = () => {};
     };
   }, [n]);
   useEffect(() => {
@@ -277,25 +288,32 @@ function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
       }}
     >
       <div className={s.shelf}>
-        {list.map((x, k) => (
-          <button
-            key={x.id}
-            type="button"
-            className={s.gpost}
-            ref={(el) => {
-              els.current[k] = el;
-            }}
-            onClick={() => (k === i ? play(x) : go(k))}
-          >
-            {x.cover ? (
-              <img src={coverUrl(x.cover, Math.abs(k - i) < 3)} alt="" draggable={false} />
-            ) : (
-              <span className={s.ph}>
-                <Icon n="note" size={40} />
-              </span>
-            )}
-          </button>
-        ))}
+        {list.map((x, k) => {
+          if (Math.abs(k - i) > GALLERY_REACH && Math.abs(k - near) > GALLERY_REACH) return null;
+          return (
+            <button
+              key={x.id}
+              type="button"
+              className={s.gpost}
+              ref={(el) => {
+                if (el) {
+                  els.current.set(k, el);
+                  // (placed as it is drawn: a poster coming into reach never shows a frame at the middle)
+                  placeNow.current();
+                } else els.current.delete(k);
+              }}
+              onClick={() => (k === i ? play(x) : go(k))}
+            >
+              {x.cover ? (
+                <img src={coverUrl(x.cover, Math.abs(k - i) < 3)} alt="" draggable={false} />
+              ) : (
+                <span className={s.ph}>
+                  <Icon n="note" size={40} />
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
       {t && (
         <div className={s.gcap}>

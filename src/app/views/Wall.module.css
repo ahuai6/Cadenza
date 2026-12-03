@@ -120,6 +120,9 @@
   border-radius: var(--r-tag);
   background: rgba(0, 0, 0, 0.55);
 }
+.now [data-live] i {
+  background: #fff;
+}
 @keyframes rise {
   from {
     opacity: 0;
@@ -175,6 +178,8 @@
   background: var(--surface-2);
   box-shadow: var(--shadow-2);
   -webkit-box-reflect: below 6px linear-gradient(transparent 70%, rgba(255, 255, 255, 0.16));
+  /* (each poster a layer of its own: moving it is the compositor's work, not a repaint of the shelf) */
+  will-change: transform;
 }
 .gpost img {
   width: 100%;

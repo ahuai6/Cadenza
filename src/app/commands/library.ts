@@ -5,6 +5,7 @@ import { lib, toast } from '../state';
 import { enqueue, forgetPrepared, playIds, playNext } from '../playback/player';
 import { setInstrumental } from '../playback/song-data';
 import { define } from './registry';
+import { editingOn } from '../editing';
 
 const isFav = (id: string) => lib.get().favorites.includes(id);
 
@@ -105,7 +106,8 @@ define({
   section: 'make',
   icon: 'workshop',
   label: () => tx('s.toWorkshop'),
-  when: (t, h) => !t.track.protected && !!h.toWorkshop,
+  // (the workshop is a place of the edit mode: out of it, no way there — 4.0.0-alpha.23)
+  when: (t, h) => !t.track.protected && !!h.toWorkshop && editingOn(),
   run: (t, h) => h.toWorkshop!(t.track),
 });
 define({
@@ -227,6 +229,29 @@ define({
     const n = await h.ask!(tx('s.rename'), tx('s.plName'), t.name);
     if (n) renamePlaylist(t.id, n);
   },
+});
+// a playlist's cover: a picture the user chose, or (without one) its songs' covers laid out as a poster
+const coverOf = (id: string) => lib.get().playlists.find((p) => p.id === id)?.cover;
+define({
+  id: 'playlist.cover',
+  on: 'playlist',
+  section: 'collect',
+  icon: 'image',
+  label: () => tx('s.plCover'),
+  when: (t) => t.id !== 'favorites' && !!Lib,
+  run: async (t) => {
+    const r = await Lib?.playlist('cover', t.id, 'pick');
+    if (r === 'bad') toast(tx('s.plCoverBad'));
+  },
+});
+define({
+  id: 'playlist.coverReset',
+  on: 'playlist',
+  section: 'collect',
+  icon: 'refresh',
+  label: () => tx('s.plCoverReset'),
+  when: (t) => t.id !== 'favorites' && !!coverOf(t.id),
+  run: (t) => Lib?.playlist('cover', t.id, null),
 });
 define({
   id: 'playlist.delete',

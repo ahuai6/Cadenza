@@ -1,0 +1,41 @@
+/* a playlist's poster: its songs' covers in a split, a hair of the paper between them */
+.poster {
+  display: grid;
+  gap: 2px;
+  background: var(--bg);
+}
+.poster img {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: cover;
+  display: block;
+}
+.poster[data-split='halves'] {
+  grid-template: 'a b' 1fr / 1fr 1fr;
+}
+.poster[data-split='rows'] {
+  grid-template: 'a' 1fr 'b' 1fr / 1fr;
+}
+.poster[data-split='side'] {
+  grid-template: 'a b' 1fr 'a c' 1fr / 2fr 1fr;
+}
+.poster[data-split='top'] {
+  grid-template: 'a a' 2fr 'b c' 1fr / 1fr 1fr;
+}
+.poster[data-split='strips'] {
+  grid-template: 'a b c' 1fr / 1fr 1fr 1fr;
+}
+.poster[data-split='quad'] {
+  grid-template: 'a b' 1fr 'c d' 1fr / 1fr 1fr;
+}
+.poster[data-split='top3'] {
+  grid-template: 'a a a' 2fr 'b c d' 1fr / 1fr 1fr 1fr;
+}
+.poster[data-split='feature'] {
+  grid-template: 'a b' 1fr 'a c' 1fr 'a d' 1fr / 2fr 1fr;
+}
+.poster[data-split='side3'] {
+  grid-template: 'b a' 1fr 'c a' 1fr 'd a' 1fr / 1fr 2fr;
+}

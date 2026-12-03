@@ -67,6 +67,13 @@
 /* the song list: one grid for every row, so the columns line up whatever a row holds. The whole list is one block of
    ground (docs/DESIGN.md, 大块分割); a row is a block of the element grey under the pointer, the focus, or while it is
    the song playing. No rules between rows. */
+/* a list sorted by letter, with the letters' rail beside it */
+.lettered {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s-3);
+}
 .tracks {
   display: grid;
   gap: 2px;
@@ -141,6 +148,12 @@
 /* the playing song: marked in the song's colour (its title and its live meter), no block of colour */
 .row[data-cur='true'] .lead .playOver {
   background: rgba(10, 10, 9, 0.55);
+}
+/* (its meter over the darkened cover in white, with a hair of shadow: the accent's own colour was lost on many covers,
+   and on the ink of the neutral themes — 4.0.0-alpha.23) */
+.lead .playOver [data-live] i {
+  background: #fff;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.45);
 }
 .row[data-cur='true'] .grip {
   color: var(--accent-ink);
@@ -285,6 +298,28 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* the last tile of the playlists: a new one — an empty square ruled in the line colour, its plus in the middle */
+.newCard > span:first-child {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--r-1);
+  border: 1.5px dashed var(--line-2);
+  color: var(--fg-3);
+  box-shadow: none !important;
+  transition:
+    border-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease),
+    background var(--t-fast) var(--ease);
+}
+.newCard:hover > span:first-child {
+  border-color: var(--fg-3);
+  color: var(--fg);
+  background: var(--hover);
+}
+.newCard b {
+  color: var(--fg-2);
 }
 .cards[data-kind='artist'] .card {
   text-align: center;
@@ -496,47 +531,6 @@
   border-radius: var(--r-pill);
 }
 
-.playlists {
-  max-width: 640px;
-  display: grid;
-  gap: 2px;
-  padding: var(--s-2);
-  border-radius: var(--r-3);
-  background: var(--block);
-}
-.playlistRow {
-  display: flex;
-  align-items: center;
-  min-height: 62px;
-  border-radius: var(--r-2);
-}
-.playlistName {
-  flex: 1;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  min-height: var(--hit);
-  min-width: 0;
-  padding: 0 10px;
-  text-align: start;
-}
-.playlistName b {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-weight: 650;
-}
-.playlistName small {
-  flex: none;
-  color: var(--fg-2);
-}
-.playlistRow:hover {
-  background: var(--surface-2);
-}
-.playlists > button {
-  margin: var(--s-2) var(--s-2) var(--s-1);
-  justify-self: start;
-}
 @media (hover: none) {
   .cardPlay {
     opacity: 1;

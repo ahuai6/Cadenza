@@ -10,6 +10,18 @@ export const WINDOW_MIN = 160;
 /** the height assumed for a row before one is measured (px; the songs' rows: 72 px and 4 px padding) */
 const FIRST_GUESS = 80;
 
+/** A row's step down the list: its height and the list's gap between rows (what the space above the drawn rows is
+ *  counted in — a height alone left the drawn rows a gap's worth lower for every row above them). */
+function strideOf(list: HTMLElement, fallback: number) {
+  const row = list.querySelector<HTMLElement>('[role="listitem"]');
+  if (!row || row.offsetHeight <= 0) return fallback;
+  return row.offsetHeight + (parseFloat(getComputedStyle(list).rowGap) || 0);
+}
+/** The top of what the page's scroller shows clear of the title bar over it (its scroll padding). */
+export function viewTop(scroller: HTMLElement) {
+  return scroller.getBoundingClientRect().top + (parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
+}
+
 export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HTMLElement | null>) {
   const on = enabled && count >= WINDOW_MIN;
   const [range, setRange] = useState({ from: 0, to: on ? Math.min(count, 2 * OVERSCAN) : count });
@@ -18,8 +30,7 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
     const el = box.current;
     if (!el || !on) return;
     const scroller = el.closest<HTMLElement>('[data-scroll]') || document.documentElement;
-    const row = el.querySelector<HTMLElement>('[role="listitem"]');
-    if (row && row.offsetHeight > 0) height.current = row.offsetHeight;
+    height.current = strideOf(el, height.current);
     const h = height.current;
     const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
     const start = Math.max(0, -top),
@@ -65,7 +76,36 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
     },
     [box, update],
   );
+  /** Scroll so that row `i` is the first one clear of the title bar. */
+  const toTop = useCallback(
+    (i: number) => {
+      const el = box.current;
+      const scroller = el?.closest<HTMLElement>('[data-scroll]');
+      if (!el || !scroller) return;
+      const h = (height.current = strideOf(el, height.current));
+      const drawn = !on || (i >= from && i < to);
+      const row = drawn ? el.querySelectorAll<HTMLElement>('[role="listitem"]')[i - from] : null;
+      const at = row ? row.getBoundingClientRect().top : el.getBoundingClientRect().top + i * h;
+      scroller.scrollTop += at - viewTop(scroller);
+      update();
+    },
+    [box, on, from, to, update],
+  );
+  /** The row at the top of the view now (for the letter it is filed under). */
+  const topIndex = useCallback(() => {
+    const el = box.current;
+    const scroller = el?.closest<HTMLElement>('[data-scroll]');
+    if (!el || !scroller) return 0;
+    const h = strideOf(el, height.current),
+      pad = on ? 0 : parseFloat(getComputedStyle(el).paddingTop) || 0;
+    return Math.max(
+      0,
+      Math.min(count - 1, Math.floor((viewTop(scroller) + 1 - el.getBoundingClientRect().top - pad) / h)),
+    );
+  }, [box, on, count]);
   return {
+    toTop,
+    topIndex,
     on,
     from,
     to,

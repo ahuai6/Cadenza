@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client';
 import { D, Lib } from './bridge';
 import { loadKept } from './kept';
 import { pointerFocusRelease } from './focus';
+import { installTips } from './ui/tips';
 
 pointerFocusRelease();
 
@@ -20,6 +21,8 @@ const root = createRoot(document.getElementById('root')!);
     root.render(<DeskLyrics />);
     return;
   }
+  // (the interface's own tooltips, in place of the system's, for every interface but the desktop lyrics)
+  installTips();
   const mode = D && Lib ? (await D.settings().catch(() => null))?.ui : null;
   // (what the listener made and chose, read before any part of the interface that shows it starts)
   await loadKept();

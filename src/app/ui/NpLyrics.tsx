@@ -207,7 +207,8 @@ export function NpLyrics({
   const aim = (idx: number, wave: boolean, jump: boolean) => {
     const S = st.current,
       H = box.current ? box.current.clientHeight : 600,
-      anchor = H * (dock ? 0.23 : compact ? 0.38 : 0.34),
+      // (on the bar the sung line stays near the top of the lines, however tall they are: the lines to come below it)
+      anchor = dock ? Math.min(H * 0.23, 52) : H * (compact ? 0.38 : 0.34),
       a = S.tops[Math.max(0, idx)] || 0,
       now = performance.now();
     S.ls.forEach((w, i) => {
@@ -444,9 +445,13 @@ export function NpLyrics({
       }
     });
   }, [lines, live]);
-  const wheel = (e: React.WheelEvent) => {
+  const wheel = (e: { deltaY: number }) => {
     const S = st.current;
-    S.manual -= e.deltaY;
+    // (never past the first line coming down to where the sung one is, nor the last going up to it; on the bar, at
+    // a little over half the page's pace — its lines are smaller)
+    const a = S.tops[Math.max(0, S.cur)] || 0,
+      last = S.tops[S.tops.length - 1] || 0;
+    S.manual = Math.max(-(last - a), Math.min(a, S.manual - e.deltaY * (dock ? 0.6 : 1)));
     clearTimeout(S.mTm);
     aim(S.cur, false, false);
     if (box.current) box.current.dataset.manual = 'true';
@@ -456,6 +461,20 @@ export function NpLyrics({
       if (box.current) box.current.dataset.manual = 'false';
     }, 2600);
   };
+  // (the wheel looks around the lines; on the player bar it is taken from the bar's own scrolling while the pointer is
+  // over the lines — a listener that may stop the default, which React's wheel handler cannot — 4.0.0-alpha.23)
+  const wheelNow = useRef(wheel);
+  wheelNow.current = wheel;
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const on = (e: WheelEvent) => {
+      if (dock) e.preventDefault();
+      wheelNow.current(e);
+    };
+    el.addEventListener('wheel', on, { passive: !dock });
+    return () => el.removeEventListener('wheel', on);
+  }, [dock]);
   // (4.0.0-alpha.6: lines arrive once the song's scene is ready; they used to appear in a single frame)
   useLayoutEffect(() => {
     const el = box.current,
@@ -482,7 +501,6 @@ export function NpLyrics({
       data-np-lyr
       className={s.lyr + (dock ? ' ' + s.dock : compact ? ' ' + s.compact : '')}
       ref={box}
-      onWheel={dock ? undefined : wheel}
       data-blur={view.blur}
       data-subs={view.subs}
       style={{ ['--np-fs' as string]: view.size, ...faceStyle } as React.CSSProperties}

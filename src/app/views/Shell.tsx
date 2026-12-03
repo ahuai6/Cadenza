@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { tx, lang as langStore } from '../../i18n';
 import { D } from '../bridge';
-import { ui, lib, settings, useStore, trackOf, keep, type Page } from '../state';
+import { ui, lib, settings, useStore, keep, type Page } from '../state';
 import { Icon } from '../ui/icons';
 import { ContextMenu, Cover, Toast, Turn } from '../ui/kit';
 import { player } from '../playback/player';
@@ -19,10 +19,12 @@ import { ModalHost, askText, editMeta, exportTrack } from './Modals';
 import { WorkshopPage, sendToWorkshop } from './workshop/Workshop';
 import { setHost } from '../commands';
 import { Guard } from '../ui/Guard';
-import { back, openNp, refs, refreshSpread } from '../layers';
+import { back, refs, refreshSpread } from '../layers';
 import { MiniLyrics } from '../ui/MiniLyrics';
 import { EditModeButton } from '../ui/EditModeButton';
 import { WindowButtons } from './WindowButtons';
+import { PageFloat, toTop } from './PageFloat';
+import { useEditing } from '../editing';
 import s from './Shell.module.css';
 
 function resolveTheme(t: string) {
@@ -53,7 +55,14 @@ export function Shell() {
     songId = useStore(player, (x) => x.shownId || x.id);
   const lng = useStore(langStore, (x) => x.lang);
   const [ready, setReady] = useState(false);
+  const sheet = useRef<HTMLElement>(null);
+  const editing = useEditing();
   useTheme();
+  useSongTint();
+  // (the workshop is a place of the edit mode: leaving the mode there goes back to the library — 4.0.0-alpha.23)
+  useEffect(() => {
+    if (!editing && ui.get().page === 'workshop') go('library');
+  }, [editing]);
   // start (the settings, the library, the last song, the analysis) and the keys: actions/boot.ts
   useEffect(() => boot(() => setReady(true)), []);
   useEffect(bindKeys, []);
@@ -111,8 +120,15 @@ export function Shell() {
       data-card={(page !== 'workshop' && hasTrack) || undefined}
     >
       <ChapterWash />
-      <TitleBar />
-      <main data-scroll data-test="sheet" className={s.page} aria-hidden={layer !== 'none'} inert={layer !== 'none'}>
+      <TitleBar sheet={sheet} />
+      <main
+        ref={sheet}
+        data-scroll
+        data-test="sheet"
+        className={s.page}
+        aria-hidden={layer !== 'none'}
+        inert={layer !== 'none'}
+      >
         {/* a page turns: the old one fades out, the new one rises in */}
         <Turn k={page} className={s.pageInner} boxClassName={s.pageBox}>
           <Guard name="page" k={page}>
@@ -123,6 +139,7 @@ export function Shell() {
           </Guard>
         </Turn>
       </main>
+      <PageFloat scroller={sheet} />
       {page !== 'workshop' && hasTrack && (
         <ListeningDock
           corner={
@@ -247,20 +264,45 @@ function NpPanel({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The places to go, in the middle of the title bar: the song playing, and the pages of the sheet. */
+/** The places to go, in the middle of the title bar: the pages of the sheet (the workshop only in the edit mode). */
 const NAV: [Page, string][] = [
   ['library', 's.library'],
   ['wall', 's.wall'],
   ['workshop', 's.workshop'],
 ];
 let beforeSettings: Page = 'library';
-function TitleBar() {
+
+/** The playing song's colour (its cover's ambient palette), as --song-tint on the window: the title bar's one touch of
+ *  colour comes from the music, as every colour of the interface does (docs/DESIGN.md). Kept readable on the paper:
+ *  some saturation, a lightness the theme's ink would have. */
+function useSongTint() {
+  const ambient = useStore(player, (x) => x.session?.ambient);
+  useLayoutEffect(() => {
+    const root = document.documentElement,
+      c = ambient ? ambient.cols[0] || ambient.base : null;
+    if (!c) {
+      root.style.removeProperty('--song-tint');
+      return;
+    }
+    const [r, g, b] = c.map((v) => v / 255),
+      max = Math.max(r, g, b),
+      min = Math.min(r, g, b),
+      d = max - min;
+    let h = 0;
+    if (d > 1e-4) h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    const l0 = (max + min) / 2,
+      s0 = d < 1e-4 ? 0 : d / (1 - Math.abs(2 * l0 - 1));
+    // (a grey cover stays grey; a coloured one at least this colourful; the lightness is the theme's — --song-l, set
+    // with the theme in Shell.module.css, so a change of the system's theme needs nothing from here)
+    const sat = s0 < 0.08 ? s0 : Math.max(0.42, Math.min(0.78, s0));
+    root.style.setProperty('--song-tint', `hsl(${Math.round(h * 60)} ${Math.round(sat * 100)}% var(--song-l))`);
+  }, [ambient]);
+}
+
+function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
   const bar = useRef<HTMLElement>(null);
   const page = useStore(ui, (x) => x.page),
-    layer = useStore(ui, (x) => x.layer),
-    song = useStore(player, (x) => x.shownId || x.id),
-    hasTrack = useStore(lib, () => !!trackOf(song));
-  const onStage = layer !== 'none';
+    editing = useEditing();
   useLayoutEffect(() => {
     refs.titlebar = bar.current;
     refreshSpread();
@@ -268,6 +310,26 @@ function TitleBar() {
       refs.titlebar = null;
     };
   }, []);
+  // (the page scrolled under it: the bar turns to frosted glass over what passes beneath — written to the bar itself,
+  // no render per scroll)
+  useEffect(() => {
+    const sc = sheet.current,
+      el = bar.current;
+    if (!sc || !el) return;
+    const read = () => {
+      const on = sc.scrollTop > 2;
+      if ((el.dataset.scrolled === 'true') !== on) el.dataset.scrolled = String(on);
+    };
+    read();
+    sc.addEventListener('scroll', read, { passive: true });
+    const off = ui.subscribe((a, b) => {
+      if (a.page !== b.page) requestAnimationFrame(read);
+    });
+    return () => {
+      sc.removeEventListener('scroll', read);
+      off();
+    };
+  }, [sheet]);
   return (
     <header
       data-test="titlebar"
@@ -277,19 +339,27 @@ function TitleBar() {
         if (!(e.target as HTMLElement).closest('button,input')) D?.win('max');
       }}
     >
-      <div className={s.brand}>
-        {/* (the letter alone, in the title bar's ink: a mask, so it reads on either theme) */}
+      {/* the name, its C the mark itself (a mask: in the song's colour, or the bar's ink without one) */}
+      <div className={s.brand} aria-label="Cadenza" role="img">
         <i className={s.mark} style={{ ['--mark' as string]: `url("${mark}")` }} aria-hidden="true" />
-        <span className="display">Cadenza</span>
+        <span className="display" aria-hidden="true">
+          adenza
+        </span>
       </div>
       <nav className={s.places} aria-label="Cadenza" data-test="places">
-        {NAV.map(([k, label]) => (
+        {NAV.filter(([k]) => k !== 'workshop' || editing).map(([k, label]) => (
           <button
             key={k}
             type="button"
             data-page={k}
             aria-current={page === k ? 'page' : undefined}
-            onClick={() => (ui.get().page === k ? ui.set({ layer: 'none', queue: false }) : go(k))}
+            onClick={() => {
+              const u = ui.get();
+              // (the page open, asked for again: the playing page closes if it was up, else back to its top)
+              if (u.page !== k) go(k);
+              else if (u.layer !== 'none' || u.queue) ui.set({ layer: 'none', queue: false });
+              else toTop(sheet.current);
+            }}
           >
             {tx(label)}
           </button>
@@ -297,21 +367,8 @@ function TitleBar() {
       </nav>
       <div className={s.tbEnd}>
         <BackgroundActivity className={s.busy} />
+        {/* (where the way to the playing page was: it is on the player bar's head now — 4.0.0-alpha.23) */}
         <EditModeButton className={s.modeEntry} />
-        <button
-          type="button"
-          className={s.spreadAction}
-          disabled={!hasTrack}
-          aria-label={tx(onStage ? 's.collapse' : 's.expand')}
-          onClick={onStage ? back : openNp}
-        >
-          <span aria-hidden="true" data-hidden={onStage || undefined}>
-            {tx('s.expand')}
-          </span>
-          <span aria-hidden="true" data-hidden={!onStage || undefined}>
-            {tx('s.collapse')}
-          </span>
-        </button>
         <button
           type="button"
           className={s.round}

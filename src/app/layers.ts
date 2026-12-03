@@ -55,6 +55,11 @@ let grow: Grow | null = null;
 /** The sheet's place now (its content's left edge): what a measurement of what is on it is relative to. */
 let lastX = 0;
 const ramp = (p: number, a: number, b: number) => Math.max(0, Math.min(1, (p - a) / (b - a)));
+/** The block grows in two strokes: first, quickly, to the window's full height (its top and foot out to the window's
+ *  edges), then, alone, across to the left — never up, down and left at once (4.0.0-alpha.23). The first stroke is
+ *  this much of the move, the second the rest. */
+const TALL = 0.2;
+const smooth = (k: number) => k * k * (3 - 2 * k);
 function measureGrow() {
   const { dock, dockCover, npCover, panel } = refs;
   grow = null;
@@ -113,10 +118,13 @@ function applyNp(value: number) {
   const on = p > 0 || fx;
   const W = innerWidth;
   const g = !fx && p > 0 && p < 1 ? grow : null;
+  // (the two strokes of the growth: tall, then wide)
+  const tall = smooth(ramp(p, 0, TALL)),
+    wide = ramp(p, TALL, 1);
   // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the move)
-  const x = fx ? 0 : g ? Math.round(g.x0 * (1 - p)) : Math.round((1 - p) * W);
+  const x = fx ? 0 : g ? Math.round(g.x0 * (1 - wide)) : Math.round((1 - p) * W);
   // the visible sheet's edges in the window: the bar's block at 0, the whole window at 1
-  const left = g ? g.l * (1 - p) : x;
+  const left = g ? g.l * (1 - wide) : x;
   lastX = x;
   if (panel) {
     mark(panel, 'vis', on);
@@ -124,10 +132,11 @@ function applyNp(value: number) {
     mark(panel, 'growing', !!g);
     panel.style.transform = `translate3d(${x}px, 0, 0)`;
     if (g) {
-      const k = 1 - p,
-        rad = g.rad * k + winCorner() * p;
+      const kt = 1 - tall,
+        kw = 1 - wide,
+        rad = g.rad * (1 - p) + winCorner() * p;
       // (in the sheet's own coordinates: it stands x to the right)
-      panel.style.clipPath = `inset(${(g.t * k).toFixed(1)}px ${(x + g.r * k).toFixed(1)}px ${(g.b * k).toFixed(1)}px ${(left - x).toFixed(1)}px round ${rad.toFixed(1)}px)`;
+      panel.style.clipPath = `inset(${(g.t * kt).toFixed(1)}px ${(x + g.r * kw).toFixed(1)}px ${(g.b * kt).toFixed(1)}px ${(left - x).toFixed(1)}px round ${rad.toFixed(1)}px)`;
     } else if (panel.style.clipPath) panel.style.clipPath = '';
     // the grounds and what is written on them, both ways the same: the bar's own content (lifted over the sheet while
     // it grows — the sheet's grey stands in for the bar's own ground, the same block) fades out as the block starts to
@@ -148,8 +157,8 @@ function applyNp(value: number) {
     mark(shade, 'vis', p > 0 && p < 1 && !fx);
     // (the box under the sheet's visible part: its top and foot come in from the bar's block's as the sheet grows)
     const H = innerHeight,
-      top = g ? g.t * (1 - p) : 0,
-      foot = g ? g.b * (1 - p) : 0;
+      top = g ? g.t * (1 - tall) : 0,
+      foot = g ? g.b * (1 - tall) : 0;
     shade.style.transform = `translate3d(${Math.round(left)}px, ${top.toFixed(1)}px, 0) scaleY(${((H - top - foot) / H).toFixed(4)})`;
     const edge = shade.firstElementChild as HTMLElement | null;
     if (edge) edge.style.opacity = Math.min(1, p / SHADE_FULL).toFixed(3);

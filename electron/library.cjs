@@ -1826,6 +1826,35 @@ async function setCover(id, how, getWin, canEdit) {
   changed();
   return true;
 }
+/** the largest picture taken as a playlist's cover (bytes): a photo, not a poster for print */
+const PLAYLIST_COVER_MAX = 24 * 1024 * 1024;
+/** A playlist's own cover: a picture the user picks (kept with the songs' covers), or none again (`pick` false) — its
+ *  songs' covers then. 'bad' when the picture cannot be read as one. */
+async function playlistCover(id, pick, getWin) {
+  if (!db.playlists.some((x) => x.id === id)) return false;
+  let key = null;
+  if (pick) {
+    const r = await dialog.showOpenDialog(getWin(), {
+      properties: ['openFile'],
+      filters: [{ name: 'Image', extensions: ['jpg', 'jpeg', 'png'] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return false;
+    const st = await fsp.stat(r.filePaths[0]).catch(() => null);
+    if (!st?.isFile() || st.size > PLAYLIST_COVER_MAX) return 'bad';
+    const data = await fsp.readFile(r.filePaths[0]);
+    if (nativeImage.createFromBuffer(data).isEmpty()) return 'bad';
+    key = await storeCover(data);
+    if (!key) return 'bad';
+  }
+  // (found again after the dialog: the playlist may have gone meanwhile)
+  const p = db.playlists.find((x) => x.id === id);
+  if (!p) return false;
+  if (key) p.cover = key;
+  else delete p.cover;
+  touchList('playlists');
+  changed();
+  return true;
+}
 // an instrumental: shown with its own line instead of lyrics, in the record theme unless the song has its own look
 function setInstrumental(id, on) {
   if (!db.tracks[id]) return false;
@@ -2066,7 +2095,7 @@ function register(ipcMain, getWin, canEdit) {
     changed();
     return true;
   });
-  ipcMain.handle('lib:playlist', (_e, op, a, b) => {
+  ipcMain.handle('lib:playlist', async (_e, op, a, b) => {
     if (op === 'create') {
       const p = {
         id: 'p' + Date.now().toString(36),
@@ -2079,6 +2108,7 @@ function register(ipcMain, getWin, canEdit) {
       changed();
       return p.id;
     }
+    if (op === 'cover') return playlistCover(a, b === 'pick', getWin);
     const p = db.playlists.find((x) => x.id === a);
     if (!p) return false;
     if (op === 'rename') p.name = String(b || '').slice(0, 80) || p.name;

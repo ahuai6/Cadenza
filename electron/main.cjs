@@ -303,6 +303,9 @@ function createWindow() {
   });
   win.on('closed', () => {
     win = null;
+    // (the desktop lyrics go with the main window — the app is closing, not hiding in the tray — and leave their setting
+    // as it is for the next start; they used to stay on the screen, keeping the app running, 4.0.0-alpha.23)
+    desk.close();
   });
   win.loadFile(path.join(__dirname, '..', 'dist-app', 'index.html'));
   // the lyrics on the desktop, if they were left open (electron/desk.cjs)

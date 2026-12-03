@@ -1,5 +1,6 @@
 // The lyrics on the desktop (their own window, electron/desk.cjs): three lines over whatever is on the screen — the
-// one being sung, large, lighting character by character as it is sung, and the two after it, smaller. Unlocked, the
+// one being sung, large, lighting character by character as it is sung, and the two after it, smaller (lyrics with
+// translations: the line being sung and its translation under it). Unlocked, the
 // window is dragged by its lines and its buttons show when the pointer is over it (lock, smaller, larger, close);
 // locked, it shows only the lyrics and the pointer goes through it. Fed by the main window (playback/desk.ts).
 import { useEffect, useRef, useState } from 'react';
@@ -55,9 +56,14 @@ export function DeskLyrics() {
       data-hovered={st.hovered || undefined}
       style={{ '--fs': st.size + 'px' } as React.CSSProperties}
     >
-      <div className={s.lines} ref={box}>
+      <div className={s.lines} ref={box} data-paired={feed?.paired || undefined}>
         {lines.map((L, i) => (
-          <p key={L.t + ':' + i} className={s.line} data-now={i === feed!.cur || undefined}>
+          <p
+            key={L.t + ':' + i}
+            className={s.line}
+            data-now={i === feed!.cur || undefined}
+            data-sub={L.sub || undefined}
+          >
             <span className={s.ink}>
               {L.units.some((u) => u.t != null)
                 ? L.units.map((u, k) => (

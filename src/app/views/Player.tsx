@@ -314,7 +314,11 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
       <div className={s.dockContent}>
         <header className={s.dockHead}>
           <b>{tx('s.nowPlaying')}</b>
-          <IconButton n="chevronLeft" label={tx('s.expand')} onClick={openNp} />
+          {/* (the way to the playing page, here at the bar's head — it was in the title bar until 4.0.0-alpha.23) */}
+          <button type="button" className={s.dockOpen} data-test="np-open" onClick={openNp}>
+            <Icon n="chevronLeft" size={15} />
+            <span>{tx('s.expand')}</span>
+          </button>
         </header>
         <button type="button" className={s.dockArtwork} aria-label={tx('s.expand')} onClick={openNp}>
           <span ref={artwork} data-test="dock-cover">

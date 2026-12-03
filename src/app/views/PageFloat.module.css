@@ -1,0 +1,47 @@
+/* the page's two floating buttons: round, on the floating paper with its soft shadow, stacked at the foot of the
+   page's right edge (left of the player bar's block when it is there); each rises in when it has something to do */
+.float {
+  position: fixed;
+  z-index: calc(var(--z-chrome) - 1);
+  /* (in the page's right margin, between its content — a list's letter rail at its edge — and the scrollbar) */
+  right: calc(var(--float-end, 0px) + 12px + max(0px, (var(--gutter) - 42px) / 2));
+  bottom: calc(var(--float-foot, 0px) + var(--s-5));
+  display: grid;
+  gap: var(--s-2);
+  pointer-events: none;
+}
+.btn {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--r-pill);
+  display: grid;
+  place-items: center;
+  background: var(--float);
+  color: var(--fg);
+  box-shadow: var(--shadow-2);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px) scale(0.94);
+  transition:
+    opacity var(--t-med) var(--ease),
+    transform var(--t-med) var(--ease),
+    background var(--t-fast) var(--ease),
+    visibility 0s var(--t-med);
+}
+.btn[data-shown] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+  transition:
+    opacity var(--t-med) var(--ease),
+    transform var(--t-med) var(--ease),
+    background var(--t-fast) var(--ease),
+    visibility 0s;
+}
+.btn:hover {
+  background: var(--surface-2);
+}
+.btn:active {
+  transform: scale(0.95);
+}

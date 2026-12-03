@@ -21,6 +21,8 @@ const DATA_LINES: [string, RegExp][] = [
   ['src/app/space/SpaceShell.tsx', /^\['(serif|notosans|sansmed)',/],
   ['src/app/views/workshop/Workshop.tsx', /^<pre>\{'\[/],
   ['src/app/space/data.ts', /^labels = \{ favorites:/],
+  // (4.0.0-alpha.23: the pinyin boundaries the letter rail files Chinese titles by — collation data, never shown)
+  ['src/app/ui/initials.ts', /^const BOUNDS = Array\.from\('/],
 ];
 const code = (line: string) => line.replace(/\/\/.*$/, '').trim();
 const isComment = (line: string) => /^\s*(\/\/|\*|\/\*)/.test(line);

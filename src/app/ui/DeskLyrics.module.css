@@ -57,6 +57,14 @@
   font-size: var(--scale);
   color: rgba(255, 255, 255, 0.55);
 }
+/* (a line and its translation: two rows fill the window as three did; the translation a little smaller, in full) */
+.lines[data-paired] {
+  --scale: min(var(--fs), calc((100cqh - 28px) / 2.2));
+}
+.line[data-sub] {
+  font-size: calc(var(--scale) * 0.7);
+  color: rgba(255, 255, 255, 0.86);
+}
 /* (the line being sung: each character lights as it is sung; a line timed only as a whole is lit together) */
 .line[data-now]:not(:has([data-t])) {
   color: #fff;
