@@ -42,7 +42,9 @@ export interface Track {
   /** a song of an online source: which, and (once fetched and kept) the tier it came at. Not kept yet, `remote` says
    *  whether this account may play it */
   /** (`replaced`: fetched again, it is another recording than the one its own lyrics and offsets were timed on) */
-  origin?: { source: string; tier: string; replaced?: boolean };
+  /** (`arriving`: playing while it arrives; `gone`: let go from the cache, fetched again when it plays; `offline`: kept
+   *  out of the cache's clearing) */
+  origin?: { source: string; tier: string; replaced?: boolean; arriving?: boolean; gone?: boolean; offline?: boolean };
   remote?: 'ok' | 'locked' | 'gone';
   analyzed: number;
   added: number;
@@ -81,6 +83,8 @@ export interface LibView {
   online?: Track[];
   favorites: string[];
   playlists: Playlist[];
+  /** online songs the listener added to the library: listed with its own songs (state.ts libraryTracks) */
+  added?: TrackId[];
   identityConflicts?: { id: TrackId; file: string; reason: 'missing' | 'changed' }[];
 }
 /** What changed in the library since the last update: songs whose view changed (new ones join at the end), songs that
@@ -182,6 +186,8 @@ export interface LibApi {
   /** the background tasks' failed items (identities, rhythm, loudness), tried again */
   retryFailed(): Promise<boolean>;
   favorite(id: string, on: boolean): Promise<boolean>;
+  /** an online song added to the library, or taken out of it */
+  addToLibrary(id: string, on: boolean): Promise<boolean>;
   playlist(op: string, a?: unknown, b?: unknown): Promise<unknown>;
   played(id: string): Promise<void>;
   analysis(id: string, version?: number): Promise<unknown>;
@@ -442,6 +448,14 @@ export interface OnlineSignIn {
   url?: string;
   why?: OnlineWhy;
 }
+export interface OnlineCache {
+  bytes: number;
+  songs: number;
+  /** of them kept offline */
+  offline: number;
+  /** the size the settings allow (bytes) */
+  limit: number;
+}
 export interface OnlineApi {
   state(): Promise<OnlineResult<OnlineSource[]>>;
   /** the online songs the listener's lists hold that were never fetched (they show, and fetch, after a restart) */
@@ -461,6 +475,12 @@ export interface OnlineApi {
   /** make a listed song playable (fetched and kept): the kept song */
   fetch(id: TrackId, token: string): Promise<OnlineResult<Track>>;
   cancel(token: string): Promise<OnlineResult<void>>;
+  /** what the online songs take on this computer */
+  cacheUsage(): Promise<OnlineResult<OnlineCache>>;
+  /** empty the cache, but for the songs kept offline and `keep` (playing now) */
+  clearCache(keep: TrackId[]): Promise<OnlineResult<OnlineCache>>;
+  /** keep a song offline (fetched whole now when it is not here), or let it be cleared again */
+  keepOffline(id: TrackId, on: boolean): Promise<OnlineResult<boolean>>;
   onChanged(f: (s: OnlineSource[]) => void): Off;
   onSignIn(f: (s: OnlineSignIn) => void): Off;
   onProgress(f: (p: { id: TrackId; done: number; total: number }) => void): Off;

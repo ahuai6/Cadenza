@@ -97,14 +97,26 @@ async function load() {
   store = createLibraryStore(P.db(), { check: process.env.CADENZA_STORE_CHECK === '1' });
   db = await store.open();
   db.derived ??= {};
+  // (the online songs added to the library, listed with its own: 4.0.0-alpha.28)
+  if (!Array.isArray(db.added)) db.added = [];
   // (online songs kept before their lyrics had a home of their own, 4.0.0-alpha.26: named now, as a new fetch would)
   let named = false;
-  for (const t of Object.values(db.tracks))
+  for (const t of Object.values(db.tracks)) {
     if (t.origin && !t.origin.home) {
       t.origin.home = homeName(t.title, path.extname(t.path));
       store.mark('tracks', t.id);
       named = true;
     }
+    // (one still arriving when the app closed: its part is let go, and it is fetched again when it plays)
+    if (t.origin && t.arriving) {
+      delete t.arriving;
+      t.origin.gone = true;
+      await fsp.rm(t.path, { force: true }).catch(() => {});
+      await fsp.rm(t.path + '.ranges', { force: true }).catch(() => {});
+      store.mark('tracks', t.id);
+      named = true;
+    }
+  }
   if (named) save();
 }
 
@@ -232,8 +244,19 @@ function trackView(t) {
     protected: !!t.protected,
     analyzed: rhythmSummary(t)?.version || 0,
     // a song kept from an online source: which one, and the tier it was fetched at
+    // (`arriving`: playing while it arrives; `gone`: its file let go from the cache, fetched again when it plays;
+    // `offline`: kept out of the cache's clearing)
     ...(t.origin
-      ? { origin: { source: t.origin.source, tier: t.origin.tier, ...(t.origin.replaced ? { replaced: true } : {}) } }
+      ? {
+          origin: {
+            source: t.origin.source,
+            tier: t.origin.tier,
+            ...(t.origin.replaced ? { replaced: true } : {}),
+            ...(t.arriving ? { arriving: true } : {}),
+            ...(t.origin.gone ? { gone: true } : {}),
+            ...(t.origin.offline ? { offline: true } : {}),
+          },
+        }
       : {}),
     added: t.added,
     plays: t.plays || 0,
@@ -265,6 +288,7 @@ function view() {
     identityConflicts: identityConflicts(),
     favorites: db.favorites.slice(),
     playlists: db.playlists.map((p) => ({ ...p, tracks: p.tracks.slice() })),
+    added: db.added.slice(),
   };
 }
 const identityConflicts = () =>
@@ -286,6 +310,7 @@ function patchView() {
   if (ids.size) patch.identityConflicts = identityConflicts();
   if (toPage.lists.has('folders')) patch.folders = db.folders.slice();
   if (toPage.lists.has('favorites')) patch.favorites = db.favorites.slice();
+  if (toPage.lists.has('added')) patch.added = db.added.slice();
   if (toPage.lists.has('playlists')) patch.playlists = db.playlists.map((p) => ({ ...p, tracks: p.tracks.slice() }));
   toPage.tracks.clear();
   toPage.contents.clear();
@@ -523,8 +548,11 @@ async function indexAudio() {
       scanCounters.fingerprints++;
       sendProgress();
       let content;
+      // (an online song's file has a stamp of its own: sameSource)
+      const fileStamp = fileStampOf(track);
       try {
-        content = await identity.fingerprint(binPath(), file, stamp, controller.signal);
+        if (track.arriving) throw new Error('still arriving');
+        content = await identity.fingerprint(binPath(), file, fileStamp, controller.signal);
       } catch {
         // A corrupt or unsupported file can still use the ordinary output. It has no reusable analysis identity.
       }
@@ -535,7 +563,7 @@ async function indexAudio() {
         controller.signal.aborted ||
         pending.has(file) ||
         track.sourceStamp !== stamp ||
-        (current && identity.revision(current) !== stamp)
+        (current && identity.revision(current) !== fileStampOf(track))
       )
         continue;
       if ((!current || !content) && entry.attempts < identityRetryDelays.length) {
@@ -580,6 +608,7 @@ async function indexAudio() {
       db.tracks[track.id] = track;
       touch(track.id);
       changed(true);
+      if (track.origin?.fetch && content) await keepWaitingReading(track);
       await pause(40);
     }
   } finally {
@@ -708,9 +737,16 @@ async function scan(retryFailed = false, scopes) {
           }
         }
       }
-      for (const file of pending.keys()) if (!seen.has(file) && missing(file)) pending.delete(file);
+      // (online songs' files are in the online cache, outside every folder: a scan leaves their identities be)
+      for (const [file, entry] of pending)
+        if (!entry.track.origin && !seen.has(file) && missing(file)) pending.delete(file);
       for (const file of identityIssues) if (!seen.has(file) && missing(file)) identityIssues.delete(file);
-      if (activeIdentity && !seen.has(activeIdentity.track.path) && missing(activeIdentity.track.path))
+      if (
+        activeIdentity &&
+        !activeIdentity.track.origin &&
+        !seen.has(activeIdentity.track.path) &&
+        missing(activeIdentity.track.path)
+      )
         activeIdentity.controller.abort();
       let done = 0;
       scanStatus = { phase: 'scan', done, total: seen.size, unavailable: unavailable.size };
@@ -806,6 +842,15 @@ async function indexExisting() {
     if (t.protected || t.detached) continue;
     const before = JSON.stringify(t);
     const st = await fsp.stat(t.path).catch(() => null);
+    // (an online song fetched since streaming came is checked by its own stamp: one whose file is not as it was is
+    // let go from the cache — fetched again when it plays — never set apart as a changed library file)
+    if (t.origin?.fetch) {
+      if (!t.origin.gone && !sameSource(t, st)) {
+        t.origin.gone = true;
+        touch(t.id);
+      } else if (!t.origin.gone && !identity.validId(t.audioContentId)) queueIdentity(t);
+      continue;
+    }
     if (
       !st?.isFile() ||
       st.size !== t.size ||
@@ -1002,34 +1047,66 @@ function serialize(write) {
   writes = operation;
   return operation;
 }
+/**
+ * An online song is read for its rhythm while it arrives, before its identity can be worked out (that takes the whole
+ * file): under a provisional key of its fetch. The reading made is held here (by fetch) until the identity is known,
+ * then kept under it like any other (keepWaitingReading); the song playing has it at once meanwhile.
+ */
+const provisional = (t) =>
+  t?.origin?.fetch && !t.origin.gone && !identity.validId(t.audioContentId) && !t.identityError
+    ? 'arriving:' + t.origin.fetch
+    : null;
+const readingsWaiting = new Map();
+/** the key a song's rhythm is read under: its identity, or while it arrives its provisional key */
+const readingKey = (t) => (identity.validId(t?.audioContentId) ? t.audioContentId : provisional(t));
+async function keepWaitingReading(t) {
+  const held = readingsWaiting.get(t.origin.fetch);
+  readingsWaiting.delete(t.origin.fetch);
+  if (!held || held.settings !== flavor()) return;
+  const token = await analysisToken(t.id);
+  if (!token || !identity.validId(token.content)) return;
+  if (held.analysis && rhythmSummary(t)?.version !== held.analysis.version)
+    await saveAnalysis(t.id, held.analysis, token).catch(() => false);
+  if (held.loudness && !loudnessOf(t)) await saveLoudness(t.id, held.loudness, token).catch(() => false);
+}
 function matchesToken(id, token) {
   const t = activeTrack(id);
   return (
     t &&
     token &&
     token.id === id &&
-    identity.validId(t.audioContentId) &&
-    token.content === t.audioContentId &&
+    !!readingKey(t) &&
+    token.content === readingKey(t) &&
     token.source === t.sourceStamp &&
     token.epoch === cacheEpoch &&
-    token.revision === (trackEpoch.get(t.audioContentId) || 0) &&
+    token.revision === (trackEpoch.get(readingKey(t)) || 0) &&
     token.settings === flavor()
   );
 }
+/** Whether a file is still the one a song was taken in from. An online song's is checked by its own stamp, taken once
+ *  it was whole (its media keep the fetch's stamp throughout); while it arrives, by its length (it is written into). */
+function sameSource(t, st) {
+  if (!st?.isFile()) return false;
+  if (t.origin?.fetch)
+    return !t.origin.gone && st.size === t.size && (!!t.arriving || identity.revision(st) === t.fileStamp);
+  return identity.revision(st) === t.sourceStamp;
+}
+/** the stamp a song's file is checked by (identity.fingerprint) */
+const fileStampOf = (t) => (t.origin?.fetch ? t.fileStamp : t.sourceStamp);
 async function currentSource(t) {
   if (!t || !t.sourceStamp) return false;
-  const st = await fsp.stat(t.path).catch(() => null);
-  return st?.isFile() && identity.revision(st) === t.sourceStamp;
+  return sameSource(t, await fsp.stat(t.path).catch(() => null));
 }
 async function analysisToken(id) {
   const t = activeTrack(id);
-  if (!t || !identity.validId(t.audioContentId) || !(await currentSource(t)) || activeTrack(id) !== t) return null;
+  const key = readingKey(t);
+  if (!t || !key || !(await currentSource(t)) || activeTrack(id) !== t || readingKey(t) !== key) return null;
   return {
     id,
-    content: t.audioContentId,
+    content: key,
     source: t.sourceStamp,
     epoch: cacheEpoch,
-    revision: trackEpoch.get(t.audioContentId) || 0,
+    revision: trackEpoch.get(key) || 0,
     settings: flavor(),
   };
 }
@@ -1082,6 +1159,18 @@ async function saveAnalysis(id, a, token) {
     a.source === 'unavailable'
   )
     return false;
+  // (read while it arrived: held until its identity is known)
+  if (!identity.validId(token.content)) {
+    const t = activeTrack(id);
+    if (!(await currentSource(t)) || !matchesToken(id, token)) return false;
+    readingsWaiting.set(t.origin.fetch, {
+      ...readingsWaiting.get(t.origin.fetch),
+      analysis: a,
+      settings: token.settings,
+    });
+    if (a.duration && !t.duration) t.duration = a.duration;
+    return true;
+  }
   const body = JSON.stringify(a);
   const signature = compatibility(token.settings, activeTrack(id));
   const header = JSON.stringify({
@@ -1196,6 +1285,15 @@ function saveLoudness(id, l, token) {
   return serialize(async () => {
     const t = activeTrack(id);
     if (!matchesToken(id, token) || !(await currentSource(t)) || !matchesToken(id, token)) return false;
+    if (!identity.validId(token.content)) {
+      if (l)
+        readingsWaiting.set(t.origin.fetch, {
+          ...readingsWaiting.get(t.origin.fetch),
+          loudness: l,
+          settings: token.settings,
+        });
+      return true;
+    }
     if (l) {
       setLoud(contentRecord(token.content), l);
       touchContent(token.content);
@@ -1210,6 +1308,9 @@ function saveLoudness(id, l, token) {
 async function analysisFailed(id, why, token) {
   const t = activeTrack(id);
   if (!matchesToken(id, token) || !(await currentSource(t)) || !matchesToken(id, token)) return false;
+  // (a reading of a song still arriving that fails — the fetch stalled, say — is not held against the song: it is read
+  // again, whole, once its identity is known)
+  if (!identity.validId(token.content)) return false;
   if (rhythmSummary(t)?.version === want) return false; // a failed upgrade does not disqualify an existing result
   t.failed = flavor();
   t.analysisFailureVersion = want;
@@ -1291,7 +1392,14 @@ function nextJob(version, omit, capability) {
     return job;
   };
   while (priority.length) {
-    const item = pick(activeTrack(priority.shift()));
+    const t = activeTrack(priority.shift());
+    // (a song arriving, asked for first because it plays: read as it arrives, once — provisional)
+    if (provisional(t)) {
+      if (!excluded.has(t.id) && !readingsWaiting.get(t.origin.fetch)?.analysis && !analysisFailedForVersion(t))
+        return issue({ id: t.id });
+      continue;
+    }
+    const item = pick(t);
     if (item && !item.upgrade) {
       return issue(item);
     }
@@ -2044,7 +2152,7 @@ function registerProtocol() {
         if (
           !t ||
           t.protected ||
-          !identity.validId(t.audioContentId) ||
+          !readingKey(t) ||
           u.searchParams.get('rev') !== t.sourceStamp ||
           !(await currentSource(t)) ||
           activeTrack(key) !== t
@@ -2058,13 +2166,13 @@ function registerProtocol() {
         if (!t || t.protected || u.searchParams.get('rev') !== mediaRevision(t)) return denied;
         // the same snapshot checks as a media response: the decoder must read the file the page asked for
         const st = await fsp.stat(t.path).catch(() => null);
-        if (
-          !st?.isFile() ||
-          st.size !== t.size ||
-          st.mtimeMs !== t.mtime ||
-          (t.sourceStamp && identity.revision(st) !== t.sourceStamp) ||
-          activeTrack(key) !== t
-        )
+        const same = t.origin?.fetch
+          ? sameSource(t, st)
+          : st?.isFile() &&
+            st.size === t.size &&
+            st.mtimeMs === t.mtime &&
+            !(t.sourceStamp && identity.revision(st) !== t.sourceStamp);
+        if (!same || activeTrack(key) !== t)
           return new Response(null, { status: 409, headers: { 'Access-Control-Allow-Origin': '*' } });
         return playbackPcm(t.path, req, Number(u.searchParams.get('at') || 0));
       }
@@ -2075,7 +2183,14 @@ function registerProtocol() {
         if (revision && revision !== mediaRevision(t)) {
           return new Response(null, { status: 409, headers: { 'Access-Control-Allow-Origin': '*' } });
         }
-        const expected = { size: t.size, mtime: t.mtime, sourceStamp: t.sourceStamp };
+        let expected = { size: t.size, mtime: t.mtime, sourceStamp: t.sourceStamp };
+        // (an online song's file is checked by its own stamp; one still arriving is not served whole — its missing
+        // pieces are zeros — and plays through the native decoder, which waits for them)
+        if (t.origin?.fetch) {
+          if (t.arriving || !(await currentSource(t)))
+            return new Response(null, { status: 409, headers: { 'Access-Control-Allow-Origin': '*' } });
+          expected = { size: t.size, mtime: t.mtime, sourceStamp: t.fileStamp };
+        }
         if (alac(t.codec)) return await serveAlac(t.path, req, expected);
         return await serveFile(
           t.path,
@@ -2202,6 +2317,19 @@ function register(ipcMain, getWin, canEdit) {
       online.pin([id]);
     }
     touchList('favorites');
+    changed();
+    return true;
+  });
+  // an online song added to the library (listed with its own songs, its source still shown), or taken out of it again
+  ipcMain.handle('lib:addToLibrary', (_e, id, on) => {
+    const t = db.tracks[id];
+    if (typeof id !== 'string' || (t && !t.origin) || (!t && !online.has(id))) return false;
+    db.added = db.added.filter((x) => x !== id);
+    if (on) {
+      db.added.push(id);
+      online.pin([id]);
+    }
+    touchList('added');
     changed();
     return true;
   });
@@ -2427,7 +2555,7 @@ const useOnline = (catalogue) => (online = catalogue);
 /** a song the listener's lists may hold: one of the library's, or an online song (kept, or known to its catalogue) */
 const isSong = (id) => typeof id === 'string' && (!!db.tracks[id] || online.has(id));
 /** the songs the listener's lists hold (the online catalogue keeps what these need) */
-const listedIds = () => new Set([...db.favorites, ...db.playlists.flatMap((p) => p.tracks)]);
+const listedIds = () => new Set([...db.favorites, ...db.added, ...db.playlists.flatMap((p) => p.tracks)]);
 /** what a once-kept online song was (its source, its id there, the tier it came at, its names), even with its file gone */
 function onlineOrigin(id) {
   const t = db.tracks[id];
@@ -2473,10 +2601,12 @@ async function onlineView(id) {
  * listed apart from the library. The source's own title, artists and album stand over the file's tags (they are often
  * missing); `cover` is the picture's bytes when the file has none. Answers the song as the page sees it.
  */
-async function adoptOnline({ id, file, origin, meta, cover }) {
-  if (stopping || !/^[a-f0-9]{32}$/.test(id) || !origin?.source || !origin.song) throw new Error('invalid');
+async function adoptOnline({ id, file, origin, meta, cover, fetch, arriving = false }) {
+  if (stopping || !/^[a-f0-9]{32}$/.test(id) || !origin?.source || !origin.song || !/^[a-f0-9]{16,64}$/.test(fetch))
+    throw new Error('invalid');
   const st = await fsp.stat(file);
   if (!st.isFile()) throw new Error('invalid');
+  // (a file still arriving has its tags there — online.cjs waits for them — and zeros where the rest will be)
   const tags = await readTags(file);
   const before = db.tracks[id];
   const track = {
@@ -2485,7 +2615,10 @@ async function adoptOnline({ id, file, origin, meta, cover }) {
     size: st.size,
     mtime: st.mtimeMs,
     fileKey: identity.fileKey(st),
-    sourceStamp: identity.revision(st),
+    // (an online song's media are this fetch's, the same while it arrives and after: its file is checked by its own
+    // stamp, taken once it is whole — sameSource)
+    sourceStamp: 'fetch:' + fetch,
+    ...(arriving ? { arriving: true } : { fileStamp: identity.revision(st) }),
     added: before?.added || Date.now(),
     plays: before?.plays || 0,
     last: before?.last || 0,
@@ -2496,11 +2629,14 @@ async function adoptOnline({ id, file, origin, meta, cover }) {
       source: String(origin.source),
       song: String(origin.song),
       tier: String(origin.tier || ''),
+      fetch,
       // (where its own lyrics live: named once, from its title, and kept through every new fetch)
       home: before?.origin?.home || homeName(meta?.title, path.extname(file)),
       // (the recording the listener's timing was made on, and whether a new fetch brought another one)
       ...(before?.origin?.content ? { content: before.origin.content } : {}),
       ...(before?.origin?.replaced ? { replaced: before.origin.replaced } : {}),
+      // (kept out of the cache's clearing, as the listener asked)
+      ...(before?.origin?.offline ? { offline: true } : {}),
     },
   };
   // (the source's picture first, as its names stand over the tags: the cover shown before the song was kept stays the
@@ -2509,14 +2645,78 @@ async function adoptOnline({ id, file, origin, meta, cover }) {
   delete tags.cover;
   Object.assign(track, tags);
   for (const k of ['title', 'artist', 'album']) if (meta?.[k]) track[k] = String(meta[k]);
+  // (the length the source gives, while the file cannot tell its own yet)
+  if (!(track.duration > 0) && meta?.duration > 0) track.duration = Number(meta.duration);
   await sidecars(track);
   if (activeIdentity?.track.id === id) activeIdentity.controller.abort();
+  pending.delete(file);
   db.tracks[id] = track;
   touch(id);
-  queueIdentity(track);
+  // (its identity is worked out once it is whole: onlineArrived)
+  if (!arriving) {
+    queueIdentity(track);
+    runIdentityIndex();
+  }
   changed(true);
-  runIdentityIndex();
   return trackView(track);
+}
+/**
+ * An online song taken in while it arrived is whole now (online.cjs): its file stamped, its real length, its identity
+ * worked out. A rhythm reading made while it arrived is kept under that identity (pendingReadings).
+ */
+async function onlineArrived(id, fetch, { duration = 0 } = {}) {
+  const t = activeTrack(id);
+  if (!t?.origin || t.origin.fetch !== fetch || !t.arriving) return false;
+  const st = await fsp.stat(t.path).catch(() => null);
+  if (!st?.isFile() || st.size !== t.size || activeTrack(id) !== t) return false;
+  delete t.arriving;
+  t.mtime = st.mtimeMs;
+  t.fileStamp = identity.revision(st);
+  if (duration > 0) t.duration = duration;
+  touch(id);
+  queueIdentity(t);
+  runIdentityIndex();
+  changed(true);
+  return true;
+}
+/** The online songs whose files are in the cache, for its keeping (online.cjs): the least recently played let go first,
+ *  never one kept offline or still arriving. */
+function onlineFiles() {
+  return Object.values(db.tracks)
+    .filter((t) => t.origin && !t.origin.gone)
+    .map((t) => ({
+      id: t.id,
+      path: t.path,
+      size: t.size || 0,
+      last: t.last || t.added || 0,
+      offline: !!t.origin.offline,
+      arriving: !!t.arriving,
+      fetch: t.origin.fetch || null,
+    }));
+}
+/** Keep an online song out of the cache's clearing (or let it be cleared again). */
+function keepOffline(id, on) {
+  const t = db.tracks[id];
+  if (!t?.origin) return false;
+  if (on) t.origin.offline = true;
+  else delete t.origin.offline;
+  touch(id);
+  changed();
+  return true;
+}
+/** An online song's fetch failed or was let go (online.cjs): what it was stays, its file is gone (fetched again when
+ *  played). */
+async function onlineGone(id, fetch) {
+  const t = db.tracks[id];
+  if (!t?.origin || (fetch && t.origin.fetch !== fetch)) return false;
+  pending.delete(t.path);
+  if (activeIdentity?.track.id === id) activeIdentity.controller.abort();
+  t.origin.gone = true;
+  delete t.arriving;
+  readingsWaiting.delete(t.origin.fetch);
+  touch(id);
+  changed();
+  return true;
 }
 /** a file name for an online song's own lyrics: its title made safe for every file system, or a plain name */
 function homeName(title, ext) {
@@ -2567,6 +2767,10 @@ module.exports = {
   useOnline,
   listedIds,
   adoptOnline,
+  onlineArrived,
+  onlineGone,
+  onlineFiles,
+  keepOffline,
   dropOnline,
   analysisSettingsChanged: () => {
     if (db && !stopping) send('lib:wake');

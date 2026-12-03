@@ -2,7 +2,6 @@
 // channel count and rate), so the playback thread only copies. Samples are i32, left-justified: a 16-bit file is its
 // samples shifted up by 16, a 24-bit file by 8, so handing them to a 24- or 32-bit device later is exact.
 use std::collections::VecDeque;
-use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
@@ -138,8 +137,9 @@ impl Reader {
 }
 
 fn open(path: &str) -> Result<(Reader, SrcInfo), String> {
-    let file = File::open(path).map_err(|e| format!("open: {e}"))?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    // (a song still arriving is read as it arrives: source.rs)
+    let file = crate::source::open(path).map_err(|e| format!("open: {e}"))?;
+    let mss = MediaSourceStream::new(file, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
@@ -289,12 +289,13 @@ pub fn play_pcm(path: &str, start: f64) -> Result<(), String> {
     // The decoder publishes without notifying (the Hi-Fi thread polls its queue), so waits here are bounded polls.
     const POLL: Duration = Duration::from_millis(5);
     // A container the reader cannot make sense of can keep it probing: give up, and let the page try its own decoders.
-    const PROBE_LIMIT: Duration = Duration::from_secs(3);
+    // (a song still arriving waits for the pieces its opening reads: source.rs gives up on its own if they never come)
+    let probe_limit = if crate::source::arriving(path) { Duration::from_secs(30) } else { Duration::from_secs(3) };
     let probing = std::time::Instant::now();
     // (the queue's lock is released before finish(), which takes it again to stop the decoder)
     let probed = {
         let mut q = sh.q.lock().unwrap();
-        while q.info.is_none() && !q.closed && probing.elapsed() < PROBE_LIMIT {
+        while q.info.is_none() && !q.closed && probing.elapsed() < probe_limit {
             q = sh.cv.wait_timeout(q, POLL).unwrap().0;
         }
         match (&q.info, &q.err) {

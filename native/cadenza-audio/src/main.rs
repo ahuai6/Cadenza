@@ -8,6 +8,7 @@ mod mp4gapless;
 mod output;
 mod player;
 mod proto;
+mod source;
 
 use std::io::BufRead;
 use std::sync::mpsc;

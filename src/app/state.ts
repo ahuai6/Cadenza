@@ -157,10 +157,28 @@ export function libraryIndex(tracks: Track[], favorites: string[]) {
   return shared.index;
 }
 export function useIndex() {
-  const tracks = useStore(lib, (s) => s.tracks),
+  const tracks = useStore(lib, libraryTracks),
     favorites = useStore(lib, (s) => s.favorites);
   return useMemo(() => libraryIndex(tracks, favorites), [tracks, favorites]);
 }
+/**
+ * The library's songs as its shelves list them: its own, and the online songs added to it (kept or not, each still
+ * showing its source). The same array while none of these change, so the views and indexes built on it stay.
+ */
+let libraryShown: { tracks: Track[]; added?: string[]; online?: Track[]; listed: number; out: Track[] } | null = null;
+export function libraryTracks(L: Pick<LibView, 'tracks' | 'added' | 'online'>): Track[] {
+  if (!L.added?.length) return L.tracks;
+  const s = libraryShown;
+  if (s && s.tracks === L.tracks && s.added === L.added && s.online === L.online && s.listed === listedOnline.size)
+    return s.out;
+  const own = positionsOf(L.tracks);
+  const extra = L.added.map((id) => (own.has(id) ? null : trackOf(id))).filter((t): t is Track => !!t);
+  const out = extra.length ? [...L.tracks, ...extra] : L.tracks;
+  libraryShown = { tracks: L.tracks, added: L.added, online: L.online, listed: listedOnline.size, out };
+  return out;
+}
+/** whether an online song is in the library (added to it) */
+export const inLibrary = (id: string) => !!lib.get().added?.includes(id);
 const positions = new WeakMap<Track[], Map<string, number>>();
 /** where each song stands in a track list (made once per list) */
 function positionsOf(tracks: Track[]) {
@@ -203,7 +221,7 @@ export function patchLibrary(view: LibView, patch: LibPatch): Partial<LibView> {
   if (patch.tracks.length || gone.size) next.tracks = merge(view.tracks, patch.tracks);
   if (patch.online?.length || (gone.size && view.online?.some((t) => gone.has(t.id))))
     next.online = merge(view.online || [], patch.online || []);
-  for (const k of ['folders', 'favorites', 'playlists', 'identityConflicts'] as const)
+  for (const k of ['folders', 'favorites', 'playlists', 'added', 'identityConflicts'] as const)
     if (patch[k] !== undefined) (next as Record<string, unknown>)[k] = patch[k];
   return next;
 }

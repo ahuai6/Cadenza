@@ -213,7 +213,7 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
         <Icon n="chevronLeft" size={16} />
         {tx('s.ol.lists')}
       </button>
-      <ShelfHead kicker={facts.join(' · ')} title={list.name} actions={<PlayButtons ids={playable(tracks)} />} />
+      <ShelfHead kicker={facts.join(' · ')} title={list.name} actions={<PlayButtons ids={playable(tracks)} />} alone />
       {tracks.length > 0 && <TrackList tracks={tracks} />}
       <More
         busy={state.busy}

@@ -1,9 +1,10 @@
 // Online sources, in the main process: the table of sources and what each can do, the listener's sign-in with each
 // (kept in the credential vault, never sent to the page), the lists the online page shows, and fetching a song to play.
 //
-// A song is fetched whole into the online cache before it plays (batch 2a; reading while it downloads comes with 2b).
-// Once fetched and checked it is taken into the library as a kept online song (library.adoptOnline): from there it is
-// played, analysed and shown like a local file, under the id this module gave it.
+// A song plays while it arrives in the online cache (online-stream.cjs, 4.0.0-alpha.28): taken into the library as a
+// kept online song as soon as its tags are there (library.adoptOnline), the rest fetched behind it, what a reader waits
+// for first; once whole, its identity is worked out (library.onlineArrived). From there it is played, analysed and shown
+// like a local file, under the id this module gave it. The cache keeps to the size the settings give.
 //
 // The page sees each source's state, its account summary (name, picture, membership) and plain song records; the
 // session cookies, the song addresses and the cache's paths stay here.
@@ -15,6 +16,7 @@ const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { createNetease, SourceError } = require('./source-netease.cjs');
 const { replace } = require('./library-storage.cjs');
+const { openStream, headerReady, mapPath } = require('./online-stream.cjs');
 
 /** how often a QR sign-in asks whether the code was scanned */
 const QR_POLL_MS = 2000;
@@ -34,6 +36,14 @@ const MAX_BYTES = 800 * 1024 * 1024;
 const MAX_COVER = 6 * 1024 * 1024;
 const PROGRESS_MS = 250;
 const FORMATS = { mp3: '.mp3', flac: '.flac', m4a: '.m4a', aac: '.aac', ogg: '.ogg' };
+/** the formats played while they arrive (the native decoder reads them; it waits for missing pieces) */
+const STREAMED = new Set(['.mp3', '.flac']);
+/** fewer bytes a second of the song than this (48 kbit/s, under every tier the sources give) is a preview */
+const MIN_BYTES_PER_SECOND = 6000;
+/** songs arriving at once: the one playing and one more; a newer one lets the oldest go */
+const STREAMS = 2;
+/** the source's translation and reading beside a song's file */
+const LYRIC_SUFFIXES = ['.translation.lrc', '.transliteration.lrc'];
 
 /** setting key that turns each source on */
 const SWITCH = { netease: 'srcNetease' };
@@ -85,6 +95,8 @@ function onlineHost({
   const lists = new Map();
   const jobs = new Map();
   const tokens = new Map();
+  /** songs arriving while they play, by id: { stream, fetch } (oldest first) */
+  const streams = new Map();
 
   const scope = (id) => ({ domain: 'source', provider: id, account: 'default' });
   const on = (id) => !!sources[id] && settings()[SWITCH[id]] === true;
@@ -415,25 +427,60 @@ function onlineHost({
     job.waiters.delete(token);
     if (!job.waiters.size) job.controller.abort();
   }
-  async function download(key, entry, signal) {
-    const { meta } = entry;
-    const lease = await withSession(entry.source, (src, st) =>
-      // (a song kept before is fetched again at the tier it had, so the same recording comes back and what was timed on
-      // it still fits; a new song at the tier chosen in the settings)
+  /** a song's address now: a song kept before at the tier it had (so the same recording comes back and what was timed
+   *  on it still fits), a new one at the tier chosen in the settings */
+  const leaseOf = (key, entry, signal) =>
+    withSession(entry.source, (src, st) =>
       src.lease(
         st.session,
         entry.song,
         library.onlineOrigin(key)?.tier || settings().onlineTier,
-        meta.duration,
+        entry.meta.duration,
         signal,
       ),
     );
+  /** Let go of what the cache holds of a song: its file (and the map of one arriving); `all`: its source's lyrics too. */
+  async function dropFiles(file, all = false) {
+    const base = file.slice(0, -path.extname(file).length);
+    const names = [
+      file,
+      mapPath(file),
+      ...(all ? [base + '.lrc', base + '.yrc', ...LYRIC_SUFFIXES.map((s) => file + s)] : []),
+    ];
+    for (const name of names) await fsp.rm(name, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+  }
+  /** a song arriving: stopped, its part let go (the library forgets it is there) */
+  function stopStream(key) {
+    const s = streams.get(key);
+    if (!s) return;
+    streams.delete(key);
+    s.stream.abort();
+  }
+  async function download(key, entry, signal) {
+    const { meta } = entry;
+    const lease = await leaseOf(key, entry, signal);
     const ext = FORMATS[lease.format] || FORMATS[path.extname(new URL(lease.url).pathname).slice(1).toLowerCase()];
     if (!ext) throw new SourceError('service', 'format ' + lease.format);
+    // (a preview handed out as the song, its address silent about it: far too few bytes for the song's length — told
+    // before it plays, now that it plays while it arrives; the length is checked again once it is whole)
+    if (lease.size > 0 && meta.duration > 0 && lease.size / meta.duration < MIN_BYTES_PER_SECOND)
+      throw new SourceError('preview');
     const dir = path.join(cacheRoot, entry.source);
     await fsp.mkdir(dir, { recursive: true });
-    const part = path.join(dir, key + ext + '.part');
     const file = path.join(dir, key + ext);
+    const fetchId = crypto.randomBytes(12).toString('hex');
+    // (what the cache held of this song: another format's file, an earlier fetch, one still arriving)
+    stopStream(key);
+    for (const other of Object.values(FORMATS)) if (other !== ext) await dropFiles(path.join(dir, key + other));
+    const origin = { source: entry.source, song: entry.song, tier: lease.tier };
+    const cover = meta.cover
+      ? picture(sources[entry.source].cover(meta.cover), signal).catch(() => null)
+      : Promise.resolve(null);
+    const lyrics = writeLyrics(entry, file, signal).catch(() => {});
+    if (STREAMED.has(ext)) return play(key, entry, lease, file, fetchId, origin, cover, lyrics, signal);
+    // (other formats are fetched whole first, as before streaming: the browser decodes some of them, and it cannot
+    // wait for pieces)
+    const part = file + '.part';
     try {
       await save(lease.url, part, lease.size, signal, (done, total) =>
         send('online:progress', { id: key, done, total }),
@@ -443,23 +490,167 @@ function onlineHost({
       if (meta.duration > 0 && length > 0 && length < Math.min(meta.duration * 0.9, meta.duration - 5))
         throw new SourceError('preview');
       signal.throwIfAborted();
-      for (const other of Object.values(FORMATS))
-        if (other !== ext) await fsp.rm(path.join(dir, key + other), { force: true });
       await fsp.rename(part, file);
     } catch (error) {
       await fsp.rm(part, { force: true }).catch(() => {});
+      await lyrics;
+      await dropFiles(file, true);
       throw signal.aborted ? new SourceError('canceled') : error;
     }
-    await writeLyrics(entry, file, signal).catch(() => {});
-    const cover = meta.cover ? await picture(sources[entry.source].cover(meta.cover), signal).catch(() => null) : null;
+    await lyrics;
+    const picture_ = await cover;
     signal.throwIfAborted();
-    await library.adoptOnline({
-      id: key,
-      file,
-      origin: { source: entry.source, song: entry.song, tier: lease.tier },
-      meta,
-      cover,
-    });
+    await library.adoptOnline({ id: key, file, origin, meta, cover: picture_, fetch: fetchId });
+    void keepCache();
+  }
+  /**
+   * Fetch a song while it plays (online-stream.cjs): taken into the library as soon as its tags are there, so it starts
+   * with its opening; the rest arrives behind it, what a reader waits for first. Once whole, the library works out its
+   * identity and keeps the rhythm read meanwhile (library.onlineArrived). A fetch withdrawn before the song could play
+   * stops; after that it goes on (the song is playing), unless newer ones crowd it out (STREAMS).
+   */
+  async function play(key, entry, lease, file, fetchId, origin, cover, lyrics, signal) {
+    const controller = new AbortController();
+    const stopIt = () => controller.abort();
+    signal.addEventListener('abort', stopIt, { once: true });
+    let stream;
+    try {
+      stream = await openStream({
+        file,
+        url: lease.url,
+        size: lease.size,
+        fetch,
+        signal: controller.signal,
+        // (the platform's addresses last minutes: a song still arriving when its address expires asks for another)
+        renew: async (total) => {
+          const again = await leaseOf(key, entry, controller.signal);
+          if (again.size && again.size !== total) throw new SourceError('service', 'length differs');
+          return again.url;
+        },
+        onProgress: (done, total) => send('online:progress', { id: key, done, total }),
+      });
+      // (room for this one: the oldest still arriving let go)
+      while (streams.size >= STREAMS) stopStream(streams.keys().next().value);
+      streams.set(key, { stream, fetch: fetchId, source: entry.source });
+      await headerReady(stream);
+      await lyrics;
+      const picture_ = await cover;
+      signal.throwIfAborted();
+      await library.adoptOnline({
+        id: key,
+        file,
+        origin,
+        meta: entry.meta,
+        cover: picture_,
+        fetch: fetchId,
+        arriving: true,
+      });
+    } catch (error) {
+      if (stream && streams.get(key)?.stream === stream) streams.delete(key);
+      controller.abort();
+      await stream?.done.catch(() => {});
+      // (the source's lyrics written meanwhile go with it: nothing of a song that never played is left)
+      await lyrics;
+      await dropFiles(file, true);
+      throw signal.aborted ? new SourceError('canceled') : error instanceof SourceError ? error : streamError(error);
+    } finally {
+      signal.removeEventListener('abort', stopIt);
+    }
+    void stream.done.then(
+      async () => {
+        if (streams.get(key)?.stream === stream) streams.delete(key);
+        // (a preview handed out as the song is let go, as one fetched whole is refused)
+        const length = await durationOf(file).catch(() => 0);
+        const want = entry.meta.duration;
+        if (want > 0 && length > 0 && length < Math.min(want * 0.9, want - 5)) {
+          await library.onlineGone(key, fetchId);
+          await dropFiles(file);
+          return;
+        }
+        await library.onlineArrived(key, fetchId, { duration: length });
+        void keepCache();
+      },
+      async () => {
+        if (streams.get(key)?.stream === stream) streams.delete(key);
+        await library.onlineGone(key, fetchId);
+        await dropFiles(file);
+      },
+    );
+  }
+  /** a stream's failure, as the page hears of it */
+  const streamError = (error) =>
+    new SourceError(error?.code === 'canceled' ? 'canceled' : error?.code === 'service' ? 'service' : 'network');
+
+  /* ---------- the cache ---------- */
+  /** what the online songs take on this computer: bytes, songs, of them kept offline */
+  function cacheUsage() {
+    const files = library.onlineFiles();
+    return {
+      bytes: files.reduce((n, f) => n + f.size, 0),
+      songs: files.length,
+      offline: files.filter((f) => f.offline).length,
+      limit: cacheLimit(),
+    };
+  }
+  const cacheLimit = () => (Number(settings().onlineCache) || 5) * 1024 ** 3;
+  /** Let a song's file go: the library keeps what the song is (fetched again when it plays). */
+  async function evict(f) {
+    stopStream(f.id);
+    await library.onlineGone(f.id);
+    await dropFiles(f.path, true);
+  }
+  /** Keep the cache within its limit: the least recently played go first; never one kept offline, nor one arriving. */
+  let keeping = null;
+  function keepCache() {
+    if (keeping) return keeping;
+    // (set before it runs: a run that finishes without waiting must not leave itself behind as the one running)
+    let done;
+    keeping = new Promise((resolve) => (done = resolve));
+    void (async () => {
+      try {
+        const files = library.onlineFiles();
+        let total = files.reduce((n, f) => n + f.size, 0);
+        const limit = cacheLimit();
+        const spare = (x) => !x.offline && !x.arriving && !streams.has(x.id);
+        for (const f of files.filter(spare).sort((a, b) => a.last - b.last)) {
+          if (total <= limit) break;
+          await evict(f);
+          total -= f.size;
+        }
+      } catch (error) {
+        console.warn('[online cache]', error?.message);
+      } finally {
+        keeping = null;
+        done();
+      }
+    })();
+    return keeping;
+  }
+  /**
+   * Keep a song offline (out of the cache's clearing), or let it be cleared again. One not on this computer is fetched
+   * now, whole, in the background. Answers whether it was done.
+   */
+  async function keepOffline(key, on) {
+    await readCatalogue();
+    if (!library.onlineOrigin(key) && !entryOf(key)) return false;
+    if (!on) return library.keepOffline(key, false);
+    if (!(await library.onlineKept(key))) {
+      const token = 'offline:' + key;
+      try {
+        await fetchSong(key, token);
+      } catch {
+        return false;
+      }
+    }
+    return library.keepOffline(key, true);
+  }
+  /** Empty the cache, but for the songs kept offline and those given (playing now). */
+  async function clearCache(keep = []) {
+    await keeping;
+    const spare = new Set(Array.isArray(keep) ? keep : []);
+    for (const f of library.onlineFiles())
+      if (!f.offline && !f.arriving && !streams.has(f.id) && !spare.has(f.id)) await evict(f);
+    return cacheUsage();
   }
   /** the platform's lyrics, as the files beside the song the library reads */
   async function writeLyrics(entry, file, signal) {
@@ -537,18 +728,24 @@ function onlineHost({
     playlist,
     fetchSong,
     cancel,
-    /** settings changed: a source turned off stops what it was doing */
+    cacheUsage,
+    clearCache,
+    keepOffline,
+    /** settings changed: a source turned off stops what it was doing; a smaller cache is kept to its size */
     settingsChanged() {
       for (const id of Object.keys(sources))
         if (!on(id)) {
           cancelSignIn(id);
           for (const job of jobs.values()) if (job.source === id) job.controller.abort();
+          for (const [key, s] of streams) if (s.source === id) stopStream(key);
         }
+      void keepCache();
       pushState();
     },
     close() {
       for (const c of signIns.values()) c.abort();
       for (const job of jobs.values()) job.controller.abort();
+      for (const key of [...streams.keys()]) stopStream(key);
     },
   };
 }

@@ -2,7 +2,20 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { tx } from '../../i18n';
 import { Lib, type Track } from '../bridge';
-import { ui, lib, useStore, useIndex, fmtTime, keep, remember, toast, openMenu, match, songOf } from '../state';
+import {
+  ui,
+  lib,
+  useStore,
+  useIndex,
+  fmtTime,
+  keep,
+  remember,
+  toast,
+  openMenu,
+  match,
+  songOf,
+  libraryTracks,
+} from '../state';
 import { player, playIds, enqueue, setMode, shufflePick } from '../playback/player';
 import { Icon } from '../ui/icons';
 import { Button, IconButton, Cover, Mosaic, Empty, Dropdown, Turn, Seg } from '../ui/kit';
@@ -33,7 +46,8 @@ export const SECTIONS: [string, string, string][] = [
 export function LibraryView() {
   const loaded = useStore(lib, (x) => x.loaded),
     folders = useStore(lib, (x) => x.folders),
-    tracks = useStore(lib, (x) => x.tracks),
+    // (its own songs and the online songs added to it)
+    tracks = useStore(lib, libraryTracks),
     favorites = useStore(lib, (x) => x.favorites),
     idx = useIndex();
   const section = useStore(ui, (x) => x.section);
@@ -44,6 +58,7 @@ export function LibraryView() {
     pls = useStore(lib, (x) => x.playlists);
   // (nothing at all: the way to add folders. Favourites or playlists — online songs among them — are shown even with no
   // folder)
+  // (online songs added to the library count as its songs: `tracks` holds them)
   if (loaded && !folders.length && !tracks.length && !favorites.length && !pls.length) return <EmptyLibrary />;
   return (
     <div className={s.libWrap}>
@@ -210,10 +225,22 @@ function shelfFacts(
   if (section === 'playlists') return [tx('s.nPlaylists', { n: nPl })];
   return [];
 }
-/** A shelf's head: the line over its title and the title on the left, its actions on the right (on the title's baseline). */
-export function ShelfHead({ kicker, title, actions }: { kicker: string; title: string; actions?: React.ReactNode }) {
+/** A shelf's head: the line over its title and the title on the left, its actions on the right (on the title's baseline).
+ *  On one grey base with the shelves' pills above it (ShelfPills); `alone`: a head with no pills above, on a base of its
+ *  own. */
+export function ShelfHead({
+  kicker,
+  title,
+  actions,
+  alone = false,
+}: {
+  kicker: string;
+  title: string;
+  actions?: React.ReactNode;
+  alone?: boolean;
+}) {
   return (
-    <header className={s.head}>
+    <header className={s.head} data-alone={alone || undefined}>
       <div className={s.headText}>
         <h1 className="display">{title}</h1>
         <p className={s.headFacts}>{kicker}</p>
@@ -608,7 +635,9 @@ export const TrackList = memo(function TrackList({
       style={windowed ? { paddingTop: win.padTop, paddingBottom: win.padBottom } : undefined}
       {...listProps}
     >
+      <i className={s.cutTop} aria-hidden="true" />
       {rows}
+      <i className={s.cutBottom} aria-hidden="true" />
     </div>
   );
   if (!letters || !lettered) return list;

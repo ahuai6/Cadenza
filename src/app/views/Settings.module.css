@@ -231,6 +231,17 @@
   display: grid;
   gap: 10px;
 }
+/* the online cache: how much it takes, and emptying it */
+.cacheRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 6px;
+  color: var(--fg-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 .account {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) auto;

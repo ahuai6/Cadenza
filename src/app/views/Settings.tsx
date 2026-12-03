@@ -2,7 +2,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { tx, LANGS, currentLang, words, type Lang } from '../../i18n';
 import { UI_FONTS, applyUiFont } from '../uifont';
-import { D, Lib, Infer, type Settings } from '../bridge';
+import { D, Lib, Infer, Online, type OnlineCache, type Settings } from '../bridge';
+import { player } from '../playback/projection';
 import { settings, lib, useStore, remember, keep } from '../state';
 import { Icon } from '../ui/icons';
 import { Button, Seg, Toggle, Note, Slider, Dropdown, splitNote, usePresence, option } from '../ui/kit';
@@ -524,10 +525,57 @@ function OnlineGroup() {
           </div>
         );
       })}
-      {sources.some((x) => x.on) && <SettingField k="onlineTier" />}
+      {sources.some((x) => x.on) && (
+        <>
+          <SettingField k="onlineTier" />
+          <SettingField k="onlineCache" />
+          <OnlineCacheRow />
+        </>
+      )}
     </Group>
   );
 }
+/** what the online songs take on this computer, and emptying it (the songs kept offline, and the one playing, stay) */
+function OnlineCacheRow() {
+  const [usage, setUsage] = useState<OnlineCache | null>(null);
+  const limit = useStore(settings, (x) => x.onlineCache);
+  useEffect(() => {
+    let live = true;
+    const read = () => void Online?.cacheUsage().then((r) => live && r.ok && setUsage(r.value));
+    read();
+    // (it grows as songs arrive and shrinks as the cache is kept to its size)
+    const off = lib.subscribe((a, b) => a.online !== b.online && read());
+    return () => {
+      live = false;
+      off();
+    };
+  }, [limit]);
+  const clear = async () => {
+    if (!(await askConfirm(tx('s.ol.cache.clear'), tx('s.ol.cache.clearAsk'), tx('s.ol.cache.clearYes')))) return;
+    const playing = player.get().id;
+    const r = await Online?.clearCache(playing ? [playing] : []).catch(() => null);
+    if (r?.ok) setUsage(r.value);
+  };
+  return (
+    <div className={s.cacheRow} data-test="online-cache">
+      <span>
+        {usage
+          ? tx(usage.offline ? 's.ol.cache.usedOffline' : 's.ol.cache.used', {
+              size: sizeText(usage.bytes),
+              n: usage.songs,
+              k: usage.offline,
+            })
+          : ' '}
+      </span>
+      <Button size="sm" onClick={() => void clear()} disabled={!usage || usage.songs === usage.offline}>
+        {tx('s.ol.cache.clear')}
+      </Button>
+    </div>
+  );
+}
+/** a size as people read it: MB below a gigabyte, else GB with one decimal */
+const sizeText = (bytes: number) =>
+  bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(1) + ' GB' : Math.round(bytes / 1024 ** 2) + ' MB';
 /** The settings' parts, numbered, down the left: read from the page's own groups (a new group shows here by itself); the
  *  one in view marked, a click scrolls to it. */
 function SettingsIndex() {

@@ -2,7 +2,7 @@
 // lyrics here, and plays through here; it never reaches the stores or the player itself. Reads are cheap and made once
 // a frame by the scene (no per-frame subscriptions); a change of library is announced, gathered over a moment, so a scan
 // that adds songs one by one rebuilds the rooms once.
-import { lib, trackOf, settings } from '../state';
+import { lib, trackOf, settings, libraryTracks } from '../state';
 import { coverUrl, D, type Settings } from '../bridge';
 import { player, playback, seekFile, playIds, toggle, next, prev } from '../playback/player';
 import { setSettings } from '../actions/settings';
@@ -144,16 +144,17 @@ export function createBind(): SpaceBind {
   const subs = new Set<(l: SpaceLibrary) => void>();
   function build() {
     const s = lib.get();
-    return fromLibrary(s.tracks, s.favorites, s.playlists, {
+    // (the library's songs: its own and the online songs added to it)
+    return fromLibrary(libraryTracks(s), s.favorites, s.playlists, {
       favorites: ts('favorites'),
       songs: (n) => ts('songs', { n }),
     });
   }
   // (the library store also carries scan and analysis progress: only a change of tracks, favourites or playlists counts)
-  let seen = [lib.get().tracks, lib.get().favorites, lib.get().playlists];
+  let seen = [libraryTracks(lib.get()), lib.get().favorites, lib.get().playlists];
   lib.subscribe(() => {
     const v = lib.get(),
-      now = [v.tracks, v.favorites, v.playlists];
+      now = [libraryTracks(v), v.favorites, v.playlists];
     if (now.every((x, i) => x === seen[i])) return;
     seen = now;
     clearTimeout(timer);

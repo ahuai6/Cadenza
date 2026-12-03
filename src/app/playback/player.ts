@@ -226,8 +226,9 @@ function schedulePreload() {
   const { candidate, target, route, generation, phase, album } = transport.get();
   if (!target || settings.get().prerender === false || phase === 'error') return clearPreload();
   let track = candidate ? trackOf(candidate.id) : null;
-  // (an online song not fetched yet has nothing to read ahead)
-  if (track?.remote) track = null;
+  // (an online song not on this computer — not fetched yet, or let go from the cache — has nothing to read ahead; one
+  // still arriving is read as it arrives)
+  if (track?.remote || track?.origin?.gone) track = null;
   keepPreload(track, album);
   if (route === 'std' && phase !== 'playing') return;
   preloadTimer = setTimeout(() => {

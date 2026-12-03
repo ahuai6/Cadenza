@@ -63,6 +63,20 @@ const SUITES = [
     what: 'online sources against a stand-in NetEase: encodings, QR sign-in, paging, tiers, previews, downloads, expiry',
   },
   {
+    id: 'online-stream',
+    cmd: 'node tests/online-stream.cjs',
+    lane: 'logic',
+    on: ['electron/online-stream', 'electron/online'],
+    what: 'a song fetched while it plays: the file and its map, a reader served first, no ranges, renewal, withdrawal',
+  },
+  {
+    id: 'native-source',
+    cmd: 'cargo test --release --manifest-path native/cadenza-audio/Cargo.toml --target x86_64-pc-windows-gnu source',
+    lane: 'logic',
+    on: ['native/'],
+    what: 'the native reader of a song still arriving: whole and torn maps, a read waiting for its piece',
+  },
+  {
     id: 'hifi-clock',
     cmd: 'node --test tests/hifi-clock.cjs',
     lane: 'logic',
@@ -127,8 +141,15 @@ const SUITES = [
     cmd: 'node tests/online-desktop.cjs tests/.cache/check/online-shots',
     lane: 'desktop',
     needs: ['app'],
-    on: ['electron/online', 'electron/source-', 'src/app/online', 'src/app/views/Online', 'src/app/ui/OnlineSignIn'],
-    what: 'online page against a stand-in NetEase: turning on, QR sign-in, search, playing a fetched song, playlists, settings',
+    on: [
+      'electron/online',
+      'electron/source-',
+      'src/app/online',
+      'src/app/views/Online',
+      'src/app/ui/OnlineSignIn',
+      'native/cadenza-audio/src/source',
+    ],
+    what: 'online page against a stand-in NetEase: QR sign-in, search, playing (while it arrives too), playlists, adding to the library, settings',
   },
   {
     id: 'continuity',

@@ -33,7 +33,24 @@ function mp3(seconds) {
 /** Song ids of the stand-in: 1..999 play; 500 + only a preview for this account; 600 + not for this account (VIP);
  *  700 + gone; 800 says it is whole but the file is 30 s; 900 is slow to send. */
 function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers = true }) {
-  const state = { calls: [], scans: 0, signedIn: false, expired: false, busy: false, cdnHits: 0, slow: null };
+  const state = {
+    calls: [],
+    scans: 0,
+    signedIn: false,
+    expired: false,
+    busy: false,
+    cdnHits: 0,
+    slow: null,
+    /** the byte ranges asked of the CDN, [start, end) */
+    cdnRanges: [],
+    /** a CDN that answers no ranges */
+    rangeless: false,
+    /** the CDN's pace, bytes a second (0: at once) */
+    rate: 0,
+    /** song addresses handed out so far; those before `expireBefore` have expired */
+    leases: 0,
+    expireBefore: 0,
+  };
   // (the stand-in's own xeapi server key, handed out the way the platform does)
   const xkeys = crypto.generateKeyPairSync('x25519');
   const xpublic = Buffer.from(xkeys.publicKey.export({ format: 'der', type: 'spki' })).subarray(-32).toString('base64');
@@ -124,7 +141,7 @@ function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers
         data: [
           {
             id,
-            url: `${cdn}/${id}.mp3`,
+            url: `${cdn}/${id}.mp3?lease=${++state.leases}`,
             level,
             type: 'mp3',
             size: body.length,
@@ -148,24 +165,43 @@ function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers
     if (url.startsWith(cdn + '/')) {
       state.cdnHits++;
       const id = Number(path.basename(u.pathname, '.mp3'));
-      const body = file(id);
-      if (id >= 900) {
-        // (sent slowly: a test withdraws it on the way)
+      // (an address handed out before `expireBefore` has expired: the platform's addresses last minutes)
+      if (Number(u.searchParams.get('lease')) < state.expireBefore) return new Response(null, { status: 403 });
+      const whole = file(id);
+      // byte ranges, as the platform's servers answer them (unless `rangeless`, a server that does not)
+      const range = /^bytes=(\d+)-(\d*)$/.exec(new Headers(init.headers).get('range') || '');
+      let start = 0,
+        end = whole.length;
+      const headers = { 'content-length': '', 'accept-ranges': state.rangeless ? 'none' : 'bytes' };
+      if (range && !state.rangeless) {
+        start = Number(range[1]);
+        end = range[2] ? Math.min(whole.length, Number(range[2]) + 1) : whole.length;
+        if (start >= whole.length) return new Response(null, { status: 416 });
+        headers['content-range'] = `bytes ${start}-${end - 1}/${whole.length}`;
+      }
+      state.cdnRanges.push([start, end]);
+      const body = whole.subarray(start, end);
+      headers['content-length'] = String(body.length);
+      const status = headers['content-range'] ? 206 : 200;
+      // (sent slowly — `rate` bytes a second, or the 900s always: a test withdraws or jumps on the way)
+      const rate = state.rate || (id >= 900 ? 800 * 1024 : 0);
+      if (rate) {
+        const piece = 4096;
         return new Response(
           new ReadableStream({
             async start(c) {
-              for (let i = 0; i < body.length; i += 4096) {
+              for (let i = 0; i < body.length; i += piece) {
                 if (init.signal?.aborted) return c.error(init.signal.reason);
-                c.enqueue(body.subarray(i, i + 4096));
-                await new Promise((r) => setTimeout(r, 5));
+                c.enqueue(body.subarray(i, i + piece));
+                await new Promise((r) => setTimeout(r, (piece / rate) * 1000));
               }
               c.close();
             },
           }),
-          { headers: { 'content-length': String(body.length) } },
+          { status, headers },
         );
       }
-      return new Response(body, { headers: { 'content-length': String(body.length) } });
+      return new Response(body, { status, headers });
     }
     if (u.hostname === 'p1.music.126.net') return new Response(Buffer.from('jpeg'));
     assert.equal(u.origin, host);
@@ -228,7 +264,17 @@ function serve(fake) {
       const cookies = r.headers.getSetCookie();
       if (cookies.length) res.setHeader('set-cookie', cookies);
       res.writeHead(r.status, Object.fromEntries([...r.headers].filter(([k]) => k !== 'set-cookie')));
-      res.end(Buffer.from(await r.arrayBuffer()));
+      // (streamed as it is made: a slow answer arrives slowly, and stops when the client goes away)
+      if (!r.body) return res.end();
+      const reader = r.body.getReader();
+      req.on('close', () => reader.cancel().catch(() => {}));
+      res.on('close', () => reader.cancel().catch(() => {}));
+      for (;;) {
+        const { done, value } = await reader.read().catch(() => ({ done: true }));
+        if (done || res.destroyed) break;
+        if (!res.write(value)) await new Promise((resolve) => res.once('drain', resolve));
+      }
+      res.end();
     } catch (error) {
       if (!res.headersSent) res.writeHead(500);
       res.end(String(error?.message || error));

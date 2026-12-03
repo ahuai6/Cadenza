@@ -109,6 +109,9 @@ const onlineOperations = {
   playlist: (source, list, offset) => online.playlist(source, list, offset),
   fetch: (id, token) => online.fetchSong(id, token),
   cancel: (token) => online.cancel(token),
+  cacheUsage: () => online.cacheUsage(),
+  clearCache: (keep) => online.clearCache(Array.isArray(keep) ? keep.filter((id) => typeof id === 'string') : []),
+  keepOffline: (id, on) => (typeof id === 'string' ? online.keepOffline(id, !!on) : false),
 };
 for (const [name, operation] of Object.entries(onlineOperations)) {
   ipcMain.handle('online:' + name, async (event, ...args) => {

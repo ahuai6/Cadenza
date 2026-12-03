@@ -163,17 +163,39 @@ export function pinOnline(ids: string[]) {
  * rhythm again, the workshop, a video): fetched and kept first when it is not, then the same as any song. Null when it
  * cannot be (why said in a toast).
  */
-export async function asKept(t: Track): Promise<Track | null> {
-  if (!t.remote) return t;
+export async function asKept(t: Track, audio = true): Promise<Track | null> {
+  // (`audio`: what works on the whole of its audio; else a song the library holds, its file here or not, will do)
+  if (!t.remote && (!audio || (!t.origin?.gone && !t.origin?.arriving))) return t;
   toast(tx('s.ol.fetching', { title: t.title }));
   const controller = new AbortController();
   try {
-    await ensurePlayable(t.id, controller.signal);
-    return lib.get().online?.find((k) => k.id === t.id) ?? null;
+    if (t.remote || t.origin?.gone) await ensurePlayable(t.id, controller.signal);
+    // (what works on the whole of its audio waits for the rest of it to arrive)
+    return await whole(t.id);
   } catch (e) {
     toast(whyText(e instanceof OnlineError ? e.why : 'service'), 4200);
     return null;
   }
+}
+/** the kept song once all of it is here (null when its fetch failed meanwhile, or it takes past `ms`) */
+function whole(id: string, ms = 10 * 60 * 1000): Promise<Track | null> {
+  const now = () => lib.get().online?.find((k) => k.id === id) ?? null;
+  return new Promise((resolve) => {
+    const check = () => {
+      const t = now();
+      if (t && !t.origin?.arriving && !t.origin?.gone) return done(t), true;
+      if (!t || t.origin?.gone) return done(null), true;
+      return false;
+    };
+    const timer = setTimeout(() => done(null), ms);
+    const off = lib.subscribe(() => void check());
+    function done(t: Track | null) {
+      clearTimeout(timer);
+      off();
+      resolve(t);
+    }
+    check();
+  });
 }
 
 /** Listen to the main process: the sources' state, the sign-in, the fetches' progress. Returns the cleanup. */
@@ -189,7 +211,10 @@ export function bindOnline(): () => void {
       if (now && now.source === s.source) online.set({ signIn: { ...s, url: s.url ?? now.url } });
     }),
     Online.onProgress((p) => {
-      if (p.total > 0) online.set({ progress: { ...online.get().progress, [p.id]: p.done / p.total } });
+      if (!(p.total > 0)) return;
+      // (a song arriving while it plays reports until it is whole; then it is forgotten here)
+      const { [p.id]: _, ...rest } = online.get().progress;
+      online.set({ progress: p.done >= p.total ? rest : { ...rest, [p.id]: p.done / p.total } });
     }),
   ];
   return () => offs.forEach((f) => f());

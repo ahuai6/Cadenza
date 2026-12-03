@@ -14,7 +14,8 @@ const { isDeepStrictEqual } = require('node:util');
 const { openLibrary, replace } = require('./library-storage.cjs');
 
 const MAPS = ['tracks', 'overrides', 'fieldOrigins', 'derived'];
-const LISTS = ['folders', 'favorites', 'playlists'];
+// (`added`: the online songs the listener added to the library, 4.0.0-alpha.28)
+const LISTS = ['folders', 'favorites', 'playlists', 'added'];
 /** a journal smaller than this is never compacted on size alone (bytes) */
 const COMPACT_MIN = 1024 * 1024;
 /** compacted once the journal is larger than this share of the snapshot */

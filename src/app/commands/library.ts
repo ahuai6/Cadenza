@@ -1,17 +1,18 @@
 // The library's commands: what can be done with a song, with several songs, with a playlist.
 import { tx } from '../../i18n';
-import { Lib, type Track } from '../bridge';
+import { Lib, Online, type Track } from '../bridge';
 import { asKept } from '../online';
-import { lib, toast } from '../state';
+import { lib, toast, inLibrary } from '../state';
 import { enqueue, forgetPrepared, playIds, playNext } from '../playback/player';
 import { setInstrumental } from '../playback/song-data';
 import { define } from './registry';
 import { editingOn } from '../editing';
 
 const isFav = (id: string) => lib.get().favorites.includes(id);
-/** what works on a song's audio, for an online song not fetched yet: fetched and kept first (online.ts asKept) */
-async function kept(t: Track, then: (t: Track) => unknown) {
-  const k = await asKept(t);
+/** what works on a song, for an online song not fetched yet: fetched and kept first (online.ts asKept); `audio`: what
+ *  works on the whole of its audio waits for all of it to be here */
+async function kept(t: Track, then: (t: Track) => unknown, audio = false) {
+  const k = await asKept(t, audio);
   if (k) await then(k);
 }
 
@@ -115,7 +116,7 @@ define({
   label: () => tx('s.toWorkshop'),
   // (the workshop is a place of the edit mode: out of it, no way there — 4.0.0-alpha.23)
   when: (t, h) => !t.track.protected && !!h.toWorkshop && editingOn(),
-  run: (t, h) => kept(t.track, (k) => h.toWorkshop!(k)),
+  run: (t, h) => kept(t.track, (k) => h.toWorkshop!(k), true),
 });
 define({
   id: 'track.exportVideo',
@@ -124,7 +125,7 @@ define({
   icon: 'film',
   label: () => tx('s.exportMp4'),
   when: (t, h) => !t.track.protected && !!h.exportVideo,
-  run: (t, h) => kept(t.track, (k) => h.exportVideo!(k, t.list)),
+  run: (t, h) => kept(t.track, (k) => h.exportVideo!(k, t.list), true),
 });
 define({
   id: 'track.editTags',
@@ -159,6 +160,34 @@ define({
   label: (t) => tx(t.track.instrumental ? 's.instr.off' : 's.instr.on'),
   when: (t) => !t.track.protected,
   run: (t) => kept(t.track, (k) => setInstrumental(k.id, !k.instrumental)),
+});
+define({
+  id: 'track.addToLibrary',
+  on: 'track',
+  section: 'collect',
+  icon: 'plus',
+  label: (t) => tx(inLibrary(t.track.id) ? 's.lib.remove' : 's.lib.add'),
+  // (an online song, kept or not: listed in the library with its own songs, its source still shown)
+  when: (t) => !!t.track.origin && !(t.track.remote && t.track.protected),
+  run: async (t) => {
+    const on = !inLibrary(t.track.id);
+    if (await Lib?.addToLibrary(t.track.id, on).catch(() => false))
+      toast(tx(on ? 's.lib.added' : 's.lib.removed', { title: t.track.title }));
+  },
+});
+define({
+  id: 'track.keepOffline',
+  on: 'track',
+  section: 'collect',
+  icon: 'download',
+  label: (t) => tx(t.track.origin?.offline ? 's.ol.offline.off' : 's.ol.offline.on'),
+  // (an online song: kept on this computer whatever the cache's size, or let go with the rest again)
+  when: (t) => !!t.track.origin && !(t.track.remote && t.track.protected),
+  run: async (t) => {
+    const on = !t.track.origin?.offline;
+    const r = await Online?.keepOffline(t.track.id, on).catch(() => null);
+    toast(tx(r?.ok && r.value ? (on ? 's.ol.offline.kept' : 's.ol.offline.let') : 's.ol.why.service'));
+  },
 });
 
 /* ---------- several songs as one: an album, an artist, a genre ---------- */

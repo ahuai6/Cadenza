@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import { coverUrl, type Track } from '../bridge';
-import { ui, lib, useStore, useIndex, keep, songOf } from '../state';
+import { ui, lib, useStore, useIndex, keep, songOf, libraryTracks } from '../state';
 import { player, playIds } from '../playback/player';
 import { Icon } from '../ui/icons';
 import { Button, Seg, Empty, Dropdown } from '../ui/kit';
@@ -23,7 +23,7 @@ const LAYOUTS: [string, string, string][] = [
 const h01 = (x: string) => (hashStr(x) >>> 0) / 4294967295;
 
 export function PosterWall() {
-  const tracks = useStore(lib, (x) => x.tracks),
+  const tracks = useStore(lib, libraryTracks),
     favorites = useStore(lib, (x) => x.favorites),
     playlists = useStore(lib, (x) => x.playlists);
   const idx = useIndex(),

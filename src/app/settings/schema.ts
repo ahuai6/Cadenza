@@ -99,6 +99,14 @@ export const SCHEMA = {
     label: 's.ol.tier',
     help: 's.ol.tier.d',
   }),
+  // how much the online songs played may take on this computer (GB); the least recently played go first, never the
+  // ones kept offline
+  onlineCache: choice(['1', '2', '5', '10', '20'], '5', {
+    group: 'online',
+    label: 's.ol.cache',
+    help: 's.ol.cache.d',
+    optionLabel: (o) => ['s.ol.cache.gb', { n: +o }],
+  }),
   openAtLogin: toggle(false, { group: 'system', label: 's.set.openAtLogin' }),
   closeToTray: toggle(false, { group: 'system', label: 's.set.tray' }),
   // the picture

@@ -1,7 +1,8 @@
 // The online page end to end in the Electron app, against the stand-in NetEase (tests/fixtures/netease-fake.cjs) on a
 // local server: the source turned on in the settings, connecting it by QR code (the stand-in confirms on its third
 // poll), the online page in the title bar, a search, a song played (fetched, kept, playing with the platform's lyrics),
-// a song the account may not play, the playlists and a playlist's pages, the account in the settings, disconnecting.
+// a song the account may not play, the playlists and a playlist's pages, a song played while it arrives (its rhythm read
+// as it arrives, a jump past what has arrived), the account in the settings, disconnecting.
 // Screenshots in both themes go to the folder given (default tests/.cache/online-shots). Nothing reaches a real
 // service: the songs have no covers, and the app is pointed at the stand-in only because it runs unpackaged.
 const assert = require('node:assert/strict');
@@ -176,7 +177,8 @@ async function main() {
         timeout: 30000,
       },
     );
-    assert.equal(fake.state.cdnHits - hits, 1, 'fetched again');
+    // (fetched again: by one request or more — 4.0.0-alpha.28 fetches by ranges, as readers wait)
+    assert.ok(fake.state.cdnHits - hits >= 1, 'fetched again');
     await page.waitForFunction(() => /我的一行/.test(window.__cadenza.player.get().lyrics?.text || ''), null, {
       timeout: 15000,
     });
@@ -209,6 +211,72 @@ async function main() {
     await get(() => window.__cadenza.ui.set({ page: 'library', section: 'favorites', detail: null }));
     await page.locator('[role=listitem]', { hasText: 'Song 3' }).waitFor();
     await shot('favorites');
+
+    // a song plays while it arrives (4.0.0-alpha.28): the CDN slowed so the whole song takes several seconds. It plays
+    // from its opening; its rhythm is read as it arrives; a jump past what has arrived plays on from there; once whole
+    // it is an ordinary kept song, its reading kept under its identity.
+    fake.state.rate = 60 * 1024;
+    await get(() => window.__cadenza.ui.set({ page: 'online' }));
+    await page.locator('[data-test=shelves] [data-section=search]').click();
+    await page.locator('[data-test=online-search]').fill('ids:22');
+    const row22 = page.locator('[data-test=online] [role=listitem]', { hasText: 'Song 22' });
+    await row22.waitFor();
+    const before = fake.state.cdnRanges.length;
+    await row22.dblclick();
+    await page.waitForFunction(
+      () => {
+        const c = window.__cadenza;
+        const t = c.lib.get().online.find((x) => x.title === 'Song 22');
+        return t && c.player.get().id === t.id && c.player.get().playing;
+      },
+      null,
+      { timeout: 30000 },
+    );
+    const streamed = await get(() => {
+      const c = window.__cadenza;
+      const t = c.lib.get().online.find((x) => x.id === c.player.get().id);
+      return { id: t.id, arriving: !!t.origin.arriving };
+    });
+    assert.equal(streamed.arriving, true, 'playing before the whole song has arrived');
+    const streamFile = path.join(profile, 'online-cache', 'netease', streamed.id + '.mp3');
+    assert.ok(fs.existsSync(streamFile + '.ranges'));
+    await page.waitForFunction(
+      (id) => {
+        const c = window.__cadenza;
+        return c.lib.get().analysisFor === id && c.lib.get().online.find((x) => x.id === id)?.origin.arriving;
+      },
+      streamed.id,
+      { timeout: 15000 },
+    );
+    // (its end asked for by range as the decoder opens it: the pieces a reader waits for come first)
+    assert.ok(
+      fake.state.cdnRanges.slice(before).some(([s]) => s > 200 * 1024),
+      'a range asked for ahead: ' + JSON.stringify(fake.state.cdnRanges.slice(before)),
+    );
+    await shot('streaming');
+    // a jump past what has arrived plays on from there (an MP3 is read up to it, frame by frame)
+    await get(() => window.__cadenza.api.seekFile(19));
+    await page.waitForFunction(() => window.__cadenza.api.playback.time() > 19.5, null, { timeout: 20000 });
+    fake.state.rate = 0;
+    await page.waitForFunction(
+      (id) => {
+        const t = window.__cadenza.lib.get().online.find((x) => x.id === id);
+        return t && !t.origin.arriving && t.audioContentId && t.analyzed > 0;
+      },
+      streamed.id,
+      { timeout: 60000 },
+    );
+    assert.ok(!fs.existsSync(streamFile + '.ranges'));
+
+    // added to the library from its menu (4.0.0-alpha.28): listed among the library's songs, its source still shown
+    await row22.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '加入音乐库' }).click();
+    await page.waitForFunction((id) => window.__cadenza.lib.get().added?.includes(id), streamed.id);
+    await get(() => window.__cadenza.ui.set({ page: 'library', section: 'songs', detail: null, search: '' }));
+    const inLib = page.locator('[role=listitem]', { hasText: 'Song 22' });
+    await inLib.waitFor();
+    assert.equal(await inLib.locator('[data-source]').count(), 1, 'its source shown in the library');
+    await shot('library-online');
 
     // the account in the settings, then disconnecting
     await page.locator('[data-page=settings]').click();

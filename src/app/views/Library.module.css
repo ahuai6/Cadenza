@@ -2,6 +2,11 @@
 .libWrap {
   container-type: inline-size;
 }
+/* the inner margin of a shelf's grey base (its pills and its head) */
+.shelves,
+.head {
+  --base-pad: 20px;
+}
 .head {
   display: flex;
   align-items: flex-end;
@@ -9,6 +14,16 @@
   gap: 24px;
   flex-wrap: wrap;
   margin-bottom: 24px;
+  /* the lower half of the shelf's grey base (the pills, .shelves, are its upper half): the same block as the list's
+     below, its edges where the list's are (4.0.0-alpha.28) */
+  padding: 22px var(--base-pad) var(--base-pad);
+  margin-inline: calc(-1 * var(--s-2));
+  border-radius: 0 0 var(--r-3) var(--r-3);
+  background: var(--block);
+}
+.head[data-alone] {
+  padding-top: var(--base-pad);
+  border-radius: var(--r-3);
 }
 .headText {
   display: grid;
@@ -81,6 +96,66 @@
   margin-inline: calc(-1 * var(--s-2));
   border-radius: var(--r-3);
   background: var(--block);
+}
+/* Where the window's edge cuts the list, the cut is rounded too, as the list's own ends are: a pair of corners in the
+   page's ground, held to the edge (sticky) while the list runs past it, and resting on the list's own end once it is in
+   view, where they fall on its own rounding (4.0.0-alpha.28). The title bar lies over the top of the scroll. */
+.cutTop,
+.cutBottom {
+  position: sticky;
+  z-index: 3;
+  display: block;
+  height: 0;
+  /* (no room in the list: the grid's gap taken back) */
+  margin-block: -1px;
+  pointer-events: none;
+}
+/* (each rests on the list's padding, its corners drawn out at the list's edge: held a padding's width inside the cut,
+   so the corners fall on the cut itself) */
+.cutTop {
+  top: calc(var(--tb-h, 0px) + var(--s-2));
+}
+.cutBottom {
+  bottom: var(--s-2);
+}
+.cutTop::before,
+.cutTop::after,
+.cutBottom::before,
+.cutBottom::after {
+  content: '';
+  position: absolute;
+  width: var(--r-3);
+  height: var(--r-3);
+  /* (from the list's padding out to its own edge) */
+  --edge: calc(-1 * var(--s-2));
+}
+.cutTop::before,
+.cutTop::after {
+  top: calc(1px - var(--s-2));
+}
+.cutBottom::before,
+.cutBottom::after {
+  bottom: calc(1px - var(--s-2));
+}
+.cutTop::before,
+.cutBottom::before {
+  left: var(--edge);
+}
+.cutTop::after,
+.cutBottom::after {
+  right: var(--edge);
+}
+.cutTop::before {
+  background: radial-gradient(circle var(--r-3) at 100% 100%, transparent calc(100% - 0.6px), var(--bg) 100%);
+}
+.cutTop::after {
+  background: radial-gradient(circle var(--r-3) at 0 100%, transparent calc(100% - 0.6px), var(--bg) 100%);
+}
+.cutBottom::before {
+  background: radial-gradient(circle var(--r-3) at 100% 0, transparent calc(100% - 0.6px), var(--bg) 100%);
+}
+.cutBottom::after {
+  background: radial-gradient(circle var(--r-3) at 0 0, transparent calc(100% - 0.6px), var(--bg) 100%);
 }
 .row {
   display: grid;
@@ -187,6 +262,18 @@
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
+}
+/* an online song's source over its quality, in the same column: side by side they ran over the album
+   (4.0.0-alpha.28) */
+.badges:has(> [data-source]) {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+.badges:has(> [data-source]) > [data-source] {
+  font-size: 10px;
+  line-height: 1;
 }
 .noWords {
   display: grid;
@@ -444,7 +531,14 @@
   justify-content: space-between;
   gap: 16px 24px;
   flex-wrap: wrap;
-  margin-bottom: 28px;
+  /* (as tall with a search box as without: a shelf without one no longer moved the page up — 4.0.0-alpha.28) */
+  min-height: 40px;
+  /* the upper half of the shelf's grey base, joined to its head below (.head) */
+  margin: 0 calc(-1 * var(--s-2));
+  padding: var(--base-pad) var(--base-pad) 0;
+  border-radius: var(--r-3) var(--r-3) 0 0;
+  background: var(--block);
+  box-sizing: content-box;
 }
 .pills {
   --pill-pad: clamp(8px, 1.05vw, 16px);

@@ -14,6 +14,7 @@
   "scanOnLaunch": true,
   "srcNetease": false,
   "onlineTier": "lossless",
+  "onlineCache": "5",
   "openAtLogin": false,
   "closeToTray": false,
   "gfx": "default",

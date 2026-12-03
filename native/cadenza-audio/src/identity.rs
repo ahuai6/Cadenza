@@ -1,6 +1,6 @@
 //! A versioned proof of encoded audio packets and their playback configuration.
 use sha2::{Digest, Sha256};
-use std::{fs::File, path::Path};
+use std::path::Path;
 use symphonia::core::{
     formats::{probe::Hint, FormatOptions, TrackType},
     io::MediaSourceStream,
@@ -21,7 +21,7 @@ pub fn write(file: &str) -> Result<(), String> {
         // This command runs in its own child, so lowering I/O priority cannot affect WASAPI or the renderer.
         let _ = unsafe { SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN) };
     }
-    let source = File::open(file).map_err(|err| err.to_string())?;
+    let source = crate::source::open(file).map_err(|err| err.to_string())?;
     let mut hint = Hint::new();
     if let Some(ext) = Path::new(file).extension().and_then(|ext| ext.to_str()) {
         hint.with_extension(ext);
@@ -29,7 +29,7 @@ pub fn write(file: &str) -> Result<(), String> {
     let mut reader = symphonia::default::get_probe()
         .probe(
             &hint,
-            MediaSourceStream::new(Box::new(source), Default::default()),
+            MediaSourceStream::new(source, Default::default()),
             FormatOptions::default(),
             MetadataOptions::default(),
         )
