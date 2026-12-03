@@ -9,6 +9,7 @@ import { player } from '../playback/player';
 import { refs, openFx, refreshSpread } from '../layers';
 import { NpLyrics } from '../ui/NpLyrics';
 import { QualityTag } from '../ui/quality';
+import { SourceTag } from '../ui/SourceTag';
 import { Marquee } from '../ui/Marquee';
 import { HifiBadge, Heart } from './Player';
 import { pickPlaylist, editMeta, npLyrics, NpViewOptions } from './Modals';
@@ -122,6 +123,7 @@ export function NowPlaying() {
                   </div>
                   <div className={s.qrow}>
                     <QualityTag t={t} look="glass" />
+                    <SourceTag t={t} look="glass" />
                     {album && <Badge>{tx('s.albumOn')}</Badge>}
                   </div>
                   {/* what else this song can be: its effect lyrics; and the rest of what can be done with it */}

@@ -13,6 +13,7 @@ import { engine } from './stage';
 import { bumpScene, player, projection } from './projection';
 import { readRhythm, requestAnalysis } from './analysis';
 import { decodeFile } from './pcm';
+import { songLyrics } from './lyric-text';
 
 /* ---------- saved shortly after each change ---------- */
 const songWrites = new Map<string, { timer: number; song: SongData }>();
@@ -165,7 +166,7 @@ export async function songForWorkshop(t: Track) {
     decodeFile(t.id, undefined, t.mediaRevision),
     readRhythm(t.id, t.duration),
     Lib!.song(t.id).catch(() => null),
-    Lib!.lyrics(t.id).catch(() => null),
+    songLyrics(t.id).catch(() => null),
   ]);
   // (the workshop works on the whole reading)
   return {

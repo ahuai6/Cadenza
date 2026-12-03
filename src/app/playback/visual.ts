@@ -25,6 +25,7 @@ import { applySongChoices, unsavedSong } from './song-data';
 import { loadMv } from './mv';
 import { decodeFile } from './pcm';
 import { songChoices } from '../kept';
+import { songLyrics } from './lyric-text';
 
 /* ---------- the rhythm the scene has ---------- */
 const coming = new WeakMap<Session, Promise<RhythmAnalysis | null>>();
@@ -138,7 +139,7 @@ async function openVisual({ request, output, abort }: VisualJob) {
   void loadSegmenter().catch(() => {});
   const [storedSong, lyr, cached] = await Promise.all([
     Lib.song(id).catch(() => null),
-    Lib.lyrics(id).catch(() => null),
+    songLyrics(id).catch(() => null),
     readRhythm(id, output.duration),
   ]);
   signal.throwIfAborted();

@@ -55,6 +55,7 @@ import {
   TextArea,
   type Opt,
 } from './kit';
+import { sourceName } from '../online';
 import s from './LyricSources.module.css';
 
 type Aux = 'translation' | 'transliteration';
@@ -91,6 +92,15 @@ export function lyricPlace(data: LyricSources, format: LyricTarget['format'], pl
 
 type Choice = { kind: 'field'; id: string } | { kind: 'hit'; id: string };
 
+/** A lyric source's name: its file's, or for an online song's own lyrics as its source gave them, the source's name
+ *  (with "translation" or "reading" for those). */
+function fieldLabel(f: { id: string; label: string }) {
+  const m = /^platform:(.+)$/.exec(f.id);
+  if (!m) return f.label;
+  const name = sourceName(f.label.split(' · ')[0]);
+  return m[1] === 'translation' || m[1] === 'transliteration' ? name + ' · ' + tx('ly.' + m[1]) : name;
+}
+
 /** A song's lyrics: the ones that play, the ones it has (each a choice), lyrics found online on request — the chosen
  *  one's lines, its tracks and what can be done with it under them — and, below all of it, the editor. */
 export function LyricSourcesEditor({ id }: { id: string }) {
@@ -111,7 +121,9 @@ export function LyricSourcesEditor({ id }: { id: string }) {
     [id],
   );
   const editing = useEditing();
-  const library = useStore(lib, (value) => value.tracks.find((track) => track.id === id)?.lyricsRevision);
+  // (a library song or an online one: read again when its lyrics change)
+  const library = useStore(lib, () => trackOf(id)?.lyricsRevision);
+  const replaced = useStore(lib, () => !!trackOf(id)?.origin?.replaced);
   const request = useRef(0);
   async function reload() {
     const run = ++request.current;
@@ -146,7 +158,7 @@ export function LyricSourcesEditor({ id }: { id: string }) {
   const field = data.fields.find((field) => field.id === target?.id);
   const sourceOptions: Opt[] = options.map((item) => [
     item.id,
-    item.label,
+    fieldLabel(item),
     undefined,
     'revision' in item
       ? item.format.toUpperCase() + (item.id === data.primary ? ' · ' + tx('ly.playing') : '')
@@ -210,6 +222,8 @@ export function LyricSourcesEditor({ id }: { id: string }) {
   return (
     <div className={s.editor}>
       {data.errors.length > 0 && <Note>{tx('ly.someUnread', { list: data.errors.join(', ') })}</Note>}
+      {/* (an online song fetched again as another recording: what was timed on the old one is to be checked) */}
+      {replaced && <Note>{tx('s.ol.replaced.d')}</Note>}
       {/* the song's own lyrics, each a choice */}
       <section className={s.group} aria-label={tx('ly.onSong')}>
         <h4 className={s.kicker}>{tx('ly.onSong')}</h4>
@@ -223,7 +237,7 @@ export function LyricSourcesEditor({ id }: { id: string }) {
                   pick({ kind: 'field', id: f.id });
                   notice('');
                 }}
-                title={f.label}
+                title={fieldLabel(f)}
                 tags={[f.format.toUpperCase(), ...(f.id === data.primary ? [tx('ly.playing')] : [])]}
                 text={f.text}
               />

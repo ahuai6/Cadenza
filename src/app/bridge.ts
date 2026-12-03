@@ -41,7 +41,8 @@ export interface Track {
   protected: boolean;
   /** a song of an online source: which, and (once fetched and kept) the tier it came at. Not kept yet, `remote` says
    *  whether this account may play it */
-  origin?: { source: string; tier: string };
+  /** (`replaced`: fetched again, it is another recording than the one its own lyrics and offsets were timed on) */
+  origin?: { source: string; tier: string; replaced?: boolean };
   remote?: 'ok' | 'locked' | 'gone';
   analyzed: number;
   added: number;
@@ -211,7 +212,14 @@ export interface LibApi {
   prioritize(ids: string[]): Promise<void>;
   song(id: string): Promise<SongData | null>;
   setSong(id: string, d: SongData): Promise<boolean>;
-  lyrics(id: string): Promise<{ source: 'lrc' | 'embedded' | 'ttml'; text: string } | null>;
+  /** the lyrics that play, and the translation and reading kept beside them in files of their own (playback/lyric-text.ts
+   *  lays them in) */
+  lyrics(id: string): Promise<{
+    source: 'lrc' | 'embedded' | 'ttml';
+    text: string;
+    translation?: string;
+    transliteration?: string;
+  } | null>;
   lyricSources(id: string): Promise<LyricSources | null>;
   selectLyrics(id: string, source: string): Promise<boolean>;
   mutateLyrics(
@@ -434,6 +442,10 @@ export interface OnlineSignIn {
 }
 export interface OnlineApi {
   state(): Promise<OnlineResult<OnlineSource[]>>;
+  /** the online songs the listener's lists hold that were never fetched (they show, and fetch, after a restart) */
+  catalogue(): Promise<OnlineResult<OnlineSong[]>>;
+  /** keep these listed songs in the catalogue (a list now holds them) */
+  pin(ids: string[]): Promise<OnlineResult<void>>;
   signIn(source: string): Promise<OnlineResult<boolean>>;
   cancelSignIn(source: string): Promise<OnlineResult<void>>;
   signOut(source: string): Promise<OnlineResult<boolean>>;

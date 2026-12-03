@@ -182,6 +182,9 @@ export const trackOf = (id: string | null | undefined) => {
   const k = online?.length ? positionsOf(online).get(id) : undefined;
   return k !== undefined ? online![k] : (listedOnline.get(id) ?? null);
 };
+/** A song a list holds, by id: the library's (through its index), or an online song (kept, or listed). Every list that
+ *  can hold both reads its songs through this. */
+export const songOf = (idx: { byId: Map<string, Track> }, id: string) => idx.byId.get(id) ?? trackOf(id) ?? undefined;
 /** The library after a patch: changed songs replaced where they stand, new ones at the end, removed ones left out;
  *  every song not in the patch keeps its object, so views of it need not be made again. */
 export function patchLibrary(view: LibView, patch: LibPatch): Partial<LibView> {

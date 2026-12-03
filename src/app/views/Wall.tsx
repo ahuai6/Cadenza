@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import { coverUrl, type Track } from '../bridge';
-import { ui, lib, useStore, useIndex, keep } from '../state';
+import { ui, lib, useStore, useIndex, keep, songOf } from '../state';
 import { player, playIds } from '../playback/player';
 import { Icon } from '../ui/icons';
 import { Button, Seg, Empty, Dropdown } from '../ui/kit';
@@ -36,7 +36,7 @@ export function PosterWall() {
         : source === 'fav'
           ? favorites
           : (playlists.find((p) => p.id === source) || { tracks: [] }).tracks;
-    return ids.map((id) => idx.byId.get(id)).filter((t): t is Track => !!t && !t.protected);
+    return ids.map((id) => songOf(idx, id)).filter((t): t is Track => !!t && !t.protected);
   }, [tracks, favorites, playlists, source, idx]);
   const play = (t: Track) => {
     const ids = list.map((x) => x.id);

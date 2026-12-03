@@ -2,7 +2,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { tx } from '../../i18n';
 import { Lib, type Track } from '../bridge';
-import { ui, lib, useStore, useIndex, fmtTime, keep, remember, toast, openMenu, match } from '../state';
+import { ui, lib, useStore, useIndex, fmtTime, keep, remember, toast, openMenu, match, songOf } from '../state';
 import { player, playIds, enqueue, setMode, shufflePick } from '../playback/player';
 import { Icon } from '../ui/icons';
 import { Button, IconButton, Cover, Mosaic, Empty, Dropdown, Turn, Seg } from '../ui/kit';
@@ -18,6 +18,7 @@ import { AlbumLine } from './AlbumLine';
 import { PlaylistCover } from '../ui/PlaylistCover';
 import { Marquee } from '../ui/Marquee';
 import { whyText } from '../online';
+import { SourceTag } from '../ui/SourceTag';
 import s from './Library.module.css';
 
 export const SECTIONS: [string, string, string][] = [
@@ -41,7 +42,9 @@ export function LibraryView() {
       .trim()
       .toLowerCase(),
     pls = useStore(lib, (x) => x.playlists);
-  if (loaded && !folders.length && !tracks.length) return <EmptyLibrary />;
+  // (nothing at all: the way to add folders. Favourites or playlists — online songs among them — are shown even with no
+  // folder)
+  if (loaded && !folders.length && !tracks.length && !favorites.length && !pls.length) return <EmptyLibrary />;
   return (
     <div className={s.libWrap}>
       <Turn k={detail ? detail.kind + ':' + detail.key : 'list'}>
@@ -200,7 +203,7 @@ function shelfFacts(
     durText(list.reduce((a, t) => a + (t.duration || 0), 0)),
   ];
   if (section === 'songs') return songs(tracks);
-  if (section === 'favorites') return songs(favorites.map((id) => idx.byId.get(id)).filter((t): t is Track => !!t));
+  if (section === 'favorites') return songs(favorites.map((id) => songOf(idx, id)).filter((t): t is Track => !!t));
   if (section === 'albums') return [tx('s.nAlbums', { n: idx.albums.length })];
   if (section === 'artists') return [tx('s.nArtists', { n: idx.artists.length })];
   if (section === 'genres') return [tx('s.nGenres', { n: idx.genres.length })];
@@ -457,6 +460,7 @@ const TrackRow = memo(function TrackRow({
       <span className={s.album}>{t.album}</span>
       <span className={s.badges}>
         {/* (its sound: the tier and the format — "Hi-Res FLAC" — and the details when the pointer rests on it) */}
+        <SourceTag t={t} />
         {!t.protected && <QualityTag t={t} look="text" />}
         {t.protected ? (
           <span
@@ -486,21 +490,16 @@ const TrackRow = memo(function TrackRow({
           onClick={() => enqueue([t.id])}
         />
       )}
-      {/* (an online song is not the library's: no favourite yet) */}
-      {t.origin ? (
-        <span className={s.qadd} />
-      ) : (
-        <IconButton
-          n="heart"
-          size="sm"
-          filled={on}
-          on={on}
-          data-fav=""
-          className={s.hide}
-          label={tx(on ? 's.unfav' : 's.fav')}
-          onClick={() => Lib!.favorite(t.id, !on)}
-        />
-      )}
+      <IconButton
+        n="heart"
+        size="sm"
+        filled={on}
+        on={on}
+        data-fav=""
+        className={s.hide}
+        label={tx(on ? 's.unfav' : 's.fav')}
+        onClick={() => Lib!.favorite(t.id, !on)}
+      />
       <span className={s.time}>{fmtTime(t.duration)}</span>
       <IconButton n="more" size="sm" className={s.hide} label={tx('s.more')} onClick={(e) => actions.menu(e, t)} />
     </div>
@@ -633,7 +632,7 @@ type Idx = ReturnType<typeof useIndex>;
 function Favorites({ idx, search, kicker }: { idx: Idx; search: string; kicker: string }) {
   const favs = useStore(lib, (x) => x.favorites);
   const list = favs
-    .map((id) => idx.byId.get(id))
+    .map((id) => songOf(idx, id))
     .filter((t): t is Track => !!t && match(search, t.title, t.artist, t.album));
   if (!favs.length)
     return (
@@ -674,7 +673,7 @@ function Playlists({ search }: { search: string }) {
               onClick={() => ui.set({ detail: { kind: 'playlist', key: p.id } })}
               onContextMenu={(e) => openMenu(e, menuFor(target))}
             >
-              <PlaylistCover cover={p.cover} songs={p.tracks} covers={p.tracks.map((id) => idx.byId.get(id)?.cover)} />
+              <PlaylistCover cover={p.cover} songs={p.tracks} covers={p.tracks.map((id) => songOf(idx, id)?.cover)} />
               <b>{p.name}</b>
               <small>{tx('s.tracks', { n: p.tracks.length })}</small>
             </button>
@@ -829,7 +828,7 @@ function Detail({
     const p = pls.find((x) => x.id === detail.key);
     if (!p) return null;
     title = p.name;
-    tracks = p.tracks.map((id) => idx.byId.get(id)).filter((t): t is Track => !!t);
+    tracks = p.tracks.map((id) => songOf(idx, id)).filter((t): t is Track => !!t);
     mosaic = tracks.map((t) => t.cover);
   } else {
     const g = (detail.kind === 'album' ? idx.albums : detail.kind === 'artist' ? idx.artists : idx.genres).find(
@@ -862,7 +861,7 @@ function Detail({
           <PlaylistCover
             cover={pl?.cover}
             songs={pl?.tracks ?? []}
-            covers={(pl?.tracks ?? []).map((id) => idx.byId.get(id)?.cover)}
+            covers={(pl?.tracks ?? []).map((id) => songOf(idx, id)?.cover)}
             full
           />
         ) : mosaic ? (

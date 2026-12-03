@@ -105,6 +105,8 @@ contextBridge.exposeInMainWorld('cadenzaAudio', {
 const ol = (action, ...args) => ipcRenderer.invoke('online:' + action, ...args);
 contextBridge.exposeInMainWorld('cadenzaOnline', {
   state: () => ol('state'),
+  catalogue: () => ol('catalogue'),
+  pin: (ids) => ol('pin', ids),
   signIn: (source) => ol('signIn', source),
   cancelSignIn: (source) => ol('cancelSignIn', source),
   signOut: (source) => ol('signOut', source),

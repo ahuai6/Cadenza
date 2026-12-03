@@ -1,6 +1,7 @@
 // The library's commands: what can be done with a song, with several songs, with a playlist.
 import { tx } from '../../i18n';
-import { Lib } from '../bridge';
+import { Lib, type Track } from '../bridge';
+import { asKept } from '../online';
 import { lib, toast } from '../state';
 import { enqueue, forgetPrepared, playIds, playNext } from '../playback/player';
 import { setInstrumental } from '../playback/song-data';
@@ -8,6 +9,11 @@ import { define } from './registry';
 import { editingOn } from '../editing';
 
 const isFav = (id: string) => lib.get().favorites.includes(id);
+/** what works on a song's audio, for an online song not fetched yet: fetched and kept first (online.ts asKept) */
+async function kept(t: Track, then: (t: Track) => unknown) {
+  const k = await asKept(t);
+  if (k) await then(k);
+}
 
 /** Add songs to a playlist, or to a new one of that name; says so. (Shared by the menu and by any form that asks.) */
 export async function addToPlaylist(ids: string[], into: { id: string; name: string } | { create: string }) {
@@ -62,8 +68,7 @@ define({
   section: 'collect',
   icon: 'heart',
   label: (t) => tx(isFav(t.track.id) ? 's.unfav' : 's.fav'),
-  // (an online song is not the library's: it cannot be one of its favourites or playlists yet)
-  when: (t) => !t.track.origin,
+  // (an online song too, fetched or not: the lists keep it as they keep a library song)
   run: (t) => Lib?.favorite(t.track.id, !isFav(t.track.id)),
 });
 define({
@@ -73,7 +78,7 @@ define({
   icon: 'plus',
   label: () => tx('s.addToPl'),
   // (a menu of the playlists there are, and a new one — which needs the interface to ask its name)
-  when: (t, h) => !t.track.origin && !!h.ask,
+  when: (_t, h) => !!h.ask,
   sub: (t, h) => {
     const pls = lib.get().playlists;
     return [
@@ -109,8 +114,8 @@ define({
   icon: 'workshop',
   label: () => tx('s.toWorkshop'),
   // (the workshop is a place of the edit mode: out of it, no way there — 4.0.0-alpha.23)
-  when: (t, h) => !t.track.origin && !t.track.protected && !!h.toWorkshop && editingOn(),
-  run: (t, h) => h.toWorkshop!(t.track),
+  when: (t, h) => !t.track.protected && !!h.toWorkshop && editingOn(),
+  run: (t, h) => kept(t.track, (k) => h.toWorkshop!(k)),
 });
 define({
   id: 'track.exportVideo',
@@ -118,8 +123,8 @@ define({
   section: 'make',
   icon: 'film',
   label: () => tx('s.exportMp4'),
-  when: (t, h) => !t.track.origin && !t.track.protected && !!h.exportVideo,
-  run: (t, h) => h.exportVideo!(t.track, t.list),
+  when: (t, h) => !t.track.protected && !!h.exportVideo,
+  run: (t, h) => kept(t.track, (k) => h.exportVideo!(k, t.list)),
 });
 define({
   id: 'track.editTags',
@@ -128,8 +133,8 @@ define({
   section: 'make',
   icon: 'tag',
   label: () => tx('s.meta.menu'),
-  when: (t, h) => !t.track.origin && !!h.editTags,
-  run: (t, h) => h.editTags!(t.track),
+  when: (t, h) => !(t.track.remote && t.track.protected) && !!h.editTags,
+  run: (t, h) => kept(t.track, (k) => h.editTags!(k)),
 });
 define({
   id: 'track.reanalyze',
@@ -137,7 +142,8 @@ define({
   section: 'make',
   icon: 'refresh',
   label: () => tx('s.reanalyze'),
-  when: (t) => !t.track.origin && !t.track.protected,
+  // (an online song not fetched has no reading to do again: it is read once it is fetched)
+  when: (t) => !t.track.protected && !t.track.remote,
   run: (t) => {
     forgetPrepared(t.track.id);
     Lib?.reanalyze([t.track.id]);
@@ -151,8 +157,8 @@ define({
   section: 'make',
   icon: 'note',
   label: (t) => tx(t.track.instrumental ? 's.instr.off' : 's.instr.on'),
-  when: (t) => !t.track.origin && !t.track.protected,
-  run: (t) => setInstrumental(t.track.id, !t.track.instrumental),
+  when: (t) => !t.track.protected,
+  run: (t) => kept(t.track, (k) => setInstrumental(k.id, !k.instrumental)),
 });
 
 /* ---------- several songs as one: an album, an artist, a genre ---------- */

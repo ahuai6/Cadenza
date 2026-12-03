@@ -9,6 +9,7 @@ import { canEdit, editTask } from '../editing';
 import { engine } from './stage';
 import { player, projection } from './projection';
 import { writeIntoFile } from './player';
+import { songLyrics } from './lyric-text';
 
 /** Persist the supplied source. Edits of TTML remain XML, including lines and tracks not rendered by the player. */
 export const useLyrics = (text: string, options: { edit?: boolean } = {}) =>
@@ -30,10 +31,8 @@ async function applyLyricsEdit(text: string, o: { edit?: boolean }) {
     ? writeIntoFile(id, () => Lib!.writeLyrics(id, text, 'tag'))
     : Lib.writeLyrics(id, text, ttml ? 'ttml' : 'lrc').catch(() => ({ ok: false as const, target: undefined })));
   if (!result.ok) return false;
-  return refreshLyrics(id, {
-    source: ttml ? 'ttml' : result.target === 'tag' ? 'embedded' : 'lrc',
-    text,
-  });
+  // (read back as it plays: with the translation and reading kept beside it, as every song's lyrics are)
+  return refreshLyrics(id, (await songLyrics(id).catch(() => null)) ?? { source: ttml ? 'ttml' : 'lrc', text });
 }
 async function refreshLyrics(id: string, lyrics: Awaited<ReturnType<NonNullable<typeof Lib>['lyrics']>>) {
   const { shownId, session } = player.get();
@@ -53,18 +52,18 @@ export function previewLyrics(id: string, text: string) {
 }
 export async function resetLyricPreview(id: string) {
   if (!Lib || player.get().shownId !== id) return false;
-  return refreshLyrics(id, await Lib.lyrics(id));
+  return refreshLyrics(id, await songLyrics(id));
 }
 export async function switchLyricSource(id: string, source: string) {
   if (!Lib || !(await Lib.selectLyrics(id, source))) return false;
-  return refreshLyrics(id, await Lib.lyrics(id));
+  return refreshLyrics(id, await songLyrics(id));
 }
 export async function commitLyricField(id: string, request: LyricMutation) {
   if (!Lib || !canEdit()) return { ok: false, why: 'editing-disabled' };
   return editTask(async () => {
     const write = () => Lib!.mutateLyrics(id, request);
     const result = await (request.source.startsWith('sidecar:') ? write() : writeIntoFile(id, write));
-    if (result.ok) await refreshLyrics(id, await Lib!.lyrics(id));
+    if (result.ok) await refreshLyrics(id, await songLyrics(id));
     return result;
   });
 }

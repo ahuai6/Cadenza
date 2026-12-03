@@ -18,7 +18,7 @@ import * as layers from '../layers';
 import { back } from '../layers';
 import { applyUiFont } from '../uifont';
 import { setSettings } from './settings';
-import { bindOnline, online } from '../online';
+import { bindOnline, loadCatalogue, online } from '../online';
 import '../playback/desk'; // (the desktop lyrics are fed from here, in either interface)
 import { ws as workshop, engine as wsEngine } from '../workshop/project';
 
@@ -35,6 +35,8 @@ export function boot(ready: () => void): () => void {
     setI18n(lg);
     applyEngineConfig(st);
     lib.set({ ...(await l.get()), loaded: true });
+    // (the lists' online songs not fetched yet, before the lists and the queue are read)
+    await loadCatalogue();
     ready();
     // Restore the listening dock and its queue, paused, while leaving the library in front.
     resumeLast().catch(() => {});

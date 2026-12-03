@@ -34,7 +34,7 @@ import {
   visualTrace,
 } from './visual';
 import { tracePhase } from './trace';
-import { ensurePlayable, whyText } from '../online';
+import { ensurePlayable, pinOnline, whyText } from '../online';
 export { MODES, MODE_ICON, player, type Mode, type MvState } from './projection';
 
 export function forgetPrepared(id: string) {
@@ -119,7 +119,10 @@ const transport = new PlaybackCoordinator<PreparedOutput>(
     ready(request, output) {
       prepared = output;
       const { queue, index } = transport.get();
-      setKept('queue', { q: queue.slice(0, 3000).map((e) => e.id), i: index });
+      const kept = queue.slice(0, 3000).map((e) => e.id);
+      setKept('queue', { q: kept, i: index });
+      // (the queue's online songs not fetched are kept in the catalogue, so the queue reads them again at start)
+      pinOnline(kept);
       applyBalance();
       outputReady(request, output);
       if (!request.handoff || !projection.get().session) scheduleVisual();

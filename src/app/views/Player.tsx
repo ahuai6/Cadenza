@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import { D, Lib } from '../bridge';
-import { ui, lib, settings, useStore, useIndex, fmtTime, trackOf } from '../state';
+import { ui, lib, settings, useStore, useIndex, fmtTime, trackOf, songOf } from '../state';
 import { Icon } from '../ui/icons';
 import { Button, IconButton, Seg, Cover, Swap, kit, usePresence } from '../ui/kit';
 import { LiveEq } from '../ui/LiveEq';
@@ -255,10 +255,7 @@ export function HifiBadge() {
   );
 }
 export function Heart({ id, size }: { id: string; size?: 'sm' | 'lg' }) {
-  const on = useStore(lib, (x) => x.favorites.includes(id)),
-    // (an online song is not the library's: no favourite yet)
-    online = useStore(lib, () => !!trackOf(id)?.origin);
-  if (online) return null;
+  const on = useStore(lib, (x) => x.favorites.includes(id));
   return (
     <IconButton
       n="heart"
@@ -459,7 +456,7 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
     [pos, setPos] = useState<React.CSSProperties | null>(null);
   const pict = useStore(ui, (x) => x.layer !== 'none'); // (over the picture: the dark glass of the play page)
   const items = useMemo(
-    () => p.queue.map((id, i) => ({ key: p.queueKeys[i], t: idx.byId.get(id) })),
+    () => p.queue.map((id, i) => ({ key: p.queueKeys[i], t: songOf(idx, id) })),
     [p.queue, p.queueKeys, idx],
   );
   const { shown, down, listProps } = useReorder(items, (list) => reorderQueue(list.map((x) => x.key)), {

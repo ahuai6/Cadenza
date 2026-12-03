@@ -13,7 +13,7 @@ import {
   type Track,
 } from './bridge';
 import { createStore } from '../core/emitter';
-import { lib, listedOnline, patchLibrary } from './state';
+import { lib, listedOnline, patchLibrary, toast, trackOf } from './state';
 
 export const online = createStore({
   sources: [] as OnlineSource[],
@@ -127,9 +127,11 @@ let tokens = 0;
  * this; when the request is given up (another song chosen) the fetch is withdrawn. Nothing to do for a library song.
  */
 export async function ensurePlayable(id: string, signal: AbortSignal) {
-  const t = listedOnline.get(id);
-  if (!t || lib.get().online?.some((k) => k.id === id) || !Online) return;
-  if (t.protected) throw new OnlineError(t.remote === 'gone' ? 'gone' : 'locked');
+  // (every online song is asked for: one kept answers at once while its file is there, and is fetched again — at the
+  // tier it had — when the cache no longer holds it)
+  const t = trackOf(id);
+  if (!t?.origin || !Online) return;
+  if (t.remote && t.protected) throw new OnlineError(t.remote === 'gone' ? 'gone' : 'locked');
   const token = 'f' + ++tokens;
   const withdraw = () => void Online!.cancel(token);
   signal.addEventListener('abort', withdraw, { once: true });
@@ -142,6 +144,35 @@ export async function ensurePlayable(id: string, signal: AbortSignal) {
     signal.removeEventListener('abort', withdraw);
     const { [id]: _, ...rest } = online.get().progress;
     online.set({ progress: rest });
+  }
+}
+
+/** The online songs the listener's lists hold that were never fetched: registered as rows before the queue and the
+ *  lists are read at start (actions/boot.ts waits for it). */
+export async function loadCatalogue() {
+  const r = await Online?.catalogue().catch(() => null);
+  if (r?.ok) for (const s of r.value) asTrack(s);
+}
+/** A list now holds these songs (the queue, as it is kept): the online ones not fetched go into the catalogue. */
+export function pinOnline(ids: string[]) {
+  const listed = ids.filter((id) => listedOnline.get(id) && !lib.get().online?.some((k) => k.id === id));
+  if (listed.length) void Online?.pin(listed).catch(() => {});
+}
+/**
+ * An online song as a song of the library, for what works on its audio (its information, its cover, reading its
+ * rhythm again, the workshop, a video): fetched and kept first when it is not, then the same as any song. Null when it
+ * cannot be (why said in a toast).
+ */
+export async function asKept(t: Track): Promise<Track | null> {
+  if (!t.remote) return t;
+  toast(tx('s.ol.fetching', { title: t.title }));
+  const controller = new AbortController();
+  try {
+    await ensurePlayable(t.id, controller.signal);
+    return lib.get().online?.find((k) => k.id === t.id) ?? null;
+  } catch (e) {
+    toast(whyText(e instanceof OnlineError ? e.why : 'service'), 4200);
+    return null;
   }
 }
 

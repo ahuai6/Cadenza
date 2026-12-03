@@ -86,6 +86,8 @@ const online = onlineHost({
   vault,
   library,
   cacheRoot: path.join(app.getPath('userData'), 'online-cache'),
+  catalogueFile: path.join(app.getPath('userData'), 'library', 'online-songs.json'),
+  queueFile: path.join(app.getPath('userData'), 'library', 'kept', 'queue.json'),
   settings: () => settings,
   send: (channel, data) => {
     if (win && !win.isDestroyed()) win.webContents.send(channel, data);
@@ -93,8 +95,12 @@ const online = onlineHost({
   fetch: (...args) => fetch(...args),
   test: onlineTest,
 });
+// (the library's lists may hold online songs not fetched yet: it asks the catalogue)
+library.useOnline(online);
 const onlineOperations = {
   state: () => online.summary(),
+  catalogue: () => online.catalogued(),
+  pin: (ids) => online.pin(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string').slice(0, 5000) : []),
   signIn: (source) => online.signIn(source),
   cancelSignIn: (source) => online.cancelSignIn(source),
   signOut: (source) => online.signOut(source),

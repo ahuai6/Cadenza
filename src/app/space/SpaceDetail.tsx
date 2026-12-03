@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useOutsideClose } from '../ui/outside';
 import { tx } from '../../i18n';
 import { Lib, type Track } from '../bridge';
-import { lib, useStore, useIndex, fmtTime } from '../state';
+import { lib, useStore, useIndex, fmtTime, songOf } from '../state';
 import { Icon } from '../ui/icons';
 import { Cover } from '../ui/kit';
 import { player, playIds } from '../playback/player';
@@ -60,7 +60,7 @@ export function SpaceDetail({ detail, closing, onClose }: { detail: Detail; clos
         p = fav ? null : playlists.find((x) => x.id === detail.key);
       if (!fav && !p) return null;
       const ids = fav ? favs : p!.tracks,
-        tracks = ids.map((id) => idx.byId.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof idx.byId.get>>[];
+        tracks = ids.map((id) => songOf(idx, id)).filter(Boolean) as NonNullable<ReturnType<typeof idx.byId.get>>[];
       return {
         eye: ts('kind.list'),
         title: fav ? tx('s.favorites') : p!.name,
@@ -70,7 +70,7 @@ export function SpaceDetail({ detail, closing, onClose }: { detail: Detail; clos
         list: { id: detail.key, fav },
       };
     }
-    const t = idx.byId.get(detail.key);
+    const t = songOf(idx, detail.key);
     if (!t) return null;
     return {
       eye: ts('kind.song'),

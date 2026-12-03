@@ -60,7 +60,26 @@ const P = {
   thumbs: () => path.join(root(), 'thumbs'),
   analysis: () => path.join(root(), 'rhythm-v2'),
   songs: () => path.join(root(), 'songs'),
+  // the listener's own lyrics of online songs (their audio and the platform's lyrics are the online cache's, which may
+  // be emptied: what the listener made is kept with the library)
+  onlineLyrics: () => path.join(root(), 'online-lyrics'),
 };
+/**
+ * Where a song's own lyric files are looked for and written, as if beside it: the audio file itself for a library
+ * song; for an online song a name of its own under online-lyrics/<id>/, fixed when it was first kept (so a new fetch,
+ * at another tier or format, finds the same files). One logic for both: the names beside it are made from this path.
+ */
+const lyricHome = (t) => (t.origin ? path.join(P.onlineLyrics(), t.id, t.origin.home) : t.path);
+/** an online song's lyrics as its source gave them, beside its audio in the cache (electron/online.cjs writes them) */
+function platformLyricFiles(t) {
+  const base = t.path.slice(0, -path.extname(t.path).length);
+  return [
+    ['yrc', base + '.yrc'],
+    ['lrc', base + '.lrc'],
+    ['translation', t.path + '.translation.lrc'],
+    ['transliteration', t.path + '.transliteration.lrc'],
+  ];
+}
 
 let db = null,
   store = null,
@@ -204,7 +223,9 @@ function trackView(t) {
     protected: !!t.protected,
     analyzed: rhythmSummary(t)?.version || 0,
     // a song kept from an online source: which one, and the tier it was fetched at
-    ...(t.origin ? { origin: { source: t.origin.source, tier: t.origin.tier } } : {}),
+    ...(t.origin
+      ? { origin: { source: t.origin.source, tier: t.origin.tier, ...(t.origin.replaced ? { replaced: true } : {}) } }
+      : {}),
     added: t.added,
     plays: t.plays || 0,
     last: t.last || 0,
@@ -286,8 +307,20 @@ async function firstPresent(files) {
 }
 
 /* ---------- covers: kept once per image, with a small copy for grids ---------- */
+/** whether bytes are a picture (JPEG, PNG, GIF, WebP, BMP) by their signature: a tag's picture may be a link, or
+ *  something else, which shows as no cover (an online song then takes its source's) */
+function isPicture(data) {
+  const b = Buffer.from(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength ?? data.length);
+  return (
+    (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) ||
+    b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ||
+    b.subarray(0, 4).toString('latin1') === 'GIF8' ||
+    (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') ||
+    b.subarray(0, 2).toString('latin1') === 'BM'
+  );
+}
 async function storeCover(data) {
-  if (!data || !data.length) return null;
+  if (!data || !data.length || !isPicture(data)) return null;
   const key = crypto.createHash('sha1').update(data).digest('hex').slice(0, 20),
     full = path.join(P.covers(), key + '.img'),
     th = path.join(P.thumbs(), key + '.jpg');
@@ -528,6 +561,13 @@ async function indexAudio() {
       } else if (db.tracks[track.id] !== track || track.detached) continue;
       track.audioContentId = content;
       track.identityError = !content;
+      // An online song fetched again keeps its id (a library file replaced gets a new one): when the recording is not
+      // the one it had, what was timed on that one (its own lyrics, the lyric and MV offsets) is marked to be checked,
+      // as a library song's would be kept apart until its bytes matched.
+      if (track.origin && content) {
+        if (track.origin.content && track.origin.content !== content) track.origin.replaced = track.origin.content;
+        track.origin.content = content;
+      }
       db.tracks[track.id] = track;
       touch(track.id);
       changed(true);
@@ -566,16 +606,19 @@ const auxiliaryLyricRoles = ['translation', 'transliteration'];
 const auxiliaryLyricFile = (file, role) => file + '.' + role + '.lrc';
 const appendedLyricFile = (file, format) => file + '.' + format;
 async function sidecars(track) {
+  const home = lyricHome(track);
   const [ttml, lrc, ...words] = await Promise.all([
-    firstPresent(ttmlNames(track.path)),
-    firstPresent(lrcNames(track.path)),
-    ...wordSidecarFormats.map((format) => firstPresent(wordNames(track.path, format))),
+    firstPresent(ttmlNames(home)),
+    firstPresent(lrcNames(home)),
+    ...wordSidecarFormats.map((format) => firstPresent(wordNames(home, format))),
   ]);
   const files = [ttml, lrc];
   const companions = [
-    ...auxiliaryLyricRoles.map((role) => auxiliaryLyricFile(track.path, role)),
-    ...['ttml', 'lrc', 'yrc'].map((format) => appendedLyricFile(track.path, format)),
+    ...auxiliaryLyricRoles.map((role) => auxiliaryLyricFile(home, role)),
+    ...['ttml', 'lrc', 'yrc'].map((format) => appendedLyricFile(home, format)),
     ...words,
+    // (an online song's platform lyrics count as its own files do: a new fetch's lyrics are a new revision)
+    ...(track.origin ? platformLyricFiles(track).map(([, file]) => file) : []),
   ];
   const stamps = await Promise.all(
     [...files, ...companions].map(async (file) => {
@@ -1298,7 +1341,16 @@ async function setSong(id, data, fromDialog) {
     delete data.unbind;
   }
   await replace(songFile(id), JSON.stringify(data));
+  settled(id);
   return true;
+}
+/** An online song's timing set again by the listener (lyrics, offsets) after a new recording came: the note goes. */
+function settled(id) {
+  const t = activeTrack(id);
+  if (!t?.origin?.replaced) return;
+  delete t.origin.replaced;
+  touch(id);
+  changed();
 }
 
 /* ---------- lyrics: the .lrc beside the audio file, or the lyrics embedded in it ---------- */
@@ -1324,11 +1376,12 @@ async function lyricSources(id) {
   const errors = [];
   const add = (id, label, text, writable, stamp) =>
     fields.push({ id, label, text, format: documentFormat(text), writable, revision: lyricRevision(text, stamp) });
-  const base = track.path.slice(0, -path.extname(track.path).length);
+  const home = lyricHome(track);
+  const base = home.slice(0, -path.extname(home).length);
   for (const [format, file] of [
-    ['ttml', ttmlSidecar(track.path)],
-    ['lrc', sidecar(track.path)],
-    ...wordSidecarFormats.map((format) => [format, wordSidecar(track.path, format)]),
+    ['ttml', ttmlSidecar(home)],
+    ['lrc', sidecar(home)],
+    ...wordSidecarFormats.map((format) => [format, wordSidecar(home, format)]),
   ]) {
     const id = 'sidecar:' + format;
     try {
@@ -1339,7 +1392,7 @@ async function lyricSources(id) {
     }
   }
   for (const role of auxiliaryLyricRoles) {
-    const file = auxiliaryLyricFile(track.path, role);
+    const file = auxiliaryLyricFile(home, role);
     const source = 'sidecar:' + role;
     try {
       const stat = await fsp.lstat(file);
@@ -1351,7 +1404,7 @@ async function lyricSources(id) {
     }
   }
   for (const format of ['ttml', 'lrc', 'yrc']) {
-    const file = appendedLyricFile(track.path, format);
+    const file = appendedLyricFile(home, format);
     const source = 'sidecar:download-' + format;
     try {
       const stat = await fsp.lstat(file);
@@ -1362,9 +1415,25 @@ async function lyricSources(id) {
       if (error.code !== 'ENOENT') errors.push(source);
     }
   }
-  const ext = path.extname(track.path).toLowerCase();
+  // an online song: its source's own lyrics, as they came (read-only; the listener's edits go to its own files above).
+  // Its audio file is the cache's, not the listener's: no lyrics are read from or written into its tags.
+  if (track.origin)
+    for (const [role, file] of platformLyricFiles(track)) {
+      const source = 'platform:' + role;
+      try {
+        const stat = await fsp.lstat(file);
+        if (stat.isFile() && stat.size <= 8 * 1024 * 1024)
+          add(source, track.origin.source + ' · ' + role, decodeLyricFile(await fsp.readFile(file)), false);
+        else errors.push(source);
+      } catch (error) {
+        if (error.code !== 'ENOENT') errors.push(source);
+      }
+    }
+  const ext = track.origin ? '' : path.extname(track.path).toLowerCase();
   try {
-    if (ext === '.flac') {
+    if (track.origin) {
+      // (nothing in the cached file's tags)
+    } else if (ext === '.flac') {
       const comments = await flacLyrics.fields(track.path);
       for (const field of comments) add(field.id, field.key, field.text, true, track.sourceStamp);
       for (const [format, key] of [
@@ -1463,7 +1532,10 @@ async function lyricSources(id) {
     fields.find(
       (field) =>
         !auxiliaryLyricRoles.some(
-          (role) => field.id === 'sidecar:' + role || field.id.startsWith('flac:LYRICS_' + role.toUpperCase() + ':'),
+          (role) =>
+            field.id === 'sidecar:' + role ||
+            field.id === 'platform:' + role ||
+            field.id.startsWith('flac:LYRICS_' + role.toUpperCase() + ':'),
         ),
     );
   return {
@@ -1477,9 +1549,16 @@ async function readLyrics(id) {
   const sources = await lyricSources(id);
   const field = sources?.fields.find((item) => item.id === sources.primary);
   if (!field) return null;
+  // the translation and reading kept beside the lyrics that play, in files of their own (a song's own .translation.lrc,
+  // an online source's): laid into them where they play (src/app/playback/lyric-text.ts), the same for every song
+  const family = field.format === 'ttml' ? null : field.id.match(/^(sidecar|platform):/)?.[1];
+  const companion = (role) =>
+    (family && sources.fields.find((item) => item.id === family + ':' + role)?.text.trim()) || undefined;
   return {
-    source: field.format === 'ttml' ? 'ttml' : field.id.startsWith('sidecar:') ? 'lrc' : 'embedded',
+    source: field.format === 'ttml' ? 'ttml' : /^(sidecar|platform):/.test(field.id) ? 'lrc' : 'embedded',
     text: field.text,
+    translation: companion('translation'),
+    transliteration: companion('transliteration'),
   };
 }
 async function selectLyrics(id, source) {
@@ -1525,17 +1604,22 @@ async function applyLyricMutation(id, { source, revision, text } = {}) {
   if (text !== null && format !== 'either' && !/^(mp4:0|id3:)/.test(source) && documentFormat(text) !== format)
     return { ok: false, why: 'format' };
   if (source.startsWith('sidecar:')) {
-    const base = track.path.slice(0, -path.extname(track.path).length);
+    const home = lyricHome(track);
+    const base = home.slice(0, -path.extname(home).length);
     const role = source.slice('sidecar:'.length);
     const file = auxiliaryLyricRoles.includes(role)
-      ? auxiliaryLyricFile(track.path, role)
+      ? auxiliaryLyricFile(home, role)
       : (format === 'ttml'
-          ? ttmlSidecar(track.path)
+          ? ttmlSidecar(home)
           : wordSidecarFormats.includes(role)
-            ? wordSidecar(track.path, role)
+            ? wordSidecar(home, role)
             : role === 'lrc'
-              ? sidecar(track.path)
+              ? sidecar(home)
               : null) || base + '.' + role;
+    if (track.origin) {
+      await fsp.mkdir(path.dirname(file), { recursive: true });
+      await assertDirectory(path.dirname(file));
+    }
     const stamp = await fsp.lstat(file).catch((error) => {
       if (error.code !== 'ENOENT') throw error;
     });
@@ -1554,6 +1638,7 @@ async function applyLyricMutation(id, { source, revision, text } = {}) {
       );
     }
     await sidecars(track);
+    settled(id);
   } else {
     const why = await writeTagLyrics(track, text, source);
     if (why) return { ok: false, why };
@@ -1580,6 +1665,8 @@ async function writeLyrics(id, text, target = 'lrc') {
   const sources = await lyricSources(id);
   if (!sources) return { ok: false, why: 'changed' };
   const format = lyricFormat(text);
+  // (an online song's audio is the cache's: "into the song" is its own lyric file, the one its editor writes)
+  if (target === 'tag' && activeTrack(id)?.origin) target = format;
   const field =
     target === 'tag'
       ? sources.fields.find(
@@ -2095,7 +2182,10 @@ function register(ipcMain, getWin, canEdit) {
   });
   ipcMain.handle('lib:favorite', (_e, id, on) => {
     db.favorites = db.favorites.filter((x) => x !== id);
-    if (on && db.tracks[id]) db.favorites.unshift(id);
+    if (on && isSong(id)) {
+      db.favorites.unshift(id);
+      online.pin([id]);
+    }
     touchList('favorites');
     changed();
     return true;
@@ -2106,8 +2196,9 @@ function register(ipcMain, getWin, canEdit) {
         id: 'p' + Date.now().toString(36),
         name: String(a || '').slice(0, 80) || 'Playlist',
         created: Date.now(),
-        tracks: (b || []).filter((id) => db.tracks[id]),
+        tracks: (b || []).filter(isSong),
       };
+      online.pin(p.tracks);
       db.playlists.push(p);
       touchList('playlists');
       changed();
@@ -2119,7 +2210,8 @@ function register(ipcMain, getWin, canEdit) {
     if (op === 'rename') p.name = String(b || '').slice(0, 80) || p.name;
     else if (op === 'delete') db.playlists = db.playlists.filter((x) => x !== p);
     else if (op === 'add') {
-      for (const id of [].concat(b)) if (db.tracks[id] && !p.tracks.includes(id)) p.tracks.push(id);
+      for (const id of [].concat(b)) if (isSong(id) && !p.tracks.includes(id)) p.tracks.push(id);
+      online.pin([].concat(b));
     } else if (op === 'remove') p.tracks = p.tracks.filter((id) => ![].concat(b).includes(id));
     else if (op === 'order') {
       const current = new Set(p.tracks);
@@ -2313,6 +2405,49 @@ async function onlineKept(id) {
   const t = activeTrack(id);
   return !!t?.origin && !!(await currentSource(t)) && activeTrack(id) === t;
 }
+/** the online sources' catalogue of songs (electron/online.cjs): songs listed, favourited or in a playlist before they
+ *  are fetched belong to it; main.cjs hands it over */
+let online = { has: () => false, pin: () => {} };
+const useOnline = (catalogue) => (online = catalogue);
+/** a song the listener's lists may hold: one of the library's, or an online song (kept, or known to its catalogue) */
+const isSong = (id) => typeof id === 'string' && (!!db.tracks[id] || online.has(id));
+/** the songs the listener's lists hold (the online catalogue keeps what these need) */
+const listedIds = () => new Set([...db.favorites, ...db.playlists.flatMap((p) => p.tracks)]);
+/** what a once-kept online song was (its source, its id there, the tier it came at, its names), even with its file gone */
+function onlineOrigin(id) {
+  const t = db.tracks[id];
+  return t?.origin ? { ...t.origin, title: t.title, artist: t.artist, album: t.album, duration: t.duration } : null;
+}
+/** whether a kept online song lacks a cover that shows (none, or what was stored is not a picture) */
+async function needsCover(id) {
+  const t = activeTrack(id);
+  if (!t?.origin) return false;
+  if (!t.coverKey) return true;
+  const head = await fsp
+    .open(path.join(P.covers(), t.coverKey + '.img'), 'r')
+    .then(async (f) => {
+      try {
+        const b = Buffer.alloc(16);
+        await f.read(b, 0, 16, 0);
+        return b;
+      } finally {
+        await f.close();
+      }
+    })
+    .catch(() => null);
+  return !head || !isPicture(head);
+}
+/** A kept online song takes its source's picture as its cover, when its own does not show (online.cjs asks). */
+async function onlineCover(id, data) {
+  if (!(await needsCover(id))) return false;
+  const key = await storeCover(data).catch(() => null);
+  const t = activeTrack(id);
+  if (!key || !t) return false;
+  t.coverKey = key;
+  touch(id);
+  changed();
+  return true;
+}
 /** A kept online song as the page sees it (null when it is not kept, or its file changed). */
 async function onlineView(id) {
   return (await onlineKept(id)) ? trackView(activeTrack(id)) : null;
@@ -2342,7 +2477,16 @@ async function adoptOnline({ id, file, origin, meta, cover }) {
     metadataRevision: (before?.metadataRevision || 0) + 1,
     lyricsRevision: (before?.lyricsRevision || 0) + 1,
     protected: false,
-    origin: { source: String(origin.source), song: String(origin.song), tier: String(origin.tier || '') },
+    origin: {
+      source: String(origin.source),
+      song: String(origin.song),
+      tier: String(origin.tier || ''),
+      // (where its own lyrics live: named once, from its title, and kept through every new fetch)
+      home: before?.origin?.home || homeName(meta?.title, path.extname(file)),
+      // (the recording the listener's timing was made on, and whether a new fetch brought another one)
+      ...(before?.origin?.content ? { content: before.origin.content } : {}),
+      ...(before?.origin?.replaced ? { replaced: before.origin.replaced } : {}),
+    },
   };
   track.coverKey = (await storeCover(tags.cover).catch(() => null)) || (await storeCover(cover).catch(() => null));
   delete tags.cover;
@@ -2357,6 +2501,16 @@ async function adoptOnline({ id, file, origin, meta, cover }) {
   runIdentityIndex();
   return trackView(track);
 }
+/** a file name for an online song's own lyrics: its title made safe for every file system, or a plain name */
+function homeName(title, ext) {
+  const safe = String(title || '')
+    .replace(/[<>:"/\|?*\x00-\x1f]/g, ' ')
+    .replace(/[. ]+$/, '')
+    .trim()
+    .slice(0, 80);
+  return (safe || 'lyrics') + (ext || '.audio');
+}
+
 /** Let a kept online song go (its files are the cache's to remove). */
 function dropOnline(id) {
   const t = db.tracks[id];
@@ -2390,6 +2544,11 @@ module.exports = {
   pathOf,
   onlineKept,
   onlineView,
+  onlineOrigin,
+  needsCover,
+  onlineCover,
+  useOnline,
+  listedIds,
   adoptOnline,
   dropOnline,
   analysisSettingsChanged: () => {

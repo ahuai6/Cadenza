@@ -14,6 +14,7 @@ const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { createNetease, SourceError } = require('./source-netease.cjs');
+const { replace } = require('./library-storage.cjs');
 
 /** how often a QR sign-in asks whether the code was scanned */
 const QR_POLL_MS = 2000;
@@ -41,7 +42,21 @@ const SWITCH = { netease: 'srcNetease' };
 const songKey = (source, song) =>
   crypto.createHash('sha256').update(`online\0${source}\0${song}`).digest('hex').slice(0, 32);
 
-function onlineHost({ vault, library, cacheRoot, settings, send, fetch, test, qrPollMs = QR_POLL_MS }) {
+/** how long the catalogue waits for more changes before it is written */
+const CATALOGUE_SAVE_MS = 400;
+
+function onlineHost({
+  vault,
+  library,
+  cacheRoot,
+  catalogueFile,
+  queueFile,
+  settings,
+  send,
+  fetch,
+  test,
+  qrPollMs = QR_POLL_MS,
+}) {
   const sources = {
     netease: createNetease({
       fetch,
@@ -58,6 +73,15 @@ function onlineHost({ vault, library, cacheRoot, settings, send, fetch, test, qr
   let loaded = null;
   const signIns = new Map();
   const known = new Map();
+  /**
+   * The catalogue: online songs the listener's lists hold (favourites, playlists, the queue) before they are fetched —
+   * what each is and where it comes from, kept on disk (library/online-songs.json; the retired online-*.json names are
+   * not used) so the lists show them and can fetch them after a restart. Songs no list holds any more are let go at
+   * start.
+   */
+  const catalogue = new Map();
+  let catalogueRead = null,
+    catalogueTimer = 0;
   const lists = new Map();
   const jobs = new Map();
   const tokens = new Map();
@@ -203,23 +227,109 @@ function onlineHost({ vault, library, cacheRoot, settings, send, fetch, test, qr
     return true;
   }
 
+  /* ---------- the catalogue ---------- */
+  function readCatalogue() {
+    catalogueRead ||= (async () => {
+      let saved = null;
+      try {
+        saved = JSON.parse(await fsp.readFile(catalogueFile, 'utf8'));
+      } catch {
+        /* none yet */
+      }
+      const queue = await fsp
+        .readFile(queueFile, 'utf8')
+        .then((t) => JSON.parse(t)?.q || [])
+        .catch(() => []);
+      const held = new Set([...library.listedIds(), ...queue]);
+      let dropped = false;
+      for (const [id, entry] of Object.entries(saved?.songs || {})) {
+        if (!held.has(id) || !sources[entry?.source] || typeof entry.song !== 'string') dropped = true;
+        else catalogue.set(id, { source: entry.source, song: entry.song, meta: entry.meta || {} });
+      }
+      if (dropped) saveCatalogue();
+    })();
+    return catalogueRead;
+  }
+  function saveCatalogue() {
+    clearTimeout(catalogueTimer);
+    catalogueTimer = setTimeout(() => {
+      const songs = Object.fromEntries(catalogue);
+      void replace(catalogueFile, JSON.stringify({ version: 1, songs })).catch((e) =>
+        console.warn('[online] catalogue', e?.message),
+      );
+    }, CATALOGUE_SAVE_MS);
+  }
+  /** whether an id is an online song this module knows (listed, catalogued, or kept) */
+  const has = (id) => known.has(id) || catalogue.has(id) || !!library.onlineOrigin(id);
+  /** Keep the listed songs among these ids in the catalogue (a list now holds them). */
+  function pin(ids) {
+    let added = false;
+    for (const id of ids) {
+      const entry = known.get(id);
+      if (entry && !catalogue.has(id)) {
+        catalogue.set(id, entry);
+        added = true;
+      }
+    }
+    if (added) saveCatalogue();
+  }
+  /** what fetching a song needs: listed now, catalogued, or what its kept copy recorded */
+  function entryOf(id) {
+    const found = known.get(id) || catalogue.get(id);
+    if (found) return found;
+    const was = library.onlineOrigin(id);
+    return was && sources[was.source]
+      ? {
+          source: was.source,
+          song: was.song,
+          meta: { title: was.title, artist: was.artist, album: was.album, duration: was.duration, cover: '' },
+        }
+      : null;
+  }
+  /** the catalogue's songs as the page lists them (at start: the lists' online songs, before any is fetched) */
+  async function catalogued() {
+    await readCatalogue();
+    return [...catalogue].map(([id, e]) => pageRecord(id, e.source, e.meta));
+  }
+
   /* ---------- lists ---------- */
+  const pageRecord = (id, source, s) => ({
+    id,
+    source,
+    title: s.title || '',
+    artist: s.artist || '',
+    album: s.album || '',
+    cover: s.cover ? sources[source].thumb(s.cover) : '',
+    duration: s.duration || 0,
+    state: s.state || 'ok',
+  });
   /** a song record for the page, remembered so it can be fetched by its id */
   function record(source, s) {
     const id = songKey(source, s.id);
     known.delete(id);
     known.set(id, { source, song: s.id, meta: s });
     if (known.size > KNOWN_MAX) known.delete(known.keys().next().value);
-    return {
-      id,
-      source,
-      title: s.title,
-      artist: s.artist,
-      album: s.album,
-      cover: sources[source].thumb(s.cover),
-      duration: s.duration,
-      state: s.state,
-    };
+    // (what the platform says of a catalogued song now: its names, whether it still plays)
+    if (catalogue.has(id)) {
+      catalogue.set(id, { source, song: s.id, meta: s });
+      saveCatalogue();
+    }
+    void repairCover(id, s.cover);
+    return pageRecord(id, source, s);
+  }
+  /** A kept song whose own cover does not show (a tag's picture can be a link, as some bought songs' are) takes the
+   *  source's picture, once per run, when the song is listed. */
+  const coverAsked = new Set();
+  async function repairCover(id, url) {
+    if (!url || coverAsked.has(id) || !library.needsCover) return;
+    coverAsked.add(id);
+    try {
+      if (!(await library.needsCover(id))) return;
+      const data = await picture(url, AbortSignal.timeout(15000));
+      if (data) await library.onlineCover(id, data);
+    } catch {
+      /* tried again next run */
+    }
   }
   const search = (id, q, page) =>
     withSession(id, async (src, st) => {
@@ -267,7 +377,8 @@ function onlineHost({ vault, library, cacheRoot, settings, send, fetch, test, qr
   async function fetchSong(key, token) {
     const kept = await library.onlineView(key);
     if (kept) return kept;
-    const entry = known.get(key);
+    await readCatalogue();
+    const entry = entryOf(key);
     if (!entry) throw new SourceError('gone');
     let job = jobs.get(key);
     if (!job) {
@@ -301,7 +412,15 @@ function onlineHost({ vault, library, cacheRoot, settings, send, fetch, test, qr
   async function download(key, entry, signal) {
     const { meta } = entry;
     const lease = await withSession(entry.source, (src, st) =>
-      src.lease(st.session, entry.song, settings().onlineTier, meta.duration, signal),
+      // (a song kept before is fetched again at the tier it had, so the same recording comes back and what was timed on
+      // it still fits; a new song at the tier chosen in the settings)
+      src.lease(
+        st.session,
+        entry.song,
+        library.onlineOrigin(key)?.tier || settings().onlineTier,
+        meta.duration,
+        signal,
+      ),
     );
     const ext = FORMATS[lease.format] || FORMATS[path.extname(new URL(lease.url).pathname).slice(1).toLowerCase()];
     if (!ext) throw new SourceError('service', 'format ' + lease.format);
@@ -401,6 +520,9 @@ function onlineHost({ vault, library, cacheRoot, settings, send, fetch, test, qr
 
   return {
     summary,
+    catalogued,
+    has,
+    pin,
     signIn,
     cancelSignIn,
     signOut,

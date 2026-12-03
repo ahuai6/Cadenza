@@ -60,22 +60,26 @@ async function main() {
     path.join(profile, 'settings.json'),
     JSON.stringify({ lang: 'zh-Hans', ui: 'classic', rhythmEngine: 'dsp', closeToTray: false, theme: 'light' }),
   );
-  const app = await _electron.launch({
-    executablePath: require('electron'),
-    args: [root],
-    env: {
-      ...process.env,
-      CADENZA_USER_DATA: profile,
-      CADENZA_TEST_NETEASE: base,
-      CADENZA_TEST_NETEASE_KEY: keyFile,
-    },
-  });
-  const errors = [];
-  try {
+  const launch = async () => {
+    const app = await _electron.launch({
+      executablePath: require('electron'),
+      args: [root],
+      env: {
+        ...process.env,
+        CADENZA_USER_DATA: profile,
+        CADENZA_TEST_NETEASE: base,
+        CADENZA_TEST_NETEASE_KEY: keyFile,
+      },
+    });
     const page = await app.firstWindow();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.setViewportSize({ width: 1280, height: 820 }).catch(() => {});
     await page.waitForFunction(() => window.__cadenza?.lib.get().loaded);
+    return { app, page };
+  };
+  const errors = [];
+  let { app, page } = await launch();
+  try {
     const get = (fn, v) => page.evaluate(fn, v);
     const shot = async (name) => {
       for (const theme of ['light', 'dark']) {
@@ -88,7 +92,7 @@ async function main() {
     // off by default: no online page
     assert.equal(await page.locator('[data-test=places] [data-page=online]').count(), 0);
     await page.locator('[data-page=settings]').click();
-    const source = page.locator('[data-test=source-netease]');
+    let source = page.locator('[data-test=source-netease]');
     await source.waitFor();
     await source.locator('[role=switch]').first().check({ force: true });
     await page.locator('[data-test=source-connect]').waitFor();
@@ -123,7 +127,7 @@ async function main() {
     await page.waitForFunction(() => window.__cadenza.ui.get().toast?.text.includes('不能播放'));
     assert.equal(await get(() => window.__cadenza.player.get().id), null);
 
-    // play: fetched, kept, playing, with the platform's lyrics
+    // play: fetched, kept, playing, with the platform's lyrics and their translation laid in
     await page.locator('[data-test=online] [role=listitem]').first().dblclick();
     await page.waitForFunction(() => window.__cadenza.player.get().playing, null, { timeout: 30000 });
     const kept = await get(() => {
@@ -134,12 +138,56 @@ async function main() {
     });
     assert.deepEqual(kept, { origin: { source: 'netease', tier: 'exhigh' }, title: 'Song 1', local: 0 });
     await page.waitForFunction(() => window.__cadenza.player.get().hasLyrics, null, { timeout: 15000 });
-    // (an online song is not the library's: no favourite on its row or in the dock)
-    assert.equal(await page.locator('[data-fav]').count(), 0);
+    const lyricText = () => get(() => window.__cadenza.player.get().lyrics?.text || '');
+    assert.match(await lyricText(), /一行[\s\S]*A line/, 'the platform translation plays with the lyrics');
+    // (an online song is the listener's as much as a library one: its favourite, on its row and in the dock)
+    assert.ok((await page.locator('[data-fav]').count()) > 0);
     await page.waitForTimeout(1200);
     await shot('playing');
+    const [id1, id2, id3] = await get(() => window.__cadenza.player.get().queue);
+
+    // the listener's own lyrics live with the library: the cache emptied and the song fetched again, they still play
+    // (saved the way the app saves lyrics, into the song as the settings say: for an online song, its own lyric file)
+    await page.locator('[data-test=titlebar] [data-test=edit-mode]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-test=edit-mode]')?.getAttribute('aria-pressed') === 'true',
+    );
+    const own = await get(() => window.__cadenza.api.useLyrics('[00:01.00]我的一行\n'));
+    assert.equal(own, true);
+    assert.ok(fs.existsSync(path.join(profile, 'library', 'online-lyrics', id1, 'Song 1.lrc')));
+    await page.waitForFunction(() => /我的一行/.test(window.__cadenza.player.get().lyrics?.text || ''));
+    await get(() => window.__cadenza.api.playQueueAt(1));
+    await page.waitForFunction(
+      (id) => window.__cadenza.player.get().id === id && window.__cadenza.player.get().playing,
+      id2,
+      {
+        timeout: 30000,
+      },
+    );
+    await page.waitForTimeout(1500);
+    const cached = path.join(profile, 'online-cache', 'netease', id1 + '.mp3');
+    fs.rmSync(cached, { force: true, maxRetries: 20, retryDelay: 250 });
+    const hits = fake.state.cdnHits;
+    await get(() => window.__cadenza.api.playQueueAt(0));
+    await page.waitForFunction(
+      (id) => window.__cadenza.player.get().id === id && window.__cadenza.player.get().playing,
+      id1,
+      {
+        timeout: 30000,
+      },
+    );
+    assert.equal(fake.state.cdnHits - hits, 1, 'fetched again');
+    await page.waitForFunction(() => /我的一行/.test(window.__cadenza.player.get().lyrics?.text || ''), null, {
+      timeout: 15000,
+    });
+
+    // a song never fetched, favourited: kept in the favourites (and in the queue) through a restart
+    await get((id) => window.cadenzaLib.favorite(id, true), id3);
+    await page.waitForFunction((id) => window.__cadenza.lib.get().favorites.includes(id), id3);
+    assert.equal(await get((id) => window.__cadenza.lib.get().online.some((t) => t.id === id), id3), false);
 
     // playlists, a playlist's pages
+    await get(() => window.__cadenza.ui.set({ page: 'online' }));
     await page.locator('[data-test=shelves] [data-section=lists]').click();
     await page.locator('[data-test=online-lists] button').first().waitFor();
     assert.equal(await page.locator('[data-test=online-lists] button').count(), 60);
@@ -151,8 +199,20 @@ async function main() {
     await page.evaluate(() => document.querySelector('[data-scroll]')?.scrollTo(0, 0));
     await shot('playlist');
 
+    // a restart: still connected; the favourite and the queue read their online songs again
+    await app.close();
+    ({ app, page } = await launch());
+    await page.waitForFunction(() => window.__cadenza.online.get().sources[0]?.status === 'connected', null, {
+      timeout: 15000,
+    });
+    await page.waitForFunction((id) => window.__cadenza.player.get().queue.includes(id), id3, { timeout: 15000 });
+    await get(() => window.__cadenza.ui.set({ page: 'library', section: 'favorites', detail: null }));
+    await page.locator('[role=listitem]', { hasText: 'Song 3' }).waitFor();
+    await shot('favorites');
+
     // the account in the settings, then disconnecting
     await page.locator('[data-page=settings]').click();
+    source = page.locator('[data-test=source-netease]');
     await source.getByText('测试用户').waitFor();
     await source.scrollIntoViewIfNeeded();
     await shot('settings-connected');
@@ -163,7 +223,7 @@ async function main() {
   } finally {
     await app.close().catch(() => {});
     server.close();
-    fs.rmSync(scratch, { recursive: true, force: true });
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
 main().catch((error) => {

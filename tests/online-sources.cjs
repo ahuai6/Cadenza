@@ -33,10 +33,16 @@ const mockVault = () => {
 };
 const mockLibrary = () => {
   const adopted = new Map();
+  const listed = new Set();
+  const origins = new Map();
   return {
     adopted,
+    listed,
+    origins,
     onlineView: async (id) => (adopted.has(id) ? { id, kept: true } : null),
     adoptOnline: async (x) => adopted.set(x.id, x),
+    listedIds: () => listed,
+    onlineOrigin: (id) => origins.get(id) ?? null,
   };
 };
 async function isolated(t) {
@@ -167,21 +173,22 @@ test('the platform asking to wait, and a sign-in it no longer honours', async ()
 });
 
 function host(t, dir, overrides = {}) {
-  const fake = fakeService();
-  const vault = mockVault();
-  const library = mockLibrary();
+  const fake = overrides.fake ?? fakeService();
+  const vault = overrides.vault ?? mockVault();
+  const library = overrides.library ?? mockLibrary();
   const sent = [];
   let current = { srcNetease: true, onlineTier: 'lossless' };
   const h = onlineHost({
     vault,
     library,
     cacheRoot: path.join(dir, 'online-cache'),
+    catalogueFile: path.join(dir, 'online-songs.json'),
+    queueFile: path.join(dir, 'queue.json'),
     settings: () => current,
     send: (channel, data) => sent.push([channel, data]),
     fetch: fake.fetch,
     test: { netease: HOST, neteaseKey: keys.publicKey },
     qrPollMs: 5,
-    ...overrides,
   });
   t.after(() => h.close());
   return { h, fake, vault, library, sent, set: (v) => (current = { ...current, ...v }) };
@@ -305,4 +312,39 @@ test('sign-ins are kept under their own credential names, which the old cleanup 
     session: { a: 1 },
   });
   await assert.rejects(vault.save({ domain: 'music', provider: 'x', account: 'y' }, {}), { code: 'invalid' });
+});
+
+test('host: the catalogue keeps the songs the lists hold, and a kept song comes back at its own tier', async (t) => {
+  const dir = await isolated(t);
+  const first = host(t, dir);
+  await first.h.signIn('netease');
+  await until(() => first.sent.some(([c, d]) => c === 'online:signIn' && d.phase === 'done'));
+  const found = (await first.h.search('netease', 'ids:11,12,13', 0)).songs;
+  const [a, b, c] = found.map((x) => x.id);
+  // favourited (a), in the queue (b), only listed (c)
+  first.h.pin([a, b]);
+  assert.equal(first.h.has(c), true);
+  await new Promise((r) => setTimeout(r, 600));
+  await writeFile(path.join(dir, 'queue.json'), JSON.stringify({ q: [b], i: 0 }));
+  first.library.listed.add(a);
+  // a new start: only what a list holds is kept, and it can be fetched before anything is listed again
+  const second = host(t, dir, { vault: first.vault, library: first.library, fake: first.fake });
+  const catalogued = await second.h.catalogued();
+  assert.deepEqual(catalogued.map((x) => x.title).sort(), ['Song 11', 'Song 12']);
+  assert.equal(second.h.has(c), false);
+  await second.h.fetchSong(a, 'k1');
+  assert.equal(second.library.adopted.get(a).origin.song, '11');
+  // dropped from the lists and from the queue: gone from the catalogue at the next start
+  first.library.listed.delete(a);
+  await writeFile(path.join(dir, 'queue.json'), JSON.stringify({ q: [], i: 0 }));
+  const third = host(t, dir, { vault: first.vault, library: first.library, fake: first.fake });
+  assert.deepEqual(await third.h.catalogued(), []);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.deepEqual(JSON.parse(await readFile(path.join(dir, 'online-songs.json'), 'utf8')).songs, {});
+
+  // a song kept before at the standard tier is fetched again at it, whatever the settings say now
+  const d = (await third.h.search('netease', 'ids:14', 0)).songs[0].id;
+  first.library.origins.set(d, { source: 'netease', song: '14', tier: 'standard', title: 'Song 14', duration: 180 });
+  await third.h.fetchSong(d, 'k2');
+  assert.equal(first.library.adopted.get(d).origin.tier, 'standard');
 });
