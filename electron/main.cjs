@@ -76,6 +76,46 @@ const aiRoot = path.join(app.getPath('userData'), 'library');
 const vault = credentialVault(path.join(aiRoot, 'credentials'), safeStorage);
 const chatgpt = chatgptAuth(vault, (url) => shell.openExternal(url));
 const translation = aiLyrics(aiRoot, vault, chatgpt, (...args) => fetch(...args));
+const { onlineHost, reason: onlineReason } = require('./online.cjs');
+// (a test points the NetEase source at its own stand-in service; an installed app never reads these)
+const onlineTest =
+  !app.isPackaged && process.env.CADENZA_TEST_NETEASE
+    ? { netease: process.env.CADENZA_TEST_NETEASE, neteaseKey: fs.readFileSync(process.env.CADENZA_TEST_NETEASE_KEY) }
+    : null;
+const online = onlineHost({
+  vault,
+  library,
+  cacheRoot: path.join(app.getPath('userData'), 'online-cache'),
+  settings: () => settings,
+  send: (channel, data) => {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, data);
+  },
+  fetch: (...args) => fetch(...args),
+  test: onlineTest,
+});
+const onlineOperations = {
+  state: () => online.summary(),
+  signIn: (source) => online.signIn(source),
+  cancelSignIn: (source) => online.cancelSignIn(source),
+  signOut: (source) => online.signOut(source),
+  search: (source, q, page) => online.search(source, q, page),
+  playlists: (source) => online.playlists(source),
+  playlist: (source, list, offset) => online.playlist(source, list, offset),
+  fetch: (id, token) => online.fetchSong(id, token),
+  cancel: (token) => online.cancel(token),
+};
+for (const [name, operation] of Object.entries(onlineOperations)) {
+  ipcMain.handle('online:' + name, async (event, ...args) => {
+    if (!fromMain(event)) return { ok: false, why: 'service' };
+    try {
+      return { ok: true, value: await operation(...args) };
+    } catch (error) {
+      const why = onlineReason(error);
+      if (why === 'service') console.warn('[online]', name, error?.message);
+      return { ok: false, why };
+    }
+  });
+}
 const aiOperations = {
   state: () => translation.state(),
   signIn: () => chatgpt.signIn(),
@@ -455,6 +495,7 @@ function saveSettings(patch) {
   applySettings();
   if (['rhythmEngine', 'rhythmRuntime', 'rhythmDevice', 'rhythmDrums'].some((key) => Object.hasOwn(patch || {}, key)))
     library.analysisSettingsChanged();
+  if (Object.keys(patch || {}).some((key) => key.startsWith('src'))) online.settingsChanged();
   desk.sync();
   // (the page hears of every change, wherever it was made: the desktop lyrics' own buttons, another window)
   if (win && !win.isDestroyed()) win.webContents.send('settings:pushed', { ...settings });
@@ -588,6 +629,7 @@ app.on('before-quit', (event) => {
   if (libraryClosing) return;
   libraryClosing = true;
   quitting = true;
+  online.close();
   void Promise.all([library.close(), kept?.settled(), cancelOwnedExports()])
     .catch((error) => console.error('[library close]', error))
     .finally(() => {

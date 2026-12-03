@@ -26,6 +26,15 @@ Cadenza 聚焦本地播放、高保真输出、歌词、节奏分析和音乐视
 
 上游地址和解析集中于 `electron/lyric-service.cjs`，生产构建不访问这些服务。协议修改先用合成响应回归，再使用公开样本观察 HTTP 状态、格式、时间精度和是否带有语言轨，验证过程不保存商业歌词。非官方接口可能退化或限速，来源错误不影响本地播放。 [LRCLIB API](https://lrclib.net/docs) · [LyricsFlow OpenAPI](https://api.trylyricsflow.com/openapi.json) · [AMLL 歌词仓库](https://github.com/amll-dev/amll-ttml-db) · [AMLL HTTP API](https://amll.dev/reference/http-api/overview)
 
+## 在线来源
+
+4.0.0-alpha.26 起，用户可以在设置「账号与来源」开启在线来源（目前是网易云音乐），默认关闭。边界：
+
+- 凭据（登录后的 Cookie 与设备标识）只在主进程，存于凭据库的 `source` 域（`source-<SHA-256>.secret`），不使用已退役的 `music-*` 名称；页面只拿到来源状态和账号摘要。歌曲地址与缓存路径也不进页面。
+- 只用账号权限内的地址：不提供匿名取流，不规避会员限制；平台给的试听片段（按地址的标记或文件实际时长判断）不播放，并告诉用户原因。平台要求等待时（-460、405 等）该来源冷却 60 秒。
+- 请求超时 15 秒，下载 20 秒无数据算断开，单首上限 800 MB；取歌可撤回，撤回或失败不留下半个文件。
+- 测试用 `tests/fixtures/netease-fake.cjs` 的假服务（`online-sources` 与 `online-desktop` 两套），桌面测试只在未打包时通过环境变量把来源指向它。真实服务的验收用用户自己的账号。实现与分批见 [在线部分](records/ONLINE.md)。
+
 ## AI 授权与翻译
 
 用户在歌词编辑器展开 AI 设置。ChatGPT 使用系统浏览器、官方动态客户端注册、短时回环端口、随机 state、PKCE S256 和 OIDC nonce。主进程根据官方 JWKS 验证签名、签发者、受众、有效期及 nonce，再保存账户会话。直接推理须持有单独的 `chatgpt.tokens.use.direct` 授权。刷新与轮换串行，退出清本地会话并请求撤销，远端撤销失败会明确提示。 [官方登录](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [直接推理](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) · [预览限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)

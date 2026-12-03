@@ -1,0 +1,339 @@
+// NetEase Cloud Music as a source: QR sign-in with the listener's own account, search, their playlists (the liked songs
+// among them: the platform keeps those as a playlist),
+// the address of a song at the best tier their account may play (never a way around a membership), and the platform's
+// lyrics. The requests are the ones NetEase's own clients make (routes, fields and encodings from the open-source
+// client Folia's NetEase module uses: NeteaseCloudMusicApiEnhanced/api-enhanced 4.41.1, MIT). These are unofficial
+// interfaces: the platform may change or refuse them at any time, and the interface says so.
+//
+// The adapter knows nothing of the library, the cache or the window: it turns a session (the cookies sign-in gave) and
+// a question into plain records, and every failure into a SourceError with a code the interface can name.
+const crypto = require('node:crypto');
+const { weapi, eapi } = require('./netease-crypto.cjs');
+
+class SourceError extends Error {
+  /** code: signed-out | cooldown | locked | preview | gone | network | service | canceled */
+  constructor(code, detail) {
+    super(code + (detail ? ': ' + detail : ''));
+    this.code = code;
+  }
+}
+
+const HOSTS = { web: 'https://music.163.com', eapi: 'https://interfacepc.music.163.com' };
+// what the desktop client says it is (upstream util/request.js osMap.pc and userAgentMap)
+const PC = { os: 'pc', appver: '3.1.17.204416', osver: 'Microsoft-Windows-10-Professional-build-19045-64bit' };
+const EAPI_UA = 'NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)';
+const WEAPI_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0';
+/** a request that has not answered by then has failed */
+const TIMEOUT_MS = 15000;
+/** the platform's "too often" answers: wait this long before asking it again */
+const COOLDOWN_MS = 60000;
+/** song details are asked for this many at a time */
+const DETAIL_PAGE = 200;
+/** a page of search results */
+const SEARCH_PAGE = 30;
+/** the tiers the listener may choose, lowest first (the platform answers with the best its account allows up to it) */
+const TIERS = ['standard', 'exhigh', 'lossless', 'hires'];
+const QR_LOGIN = (key) => `https://music.163.com/login?codekey=${encodeURIComponent(key)}`;
+
+/** A fresh device for a new sign-in: the ids the platform's clients make up once and keep. */
+function newDevice() {
+  return {
+    deviceId: crypto.randomBytes(16).toString('hex').toUpperCase(),
+    nuid: crypto.randomBytes(16).toString('hex'),
+    nmtid: '00O' + crypto.randomBytes(19).toString('hex'),
+  };
+}
+
+function createNetease({ fetch, hosts = HOSTS, publicKey, now = Date.now } = {}) {
+  let coolUntil = 0;
+
+  /** One request. `session`: { device, cookies } (cookies empty before sign-in). Answers the JSON and the cookies the
+   *  platform set. */
+  async function call(mode, uri, data, session, signal) {
+    if (now() < coolUntil) throw new SourceError('cooldown');
+    const device = session.device;
+    const cookies = session.cookies || {};
+    const csrf = cookies.__csrf || '';
+    let url, body, headers;
+    if (mode === 'eapi') {
+      const header = {
+        osver: PC.osver,
+        deviceId: device.deviceId,
+        os: PC.os,
+        appver: PC.appver,
+        versioncode: '140',
+        mobilename: '',
+        buildver: String(Math.floor(now() / 1000)),
+        resolution: '1920x1080',
+        __csrf: csrf,
+        channel: 'netease',
+        requestId: `${now()}_${String(Math.floor(Math.random() * 1000)).padStart(4, '0')}`,
+        ...(cookies.MUSIC_U ? { MUSIC_U: cookies.MUSIC_U } : {}),
+        NMTID: device.nmtid,
+      };
+      url = `${hosts.eapi}/eapi/${uri.slice(5)}`;
+      body = new URLSearchParams(eapi(uri, { ...data, header, e_r: false }));
+      headers = { 'User-Agent': EAPI_UA, Cookie: cookieString(header) };
+    } else {
+      const jar = {
+        ...cookies,
+        __remember_me: 'true',
+        _ntes_nuid: device.nuid,
+        NMTID: device.nmtid,
+        os: PC.os,
+        osver: PC.osver,
+        appver: PC.appver,
+        deviceId: device.deviceId,
+        channel: 'netease',
+      };
+      url = `${hosts.web}/weapi/${uri.slice(5)}`;
+      body = new URLSearchParams(weapi({ ...data, csrf_token: csrf }, publicKey));
+      headers = { 'User-Agent': WEAPI_UA, Referer: hosts.web, Cookie: cookieString(jar) };
+    }
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+        redirect: 'error',
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      if (signal?.aborted) throw new SourceError('canceled');
+      throw new SourceError('network', error?.name);
+    }
+    let json;
+    try {
+      json = await response.json();
+    } catch {
+      if (signal?.aborted) throw new SourceError('canceled');
+      throw new SourceError('service', 'body ' + response.status);
+    }
+    const code = Number(json?.code ?? response.status);
+    if (code === -460 || code === 405 || code === 509) {
+      coolUntil = now() + COOLDOWN_MS;
+      throw new SourceError('cooldown');
+    }
+    if (code === 301 || code === 302) throw new SourceError('signed-out');
+    return { json, code, set: setCookies(response) };
+  }
+  const ok = (r) => {
+    if (r.code !== 200) throw new SourceError('service', 'code ' + r.code);
+    return r.json;
+  };
+
+  /** song records, `ids` in order, those the platform no longer has left out */
+  async function details(session, ids, signal) {
+    const songs = [];
+    for (let i = 0; i < ids.length; i += DETAIL_PAGE) {
+      const part = ids.slice(i, i + DETAIL_PAGE);
+      const json = ok(
+        await call(
+          'weapi',
+          '/api/v3/song/detail',
+          { c: JSON.stringify(part.map((id) => ({ id: Number(id) }))) },
+          session,
+          signal,
+        ),
+      );
+      const rights = new Map((json.privileges || []).map((p) => [String(p.id), p]));
+      const byId = new Map((json.songs || []).map((s) => [String(s.id), s]));
+      for (const id of part) {
+        const s = byId.get(String(id));
+        if (s) songs.push(song(s, rights.get(String(id))));
+      }
+    }
+    return songs;
+  }
+
+  return {
+    id: 'netease',
+    /** what this source can do: the interface shows only these */
+    caps: { signIn: 'qr', search: true, playlists: true, lyrics: true, tiers: TIERS },
+    newDevice,
+    /** a picture's small copy, for lists (the platform's image service scales on request) */
+    thumb: (url) => (url ? url + (url.includes('?') ? '&' : '?') + 'param=300y300' : ''),
+
+    /** Start a QR sign-in: the key to ask about and the address the code shows. */
+    async qrStart(session, signal) {
+      const json = ok(await call('eapi', '/api/login/qrcode/unikey', { type: 3 }, session, signal));
+      if (!json.unikey) throw new SourceError('service', 'no key');
+      return { key: json.unikey, url: QR_LOGIN(json.unikey) };
+    },
+    /** Where a QR sign-in stands: waiting, scanned (waiting for the phone to confirm), expired, or done with the
+     *  cookies the platform set. */
+    async qrPoll(session, key, signal) {
+      const r = await call('eapi', '/api/login/qrcode/client/login', { key, type: 3 }, session, signal);
+      if (r.code === 801) return { state: 'waiting' };
+      if (r.code === 802) return { state: 'scanned' };
+      if (r.code === 800) return { state: 'expired' };
+      if (r.code === 803) {
+        if (!r.set.MUSIC_U) throw new SourceError('service', 'no session cookie');
+        return { state: 'done', cookies: r.set };
+      }
+      throw new SourceError('service', 'code ' + r.code);
+    },
+    /** Who is signed in: their id, name, picture and whether they have a membership. */
+    async account(session, signal) {
+      const json = ok(await call('weapi', '/api/nuser/account/get', {}, session, signal));
+      const p = json.profile;
+      if (!p?.userId) throw new SourceError('signed-out');
+      return {
+        id: String(p.userId),
+        name: String(p.nickname || ''),
+        avatar: safeImage(p.avatarUrl),
+        member: Number(p.vipType || json.account?.vipType || 0) > 0,
+      };
+    },
+    async signOut(session, signal) {
+      await call('eapi', '/api/logout', {}, session, signal).catch(() => {});
+    },
+
+    async search(session, q, page, signal) {
+      const json = ok(
+        await call(
+          'eapi',
+          '/api/cloudsearch/pc',
+          { s: q, type: 1, limit: SEARCH_PAGE, offset: page * SEARCH_PAGE, total: true },
+          session,
+          signal,
+        ),
+      );
+      const found = json.result?.songs || [];
+      const total = Number(json.result?.songCount || 0);
+      return {
+        songs: found.map((s) => song(s, s.privilege)),
+        more: (page + 1) * SEARCH_PAGE < total && found.length > 0,
+      };
+    },
+    /** The account's playlists, its liked songs first (the platform keeps those as a playlist too). */
+    async playlists(session, uid, signal) {
+      const lists = [];
+      for (let offset = 0, more = true; more && offset < 3000; offset += 50) {
+        const json = ok(
+          await call('weapi', '/api/user/playlist', { uid, limit: 50, offset, includeVideo: true }, session, signal),
+        );
+        for (const p of json.playlist || [])
+          lists.push({
+            id: String(p.id),
+            name: String(p.name || ''),
+            cover: safeImage(p.coverImgUrl),
+            count: Number(p.trackCount || 0),
+            mine: String(p.creator?.userId ?? p.userId) === String(uid),
+            liked: p.specialType === 5,
+          });
+        more = !!json.more && (json.playlist || []).length > 0;
+      }
+      return lists;
+    },
+    /** A playlist's song ids, in its order. */
+    async playlistIds(session, id, signal) {
+      const json = ok(await call('eapi', '/api/v6/playlist/detail', { id, n: 100000, s: 8 }, session, signal));
+      if (!json.playlist) throw new SourceError('gone');
+      return (json.playlist.trackIds || []).map((t) => String(t.id));
+    },
+    details,
+
+    /**
+     * The address of one song at the best tier up to `tier` the account may play. A preview the platform hands out in
+     * place of the song (to an account without the membership the song needs) is refused, as is a song the account may
+     * not play at all: this never looks for a way around either.
+     */
+    async lease(session, id, tier, expected, signal) {
+      const level = TIERS.includes(tier) ? tier : 'exhigh';
+      const json = ok(
+        await call(
+          'eapi',
+          '/api/song/enhance/player/url/v1',
+          { ids: `[${id}]`, level, encodeType: 'flac' },
+          session,
+          signal,
+        ),
+      );
+      const d = (json.data || [])[0];
+      // (no address: a song that needs a membership (fee 1) or a bought album (fee 4) this account lacks, or one the
+      // platform no longer offers)
+      if (!d || !d.url) throw new SourceError(d?.fee === 1 || d?.fee === 4 ? 'locked' : 'gone');
+      const length = Number(d.time || 0) / 1000;
+      if (d.freeTrialInfo || (expected > 0 && length > 0 && length < Math.min(expected * 0.9, expected - 5)))
+        throw new SourceError('preview');
+      if (!/^https?:\/\//.test(d.url)) throw new SourceError('service', 'address');
+      return {
+        url: d.url,
+        tier: String(d.level || level),
+        format: String(d.type || '').toLowerCase(),
+        size: Number(d.size || 0),
+        md5: typeof d.md5 === 'string' ? d.md5.toLowerCase() : '',
+        length,
+      };
+    },
+    /** The platform's lyrics of a song: the line-timed text, the word-timed (YRC) one, a translation and a reading. */
+    async lyrics(session, id, signal) {
+      const json = ok(
+        await call(
+          'eapi',
+          '/api/song/lyric/v1',
+          { id, cp: false, tv: 0, lv: 0, rv: 0, kv: 0, yv: 0, ytv: 0, yrv: 0 },
+          session,
+          signal,
+        ),
+      );
+      const text = (k) => (typeof json[k]?.lyric === 'string' && json[k].lyric.trim() ? json[k].lyric : '');
+      return {
+        lrc: text('lrc'),
+        yrc: text('yrc'),
+        translation: text('tlyric'),
+        transliteration: text('romalrc'),
+      };
+    },
+  };
+}
+
+/** A song as the rest of the app sees it, and whether this account may play it (`rights`: the platform's privilege). */
+function song(s, rights) {
+  const ar = (s.ar || s.artists || []).map((a) => String(a?.name || '')).filter(Boolean);
+  const al = s.al || s.album || {};
+  const gone = (rights && Number(rights.st) < 0) || false;
+  const locked = !gone && rights && Number(rights.pl) === 0;
+  return {
+    id: String(s.id),
+    title: String(s.name || ''),
+    artist: ar.join(' / '),
+    album: String(al.name || ''),
+    cover: safeImage(al.picUrl),
+    duration: Number(s.dt || s.duration || 0) / 1000,
+    state: gone ? 'gone' : locked ? 'locked' : 'ok',
+  };
+}
+/** a picture address the page may load: the platform's own https images only */
+function safeImage(u) {
+  if (typeof u !== 'string') return '';
+  try {
+    const url = new URL(u.replace(/^http:/, 'https:'));
+    return url.protocol === 'https:' && /(^|\.)126\.net$|(^|\.)163\.com$/.test(url.hostname) ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+const cookieString = (o) =>
+  Object.entries(o)
+    .filter(([, v]) => v !== undefined && v !== '')
+    .map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v))
+    .join('; ');
+function setCookies(response) {
+  const out = {};
+  const list = response.headers.getSetCookie?.() ?? [];
+  for (const line of list) {
+    const pair = line.split(';', 1)[0];
+    const at = pair.indexOf('=');
+    if (at > 0) {
+      const value = pair.slice(at + 1).trim();
+      if (value) out[pair.slice(0, at).trim()] = value;
+    }
+  }
+  return out;
+}
+
+module.exports = { createNetease, SourceError, TIERS, song, safeImage };

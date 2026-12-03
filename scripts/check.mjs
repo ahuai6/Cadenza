@@ -56,6 +56,13 @@ const SUITES = [
     what: 'lyric services, AI streaming, OAuth callback, secure storage transactions',
   },
   {
+    id: 'online-sources',
+    cmd: 'node --test tests/online-sources.cjs',
+    lane: 'logic',
+    on: ['electron/online', 'electron/source-', 'electron/netease-', 'electron/credential-vault'],
+    what: 'online sources against a stand-in NetEase: encodings, QR sign-in, paging, tiers, previews, downloads, expiry',
+  },
+  {
     id: 'hifi-clock',
     cmd: 'node --test tests/hifi-clock.cjs',
     lane: 'logic',
@@ -114,6 +121,14 @@ const SUITES = [
     needs: ['app'],
     on: ['src/app/', 'src/engine/', 'src/render/', 'electron/', 'src/i18n/'],
     what: 'classic interface end to end: library, playback, queue, now playing, effect lyrics, looks, workshop, settings, export, mini window',
+  },
+  {
+    id: 'online-desktop',
+    cmd: 'node tests/online-desktop.cjs tests/.cache/check/online-shots',
+    lane: 'desktop',
+    needs: ['app'],
+    on: ['electron/online', 'electron/source-', 'src/app/online', 'src/app/views/Online', 'src/app/ui/OnlineSignIn'],
+    what: 'online page against a stand-in NetEase: turning on, QR sign-in, search, playing a fetched song, playlists, settings',
   },
   {
     id: 'continuity',

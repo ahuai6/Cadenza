@@ -17,6 +17,7 @@ import { askText } from './Modals';
 import { AlbumLine } from './AlbumLine';
 import { PlaylistCover } from '../ui/PlaylistCover';
 import { Marquee } from '../ui/Marquee';
+import { whyText } from '../online';
 import s from './Library.module.css';
 
 export const SECTIONS: [string, string, string][] = [
@@ -89,7 +90,43 @@ export function LibraryView() {
 }
 /** The library's shelves, as a row of pills (the chosen one in reverse), and the search beside them. */
 function Shelves({ section }: { section: string }) {
-  const search = useStore(ui, (x) => x.search),
+  const search = useStore(ui, (x) => x.search);
+  return (
+    <ShelfPills
+      label={tx('s.library')}
+      items={SECTIONS}
+      current={section}
+      choose={(k) => ui.set({ section: k, detail: null })}
+    >
+      <label className={s.search}>
+        <Icon n="search" size={16} />
+        <input
+          type="search"
+          placeholder={tx('s.search')}
+          value={search}
+          onChange={(e) => ui.set({ search: e.target.value })}
+        />
+      </label>
+    </ShelfPills>
+  );
+}
+/** A page's shelves as a row of pills, the chosen one in reverse (one pill that slides to it), and what goes beside
+ *  them (a search). The online page has its own. */
+export function ShelfPills({
+  label,
+  items,
+  current,
+  choose,
+  children,
+}: {
+  label: string;
+  /** each shelf: its key and its name's dictionary key */
+  items: readonly (readonly [string, string, ...unknown[]])[];
+  current: string;
+  choose(k: string): void;
+  children?: React.ReactNode;
+}) {
+  const section = current,
     nav = useRef<HTMLElement>(null),
     [pick, setPick] = useState<CSSProperties | null>(null),
     // (the pill slides only once it has been placed: shown again, it is where the shelf chosen is at once — it used to
@@ -120,7 +157,7 @@ function Shelves({ section }: { section: string }) {
   }, [section]);
   return (
     <div className={s.shelves}>
-      <nav className={s.pills} aria-label={tx('s.library')} data-test="shelves" ref={nav}>
+      <nav className={s.pills} aria-label={label} data-test="shelves" ref={nav}>
         {/* the chosen one's reverse: one pill that slides to the shelf chosen */}
         <i
           className={s.pick}
@@ -129,27 +166,19 @@ function Shelves({ section }: { section: string }) {
           data-ready={ready || undefined}
           aria-hidden
         />
-        {SECTIONS.map(([k, label]) => (
+        {items.map(([k, name]) => (
           <button
             key={k}
             type="button"
             data-section={k}
             aria-current={section === k ? 'page' : undefined}
-            onClick={() => ui.set({ section: k, detail: null })}
+            onClick={() => choose(k)}
           >
-            {tx(label)}
+            {tx(name)}
           </button>
         ))}
       </nav>
-      <label className={s.search}>
-        <Icon n="search" size={16} />
-        <input
-          type="search"
-          placeholder={tx('s.search')}
-          value={search}
-          onChange={(e) => ui.set({ search: e.target.value })}
-        />
-      </label>
+      {children}
     </div>
   );
 }
@@ -179,7 +208,7 @@ function shelfFacts(
   return [];
 }
 /** A shelf's head: the line over its title and the title on the left, its actions on the right (on the title's baseline). */
-function ShelfHead({ kicker, title, actions }: { kicker: string; title: string; actions?: React.ReactNode }) {
+export function ShelfHead({ kicker, title, actions }: { kicker: string; title: string; actions?: React.ReactNode }) {
   return (
     <header className={s.head}>
       <div className={s.headText}>
@@ -263,7 +292,7 @@ function Songs({ tracks, search, kicker }: { tracks: Track[]; search: string; ki
     </>
   );
 }
-function PlayButtons({ ids, album }: { ids: string[]; album?: boolean }) {
+export function PlayButtons({ ids, album }: { ids: string[]; album?: boolean }) {
   const cur = useStore(player, (x) => x.id),
     here = !!cur && ids.includes(cur);
   return (
@@ -430,12 +459,16 @@ const TrackRow = memo(function TrackRow({
         {/* (its sound: the tier and the format — "Hi-Res FLAC" — and the details when the pointer rests on it) */}
         {!t.protected && <QualityTag t={t} look="text" />}
         {t.protected ? (
-          <span className={s.noWords} title={tx('s.badge.protected')} aria-label={tx('s.badge.protected')}>
+          <span
+            className={s.noWords}
+            title={t.origin ? whyText(t.remote === 'gone' ? 'gone' : 'locked') : tx('s.badge.protected')}
+            aria-label={t.origin ? whyText(t.remote === 'gone' ? 'gone' : 'locked') : tx('s.badge.protected')}
+          >
             <Icon n="lock" size={14} />
           </span>
         ) : (
-          // (a song with no words yet: a quiet mark)
-          !(t.lrc || t.embedded || t.ttml || t.instrumental) && (
+          // (a song with no words yet: a quiet mark; an online song's come with it when it is fetched)
+          !(t.lrc || t.embedded || t.ttml || t.instrumental || t.origin) && (
             <span className={s.noWords} title={tx('s.badge.noLyrics')} aria-label={tx('s.badge.noLyrics')}>
               <Icon n="lyrics" size={14} />
             </span>
@@ -453,16 +486,21 @@ const TrackRow = memo(function TrackRow({
           onClick={() => enqueue([t.id])}
         />
       )}
-      <IconButton
-        n="heart"
-        size="sm"
-        filled={on}
-        on={on}
-        data-fav=""
-        className={s.hide}
-        label={tx(on ? 's.unfav' : 's.fav')}
-        onClick={() => Lib!.favorite(t.id, !on)}
-      />
+      {/* (an online song is not the library's: no favourite yet) */}
+      {t.origin ? (
+        <span className={s.qadd} />
+      ) : (
+        <IconButton
+          n="heart"
+          size="sm"
+          filled={on}
+          on={on}
+          data-fav=""
+          className={s.hide}
+          label={tx(on ? 's.unfav' : 's.fav')}
+          onClick={() => Lib!.favorite(t.id, !on)}
+        />
+      )}
       <span className={s.time}>{fmtTime(t.duration)}</span>
       <IconButton n="more" size="sm" className={s.hide} label={tx('s.more')} onClick={(e) => actions.menu(e, t)} />
     </div>
@@ -508,7 +546,8 @@ export const TrackList = memo(function TrackList({
       down: (e, i) => now.current.down(e, i),
       play(t) {
         if (t.protected) {
-          toast(tx('s.protectedHelp'), 4200);
+          // (an online song this account may not play says so; a file a service encrypted, why it does not play)
+          toast(t.origin ? whyText(t.remote === 'gone' ? 'gone' : 'locked') : tx('s.protectedHelp'), 4200);
           return;
         }
         const ids = now.current.shown.map((x) => x.id);

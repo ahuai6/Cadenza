@@ -10,6 +10,7 @@ export type Group =
   | 'look' // the interface: theme, typeface, language, which interface
   | 'lyrics' // captions, where edits are saved
   | 'library'
+  | 'online' // online sources: which are on, the tier songs are fetched at
   | 'system' // start with the computer, the tray
   | 'picture' // quality, scale, frame rate, frame shape
   | 'sound'
@@ -91,6 +92,13 @@ export const SCHEMA = {
   deskBounds: text('', { group: 'lyrics' }),
   // the library, the system
   scanOnLaunch: toggle(true, { group: 'library', label: 's.set.scanOnLaunch' }),
+  // online sources (electron/online.cjs): each one off until the listener turns it on
+  srcNetease: toggle(false, { group: 'online' }),
+  onlineTier: choice(['standard', 'exhigh', 'lossless', 'hires'], 'lossless', {
+    group: 'online',
+    label: 's.ol.tier',
+    help: 's.ol.tier.d',
+  }),
   openAtLogin: toggle(false, { group: 'system', label: 's.set.openAtLogin' }),
   closeToTray: toggle(false, { group: 'system', label: 's.set.tray' }),
   // the picture

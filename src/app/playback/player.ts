@@ -34,6 +34,7 @@ import {
   visualTrace,
 } from './visual';
 import { tracePhase } from './trace';
+import { ensurePlayable, whyText } from '../online';
 export { MODES, MODE_ICON, player, type Mode, type MvState } from './projection';
 
 export function forgetPrepared(id: string) {
@@ -76,6 +77,9 @@ const transport = new PlaybackCoordinator<PreparedOutput>(
         request.signal.throwIfAborted();
         await edit.catch(() => {});
       }
+      request.signal.throwIfAborted();
+      // (an online song is fetched and kept first: from then on it plays like a file of the library)
+      await ensurePlayable(request.entry.id, request.signal);
       request.signal.throwIfAborted();
       // Settings can change while requests wait for the device transaction.
       const route = hifiOn() ? 'hifi' : 'std';
@@ -194,7 +198,10 @@ transport.subscribe((s, previous) => {
   }
   if (s.phase === 'error' && previous.phase !== 'error') {
     console.warn('audio playback', s.error);
-    toast(tx(s.error === 'hifi-down' ? 's.hifi.down' : 'aud.bad'));
+    // (an online song that could not be fetched says why; a fetch withdrawn says nothing)
+    if (s.error?.startsWith('online:')) {
+      if (s.error !== 'online:canceled') toast(whyText(s.error.slice(7)), 4200);
+    } else toast(tx(s.error === 'hifi-down' ? 's.hifi.down' : 'aud.bad'));
   }
   engine.transportChanged();
 });
@@ -215,13 +222,15 @@ function schedulePreload() {
   clearTimeout(preloadTimer);
   const { candidate, target, route, generation, phase, album } = transport.get();
   if (!target || settings.get().prerender === false || phase === 'error') return clearPreload();
-  const track = candidate ? trackOf(candidate.id) : null;
+  let track = candidate ? trackOf(candidate.id) : null;
+  // (an online song not fetched yet has nothing to read ahead)
+  if (track?.remote) track = null;
   keepPreload(track, album);
   if (route === 'std' && phase !== 'playing') return;
   preloadTimer = setTimeout(() => {
     const s = transport.get();
     if (generation === s.generation && s.candidate === candidate && (route === 'hifi' || s.phase === 'playing')) {
-      preload(candidate ? trackOf(candidate.id) : null, route, prepared, album);
+      preload(track, route, prepared, album);
     }
   }, 1500);
 }

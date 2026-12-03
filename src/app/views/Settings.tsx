@@ -17,6 +17,8 @@ import { SettingField as SharedField } from '../ui/SettingField';
 import { useEditing } from '../editing';
 import { EditControls } from '../ui/EditModeButton';
 import { viewTop } from '../ui/rows-window';
+import { online, sourceName, signOut } from '../online';
+import { connectSource } from '../ui/OnlineSignIn';
 import s from './Settings.module.css';
 
 const pc = (v: number | string) => Math.round(+v * 100) + '%';
@@ -131,6 +133,7 @@ export function SettingsView() {
           </div>
           <SettingField k="scanOnLaunch" />
         </Group>
+        <OnlineGroup />
         <Group title={tx('s.set.uiMode')}>
           <SettingField k="ui" />
           <Note>{tx('s.set.uiMode.help')}</Note>
@@ -466,6 +469,65 @@ const Group = ({ title, help, children }: { title: string; help?: string; childr
     <div className={s.body}>{children}</div>
   </section>
 );
+/** Accounts and sources: each online source, turned on or off, its account (connect, disconnect), and the quality songs
+ *  are fetched at. Its note says what an unofficial interface means. */
+function OnlineGroup() {
+  const sources = useStore(online, (x) => x.sources);
+  const st = useStore(settings);
+  if (!sources.length) return null;
+  return (
+    <Group title={tx('s.ol.group')} help={tx('s.ol.group.d')}>
+      {sources.map((src) => {
+        const name = sourceName(src.id);
+        const key = ('src' + src.id[0].toUpperCase() + src.id.slice(1)) as SettingKey;
+        return (
+          <div key={src.id} className={s.source} data-test={'source-' + src.id}>
+            <Toggle
+              label={name}
+              help={tx('s.ol.' + src.id + '.d')}
+              on={!!st[key]}
+              set={(v) => setSettings({ [key]: v } as Partial<Settings>)}
+            />
+            {src.on && (
+              <div className={s.account}>
+                {src.account?.avatar ? (
+                  <img src={src.account.avatar} alt="" className={s.avatar} />
+                ) : (
+                  <span className={s.avatar} aria-hidden="true">
+                    <Icon n="user" size={16} />
+                  </span>
+                )}
+                <span className={s.who}>
+                  <b>
+                    {src.status === 'connected' && src.account ? src.account.name : tx('s.ol.status.' + src.status)}
+                  </b>
+                  <small>
+                    {src.status === 'connected'
+                      ? [tx('s.ol.status.connected'), src.account?.member && tx('s.ol.member')]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : name}
+                  </small>
+                </span>
+                {src.status === 'connected' ? (
+                  <Button size="sm" kind="ghost" onClick={() => void signOut(src.id).catch(() => {})}>
+                    {tx('s.ol.disconnect')}
+                  </Button>
+                ) : (
+                  <Button size="sm" kind="primary" onClick={() => connectSource(src.id)} data-test="source-connect">
+                    {tx(src.status === 'expired' ? 's.ol.reconnect' : 's.ol.connect')}
+                  </Button>
+                )}
+              </div>
+            )}
+            {src.on && src.status === 'connected' && !src.kept && <Note>{tx('s.ol.notKept.d')}</Note>}
+          </div>
+        );
+      })}
+      {sources.some((x) => x.on) && <SettingField k="onlineTier" />}
+    </Group>
+  );
+}
 /** The settings' parts, numbered, down the left: read from the page's own groups (a new group shows here by itself); the
  *  one in view marked, a click scrolls to it. */
 function SettingsIndex() {

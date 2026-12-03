@@ -39,6 +39,10 @@ export interface Track {
   embedded: boolean;
   /** TTML lyrics (a .ttml beside it, or a TTML tag) */ ttml?: boolean;
   protected: boolean;
+  /** a song of an online source: which, and (once fetched and kept) the tier it came at. Not kept yet, `remote` says
+   *  whether this account may play it */
+  origin?: { source: string; tier: string };
+  remote?: 'ok' | 'locked' | 'gone';
   analyzed: number;
   added: number;
   plays: number;
@@ -72,6 +76,8 @@ export interface Playlist {
 export interface LibView {
   folders: string[];
   tracks: Track[];
+  /** songs kept from online sources: not the library's, listed apart for the online page */
+  online?: Track[];
   favorites: string[];
   playlists: Playlist[];
   identityConflicts?: { id: TrackId; file: string; reason: 'missing' | 'changed' }[];
@@ -364,18 +370,87 @@ const W = (typeof window !== 'undefined' ? window : {}) as any;
 export const D: DesktopApi | null = W.cadenzaDesktop ?? null;
 export const LyricAI: LyricAiApi | null = W.cadenzaLyricAI ?? null;
 export const Lib: LibApi | null = W.cadenzaLib ?? null;
+export const Online: OnlineApi | null = W.cadenzaOnline ?? null;
 export const Kept: KeptApi | null = W.cadenzaKept ?? null;
 export const AudioOut: AudioApi | null = W.cadenzaAudio ?? null;
 export const Infer: InferApi | null = W.cadenzaInfer ?? null;
 export const desktop = !!D;
 
 export const coverUrl = (key: string | null | undefined, full = false) =>
-  key ? `cadenza://${full ? 'cover' : 'thumb'}/${key}` : '';
+  // (an online song not kept yet shows its source's own picture)
+  key ? (key.startsWith('https://') ? key : `cadenza://${full ? 'cover' : 'thumb'}/${key}`) : '';
 export const mediaUrl = (id: string, revision?: string) =>
   `cadenza://media/${id}${revision ? `?rev=${encodeURIComponent(revision)}` : ''}`;
 /** A song decoded by the native core for the standard output, at its own rate, from `at` seconds. */
 export const pcmUrl = (id: string, revision: string, at: number) =>
   `cadenza://pcm/${id}?rev=${encodeURIComponent(revision)}&at=${at}`;
+
+/* ---------- online sources (electron/online.cjs) ---------- */
+/** why a request to a source failed */
+export type OnlineWhy =
+  | 'signed-out'
+  | 'cooldown'
+  | 'locked'
+  | 'preview'
+  | 'gone'
+  | 'network'
+  | 'service'
+  | 'canceled'
+  | 'off';
+export type OnlineResult<T> = { ok: true; value: T } | { ok: false; why: OnlineWhy };
+export interface OnlineSource {
+  id: string;
+  on: boolean;
+  caps: { signIn: 'qr'; search: boolean; playlists: boolean; lyrics: boolean; tiers: string[] };
+  status: 'signed-out' | 'connected' | 'expired';
+  /** whether the sign-in is kept for the next start (no secure storage: only until the app closes) */
+  kept: boolean;
+  account: { name: string; avatar: string; member: boolean } | null;
+}
+/** a song of a source as listed: `id` is the one it plays (and is kept) under */
+export interface OnlineSong {
+  id: TrackId;
+  source: string;
+  title: string;
+  artist: string;
+  album: string;
+  cover: string;
+  duration: number;
+  state: 'ok' | 'locked' | 'gone';
+}
+export interface OnlineList {
+  id: string;
+  name: string;
+  cover: string;
+  count: number;
+  liked: boolean;
+  mine: boolean;
+}
+export interface OnlineSignIn {
+  source: string;
+  phase: 'code' | 'waiting' | 'scanned' | 'expired' | 'done' | 'failed';
+  url?: string;
+  why?: OnlineWhy;
+}
+export interface OnlineApi {
+  state(): Promise<OnlineResult<OnlineSource[]>>;
+  signIn(source: string): Promise<OnlineResult<boolean>>;
+  cancelSignIn(source: string): Promise<OnlineResult<void>>;
+  signOut(source: string): Promise<OnlineResult<boolean>>;
+  search(source: string, q: string, page: number): Promise<OnlineResult<{ songs: OnlineSong[]; more: boolean }>>;
+  playlists(source: string): Promise<OnlineResult<OnlineList[]>>;
+  playlist(
+    source: string,
+    list: string,
+    offset: number,
+  ): Promise<OnlineResult<{ songs: OnlineSong[]; total: number; next: number | null }>>;
+  /** make a listed song playable (fetched and kept): the kept song */
+  fetch(id: TrackId, token: string): Promise<OnlineResult<Track>>;
+  cancel(token: string): Promise<OnlineResult<void>>;
+  onChanged(f: (s: OnlineSource[]) => void): Off;
+  onSignIn(f: (s: OnlineSignIn) => void): Off;
+  onProgress(f: (p: { id: TrackId; done: number; total: number }) => void): Off;
+}
 
 /* ---------- files ---------- */
 /** In a browser a finished file is offered as a download. */

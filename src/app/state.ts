@@ -24,7 +24,7 @@ export const keep = (k: string, v: unknown) => {
   }
 };
 
-export type Page = 'library' | 'wall' | 'workshop' | 'settings';
+export type Page = 'library' | 'wall' | 'online' | 'workshop' | 'settings';
 export type Detail = { kind: 'album' | 'artist' | 'genre' | 'playlist'; key: string } | null;
 /** A menu's entry: an action (run), or a submenu (sub) that opens beside it. */
 export interface MenuItem {
@@ -64,7 +64,7 @@ export const ui = createStore({
   },
 });
 export const lib = createStore({
-  ...({ folders: [], tracks: [], favorites: [], playlists: [] } as LibView),
+  ...({ folders: [], tracks: [], online: [], favorites: [], playlists: [] } as LibView),
   loaded: false,
   progress: { phase: 'idle', done: 0, total: 0, hashing: 0, queued: 0, unavailable: 0 },
   analysisTask: { phase: 'idle', id: null } as {
@@ -171,27 +171,35 @@ function positionsOf(tracks: Track[]) {
   }
   return at;
 }
+/** songs of online sources as listed, not kept yet (online.ts registers them as the online page lists them) */
+export const listedOnline = new Map<string, Track>();
 export const trackOf = (id: string | null | undefined) => {
   if (!id) return null;
-  const tracks = lib.get().tracks;
+  const { tracks, online } = lib.get();
   const i = positionsOf(tracks).get(id);
-  return i === undefined ? null : tracks[i];
+  if (i !== undefined) return tracks[i];
+  // (an online song: kept, or only listed so far)
+  const k = online?.length ? positionsOf(online).get(id) : undefined;
+  return k !== undefined ? online![k] : (listedOnline.get(id) ?? null);
 };
 /** The library after a patch: changed songs replaced where they stand, new ones at the end, removed ones left out;
  *  every song not in the patch keeps its object, so views of it need not be made again. */
 export function patchLibrary(view: LibView, patch: LibPatch): Partial<LibView> {
   const next: Partial<LibView> = {};
-  if (patch.tracks.length || patch.removed.length) {
-    const at = positionsOf(view.tracks);
-    const tracks = view.tracks.slice();
-    for (const t of patch.tracks) {
+  const gone = new Set(patch.removed);
+  const merge = (list: Track[], changed: Track[]) => {
+    const at = positionsOf(list);
+    const out = list.slice();
+    for (const t of changed) {
       const i = at.get(t.id);
-      if (i === undefined) tracks.push(t);
-      else tracks[i] = t;
+      if (i === undefined) out.push(t);
+      else out[i] = t;
     }
-    const gone = new Set(patch.removed);
-    next.tracks = gone.size ? tracks.filter((t) => !gone.has(t.id)) : tracks;
-  }
+    return gone.size ? out.filter((t) => !gone.has(t.id)) : out;
+  };
+  if (patch.tracks.length || gone.size) next.tracks = merge(view.tracks, patch.tracks);
+  if (patch.online?.length || (gone.size && view.online?.some((t) => gone.has(t.id))))
+    next.online = merge(view.online || [], patch.online || []);
   for (const k of ['folders', 'favorites', 'playlists', 'identityConflicts'] as const)
     if (patch[k] !== undefined) (next as Record<string, unknown>)[k] = patch[k];
   return next;

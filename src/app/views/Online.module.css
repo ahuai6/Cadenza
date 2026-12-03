@@ -1,0 +1,29 @@
+/* the online page: the library's rows, pills and cards (Library.module.css); only its notes and the way back are its own */
+.note {
+  color: var(--fg-3);
+  font-size: 13.5px;
+  margin: 18px 0 0;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 18px 0 8px;
+}
+.foot > .note {
+  margin: 0;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fg-2);
+  font-size: 13px;
+  padding: 4px 8px 4px 2px;
+  margin: 0 0 6px -2px;
+  border-radius: var(--r-sm);
+  transition: color var(--t-fast) var(--ease);
+}
+.back:hover {
+  color: var(--fg);
+}

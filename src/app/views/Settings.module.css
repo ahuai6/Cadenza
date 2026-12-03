@@ -225,3 +225,43 @@
   display: grid;
   min-width: 0;
 }
+
+/* accounts and sources: a source's switch, then its account on a quiet card */
+.source {
+  display: grid;
+  gap: 10px;
+}
+.account {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: var(--surface-3);
+  color: var(--fg-3);
+}
+.who {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.who b {
+  font-weight: 580;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.who small {
+  color: var(--fg-3);
+  font-size: 12.5px;
+}

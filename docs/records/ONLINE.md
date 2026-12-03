@@ -129,6 +129,15 @@ AMLL TTML DB 的官方接口 `https://api.amll.dev`：`/v1/lyrics/search`（`q` 
 
 - **第 1 批 · 在线歌词**（alpha.22）：AMLL TTML DB 走官方接口、成为独立来源。
 - 插入的界面改进 alpha.23 至 alpha.25 不属于在线部分，记录在 [界面整合](UI-INTEGRATION.md)。
+- **第 2a 批 · 来源框架与网易云**（alpha.26），实现要点：
+  - 主进程：`electron/online.cjs` 是来源表与宿主（账号、列表、取歌、缓存），`electron/source-netease.cjs` 是网易云适配器，`electron/netease-crypto.cjs` 是两种请求编码（weapi、eapi，按上游 api-enhanced 4.41.1 用 Node 自带的 crypto 重写）。适配器只把会话和问题变成普通记录，失败统一成 `SourceError`（signed-out、cooldown、locked、preview、gone、network、service、canceled、off）。
+  - 账号：凭据库新增 `source` 域，文件名 `source-<SHA-256>.secret`，与旧版清理的 `music-*` 不冲突；加密不可用时只在本次运行中保存，设置里有说明。页面只拿到来源状态和账号摘要（名字、头像、是否会员）。
+  - 设置「账号与来源」：每个来源一个开关（`srcNetease`，默认关）、账号卡片（连接、断开连接）、在线音质（`onlineTier`：标准、极高、无损、Hi-Res，默认无损，平台按账号权限给不高于它的档位）。连接是一个扫码对话框（二维码用 qrcode-generator 在页面里画），两种界面共用。
+  - 在线页：顶栏在开启了来源后出现「在线」；页内两个书架「搜索」「歌单」（平台把「我喜欢的音乐」也当作一张歌单，排在最前），歌单分页每次 200 首。行、按钮、卡片与曲库共用；在线歌曲不显示收藏，菜单只有播放类指令。
+  - 播放：歌曲的 id 由来源与歌曲 id 算出（32 位十六进制，与曲库 id 同形）。播放器的准备阶段先 `ensurePlayable`：主进程按账号权限取地址，整首下载到 `online-cache/<来源>/`（长度核对、20 秒无数据算断开），按文件实际时长再查一次试听片段，写入平台歌词（LRC、YRC、译文、读音作为同名附属文件），然后 `library.adoptOnline` 收为「保留的在线歌曲」：之后媒体响应、内容身份、节奏分析、Hi-Fi、歌词都与本地文件同一条路。保留的在线歌曲在曲库数据里有 `origin`，扫描不碰它们，页面上与曲库分开列出（`lib.online`）。
+  - 风险：上游 2026-05 把取歌曲地址一项改用新的 xeapi 编码，没有说明原因；这里仍用 eapi。若真实账号验收时取不到地址，先改这一项。
+  - 2a 还没有缓存上限与清理（在 2b）。
+
 
 接下来（2026-12-03 第二个决定之后的顺序）：
 

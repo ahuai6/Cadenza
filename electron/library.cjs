@@ -203,6 +203,8 @@ function trackView(t) {
     ttml: !!(t.ttml || t.ttmlFile),
     protected: !!t.protected,
     analyzed: rhythmSummary(t)?.version || 0,
+    // a song kept from an online source: which one, and the tier it was fetched at
+    ...(t.origin ? { origin: { source: t.origin.source, tier: t.origin.tier } } : {}),
     added: t.added,
     plays: t.plays || 0,
     last: t.last || 0,
@@ -224,11 +226,12 @@ function trackView(t) {
   };
 }
 function view() {
+  const shown = Object.values(db.tracks).filter((t) => !t.detached);
   return {
     folders: db.folders.slice(),
-    tracks: Object.values(db.tracks)
-      .filter((t) => !t.detached)
-      .map(trackView),
+    // (songs kept from online sources are not the listener's library: they are listed apart, for the online page)
+    tracks: shown.filter((t) => !t.origin).map(trackView),
+    online: shown.filter((t) => t.origin).map(trackView),
     identityConflicts: identityConflicts(),
     favorites: db.favorites.slice(),
     playlists: db.playlists.map((p) => ({ ...p, tracks: p.tracks.slice() })),
@@ -236,7 +239,7 @@ function view() {
 }
 const identityConflicts = () =>
   Object.values(db.tracks)
-    .filter((t) => t.detached)
+    .filter((t) => t.detached && !t.origin)
     .map((t) => ({ id: t.id, file: path.basename(t.path), reason: t.detached }));
 /** What changed since the last update of the page: the songs whose view changed (or that left the library) and any
  *  list that changed. Built from the marks, so it costs what changed, not the size of the library. */
@@ -244,10 +247,10 @@ function patchView() {
   const ids = new Set(toPage.tracks);
   if (toPage.contents.size)
     for (const t of Object.values(db.tracks)) if (toPage.contents.has(t.audioContentId)) ids.add(t.id);
-  const patch = { tracks: [], removed: [] };
+  const patch = { tracks: [], online: [], removed: [] };
   for (const id of ids) {
     const t = db.tracks[id];
-    if (t && !t.detached) patch.tracks.push(trackView(t));
+    if (t && !t.detached) (t.origin ? patch.online : patch.tracks).push(trackView(t));
     else patch.removed.push(id);
   }
   if (ids.size) patch.identityConflicts = identityConflicts();
@@ -637,6 +640,8 @@ async function scan(retryFailed = false, scopes) {
       const byPath = new Map();
       const orphansByKey = new Map();
       for (const t of rows) {
+        // (a song kept from an online source lives in the online cache, outside every folder)
+        if (t.origin) continue;
         const prior = byPath.get(t.path);
         if (!prior || (prior.detached && !t.detached)) byPath.set(t.path, t);
         if (!seen.has(t.path) && missing(t.path) && !t.detached) {
@@ -2302,6 +2307,66 @@ const pathOf = async (id) => {
   if (t.sourceStamp && (!(await currentSource(t)) || activeTrack(id) !== t)) return null;
   return t.path;
 };
+/* ---------- songs kept from online sources (electron/online.cjs fetches them into its cache) ---------- */
+/** Whether the song with this id is kept and its file is still the one taken in: it plays without asking again. */
+async function onlineKept(id) {
+  const t = activeTrack(id);
+  return !!t?.origin && !!(await currentSource(t)) && activeTrack(id) === t;
+}
+/** A kept online song as the page sees it (null when it is not kept, or its file changed). */
+async function onlineView(id) {
+  return (await onlineKept(id)) ? trackView(activeTrack(id)) : null;
+}
+/**
+ * Take a fully fetched online song in, under the id its source gave it: from here on it is a song like any other (the
+ * media and PCM responses, its identity and rhythm analysis, the Hi-Fi output, its lyrics from the files beside it),
+ * listed apart from the library. The source's own title, artists and album stand over the file's tags (they are often
+ * missing); `cover` is the picture's bytes when the file has none. Answers the song as the page sees it.
+ */
+async function adoptOnline({ id, file, origin, meta, cover }) {
+  if (stopping || !/^[a-f0-9]{32}$/.test(id) || !origin?.source || !origin.song) throw new Error('invalid');
+  const st = await fsp.stat(file);
+  if (!st.isFile()) throw new Error('invalid');
+  const tags = await readTags(file);
+  const before = db.tracks[id];
+  const track = {
+    id,
+    path: file,
+    size: st.size,
+    mtime: st.mtimeMs,
+    fileKey: identity.fileKey(st),
+    sourceStamp: identity.revision(st),
+    added: before?.added || Date.now(),
+    plays: before?.plays || 0,
+    last: before?.last || 0,
+    metadataRevision: (before?.metadataRevision || 0) + 1,
+    lyricsRevision: (before?.lyricsRevision || 0) + 1,
+    protected: false,
+    origin: { source: String(origin.source), song: String(origin.song), tier: String(origin.tier || '') },
+  };
+  track.coverKey = (await storeCover(tags.cover).catch(() => null)) || (await storeCover(cover).catch(() => null));
+  delete tags.cover;
+  Object.assign(track, tags);
+  for (const k of ['title', 'artist', 'album']) if (meta?.[k]) track[k] = String(meta[k]);
+  await sidecars(track);
+  if (activeIdentity?.track.id === id) activeIdentity.controller.abort();
+  db.tracks[id] = track;
+  touch(id);
+  queueIdentity(track);
+  changed(true);
+  runIdentityIndex();
+  return trackView(track);
+}
+/** Let a kept online song go (its files are the cache's to remove). */
+function dropOnline(id) {
+  const t = db.tracks[id];
+  if (!t?.origin) return;
+  pending.delete(t.path);
+  if (activeIdentity?.track.id === id) activeIdentity.controller.abort();
+  delete db.tracks[id];
+  touch(id);
+  changed(true);
+}
 async function close() {
   closeAnalysis();
   closePlayback();
@@ -2323,6 +2388,10 @@ module.exports = {
   start,
   close,
   pathOf,
+  onlineKept,
+  onlineView,
+  adoptOnline,
+  dropOnline,
   analysisSettingsChanged: () => {
     if (db && !stopping) send('lib:wake');
   },

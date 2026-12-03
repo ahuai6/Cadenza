@@ -10,10 +10,13 @@ class CredentialError extends Error {
   }
 }
 
-// AI credentials are scoped by provider and account and remain inside the main process.
+// Credentials (AI services; online sources' sign-ins) are scoped by domain, provider and account and remain inside the
+// main process. (Online sources use the `source-` names: `music-*.secret` were the retired music hall's, which
+// cleanup-retired-music.cjs still removes at every start.)
+const DOMAINS = new Set(['ai', 'source']);
 function credentialVault(root, safeStorage) {
   function location(scope) {
-    if (scope.domain !== 'ai' || !validId(scope.provider) || !validId(scope.account))
+    if (!DOMAINS.has(scope.domain) || !validId(scope.provider) || !validId(scope.account))
       throw new CredentialError('invalid');
     const key = createHash('sha256')
       .update(JSON.stringify([scope.domain, scope.provider, scope.account]))

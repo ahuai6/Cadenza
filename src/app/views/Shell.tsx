@@ -12,6 +12,8 @@ import { LibraryView } from './Library';
 import { PosterWall } from './Wall';
 import { SettingsView } from './Settings';
 import { boot, bindKeys, go } from '../actions/boot';
+import { online } from '../online';
+import { OnlineView } from './Online';
 import { ListeningDock, PlayerCard, QueuePanel } from './Player';
 import { Stage, NowPlaying, NpDisplay } from './NowPlaying';
 import { EffectView, FxTools, FxPanelButton, fxParts } from './Effect';
@@ -63,6 +65,12 @@ export function Shell() {
   useEffect(() => {
     if (!editing && ui.get().page === 'workshop') go('library');
   }, [editing]);
+  // (and the online page, once its last source is turned off)
+  const anyOnline = useStore(online, (x) => x.sources.some((src) => src.on)),
+    onlineKnown = useStore(online, (x) => x.sources.length > 0);
+  useEffect(() => {
+    if (onlineKnown && !anyOnline && ui.get().page === 'online') go('library');
+  }, [anyOnline, onlineKnown]);
   // start (the settings, the library, the last song, the analysis) and the keys: actions/boot.ts
   useEffect(() => boot(() => setReady(true)), []);
   useEffect(bindKeys, []);
@@ -134,6 +142,7 @@ export function Shell() {
           <Guard name="page" k={page}>
             {page === 'library' && <LibraryView />}
             {page === 'wall' && <PosterWall />}
+            {page === 'online' && <OnlineView />}
             {page === 'settings' && <SettingsView />}
             {page === 'workshop' && <WorkshopPage />}
           </Guard>
@@ -264,10 +273,12 @@ function NpPanel({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The places to go, in the middle of the title bar: the pages of the sheet (the workshop only in the edit mode). */
+/** The places to go, in the middle of the title bar: the pages of the sheet (online only with a source on, the
+ *  workshop only in the edit mode). */
 const NAV: [Page, string][] = [
   ['library', 's.library'],
   ['wall', 's.wall'],
+  ['online', 's.online'],
   ['workshop', 's.workshop'],
 ];
 let beforeSettings: Page = 'library';
@@ -302,7 +313,8 @@ function useSongTint() {
 function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
   const bar = useRef<HTMLElement>(null);
   const page = useStore(ui, (x) => x.page),
-    editing = useEditing();
+    editing = useEditing(),
+    anyOnline = useStore(online, (x) => x.sources.some((src) => src.on));
   useLayoutEffect(() => {
     refs.titlebar = bar.current;
     refreshSpread();
@@ -332,7 +344,7 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
           </span>
         </div>
         <nav className={s.places} aria-label="Cadenza" data-test="places">
-          {NAV.filter(([k]) => k !== 'workshop' || editing).map(([k, label]) => (
+          {NAV.filter(([k]) => (k !== 'workshop' || editing) && (k !== 'online' || anyOnline)).map(([k, label]) => (
             <button
               key={k}
               type="button"

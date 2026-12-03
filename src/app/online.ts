@@ -1,0 +1,165 @@
+// Online sources, for the interface (either one): each source's state and the sign-in under way (from
+// electron/online.cjs), the songs its lists show, and making one of them playable before it plays. A listed song is a
+// Track of its own here until it is fetched; then the kept song (lib.online) stands in for it, under the same id.
+import { tx } from '../i18n';
+import {
+  Online,
+  type OnlineList,
+  type OnlineResult,
+  type OnlineSignIn,
+  type OnlineSong,
+  type OnlineSource,
+  type OnlineWhy,
+  type Track,
+} from './bridge';
+import { createStore } from '../core/emitter';
+import { lib, listedOnline, patchLibrary } from './state';
+
+export const online = createStore({
+  sources: [] as OnlineSource[],
+  /** the sign-in under way, if any */
+  signIn: null as OnlineSignIn | null,
+  /** how far each song being fetched is (0..1) */
+  progress: {} as Record<string, number>,
+  /** where the online page is: the source, the shelf, the playlist open (kept while the page is away) */
+  view: { source: '', shelf: 'search', list: null } as {
+    source: string;
+    shelf: 'search' | 'lists';
+    list: { id: string; name: string } | null;
+  },
+  /** the last search, and what it found so far */
+  found: { source: '', q: '', songs: [] as OnlineSong[], more: false, busy: false, why: null as OnlineWhy | null },
+});
+
+/** the sources turned on (the online page and its title-bar entry show only when there is one) */
+export const sourcesOn = (s: OnlineSource[]) => s.filter((x) => x.on);
+/** a source's own name */
+export const sourceName = (id: string) => tx('s.ol.' + id);
+/** why something failed, in a sentence */
+export const whyText = (why: OnlineWhy | string) => tx('s.ol.why.' + why);
+
+/** A listed song as a row of a list: the kept song when there is one, else a Track of what the source said. */
+export function asTrack(s: OnlineSong): Track {
+  const kept = lib.get().online?.find((t) => t.id === s.id);
+  if (kept) return kept;
+  const t: Track = {
+    id: s.id,
+    file: '',
+    folder: '',
+    title: s.title,
+    artist: s.artist,
+    album: s.album,
+    albumArtist: '',
+    genre: [],
+    year: null,
+    track: null,
+    disc: null,
+    duration: s.duration,
+    codec: '',
+    bitrate: 0,
+    sampleRate: 0,
+    bits: 0,
+    lossless: false,
+    ext: '',
+    composer: '',
+    lyricist: '',
+    cover: s.cover || null,
+    lrc: false,
+    embedded: false,
+    // (a song this account may not play is listed, dimmed, and does not play)
+    protected: s.state !== 'ok',
+    origin: { source: s.source, tier: '' },
+    remote: s.state,
+    analyzed: 0,
+    added: 0,
+    plays: 0,
+    last: 0,
+    edited: false,
+    coverSet: false,
+    tags: {
+      title: s.title,
+      artist: s.artist,
+      album: s.album,
+      albumArtist: '',
+      year: null,
+      genre: [],
+      track: null,
+      disc: null,
+    },
+  };
+  listedOnline.set(t.id, t);
+  // (only so many listed songs are remembered: the oldest go first)
+  if (listedOnline.size > 20000) listedOnline.delete(listedOnline.keys().next().value!);
+  return t;
+}
+
+/** A source's answer: its value, or a thrown OnlineError naming why. */
+export class OnlineError extends Error {
+  constructor(readonly why: OnlineWhy) {
+    super('online:' + why);
+  }
+}
+async function answer<T>(r: Promise<OnlineResult<T>> | undefined): Promise<T> {
+  if (!r) throw new OnlineError('service');
+  const v = await r;
+  if (!v.ok) throw new OnlineError(v.why);
+  return v.value;
+}
+export const search = (source: string, q: string, page: number) => answer(Online?.search(source, q, page));
+export const playlists = (source: string): Promise<OnlineList[]> => answer(Online?.playlists(source));
+export const playlist = (source: string, list: string, offset: number) =>
+  answer(Online?.playlist(source, list, offset));
+export const signIn = (source: string) => {
+  online.set({ signIn: { source, phase: 'code' } });
+  return answer(Online?.signIn(source)).catch((e: OnlineError) => {
+    online.set({ signIn: { source, phase: 'failed', why: e.why } });
+  });
+};
+export const cancelSignIn = (source: string) => {
+  online.set({ signIn: null });
+  void Online?.cancelSignIn(source);
+};
+export const signOut = (source: string) => answer(Online?.signOut(source));
+
+let tokens = 0;
+/**
+ * Before an online song plays: make it playable (fetch it whole and keep it, unless it is kept). The player waits for
+ * this; when the request is given up (another song chosen) the fetch is withdrawn. Nothing to do for a library song.
+ */
+export async function ensurePlayable(id: string, signal: AbortSignal) {
+  const t = listedOnline.get(id);
+  if (!t || lib.get().online?.some((k) => k.id === id) || !Online) return;
+  if (t.protected) throw new OnlineError(t.remote === 'gone' ? 'gone' : 'locked');
+  const token = 'f' + ++tokens;
+  const withdraw = () => void Online!.cancel(token);
+  signal.addEventListener('abort', withdraw, { once: true });
+  try {
+    const kept = await answer(Online.fetch(id, token));
+    signal.throwIfAborted();
+    // (taken in at once: the library's own update of the page comes a moment later)
+    lib.set(patchLibrary(lib.get(), { tracks: [], removed: [], online: [kept] }));
+  } finally {
+    signal.removeEventListener('abort', withdraw);
+    const { [id]: _, ...rest } = online.get().progress;
+    online.set({ progress: rest });
+  }
+}
+
+/** Listen to the main process: the sources' state, the sign-in, the fetches' progress. Returns the cleanup. */
+export function bindOnline(): () => void {
+  if (!Online) return () => {};
+  void Online.state().then((r) => r.ok && online.set({ sources: r.value }));
+  const offs = [
+    Online.onChanged((sources) => online.set({ sources })),
+    Online.onSignIn((s) => {
+      const now = online.get().signIn;
+      // (a sign-in closed in the meantime stays closed)
+      // (the code's address comes once, with the code: what follows keeps showing it)
+      if (now && now.source === s.source) online.set({ signIn: { ...s, url: s.url ?? now.url } });
+    }),
+    Online.onProgress((p) => {
+      if (p.total > 0) online.set({ progress: { ...online.get().progress, [p.id]: p.done / p.total } });
+    }),
+  ];
+  return () => offs.forEach((f) => f());
+}

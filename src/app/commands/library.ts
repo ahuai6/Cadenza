@@ -62,6 +62,8 @@ define({
   section: 'collect',
   icon: 'heart',
   label: (t) => tx(isFav(t.track.id) ? 's.unfav' : 's.fav'),
+  // (an online song is not the library's: it cannot be one of its favourites or playlists yet)
+  when: (t) => !t.track.origin,
   run: (t) => Lib?.favorite(t.track.id, !isFav(t.track.id)),
 });
 define({
@@ -71,7 +73,7 @@ define({
   icon: 'plus',
   label: () => tx('s.addToPl'),
   // (a menu of the playlists there are, and a new one — which needs the interface to ask its name)
-  when: (_t, h) => !!h.ask,
+  when: (t, h) => !t.track.origin && !!h.ask,
   sub: (t, h) => {
     const pls = lib.get().playlists;
     return [
@@ -107,7 +109,7 @@ define({
   icon: 'workshop',
   label: () => tx('s.toWorkshop'),
   // (the workshop is a place of the edit mode: out of it, no way there — 4.0.0-alpha.23)
-  when: (t, h) => !t.track.protected && !!h.toWorkshop && editingOn(),
+  when: (t, h) => !t.track.origin && !t.track.protected && !!h.toWorkshop && editingOn(),
   run: (t, h) => h.toWorkshop!(t.track),
 });
 define({
@@ -116,7 +118,7 @@ define({
   section: 'make',
   icon: 'film',
   label: () => tx('s.exportMp4'),
-  when: (t, h) => !t.track.protected && !!h.exportVideo,
+  when: (t, h) => !t.track.origin && !t.track.protected && !!h.exportVideo,
   run: (t, h) => h.exportVideo!(t.track, t.list),
 });
 define({
@@ -126,7 +128,7 @@ define({
   section: 'make',
   icon: 'tag',
   label: () => tx('s.meta.menu'),
-  when: (_t, h) => !!h.editTags,
+  when: (t, h) => !t.track.origin && !!h.editTags,
   run: (t, h) => h.editTags!(t.track),
 });
 define({
@@ -135,7 +137,7 @@ define({
   section: 'make',
   icon: 'refresh',
   label: () => tx('s.reanalyze'),
-  when: (t) => !t.track.protected,
+  when: (t) => !t.track.origin && !t.track.protected,
   run: (t) => {
     forgetPrepared(t.track.id);
     Lib?.reanalyze([t.track.id]);
@@ -149,7 +151,7 @@ define({
   section: 'make',
   icon: 'note',
   label: (t) => tx(t.track.instrumental ? 's.instr.off' : 's.instr.on'),
-  when: (t) => !t.track.protected,
+  when: (t) => !t.track.origin && !t.track.protected,
   run: (t) => setInstrumental(t.track.id, !t.track.instrumental),
 });
 

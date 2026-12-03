@@ -255,7 +255,10 @@ export function HifiBadge() {
   );
 }
 export function Heart({ id, size }: { id: string; size?: 'sm' | 'lg' }) {
-  const on = useStore(lib, (x) => x.favorites.includes(id));
+  const on = useStore(lib, (x) => x.favorites.includes(id)),
+    // (an online song is not the library's: no favourite yet)
+    online = useStore(lib, () => !!trackOf(id)?.origin);
+  if (online) return null;
   return (
     <IconButton
       n="heart"

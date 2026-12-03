@@ -18,6 +18,7 @@ import * as layers from '../layers';
 import { back } from '../layers';
 import { applyUiFont } from '../uifont';
 import { setSettings } from './settings';
+import { bindOnline, online } from '../online';
 import '../playback/desk'; // (the desktop lyrics are fed from here, in either interface)
 import { ws as workshop, engine as wsEngine } from '../workshop/project';
 
@@ -72,6 +73,7 @@ export function boot(ready: () => void): () => void {
     l.onProgress((p) => lib.set({ progress: p })),
     l.onAnalysis((a) => lib.set({ analysis: a })),
     d.onWin((win) => ui.set({ win })),
+    bindOnline(),
   ];
   return () => {
     offs.forEach((f) => f());
@@ -116,6 +118,8 @@ export function bindKeys(): () => void {
 }
 /** Go to a page (closing the now-playing and effect layers). */
 export function go(page: Page) {
+  // (the online page asked for once its last source is off: the library instead)
+  if (page === 'online' && !online.get().sources.some((x) => x.on)) page = 'library';
   const u = ui.get();
   if (u.page === page && !u.detail) return;
   ui.set({ page, detail: null, layer: 'none', queue: false });
@@ -133,4 +137,5 @@ Object.assign((window as any).__cadenza, {
   workshop,
   wsEngine,
   pauseAnalysis,
+  online,
 });

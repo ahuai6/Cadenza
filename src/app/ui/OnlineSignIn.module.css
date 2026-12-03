@@ -1,0 +1,35 @@
+.body {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 6px 0 4px;
+}
+/* the code on its white tile; dimmed (not hidden) once it no longer works or has been scanned */
+.code {
+  width: 196px;
+  height: 196px;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  box-shadow: var(--shadow-1);
+  transition: opacity var(--t-med) var(--ease);
+}
+.code[data-dim] {
+  opacity: 0.28;
+}
+.qr {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.wait {
+  color: var(--fg-3);
+  font-size: 13px;
+}
+.body > p {
+  text-align: center;
+  max-width: 300px;
+  margin: 0;
+}

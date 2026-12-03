@@ -101,6 +101,23 @@ contextBridge.exposeInMainWorld('cadenzaAudio', {
   onEvent: on('audio:ev'),
 });
 
+// online sources (electron/online.cjs): sign-ins, lists and fetching songs; the page never sees a session or an address
+const ol = (action, ...args) => ipcRenderer.invoke('online:' + action, ...args);
+contextBridge.exposeInMainWorld('cadenzaOnline', {
+  state: () => ol('state'),
+  signIn: (source) => ol('signIn', source),
+  cancelSignIn: (source) => ol('cancelSignIn', source),
+  signOut: (source) => ol('signOut', source),
+  search: (source, q, page) => ol('search', source, q, page),
+  playlists: (source) => ol('playlists', source),
+  playlist: (source, list, offset) => ol('playlist', source, list, offset),
+  fetch: (id, token) => ol('fetch', id, token),
+  cancel: (token) => ol('cancel', token),
+  onChanged: on('online:changed'),
+  onSignIn: on('online:signIn'),
+  onProgress: on('online:progress'),
+});
+
 const ai = (action, input) => ipcRenderer.invoke('lyrics-ai:' + action, input);
 contextBridge.exposeInMainWorld('cadenzaLyricAI', {
   state: () => ai('state'),

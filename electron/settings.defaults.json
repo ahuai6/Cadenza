@@ -12,6 +12,8 @@
   "deskSize": 34,
   "deskBounds": "",
   "scanOnLaunch": true,
+  "srcNetease": false,
+  "onlineTier": "lossless",
   "openAtLogin": false,
   "closeToTray": false,
   "gfx": "default",
