@@ -99,7 +99,8 @@
 }
 @property --rule-c {
   syntax: '<color>';
-  inherits: false;
+  /* (inherited: the rule is drawn by the ground's ::after — not inherited, it had none and the rule went, alpha.24) */
+  inherits: true;
   initial-value: transparent;
 }
 @property --mark-c {

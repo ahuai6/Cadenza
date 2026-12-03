@@ -304,13 +304,22 @@ export function locatePlaying() {
     block: 'center',
     behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
   });
-  row.dataset.flash = 'false';
-  void row.offsetWidth;
-  row.dataset.flash = 'true';
   row.focus({ preventScroll: true });
-  setTimeout(() => {
-    row.dataset.flash = 'false';
-  }, 1600);
+  // (lit by an animation of its own, beside the row's entrance animation: swapped in and back by an attribute, the
+  // entrance began again as the light ended — the row was drawn anew, 4.0.0-alpha.25)
+  const css = getComputedStyle(row),
+    accent = css.getPropertyValue('--accent').trim(),
+    soft = css.getPropertyValue('--accent-soft').trim();
+  row.getAnimations().forEach((a) => a.id === 'found' && a.cancel());
+  const found = row.animate(
+    [
+      { offset: 0, boxShadow: 'inset 2px 0 0 transparent' },
+      { offset: 0.18, boxShadow: `inset 3px 0 0 ${accent}`, background: soft },
+      { offset: 1, boxShadow: 'inset 2px 0 0 transparent' },
+    ],
+    { duration: 1500, easing: css.getPropertyValue('--ease').trim() || 'ease' },
+  );
+  found.id = 'found';
 }
 /** Where the playing song is in the list on the page: 'shown' (its row in view), 'away' (in the list, out of view), or
  *  null (not in a list here). For the page's button that brings it into view. */

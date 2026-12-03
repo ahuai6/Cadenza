@@ -55,13 +55,18 @@ let grow: Grow | null = null;
 /** The sheet's place now (its content's left edge): what a measurement of what is on it is relative to. */
 let lastX = 0;
 const ramp = (p: number, a: number, b: number) => Math.max(0, Math.min(1, (p - a) / (b - a)));
-/** The block grows in two strokes: first, quickly, to the window's full height (its top and foot out to the window's
- *  edges), then, alone, across to the left — never up, down and left at once (4.0.0-alpha.23). The first stroke is
- *  this much of the move, the second the rest. */
+/** Opening, the block grows in two strokes: first, quickly, to the window's full height (its top and foot out to the
+ *  window's edges), then, alone, across to the left — never up, down and left at once (4.0.0-alpha.23). The first
+ *  stroke is this much of the move, the second the rest.
+ *  Closing goes back across over the whole of the move, as it did before the strokes, its top and foot tucked in over
+ *  the last of it: the spring is quick at its start and slow at its end, so a close in the same two strokes swept the
+ *  whole width back in its first 170 ms and spent the rest of it on 8 px — the page seemed to snap back, its edge's
+ *  shadow left behind fading where the bar was (4.0.0-alpha.25).
+ *  Which of the two is chosen as a move starts from rest, where they agree; a move turned back half way keeps its own,
+ *  so the sheet never jumps between them. */
 const TALL = 0.2;
+let strokes: 'open' | 'close' = 'open';
 const smooth = (k: number) => k * k * (3 - 2 * k);
-/** Soft at its start, as fast as the spring at its end (which slows by itself): k² (2 − k). */
-const softIn = (k: number) => k * k * (2 - k);
 function measureGrow() {
   const { dock, dockCover, npCover, panel } = refs;
   grow = null;
@@ -120,12 +125,9 @@ function applyNp(value: number) {
   const on = p > 0 || fx;
   const W = innerWidth;
   const g = !fx && p > 0 && p < 1 ? grow : null;
-  // (the two strokes of the growth: tall, then wide)
-  // (each stroke eased where it meets the other: closing, the sweep back used to stop dead where the second stroke took over, and
-  // the whole close read as a move with no curve, 4.0.0-alpha.24; the first stroke ends a little before the spring
-  // does, which comes to rest slowly)
-  const tall = smooth(ramp(p, 0.02, TALL)),
-    wide = softIn(ramp(p, TALL, 1));
+  // (the strokes: opening, tall then wide; closing, wide all the way and tall at the end — see TALL)
+  const tall = smooth(ramp(p, 0, TALL)),
+    wide = strokes === 'open' ? ramp(p, TALL, 1) : p;
   // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the move)
   const x = fx ? 0 : g ? Math.round(g.x0 * (1 - wide)) : Math.round((1 - p) * W);
   // the visible sheet's edges in the window: the bar's block at 0, the whole window at 1
@@ -166,7 +168,8 @@ function applyNp(value: number) {
       foot = g ? g.b * (1 - tall) : 0;
     shade.style.transform = `translate3d(${Math.round(left)}px, ${top.toFixed(1)}px, 0) scaleY(${((H - top - foot) / H).toFixed(4)})`;
     const edge = shade.firstElementChild as HTMLElement | null;
-    if (edge) edge.style.opacity = Math.min(1, p / SHADE_FULL).toFixed(3);
+    // (the deeper shadow along the edge goes with the edge's sweep across: none while the block only grows tall)
+    if (edge) edge.style.opacity = Math.min(1, (g ? wide : p) / SHADE_FULL).toFixed(3);
   }
   if (scrim) {
     mark(scrim, 'vis', p > 0 && !fx);
@@ -363,6 +366,7 @@ async function go(target: 'none' | 'np' | 'fx') {
     }
     // (measured from rest only: a close that reverses an opening goes on from where it is)
     if (np.x >= 0.999 || !grow) measureGrow();
+    if (np.x >= 0.999) strokes = 'close';
     takeOff(0);
     const done = await np.to(0);
     if (!done || my !== tok) return;
@@ -383,6 +387,7 @@ async function go(target: 'none' | 'np' | 'fx') {
     }
     if (np.x < 0.0005 && !(await warmSheet(my))) return;
     if (np.x < 0.0005 || !grow) measureGrow();
+    if (np.x < 0.0005) strokes = 'open';
     takeOff(1);
     const done = np.to(1);
     if (target === 'np') {

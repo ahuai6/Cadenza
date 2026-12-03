@@ -408,23 +408,6 @@
   margin-top: 8px;
 }
 
-/* the playing row, found: a soft glow that rises and fades */
-.row[data-flash='true'] {
-  animation: found 1.5s var(--ease);
-}
-@keyframes found {
-  0% {
-    box-shadow: inset 2px 0 0 transparent;
-  }
-  18% {
-    box-shadow: inset 3px 0 0 var(--accent);
-    background: var(--accent-soft);
-  }
-  100% {
-    box-shadow: inset 2px 0 0 transparent;
-  }
-}
-
 /* an album: its tracks and, beside them, its facts — three quarters and one (the page head's own split) */
 .detailBody {
   display: grid;
