@@ -3,7 +3,8 @@ import { LyricSourcesEditor } from '../ui/LyricSources';
 // engine's (the hand-over from the now-playing page); these controls appear as it lands. The bottom bar rises whenever
 // the pointer moves and sinks after a still moment; the pointer itself hides with it and comes back on any movement.
 // The song's own settings slide in from the right edge.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createStore } from '../../core/emitter';
 import { useOutsideClose } from '../ui/outside';
 import { tx } from '../../i18n';
 import { D, coverUrl } from '../bridge';
@@ -15,10 +16,9 @@ import { player } from '../playback/player';
 import { editSong, chooseSongPreset, saveSong, setLyricOffset, spacedLines, saveSpacing } from '../playback/song-data';
 import { setMvOn, unbindMv } from '../playback/mv';
 import { fxAspect, FX_ASPECTS, setFxAspect } from '../playback/visual';
-import { refs, back } from '../layers';
-import { Progress, Transport, QueueButton, ModeButton } from './Player';
+import { refs } from '../layers';
 import { NpLyrics } from '../ui/NpLyrics';
-import { StylePage, ExportPanel } from './panes';
+import { StylePart, STYLE_PARTS, type StylePartId, ExportPanel } from './panes';
 import { askMv, askMvOffset } from './Modals';
 import { MvLook } from './Settings';
 import s from './Effect.module.css';
@@ -26,22 +26,34 @@ import { PerfHud } from './PerfHud';
 import { canEdit, useEditing, useEditingDraft } from '../editing';
 import { EditControls, EditModeButton } from '../ui/EditModeButton';
 
-const IDLE_MS = 2600;
+/** The effect view's own floating parts — the song's settings panel and the lyric list. They are opened from the
+ *  bars the view shares with the playing page (its top bar and its player bar), so their state lives here. */
+export const fxParts = createStore({ panel: false, list: false });
+/* When the panel is closed with the pointer resting on the window's right edge, the page under the pointer changes
+   from the panel to the edge's strip, and the browser reports the pointer entering the strip (at the same place) —
+   which opened the panel again at once (Esc seemed to do nothing). The strip opens it only from a pointer that has
+   moved since the panel closed. */
+const pointer = { x: -1, y: -1 };
+addEventListener('pointermove', (e) => ((pointer.x = e.clientX), (pointer.y = e.clientY)), {
+  passive: true,
+  capture: true,
+});
+let closedAt = { x: -2, y: -2 };
+fxParts.subscribe((s, prev) => {
+  if (prev.panel && !s.panel) closedAt = { ...pointer };
+});
+const movedSinceClose = (e: React.PointerEvent) => e.clientX !== closedAt.x || e.clientY !== closedAt.y;
+const closeParts = () => fxParts.set({ panel: false, list: false });
 export function EffectView() {
   const hud = useStore(settings, (x) => !!x.perfHud);
   const layer = useStore(ui, (x) => x.layer),
-    full = useStore(ui, (x) => x.win.full),
-    queue = useStore(ui, (x) => x.queue),
-    modal = useStore(ui, (x) => !!x.modal);
+    idle = useStore(ui, (x) => x.idle);
   const shownId = useStore(player, (x) => x.shownId),
     session = useStore(player, (x) => x.session),
-    hasLyrics = useStore(player, (x) => x.hasLyrics);
+    hasLyrics = useStore(player, (x) => x.hasLyrics),
+    { panel, list } = useStore(fxParts);
   const t = trackOf(shownId),
     root = useRef<HTMLDivElement>(null);
-  const [idle, setIdle] = useState(false),
-    [list, setList] = useState(false),
-    [panel, setPanel] = useState(false),
-    [near, setNear] = useState(false);
   const on = layer === 'fx';
   const listPresence = usePresence(list && on);
   useLayoutEffect(() => {
@@ -53,70 +65,53 @@ export function EffectView() {
     },
     [],
   );
-  // any movement shows the pointer and the bar; a still moment hides both (never while a control is in use)
   useEffect(() => {
-    if (!on) {
-      setIdle(false);
-      setPanel(false);
-      setList(false);
-      return;
-    }
-    let tm = 0;
-    const wake = () => {
-      setIdle(false);
-      clearTimeout(tm);
-      tm = window.setTimeout(() => setIdle(true), IDLE_MS);
-    };
-    const evs = ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const;
-    evs.forEach((e) => addEventListener(e, wake, { passive: true }));
-    wake();
-    return () => {
-      evs.forEach((e) => removeEventListener(e, wake));
-      clearTimeout(tm);
-    };
+    if (!on) closeParts();
   }, [on]);
   useEffect(() => {
     if (!on) return;
     const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !ui.get().modal && (list || panel)) {
+      if (e.key === 'Escape' && !ui.get().modal && (fxParts.get().list || fxParts.get().panel)) {
         e.stopImmediatePropagation();
-        setList(false);
-        setPanel(false);
+        closeParts();
       }
     };
     addEventListener('keydown', k, true);
     return () => removeEventListener('keydown', k, true);
-  }, [on, list, panel]);
-  // (the lyric list and the song's panel go away when the picture is pressed; the bar's own buttons open and close them)
-  const closeAll = useCallback(() => {
-    setList(false);
-    setPanel(false);
-  }, []);
+  }, [on]);
+  // (the lyric list and the song's panel go away when the picture is pressed; the bars' own buttons open and close them)
   useOutsideClose(
     on && (list || panel),
-    closeAll,
+    closeParts,
     '[data-test="song-panel"]',
     '[data-test="fx-list"]',
-    '[data-test="fx-bar"]',
+    '[data-fx-tool]',
   );
   if (!t) return null;
-  const bar = !idle || near || list || panel || queue || modal;
-  const cursor = !idle || near || panel || list || queue || modal;
+  // (the pointer rests out of sight with the bars — the window's one idle, Shell keeps it — unless a part is open)
+  const cursor = !idle || panel || list;
   return (
     <div
       data-test="fx"
+      data-mid-part=""
       className={s.fx + ' on-picture'}
       ref={root}
       data-on={on}
-      data-bar={bar}
       data-cursor={cursor}
       aria-hidden={!on}
       inert={!on}
-      onPointerMove={(e) => setNear(e.clientY > innerHeight - 130)}
     >
       <Waiting shown={on} cover={t.cover} title={t.title} artist={t.artist} />
       {hud && on && <PerfHud />}
-      <div className={s.edge} onPointerEnter={(e) => e.pointerType === 'mouse' && setPanel(true)} />
+      <div
+        className={s.edge}
+        onPointerEnter={(e) => {
+          if (e.pointerType === 'mouse' && movedSinceClose(e)) fxParts.set({ panel: true });
+        }}
+        onPointerMove={(e) => {
+          if (e.pointerType === 'mouse' && !fxParts.get().panel && movedSinceClose(e)) fxParts.set({ panel: true });
+        }}
+      />
       {listPresence.shown && hasLyrics && session && (
         <div
           className={s.list + ' glass'}
@@ -130,40 +125,53 @@ export function EffectView() {
           <NpLyrics lines={session.doc.lines} live compact song={session.showing} />
         </div>
       )}
-      <div data-test="fx-bar" className={s.bottom + ' glass'}>
-        <IconButton n="chevronLeft" label={tx('s.fxExit')} onClick={back} />
-        <div className={s.meta}>
-          <b>{t.title}</b>
-          <small>{t.artist}</small>
-        </div>
-        {/* (how the queue moves on, right before the progress line) */}
-        <ModeButton />
-        <Progress />
-        <Transport />
-        <div className={s.tools}>
-          <IconButton
-            n="quote"
-            label={tx('s.lyricList')}
-            pressed={list}
-            onClick={() => setList((v) => !v)}
-            disabled={!hasLyrics}
-          />
-          <QueueButton />
-          <EditControls inline>
-            <AspectPick />
-          </EditControls>
-          <MvButton />
-          <EditModeButton className={s.editMode} compact />
-          <IconButton n="sliders" label={tx('s.panel.song')} pressed={panel} onClick={() => setPanel((v) => !v)} />
-          <IconButton
-            n={full ? 'unfull' : 'full'}
-            label={tx(full ? 's.unfullscreen' : 's.fullscreen')}
-            onClick={() => D?.win('full')}
-          />
-        </div>
-      </div>
-      {on && session && <SongPanel open={panel} onClose={() => setPanel(false)} />}
+      {on && session && <SongPanel open={panel} onClose={() => fxParts.set({ panel: false })} />}
     </div>
+  );
+}
+/** The effect lyrics' own tools, at the right of the player bar it shares with the playing page: the lyric list, the
+ *  frame's shape, the MV, full screen. */
+export function FxTools() {
+  const { list } = useStore(fxParts),
+    hasLyrics = useStore(player, (x) => x.hasLyrics),
+    full = useStore(ui, (x) => x.win.full);
+  return (
+    <>
+      <IconButton
+        n="quote"
+        label={tx('s.lyricList')}
+        pressed={list}
+        data-fx-tool=""
+        onClick={() => fxParts.set({ list: !list })}
+        disabled={!hasLyrics}
+      />
+      <EditControls inline>
+        <AspectPick />
+      </EditControls>
+      <MvButton />
+      <IconButton
+        n={full ? 'unfull' : 'full'}
+        label={tx(full ? 's.unfullscreen' : 's.fullscreen')}
+        onClick={() => D?.win('full')}
+      />
+    </>
+  );
+}
+/** The song's settings panel, from the top bar the view shares with the playing page (where the page has 显示). */
+export function FxPanelButton({ className }: { className?: string }) {
+  const { panel } = useStore(fxParts);
+  return (
+    <button
+      type="button"
+      className={className}
+      data-fx-tool=""
+      data-test="fx-settings"
+      aria-expanded={panel}
+      onClick={() => fxParts.set({ panel: !panel })}
+    >
+      <Icon n="sliders" size={16} />
+      <span>{tx('fx.set')}</span>
+    </button>
   );
 }
 
@@ -269,18 +277,26 @@ function MvPane() {
     </Section>
   );
 }
+// (one page a tab of the rail: the song's picture on four — 主题, 画面, 动态, 特效 — then its lyrics and the export)
 const TABS: [string, string, string][] = [
-  ['style', 's.sec.style', 'palette'],
-  ['lyrics', 's.sec.lyrics', 'lyrics'],
-  ['export', 's.sec.export', 'download'],
+  ['theme', 'ptab.theme', 'palette'],
+  ['look', 'ptab.look', 'image'],
+  ['motion', 'ptab.motion', 'motion'],
+  ['fx', 'ptab.fx', 'sparkles'],
+  ['lyrics', 'ptab.lyrics', 'lyrics'],
+  ['export', 'ptab.export', 'download'],
 ]; // (the ending's card follows the song's own details, like its title)
+let lastTab = 'theme';
+/** The strip along the window's right edge that opens the song's panel (px; Effect.module.css .edge). */
+const EDGE = 22;
 function SongPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const editing = useEditing();
   useStore(player, (x) => x.rev);
   const session = useStore(player, (x) => x.session)!,
     song = useStore(player, (x) => x.song),
     locked = !!song?.locked;
-  const [tab, setTab] = useState('style'),
+  const [tab, setTab0] = useState(lastTab),
+    setTab = (k: string) => setTab0((lastTab = k)),
     el = useRef<HTMLElement>(null),
     leaveTm = useRef(0);
   // An input method's candidate window (Zhuyin, Pinyin, Japanese, Korean…) is a window of its own: while it is up the
@@ -327,6 +343,9 @@ function SongPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
       onPointerLeave={(e) => {
         const r = el.current!.getBoundingClientRect();
         if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+        // (nor onto the window's right edge it is opened from: as it slides in, its edge passes under a pointer resting
+        // there — that is not leaving it)
+        if (e.clientX >= innerWidth - EDGE) return;
         inside.current = false;
         leave();
       }}
@@ -365,6 +384,9 @@ function SongPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
             <span>{tx(l)}</span>
           </button>
         ))}
+        <span className={s.railGap} />
+        {/* (the edit mode is switched here, where the edits are: not on the player bar) */}
+        <EditModeButton className={s.railEdit} compact />
       </nav>
       <header className={s.phead}>
         <div>
@@ -387,7 +409,9 @@ function SongPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
         )}
       </header>
       <div className={s.pbody} data-locked={locked}>
-        {tab === 'style' && <StylePage {...props} media={<MvPane />} />}
+        {(STYLE_PARTS as readonly string[]).includes(tab) && (
+          <StylePart {...props} part={tab as StylePartId} media={tab === 'look' ? <MvPane /> : undefined} />
+        )}
         {tab === 'lyrics' && <LyricsTab />}
         {tab === 'export' && (
           <ExportPanel

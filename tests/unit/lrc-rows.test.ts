@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addLrcRow,
+  editLrc,
+  lrcRowText,
+  lrcSeconds,
+  parseLrcRows,
+  removeLrcRow,
+  writeLrcRows,
+} from '../../src/lyrics/lrc-rows';
+
+// Made-up lines; nothing here is from a real song.
+const LRC = [
+  '[ti:Test]',
+  '[00:01.00]<00:01.00>Driving <00:01.60>through',
+  '[00:01.00]翻译一行',
+  '',
+  '[00:05.00][00:20.00]City lights',
+  'not a lyric',
+].join('\r\n');
+
+describe('LRC rows', () => {
+  it('writes back exactly what it read', () => {
+    expect(writeLrcRows(parseLrcRows(LRC))).toBe(LRC);
+    const lf = LRC.replace(/\r\n/g, '\n');
+    expect(writeLrcRows(parseLrcRows(lf))).toBe(lf);
+  });
+  it('reads times, word anchors, sub lines and verbatim lines', () => {
+    const { rows } = parseLrcRows(LRC);
+    expect(rows[0].raw).toBe('[ti:Test]');
+    expect(rows[1].times).toEqual(['00:01.00']);
+    expect(rows[1].words).toEqual([
+      { at: '00:01.00', text: 'Driving ' },
+      { at: '00:01.60', text: 'through' },
+    ]);
+    expect(lrcRowText(rows[1])).toBe('Driving through');
+    expect(rows[2].sub).toBe(true);
+    expect(rows[4].times).toEqual(['00:05.00', '00:20.00']);
+    expect(rows[5].raw).toBe('not a lyric');
+  });
+  it('changes one thing and leaves the rest as written', () => {
+    const t = editLrc(LRC, { row: 1, word: 1, text: 'into' });
+    expect(t.split('\r\n')[1]).toBe('[00:01.00]<00:01.00>Driving <00:01.60>into');
+    expect(t.split('\r\n')[4]).toBe('[00:05.00][00:20.00]City lights');
+    expect(editLrc(LRC, { row: 4, time: 1, value: '00:21.50' }).split('\r\n')[4]).toBe(
+      '[00:05.00][00:21.50]City lights',
+    );
+    expect(editLrc(LRC, { row: 1, word: 0, at: '00:01.10' }).split('\r\n')[1]).toContain('<00:01.10>Driving');
+    expect(editLrc(LRC, { row: 2, text: '另一行' }).split('\r\n')[2]).toBe('[00:01.00]另一行');
+  });
+  it('refuses what is not a time, and lines that are not lyrics', () => {
+    expect(editLrc(LRC, { row: 1, time: 0, value: 'soon' })).toBe(LRC);
+    expect(editLrc(LRC, { row: 0, text: 'x' })).toBe(LRC);
+    expect(addLrcRow(LRC, 1, 'x')).toBe(LRC);
+  });
+  it('adds and removes lines', () => {
+    const t = addLrcRow(LRC, 1, '00:03.00');
+    expect(t.split('\r\n')[2]).toBe('[00:03.00]');
+    expect(removeLrcRow(t, 2)).toBe(LRC);
+  });
+  it('reads seconds', () => {
+    expect(lrcSeconds('01:02.50')).toBeCloseTo(62.5);
+    expect(lrcSeconds('1:02')).toBe(62);
+    expect(lrcSeconds('x')).toBeNaN();
+  });
+});

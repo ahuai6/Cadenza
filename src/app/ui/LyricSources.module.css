@@ -1,91 +1,299 @@
+/* A song's lyrics: the source bar, the lines as they read, the search's result cards, and the draft edited line by
+   line. Blocks of ground, no outlines (docs/DESIGN.md): a line is a row of element-grey fields; the draft is a block. */
 .editor,
 .draft {
   display: grid;
-  gap: 0.6rem;
+  gap: var(--s-3);
   min-width: 0;
 }
 .draft {
-  border: 0;
-  padding: 0;
   margin: 0;
+  padding: var(--s-4);
+  border: 0;
+  border-radius: var(--r-3);
+  background: var(--surface);
 }
-.editor select,
-.draft select,
-.draft input {
-  max-width: 100%;
-  padding: 0.35rem 0.5rem;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-  border-radius: var(--r-1);
-  background: var(--space-inset, var(--surface, Canvas));
-  color: var(--fg, var(--ink, CanvasText));
-}
-.editor textarea {
-  width: 100%;
-  min-height: 10rem;
-  resize: vertical;
-  padding: 0.75rem;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-  border-radius: var(--r-2);
-  background: transparent;
-  color: inherit;
-  line-height: 1.55;
-}
-.lines {
+.sourceBar {
   display: grid;
-  gap: 0.45rem;
-  max-height: 22rem;
-  overflow: auto;
-  padding: 0.2rem;
-}
-.line {
-  display: flex;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-2);
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  padding: 0.5rem;
-  border-radius: var(--r-2);
-  background: color-mix(in srgb, currentColor 5%, transparent);
 }
-.line input[aria-label$='开始'],
-.line input[aria-label$='结束'] {
-  width: 6rem;
-}
-.words {
-  flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.2rem;
-}
-.preview {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.sourceBar > :only-child {
+  grid-column: 1 / -1;
 }
 
-.word {
-  max-width: 100%;
+/* the lines as they read: the time in a narrow column of figures, the line beside it; a translation under its line */
+.read {
+  display: grid;
+  gap: 2px;
+  max-height: 20rem;
+  margin: 0;
+  padding: var(--s-2);
+  overflow: auto;
+  list-style: none;
+  border-radius: var(--r-2);
+  background: var(--surface);
 }
-.draft details {
+.read li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: var(--s-2);
+  padding: 3px var(--s-1);
+  line-height: 1.45;
+}
+.read time {
+  color: var(--fg-3);
+  font: 12px / 1.8 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.read li[data-sub] span {
+  color: var(--fg-2);
+  font-size: 0.92em;
+}
+
+/* the search: a form in one line, each result a card */
+.lookup {
+  display: grid;
+  gap: var(--s-3);
+}
+.lookupForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--s-2);
+  align-items: center;
+}
+.hit {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-2);
+  background: var(--surface);
+}
+.hit header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
   min-width: 0;
 }
-.preview {
-  max-height: 14rem;
+.hit header b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hit header span {
+  color: var(--fg-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.hitTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1);
+}
+
+/* the draft */
+.draftHead {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.draftHead b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.draftTools {
+  display: flex;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+.draftFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding-top: var(--s-2);
+}
+.draftFoot > :last-child:not(:first-child) {
+  margin-inline-start: auto;
+}
+
+/* lines, one a row: the time, the words, and the line's own tools under the pointer */
+.rowsBox {
+  display: grid;
+  gap: var(--s-2);
+}
+.rows {
+  display: grid;
+  gap: 2px;
+  max-height: 26rem;
   overflow: auto;
+  padding: 2px;
+  margin: -2px;
+}
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--s-2);
+  padding: var(--s-1);
+  border-radius: var(--r-2);
+  transition: background var(--t-fast) var(--ease);
+}
+.row:hover,
+.row:focus-within {
+  background: var(--surface-2);
+}
+.row[data-sub] {
+  padding-inline-start: var(--s-6);
+}
+.row > :global([class*='badge']) {
+  align-self: center;
+}
+.rowTools {
+  display: flex;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.row:hover .rowTools,
+.row:focus-within .rowTools {
+  opacity: 1;
+}
+.span {
+  display: grid;
+  gap: 2px;
+}
+.label {
+  padding-top: 8px;
+  color: var(--fg-3);
+  font-size: 12px;
+}
+.words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.word {
+  display: grid;
+  gap: 2px;
+  max-width: 100%;
+}
+/* the fields of a line: a word or a line's text, a time — quiet until pointed at or typed in, so a line reads as a
+   line (the page's own field rule, input[type='text'], is more specific than a class: hence input.) */
+input.text,
+input.time {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: var(--r-1);
+  background: transparent;
+}
+input.text:hover,
+input.time:hover,
+input.text:focus-visible,
+input.time:focus-visible {
+  background: var(--surface-3);
+}
+input.text {
+  padding-inline: 3px;
+}
+.words {
+  column-gap: 0;
+}
+input.time {
+  width: 86px;
+  color: var(--fg-2);
+  font: 12.5px / 1.4 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+input.wordTime {
+  width: auto;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--fg-3);
+}
+.tagRow {
+  padding: 4px var(--s-2);
+  color: var(--fg-3);
+  font: 12px / 1.5 var(--font-mono);
+}
+
+/* moving a translation's lines onto a TTML source: each line, the line it goes to, and a second one if any */
+.plan {
+  display: grid;
+  gap: var(--s-2);
+  max-height: 24rem;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.plan li {
+  display: grid;
+  gap: var(--s-1);
+  padding: var(--s-3);
+  border-radius: var(--r-2);
+  background: var(--surface-2);
+}
+.plan small {
+  color: var(--fg-3);
+}
+
+/* the text editor (LyricTextEditor) and the AI translation (AiLyricTranslation) */
+.textEditor {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.textEditor textarea {
+  min-height: 14rem;
+}
+.findBar {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border-radius: var(--r-2);
+  background: var(--surface-2);
 }
 .ai {
   display: grid;
-  gap: 0.6rem;
-  padding: 0.9rem;
-  border-radius: var(--r-2);
-  background: color-mix(in srgb, currentColor 5%, transparent);
-}
-.ai[open] > :not(summary) {
-  margin-block: 0.55rem;
+  gap: var(--s-3);
+  min-width: 0;
 }
 .ai fieldset {
+  display: grid;
+  gap: var(--s-3);
   min-width: 0;
+  margin: 0;
   border: 0;
   padding: 0;
 }
-.ai input[type='number'] {
-  width: 5.5rem;
+.aiRows {
+  display: grid;
+  gap: 2px;
+  max-height: 20rem;
+  overflow: auto;
+}
+.aiRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s-2);
+  align-items: center;
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-2);
+}
+.aiRow:hover {
+  background: var(--surface-2);
+}
+.status {
+  color: var(--fg-2);
+  font-size: 13px;
 }

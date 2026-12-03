@@ -190,7 +190,7 @@
 }
 .pane {
   overflow: auto;
-  padding: 0 18px 24px;
+  padding: 0 18px 24px 22px;
 }
 .pfoot {
   display: flex;
@@ -330,7 +330,8 @@
 .panel {
   background: var(--surface);
 }
-.panel :is(.phead, .rail) {
+/* (the rail is the panel's block; its title and pages share one ground and one left edge, as a song's panel has them) */
+.panel .rail {
   background: var(--bg-side);
 }
 @media (max-width: 760px) {

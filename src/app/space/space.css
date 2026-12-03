@@ -1,13 +1,18 @@
 /* The gallery keeps its live scene and mosaic. Its navigation and reading surfaces use the book palette. */
 :root[data-shell='space'] {
-  --space-opacity: 46%;
+  /* (the panels hold the interface's own neutral ground over the scene's colours — a little of the mosaic shows
+     through, the room's colours no longer tint them) */
+  --space-opacity: 76%;
   --space-fill: color-mix(in oklab, var(--float) var(--space-opacity), transparent);
-  --space-inset: color-mix(in oklab, var(--float) 17%, transparent);
+  /* the element grey of the panels (buttons, fields, dropdowns): the ink at a low strength reads on any ground */
+  --space-inset: color-mix(in oklab, var(--fg) 8%, transparent);
+  --space-inset-2: color-mix(in oklab, var(--fg) 14%, transparent);
   --space-blur: blur(18px);
 }
 .space-root {
   --surface: var(--space-fill);
   --surface-2: var(--space-inset);
+  --surface-3: var(--space-inset-2);
   --stone: var(--bg);
   --ink: var(--fg);
   --ink-2: var(--fg-2);
@@ -139,8 +144,8 @@
   gap: 8px;
   min-width: 0;
   padding-inline: 10px 6px;
-  border: 1px solid var(--line-2);
   border-radius: var(--r-pill);
+  background: var(--surface-2);
 }
 .space-root .search input {
   width: clamp(76px, 13vw, 170px);
@@ -263,7 +268,7 @@
   color: var(--on-pick);
 }
 .space-root .hp[aria-pressed='true'] {
-  border: 1px solid var(--line-2);
+  background: var(--surface-2);
 }
 .space-root :is(.btn:not(.solid):not([aria-pressed='false']), .results button):hover {
   background: var(--hover);

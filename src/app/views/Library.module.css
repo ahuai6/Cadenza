@@ -61,14 +61,19 @@
 }
 .sel > button {
   width: 160px;
-  height: 30px;
+  height: 36px;
 }
 
-/* the song list: one grid for every row, so the columns line up whatever a row holds. No rules between rows: a row
-   shows its shape (a rounded ground) only under the pointer or the focus */
+/* the song list: one grid for every row, so the columns line up whatever a row holds. The whole list is one block of
+   ground (docs/DESIGN.md, 大块分割); a row is a block of the element grey under the pointer, the focus, or while it is
+   the song playing. No rules between rows. */
 .tracks {
   display: grid;
-  gap: 3px;
+  gap: 2px;
+  padding: var(--s-2);
+  margin-inline: calc(-1 * var(--s-2));
+  border-radius: var(--r-3);
+  background: var(--block);
 }
 .row {
   display: grid;
@@ -85,8 +90,9 @@
   cursor: grab;
 }
 .row:hover,
-.row:focus-within {
-  background: var(--hover);
+.row:focus-within,
+.row[data-cur='true'] {
+  background: var(--surface-2);
 }
 .row[data-drag='true'] {
   z-index: 2;
@@ -422,26 +428,21 @@
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  align-items: stretch;
+  align-items: center;
   gap: 4px;
   /* (the first shelf's word on the page's left edge, with the chapter's title and the list: its padding hangs out) */
   margin-inline-start: calc(-1 * var(--pill-pad));
 }
-/* the chosen shelf's reverse: one pill under the buttons, sliding (and resizing) to the one chosen */
+/* the chosen shelf: a block of the element grey under it (docs/DESIGN.md, 大块分割), one block that slides to the
+   shelf chosen */
 .pick {
   position: absolute;
   left: 0;
   top: 0;
-
+  border-radius: var(--r-2);
+  background: var(--surface-2);
   pointer-events: none;
   opacity: 0;
-}
-.pick::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 2px;
-  background: var(--fg);
 }
 .pick[data-ready] {
   opacity: 1;
@@ -453,9 +454,9 @@
 .pills button {
   position: relative;
   z-index: 1;
-  height: var(--hit);
+  height: 36px;
   padding: 0 var(--pill-pad);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-2);
   color: var(--fg-2);
   font-weight: 560;
   font-size: 14.5px;
@@ -493,14 +494,15 @@
   min-height: 40px;
   padding-left: 38px;
   border-radius: var(--r-pill);
-  background: var(--surface);
-  border-color: var(--line);
 }
 
 .playlists {
   max-width: 640px;
   display: grid;
-  gap: 4px;
+  gap: 2px;
+  padding: var(--s-2);
+  border-radius: var(--r-3);
+  background: var(--block);
 }
 .playlistRow {
   display: flex;
@@ -529,10 +531,11 @@
   color: var(--fg-2);
 }
 .playlistRow:hover {
-  background: var(--hover);
+  background: var(--surface-2);
 }
 .playlists > button {
-  margin-top: 18px;
+  margin: var(--s-2) var(--s-2) var(--s-1);
+  justify-self: start;
 }
 @media (hover: none) {
   .cardPlay {

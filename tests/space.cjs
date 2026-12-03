@@ -187,7 +187,8 @@ const SONG = `(() => {
     'HUD: the navigation and player share translucent glass, while the location sign is unbacked',
     glass.top === glass.player &&
       glass.mosaic &&
-      /\/\s*0\.46\b/.test(glass.top) &&
+      // (4.0.0-alpha.18: the panels hold more of their own neutral ground over the scene, 46% -> 76%)
+      /\/\s*0\.76\b/.test(glass.top) &&
       glass.sign === 'rgba(0, 0, 0, 0)' &&
       glass.signBorder === '0px',
     JSON.stringify(glass),

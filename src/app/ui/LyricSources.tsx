@@ -1,3 +1,7 @@
+// A song's lyrics: which of its sources plays, what each holds, a search for more, and — in the edit mode — a draft of
+// the chosen source edited line by line (its times, its words and their own times; for TTML also its language tracks),
+// or as text, then written back to that source. Every control here is one of the shared kit's; every word goes through
+// the dictionary (lyric-words.ts).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addTranslations,
@@ -14,6 +18,12 @@ import {
   translationPlan,
   updateTtml,
   isTtml,
+  parseLrcRows,
+  editLrc,
+  addLrcRow,
+  removeLrcRow,
+  lrcRowText,
+  isLrcTime,
 } from '../../engine';
 import { tx } from '../../i18n';
 import { Lib, LyricAI, type LyricField, type LyricSources, type LyricTarget } from '../bridge';
@@ -22,8 +32,25 @@ import { commitLyricField, previewLyrics, resetLyricPreview, switchLyricSource }
 import { lib, trackOf, useStore } from '../state';
 import { AiLyricTranslation } from './AiLyricTranslation';
 import { LyricTextEditor } from './LyricTextEditor';
-import { Button, Note, Row } from './kit';
+import {
+  Button,
+  Note,
+  Row,
+  Dropdown,
+  Disclosure,
+  Input,
+  Seg,
+  Check,
+  IconButton,
+  Badge,
+  TextArea,
+  type Opt,
+} from './kit';
 import s from './LyricSources.module.css';
+
+type Aux = 'translation' | 'transliteration';
+const AUX: Aux[] = ['translation', 'transliteration'];
+const auxOptions = (): [Aux, string][] => AUX.map((k) => [k, tx('ly.' + k)]);
 
 export function LyricSourcesEditor({ id }: { id: string }) {
   const [data, setData] = useState<LyricSources | null>();
@@ -46,58 +73,62 @@ export function LyricSourcesEditor({ id }: { id: string }) {
     };
   }, [id, library]);
   if (data === undefined) return <Note>{tx('s.searching')}</Note>;
-  if (!data) return <Note>无法读取歌词来源。请确认文件可访问，再重新扫描。</Note>;
+  if (!data) return <Note>{tx('ly.unreadable')}</Note>;
   const options = [...data.fields, ...data.targets];
   const target =
     options.find((field) => field.id === selected) ?? options.find((field) => field.id === data.primary) ?? options[0];
   const field = data.fields.find((field) => field.id === target?.id);
+  const sourceOptions: Opt[] = options.map((item) => [
+    item.id,
+    item.label,
+    undefined,
+    'revision' in item
+      ? item.format.toUpperCase() + (item.id === data.primary ? ' · ' + tx('ly.playing') : '')
+      : tx('ly.new'),
+  ]);
   return (
     <div className={s.editor}>
-      <Row>
-        <label>
-          歌词来源{' '}
-          <select
-            aria-label="歌词来源"
-            value={target?.id || ''}
+      {/* the source: which one, and making it the one that plays */}
+      <div className={s.sourceBar}>
+        <Dropdown
+          label={tx('ly.source')}
+          value={target?.id || ''}
+          options={sourceOptions}
+          onChange={(v) => {
+            if (busy) return;
+            choose(v);
+            notice('');
+          }}
+        />
+        {field && field.id !== data.primary && (
+          <Button
+            size="sm"
             disabled={busy}
-            onChange={(e) => {
-              choose(e.target.value);
-              notice('');
+            onClick={async () => {
+              setBusy(true);
+              try {
+                if (!(await switchLyricSource(id, field.id))) notice(tx('ly.switchFailed'));
+                await reload();
+              } catch {
+                notice(tx('ly.switchFailed'));
+              } finally {
+                setBusy(false);
+              }
             }}
           >
-            {options.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label} ·{' '}
-                {'revision' in item
-                  ? item.format.toUpperCase() + (item.id === data.primary ? ' · 播放中' : '')
-                  : '新建'}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button
-          size="sm"
-          disabled={busy || !field || field.id === data.primary}
-          onClick={async () => {
-            if (!field) return;
-            setBusy(true);
-            try {
-              if (!(await switchLyricSource(id, field.id))) notice('未能切换播放歌词。');
-              await reload();
-            } catch {
-              notice('未能切换播放歌词。');
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          用于播放
-        </Button>
-      </Row>
-      {data.errors.length > 0 && <Note>部分来源读取失败（{data.errors.join('、')}）。请保留原始文件。</Note>}
+            {tx('ly.use')}
+          </Button>
+        )}
+      </div>
+      {data.errors.length > 0 && <Note>{tx('ly.someUnread', { list: data.errors.join(', ') })}</Note>}
       {message && <Note>{message}</Note>}
+      {field && !editing && <LyricLines text={field.text} />}
       {field && <LyricSourcePreview key={id + ':' + field.revision} id={id} field={field} fields={data.fields} />}
-      {!editing && <LyricLookup id={id} />}
+      {!editing && (
+        <Disclosure title={tx('ly.search')}>
+          <LyricLookup id={id} />
+        </Disclosure>
+      )}
       {target && editing && (
         <LyricDraft
           key={id + ':' + target.id + ':' + (field?.revision ?? 'new')}
@@ -136,7 +167,7 @@ export function LyricSourcesEditor({ id }: { id: string }) {
           }
           saved={async () => {
             await reload();
-            notice('已保存到所选来源。');
+            notice(tx('ly.saved'));
           }}
         />
       )}
@@ -144,9 +175,38 @@ export function LyricSourcesEditor({ id }: { id: string }) {
   );
 }
 
+/** A source's lines as they read — each line's time and its text; a translation or a reading of a line under it —
+ *  never the file's own markup. */
+function LyricLines({ text }: { text: string }) {
+  const lines = useMemo(() => {
+    if (isTtml(text))
+      return (readableTtml(text) ?? []).map((row) => ({
+        at: row.begin ?? '',
+        text: row.slots.map((slot) => slot.value).join(''),
+        sub: row.kind !== 'main',
+      }));
+    return parseLrcRows(text)
+      .rows.filter((row) => row.raw === undefined)
+      .map((row) => ({ at: row.times[0] ?? '', text: lrcRowText(row), sub: !!row.sub }));
+  }, [text]);
+  if (!lines.length) return <Note>{tx('ly.noLines')}</Note>;
+  return (
+    <ol className={s.read} aria-label={tx('ly.lines')}>
+      {lines.map((line, i) => (
+        <li key={i} data-sub={line.sub || undefined}>
+          <time>{line.sub ? '' : line.at}</time>
+          <span>{line.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Hear a source for a moment without choosing it: as it is, one TTML language track alone, or a TTML source with
+ *  an LRC source's lines laid in as its translation or reading. */
 function LyricSourcePreview({ id, field, fields }: { id: string; field: LyricField; fields: LyricField[] }) {
   const [auxiliary, setAuxiliary] = useState('');
-  const [role, setRole] = useState<'translation' | 'transliteration'>('translation');
+  const [role, setRole] = useState<Aux>('translation');
   const [track, setTrack] = useState('');
   const [message, notice] = useState('');
   const ttml = field.format === 'ttml';
@@ -158,6 +218,7 @@ function LyricSourcePreview({ id, field, fields }: { id: string; field: LyricFie
         .map((row) => row.kind + ':' + row.lang),
     ),
   );
+  const lrcs = fields.filter((item) => item.format === 'lrc');
   async function preview() {
     let text = field.text;
     if (auxiliary) {
@@ -166,90 +227,61 @@ function LyricSourcePreview({ id, field, fields }: { id: string; field: LyricFie
       const plan = translationPlan(text, source.text);
       const result = addTranslations(text, 'und-x-preview', plan.rows, role);
       if (!result?.added) {
-        notice('没有可靠匹配的附属歌词。');
+        notice(tx('ly.noMatch'));
         return;
       }
       text = result.text;
-      if (result.added < plan.rows.length) notice(`临时加入 ${result.added} 行，低置信度匹配已跳过。`);
+      if (result.added < plan.rows.length) notice(tx('ly.partly', { n: result.added }));
     } else if (track) {
       const [kind, lang] = track.split(':');
       text = keepTtmlLanguage(text, kind, lang);
     }
-    if ((await previewLyrics(id, text)) && !auxiliary) notice('正在临时预览。');
+    if ((await previewLyrics(id, text)) && !auxiliary) notice(tx('ly.previewing'));
   }
   return (
-    <details>
-      <summary>查看来源与临时预览</summary>
-      <pre className={s.preview}>
-        {rows
-          ? rows
-              .map((row) =>
-                [
-                  row.begin && '[' + row.begin + ']',
-                  row.kind !== 'main' && '(' + row.kind + ' ' + row.lang + ')',
-                  row.slots.map((slot) => slot.value).join(''),
-                ]
-                  .filter(Boolean)
-                  .join(' '),
-              )
-              .join('\n')
-          : field.text}
-      </pre>
+    <Disclosure title={tx('ly.preview')} note={tx('ly.previewNote')}>
+      {ttml && tracks.length > 0 && (
+        <Dropdown
+          label={tx('ly.track')}
+          value={track}
+          options={[['', tx('ly.allTracks')], ...tracks.map((item) => [item, item] as Opt)]}
+          onChange={setTrack}
+        />
+      )}
+      {ttml && lrcs.length > 0 && (
+        <Row>
+          <Dropdown
+            label={tx('ly.auxSource')}
+            value={auxiliary}
+            options={[['', tx('ly.noAux')], ...lrcs.map((item) => [item.id, item.label] as Opt)]}
+            onChange={setAuxiliary}
+          />
+          {auxiliary && <Seg size="sm" value={role} onChange={setRole} options={auxOptions()} />}
+        </Row>
+      )}
       <Row>
-        {ttml && tracks.length > 0 && (
-          <label>
-            语言轨{' '}
-            <select value={track} onChange={(e) => setTrack(e.target.value)}>
-              <option value="">全部</option>
-              {tracks.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {ttml && fields.some((item) => item.format === 'lrc') && (
-          <>
-            <label>
-              附属来源{' '}
-              <select value={auxiliary} onChange={(e) => setAuxiliary(e.target.value)}>
-                <option value="">不组合</option>
-                {fields
-                  .filter((item) => item.format === 'lrc')
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            {auxiliary && (
-              <select aria-label="附属轨类型" value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
-                <option value="translation">译文</option>
-                <option value="transliteration">音译</option>
-              </select>
-            )}
-          </>
-        )}
-        <Button size="sm" onClick={() => void preview().catch(() => notice('预览失败。'))}>
-          临时预览
+        <Button size="sm" onClick={() => void preview().catch(() => notice(tx('ly.previewFailed')))}>
+          {tx('ly.previewGo')}
         </Button>
         <Button
           size="sm"
+          kind="ghost"
           onClick={() =>
             void resetLyricPreview(id)
-              .then(() => notice('已恢复播放来源。'))
-              .catch(() => notice('恢复失败。'))
+              .then(() => notice(tx('ly.previewEnded')))
+              .catch(() => notice(tx('ly.restoreFailed')))
           }
         >
-          结束预览
+          {tx('ly.previewEnd')}
         </Button>
       </Row>
       {message && <Note>{message}</Note>}
-    </details>
+    </Disclosure>
   );
 }
+
+/** Lyrics found for this song: each result a card — where it is from, how it is timed — to hear for a moment, or
+ *  (in a draft) to take as the draft, or to lay its translation into a TTML draft. */
 function LyricLookup({
   id,
   useDraft,
@@ -257,7 +289,7 @@ function LyricLookup({
 }: {
   id: string;
   useDraft?: (value: string) => void;
-  matchTrack?: (original: string, auxiliary: string, kind: 'translation' | 'transliteration') => void;
+  matchTrack?: (original: string, auxiliary: string, kind: Aux) => void;
 }) {
   const track = trackOf(id);
   const [title, setTitle] = useState(track?.title ?? '');
@@ -273,146 +305,460 @@ function LyricLookup({
     },
     [],
   );
+  const search = async () => {
+    if (busy || !title.trim()) return;
+    const run = ++request.current;
+    setBusy(true);
+    setResult([]);
+    setNote('');
+    try {
+      const items = await Lib!.searchLyrics({
+        title,
+        artist,
+        album: track?.album,
+        duration: track?.duration,
+        isrc: track?.isrc?.[0],
+      });
+      if (run === request.current) {
+        setResult(items);
+        setNote(items.length ? '' : tx('ly.notFound'));
+      }
+    } catch {
+      if (run === request.current) setNote(tx('ly.searchFailed'));
+    } finally {
+      if (run === request.current) setBusy(false);
+    }
+  };
   return (
-    <details>
-      <summary>搜索歌词</summary>
-      <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          if (busy || !title.trim()) return;
-          const run = ++request.current;
-          setBusy(true);
-          setResult([]);
-          setNote('');
-          try {
-            const items = await Lib!.searchLyrics({
-              title,
-              artist,
-              album: track?.album,
-              duration: track?.duration,
-              isrc: track?.isrc?.[0],
-            });
-            if (run === request.current) {
-              setResult(items);
-              setNote(items.length ? '' : '未找到歌词。');
-            }
-          } catch {
-            if (run === request.current) setNote('歌词查询失败。');
-          } finally {
-            if (run === request.current) setBusy(false);
-          }
-        }}
-      >
-        <Row>
-          <label>
-            标题 <input value={title} onChange={(event) => setTitle(event.target.value)} />
-          </label>
-          <label>
-            歌手 <input value={artist} onChange={(event) => setArtist(event.target.value)} />
-          </label>
-          <Button size="sm" disabled={busy || !title.trim()} type="submit">
-            {busy ? '查询中' : '查询'}
+    <div className={s.lookup}>
+      <div className={s.lookupForm}>
+        <Input label={tx('ly.title')} value={title} onChange={setTitle} onEnter={search} />
+        <Input label={tx('ly.artist')} value={artist} onChange={setArtist} onEnter={search} />
+        {busy ? (
+          <Button
+            size="sm"
+            onClick={() => {
+              request.current++;
+              void Lib!.cancelLyricSearch();
+              setBusy(false);
+            }}
+          >
+            {tx('lyricAi.cancel')}
           </Button>
-          {busy && (
-            <Button
-              size="sm"
-              onClick={() => {
-                request.current++;
-                void Lib!.cancelLyricSearch();
-                setBusy(false);
-              }}
-            >
-              {tx('lyricAi.cancel')}
-            </Button>
-          )}
-        </Row>
-      </form>
+        ) : (
+          <Button size="sm" kind="primary" disabled={!title.trim()} onClick={search}>
+            {tx('ly.searchGo')}
+          </Button>
+        )}
+      </div>
+      {busy && <Note>{tx('s.searching')}</Note>}
       {result.map((item) => {
         const text = item.synced || item.plain;
+        if (!text) return null;
         return (
-          text && (
-            <details key={item.id}>
-              <summary>
-                {item.title} / {item.artist} / {item.source} / {item.format.toUpperCase()} /{' '}
-                {tx('lyricLookup.' + item.precision)}
-              </summary>
+          <article key={item.id} className={s.hit}>
+            <header>
+              <b>{item.title}</b>
+              <span>{item.artist}</span>
+            </header>
+            <div className={s.hitTags}>
+              <Badge>{item.source}</Badge>
+              <Badge>{item.format.toUpperCase()}</Badge>
+              <Badge>{tx('lyricLookup.' + item.precision)}</Badge>
+              {item.duration > 0 && <Badge>{Math.round(item.duration) + ' s'}</Badge>}
+            </div>
+            {(item.album || item.warnings.length > 0) && (
               <Note>
-                {[
-                  item.album,
-                  item.duration > 0 ? Math.round(item.duration) + ' s' : '',
-                  ...item.warnings.map((warning) => tx('lyricLookup.' + warning)),
-                ]
+                {[item.album, ...item.warnings.map((warning) => tx('lyricLookup.' + warning))]
                   .filter(Boolean)
-                  .join(' / ')}
+                  .join(' · ')}
               </Note>
-              <pre className={s.preview}>{text}</pre>
-              {(
-                [
-                  ['translation', item.translation],
-                  ['transliteration', item.transliteration],
-                ] as const
-              ).map(
-                ([kind, value]) =>
-                  value && (
-                    <details key={kind}>
-                      <summary>{tx('lyricLookup.' + kind)}</summary>
-                      <pre className={s.preview}>{value}</pre>
-                      {matchTrack && (
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            if (canEdit()) matchTrack(text, value, kind);
-                          }}
-                        >
+            )}
+            <Disclosure title={tx('ly.showText')}>
+              <LyricLines text={text} />
+            </Disclosure>
+            {(
+              [
+                ['translation', item.translation],
+                ['transliteration', item.transliteration],
+              ] as const
+            ).map(
+              ([kind, value]) =>
+                value && (
+                  <Disclosure key={kind} title={tx('lyricLookup.' + kind)}>
+                    <LyricLines text={value} />
+                    {matchTrack && (
+                      <Row>
+                        <Button size="sm" onClick={() => canEdit() && matchTrack(text, value, kind)}>
                           {tx('lyricLookup.matchTrack')}
                         </Button>
-                      )}
-                    </details>
-                  ),
+                      </Row>
+                    )}
+                  </Disclosure>
+                ),
+            )}
+            <Row>
+              <Button
+                size="sm"
+                onClick={() =>
+                  void previewLyrics(id, text)
+                    .then((ok) => setNote(ok ? tx('ly.previewingHit') : tx('ly.songChanged')))
+                    .catch(() => setNote(tx('ly.previewFailed')))
+                }
+              >
+                {tx('ly.previewGo')}
+              </Button>
+              <Button
+                size="sm"
+                kind="ghost"
+                onClick={() =>
+                  void resetLyricPreview(id)
+                    .then(() => setNote(tx('ly.previewEnded')))
+                    .catch(() => setNote(tx('ly.restoreFailed')))
+                }
+              >
+                {tx('ly.previewEnd')}
+              </Button>
+              {useDraft && (
+                <Button size="sm" kind="primary" onClick={() => canEdit() && useDraft(text)}>
+                  {tx('ly.useDraft')}
+                </Button>
               )}
-              <Row>
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    void previewLyrics(id, text)
-                      .then((ok) => {
-                        setNote(ok ? '正在临时预览搜索结果。' : '曲目已切换。');
-                      })
-                      .catch(() => setNote('预览失败。'))
-                  }
-                >
-                  临时预览
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    void resetLyricPreview(id)
-                      .then(() => setNote('已恢复播放来源。'))
-                      .catch(() => setNote('恢复失败。'))
-                  }
-                >
-                  结束预览
-                </Button>
-                {useDraft && (
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      if (canEdit()) useDraft(text);
-                    }}
-                  >
-                    使用为草稿
-                  </Button>
-                )}
-              </Row>
-            </details>
-          )
+            </Row>
+          </article>
         );
       })}
       {note && <Note>{note}</Note>}
-    </details>
+    </div>
   );
 }
 
+/** A text field that hands its value over once it is left or Enter is pressed (one change in the draft's history per
+ *  edit, not one a key). */
+function CommitField({
+  label,
+  value,
+  onCommit,
+  mono,
+  width,
+  className,
+}: {
+  label: string;
+  value: string;
+  onCommit: (v: string) => void;
+  mono?: boolean;
+  width?: number | string;
+  className?: string;
+}) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return (
+    <input
+      type="text"
+      aria-label={label}
+      className={(mono ? s.time : s.text) + (className ? ' ' + className : '')}
+      value={v}
+      spellCheck={false}
+      style={width != null ? { width } : undefined}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => v !== value && onCommit(v)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) (e.target as HTMLInputElement).blur();
+        if (e.key === 'Escape') {
+          setV(value);
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+}
+
+/** An LRC draft, line by line: each line's time and its text — words timed one by one shown as words, their times
+ *  under them when asked for — and lines added or taken away. Tags such as [ti:…] are kept as they are. */
+function LrcRows({ text, update, notice }: { text: string; update: (v: string) => void; notice: (m: string) => void }) {
+  const { rows } = useMemo(() => parseLrcRows(text), [text]);
+  const [times, showTimes] = useState(false);
+  const [first, setFirst] = useState('00:00.00');
+  const lyric = rows.some((row) => row.raw === undefined);
+  const put = (next: string) => (next === text ? notice(tx('ly.badTime')) : update(next));
+  return (
+    <div className={s.rowsBox}>
+      <Row>
+        <Check label={tx('ly.wordTimes')} checked={times} onChange={showTimes} />
+      </Row>
+      <div className={s.rows} role="list" aria-label={tx('ly.lines')}>
+        {rows.map((row, i) => {
+          if (row.raw !== undefined)
+            return row.raw.trim() ? (
+              <div key={i} className={s.tagRow} role="listitem">
+                {row.raw}
+              </div>
+            ) : null;
+          const timed = row.words.length > 1 || row.words.some((w) => w.at);
+          return (
+            <div key={i} className={s.row} data-sub={row.sub || undefined} role="listitem">
+              <CommitField
+                mono
+                label={tx('ly.lineTime', { n: i + 1 })}
+                value={row.times[0] ?? ''}
+                onCommit={(v) => put(editLrc(text, { row: i, time: 0, value: v }))}
+              />
+              {row.times.length > 1 && <Badge>+{row.times.length - 1}</Badge>}
+              <div className={s.words}>
+                {!timed ? (
+                  <CommitField
+                    label={tx('ly.lineText', { n: i + 1 })}
+                    value={row.words[0]?.text ?? ''}
+                    width="100%"
+                    onCommit={(v) => update(editLrc(text, { row: i, text: v }))}
+                  />
+                ) : (
+                  row.words.map((w, k) => (
+                    <span key={k} className={s.word}>
+                      <CommitField
+                        label={tx('ly.wordText', { n: i + 1, k: k + 1 })}
+                        value={w.text}
+                        width={Math.max(3, [...w.text].length + 1) + 'ch'}
+                        onCommit={(v) => update(editLrc(text, { row: i, word: k, text: v }))}
+                      />
+                      {times && w.at && (
+                        <CommitField
+                          mono
+                          className={s.wordTime}
+                          label={tx('ly.wordTime', { n: i + 1, k: k + 1 })}
+                          value={w.at}
+                          onCommit={(v) => put(editLrc(text, { row: i, word: k, at: v }))}
+                        />
+                      )}
+                    </span>
+                  ))
+                )}
+              </div>
+              <span className={s.rowTools}>
+                <IconButton
+                  n="plus"
+                  size="sm"
+                  label={tx('ly.addAfter')}
+                  onClick={() => update(addLrcRow(text, i, row.times[0] ?? '00:00.00'))}
+                />
+                <IconButton
+                  n="trash"
+                  size="sm"
+                  label={tx('ly.removeLine')}
+                  onClick={() => update(removeLrcRow(text, i))}
+                />
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {!lyric && (
+        <Row>
+          <CommitField mono label={tx('ly.newTime')} value={first} onCommit={setFirst} />
+          <Button
+            size="sm"
+            onClick={() =>
+              isLrcTime(first) ? update(addLrcRow(text, rows.length - 1, first)) : notice(tx('ly.badTime'))
+            }
+          >
+            {tx('ly.addLine')}
+          </Button>
+        </Row>
+      )}
+    </div>
+  );
+}
+
+/** A TTML draft, line by line on one language track at a time: the lines' times, their words and the words' own times;
+ *  find and replace on the track, a track added or taken away, a line added. */
+function TtmlRows({
+  text,
+  update,
+  notice,
+  lane,
+  setLane,
+}: {
+  text: string;
+  update: (v: string) => void;
+  notice: (m: string) => void;
+  lane: string;
+  setLane: (v: string) => void;
+}) {
+  const rows = useMemo(() => readableTtml(text) ?? [], [text]);
+  const lanes = Array.from(new Set(rows.map((row) => row.kind + ':' + row.lang)));
+  const [times, showTimes] = useState(false);
+  const [lineStart, setLineStart] = useState('0s');
+  const [findLine, setFindLine] = useState('');
+  const [replaceLine, setReplaceLine] = useState('');
+  const [removeLane, setRemoveLane] = useState(false);
+  const [newRole, setNewRole] = useState<Aux>('translation');
+  const [newLang, setNewLang] = useState('zh-Hans');
+  const [newRow, setNewRow] = useState('0');
+  const [newText, setNewText] = useState('');
+  const laneName = (name: string) => (name === 'main:' ? tx('ly.mainTrack') : name);
+  const put = (next: string) => (next === text ? notice(tx('ly.badTime')) : update(next));
+  return (
+    <div className={s.rowsBox}>
+      <Row>
+        <Dropdown
+          label={tx('ly.track')}
+          value={lane}
+          options={lanes.map((name) => [name, laneName(name)] as Opt)}
+          onChange={(v) => {
+            setLane(v);
+            setRemoveLane(false);
+          }}
+        />
+        <Check label={tx('ly.wordTimes')} checked={times} onChange={showTimes} />
+      </Row>
+      <div className={s.rows} role="list" aria-label={tx('ly.lines')}>
+        {rows.map(
+          (row, i) =>
+            row.kind + ':' + row.lang === lane && (
+              <div key={i} className={s.row} role="listitem">
+                {row.kind === 'main' ? (
+                  <span className={s.span}>
+                    {(['begin', 'end'] as const).map((time) => (
+                      <CommitField
+                        key={time}
+                        mono
+                        label={tx(time === 'begin' ? 'ly.begin' : 'ly.end', { n: i + 1 })}
+                        value={row[time] ?? ''}
+                        onCommit={(v) => put(updateTtml(text, i, { time, value: v }))}
+                      />
+                    ))}
+                  </span>
+                ) : (
+                  <small className={s.label}>{row.label || i + 1}</small>
+                )}
+                <div className={s.words}>
+                  {(row.slots.length ? row.slots : [{ value: '', begin: null, end: null, timing: false }]).map(
+                    (part, slot) => (
+                      <span key={slot} className={s.word}>
+                        <CommitField
+                          label={tx('ly.wordText', { n: i + 1, k: slot + 1 })}
+                          value={part.value}
+                          width={row.slots.length > 1 ? Math.max(3, [...part.value].length + 1) + 'ch' : '100%'}
+                          onCommit={(v) => update(updateTtml(text, i, { slot, value: v }))}
+                        />
+                        {times &&
+                          part.timing &&
+                          (['begin', 'end'] as const).map((time) => (
+                            <CommitField
+                              key={time}
+                              mono
+                              className={s.wordTime}
+                              label={tx(time === 'begin' ? 'ly.wordBegin' : 'ly.wordEnd', { n: i + 1, k: slot + 1 })}
+                              value={part[time] ?? ''}
+                              onCommit={(v) => put(updateTtml(text, i, { time, value: v, word: slot }))}
+                            />
+                          ))}
+                      </span>
+                    ),
+                  )}
+                </div>
+              </div>
+            ),
+        )}
+      </div>
+      {lane === 'main:' ? (
+        <Row>
+          <CommitField mono label={tx('ly.newTime')} value={lineStart} onCommit={setLineStart} />
+          <Button
+            size="sm"
+            onClick={() => {
+              const updated = appendTtmlLine(text, lineStart);
+              if (updated === text) notice(tx('ly.badTime'));
+              else update(updated);
+            }}
+          >
+            {tx('ly.addLine')}
+          </Button>
+        </Row>
+      ) : (
+        /^(translation|transliteration):/.test(lane) && (
+          <Row>
+            <Button size="sm" kind="danger" onClick={() => setRemoveLane(!removeLane)}>
+              {tx('ly.removeTrack')}
+            </Button>
+            {removeLane && (
+              <Button
+                size="sm"
+                kind="danger"
+                onClick={() => {
+                  const [k, locale] = lane.split(':');
+                  update(removeTtmlLanguage(text, k, locale));
+                  setLane('main:');
+                  setRemoveLane(false);
+                  notice(tx('ly.trackRemoved'));
+                }}
+              >
+                {tx('ly.confirmRemove')}
+              </Button>
+            )}
+          </Row>
+        )
+      )}
+      <Disclosure title={tx('ly.findReplace')}>
+        <div className={s.lookupForm}>
+          <Input label={tx('ly.find')} value={findLine} onChange={setFindLine} />
+          <Input label={tx('ly.replaceWith')} value={replaceLine} onChange={setReplaceLine} />
+          <Button
+            size="sm"
+            disabled={!findLine}
+            onClick={() => {
+              const [kind, locale] = lane.split(':');
+              const updated = replaceTtmlTrack(text, kind, locale, findLine, replaceLine);
+              update(updated);
+              notice(updated === text ? tx('ly.noHits') : tx('ly.replaced'));
+            }}
+          >
+            {tx('ly.replaceTrack')}
+          </Button>
+        </div>
+      </Disclosure>
+      <Disclosure title={tx('ly.addAux')}>
+        <Row>
+          <Seg size="sm" value={newRole} onChange={setNewRole} options={auxOptions()} />
+          <Input label={tx('ly.langCode')} value={newLang} onChange={setNewLang} width={110} />
+        </Row>
+        <Dropdown
+          label={tx('ly.forLine')}
+          value={newRow}
+          options={rows
+            .filter((row) => row.kind === 'main')
+            .map(
+              (row, index) =>
+                [String(index), (row.begin ?? '—') + ' · ' + row.slots.map((p) => p.value).join('')] as Opt,
+            )}
+          onChange={setNewRow}
+        />
+        <Input label={tx('ly.auxText')} value={newText} onChange={setNewText} />
+        <Row>
+          <Button
+            size="sm"
+            disabled={!newText}
+            onClick={() => {
+              const result = addTranslations(text, newLang, [{ row: Number(newRow), translation: newText }], newRole);
+              if (!result) return notice(tx('ly.checkLang'));
+              if (!result.added) return notice(tx('ly.auxExists'));
+              update(result.text);
+              setLane(newRole + ':' + newLang);
+              setNewText('');
+            }}
+          >
+            {tx('ly.addToDraft')}
+          </Button>
+        </Row>
+      </Disclosure>
+    </div>
+  );
+}
+
+type Mode = 'rows' | 'text' | 'timed';
+/** The way each source's draft was last edited (line by line, as text…): a draft drawn again — the edit mode turned
+ *  off and on, the panel opened again — comes back the way it was left, not reset to its lines. */
+const lastModes = new Map<string, Mode>();
 function LyricDraft({
   id,
   target,
@@ -439,35 +785,29 @@ function LyricDraft({
     'lyric-source:' + id + ':' + target.id + ':' + (field?.revision ?? 'new'),
     () => original,
   );
-  const [raw, setRaw] = useState(false);
-  const [timed, setTimed] = useState(false);
+  const modeKey = id + ':' + target.id,
+    [mode, setMode0] = useState<Mode>(() => lastModes.get(modeKey) ?? 'rows'),
+    setMode = (m: Mode) => {
+      lastModes.set(modeKey, m);
+      setMode0(m);
+    };
   const [timedText, setTimedText, clearTimed, syncTimed] = useEditingDraft(
     'lyric-source:timed:' + id + ':' + target.id + ':' + (field?.revision ?? 'new'),
     () => timedTtmlText(original),
   );
   const [lane, setLane] = useState('main:');
-  const [role, setRole] = useState<'translation' | 'transliteration'>('translation');
-  const [lineStart, setLineStart] = useState('0s');
-  const [findLine, setFindLine] = useState('');
-  const [replaceLine, setReplaceLine] = useState('');
-  const [removeLane, setRemoveLane] = useState(false);
-  const [newLaneRole, setNewLaneRole] = useState<'translation' | 'transliteration'>('translation');
-  const [newLaneLanguage, setNewLaneLanguage] = useState('zh-Hans');
-  const [newLaneRow, setNewLaneRow] = useState(0);
-  const [newLaneText, setNewLaneText] = useState('');
   const [undo, setUndo] = useState<string[]>([]);
   const [redo, setRedo] = useState<string[]>([]);
   const [message, notice] = useState('');
+  const [migrate, setMigrate] = useState(false);
   const [reference, setReference] = useState('');
   const [remoteReference, setRemoteReference] = useState<{ original: string; auxiliary: string } | null>(null);
-  const matchDetails = useRef<HTMLDetailsElement>(null);
+  const [role, setRole] = useState<Aux>('translation');
   const [language, setLanguage] = useState('zh-Hans');
   const [plan, setPlan] = useState<ReturnType<typeof translationPlan> | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [extraRows, setExtraRows] = useState<Record<number, number>>({});
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const ttml = isTtml(text);
-  const rows = useMemo(() => (ttml && !raw ? readableTtml(text) : null), [ttml, raw, text]);
-  const lanes = Array.from(new Set(rows?.map((row) => row.kind + ':' + row.lang)));
   const writable = field?.writable ?? true;
   const editorRun = useRef(0);
   useEffect(
@@ -479,10 +819,8 @@ function LyricDraft({
   );
   function update(value: string) {
     if (value === text) return;
-    if (rows) {
-      setUndo([...undo.slice(-19), text]);
-      setRedo([]);
-    }
+    setUndo([...undo.slice(-39), text]);
+    setRedo([]);
     setText(value);
     setPlan(null);
     setExtraRows({});
@@ -491,399 +829,175 @@ function LyricDraft({
   async function mutate(next: string | null) {
     if (busy || !canEdit() || !writable) return;
     if (next !== null && (ttml || target.format === 'ttml') && !openTtml(next)) {
-      notice('TTML 未通过 XML 校验。');
+      notice(tx('ly.badXml'));
       return;
     }
     setBusy(true);
     try {
       const result = await commitLyricField(id, { source: target.id, revision: field?.revision, text: next });
       if (!result.ok) {
-        notice('写入失败，草稿已保留（' + result.why + '）。');
+        notice(tx('ly.writeFailedWhy', { why: result.why ?? '' }));
         return;
       }
       clear(next ?? '');
       clearTimed(timedTtmlText(next ?? ''));
       await saved();
     } catch {
-      notice('写入失败，草稿已保留。');
+      notice(tx('ly.writeFailed'));
     } finally {
       setBusy(false);
     }
   }
-
+  const modes: [Mode, string][] = [
+    ['rows', tx('ly.byLine')],
+    ['text', tx(ttml ? 'ly.asXml' : 'ly.asText')],
+    ...(ttml ? [['timed', tx('ly.asTimed')] as [Mode, string]] : []),
+  ];
   return (
     <fieldset className={s.draft} disabled={busy}>
-      <legend>
-        {target.label}
-        {writable ? '' : ' · 只读'}
-      </legend>
+      <header className={s.draftHead}>
+        <b>{target.label}</b>
+        {!writable && <Badge>{tx('ly.readOnly')}</Badge>}
+        <span className={s.draftTools}>
+          <IconButton
+            n="prev"
+            size="sm"
+            label={tx('ly.undo')}
+            disabled={!undo.length}
+            onClick={() => {
+              setRedo([...redo, text]);
+              setText(undo[undo.length - 1]);
+              setUndo(undo.slice(0, -1));
+              setPlan(null);
+            }}
+          />
+          <IconButton
+            n="next"
+            size="sm"
+            label={tx('ly.redo')}
+            disabled={!redo.length}
+            onClick={() => {
+              setUndo([...undo, text]);
+              setText(redo[redo.length - 1]);
+              setRedo(redo.slice(0, -1));
+              setPlan(null);
+            }}
+          />
+        </span>
+      </header>
+      <Seg
+        fit
+        size="sm"
+        value={mode}
+        onChange={(m) => {
+          if (m === 'timed') syncTimed(timedTtmlText(text));
+          setMode(m);
+        }}
+        options={modes}
+      />
+      {mode === 'timed' && ttml ? (
+        <>
+          <Note>{tx('ly.timedHelp')}</Note>
+          <TextArea label={tx('ly.asTimed')} value={timedText} onChange={setTimedText} rows={12} />
+          <Row>
+            <Button
+              size="sm"
+              onClick={() => {
+                const next = applyTimedTtmlText(text, timedText);
+                if (next === null) return notice(tx('ly.timedFailed'));
+                update(next);
+                clearTimed(timedTtmlText(next));
+                setMode('rows');
+                notice(tx('ly.timedApplied'));
+              }}
+            >
+              {tx('ly.timedApply')}
+            </Button>
+            <Button size="sm" kind="ghost" onClick={() => clearTimed(timedTtmlText(text))}>
+              {tx('ly.timedRestore')}
+            </Button>
+          </Row>
+        </>
+      ) : mode === 'text' ? (
+        <LyricTextEditor value={text} update={update} xml={ttml || target.format === 'ttml'} />
+      ) : ttml ? (
+        <TtmlRows text={text} update={update} notice={notice} lane={lane} setLane={setLane} />
+      ) : (
+        <LrcRows text={text} update={update} notice={notice} />
+      )}
       <Row>
-        {ttml && (
-          <>
-            <Button
-              size="sm"
-              onClick={() => {
-                setRaw(!raw);
-                setTimed(false);
-              }}
-            >
-              {raw ? '按行编辑' : '高级 XML'}
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                setTimed(!timed);
-                setRaw(false);
-                syncTimed(timedTtmlText(text));
-              }}
-            >
-              {timed ? '按行编辑' : '时间戳文本'}
-            </Button>
-          </>
-        )}
         {!field && target.format === 'either' && (
           <Button size="sm" onClick={() => update(ttml ? '' : emptyTtml)}>
-            {ttml ? '新建 LRC' : '新建 TTML'}
+            {tx(ttml ? 'ly.newLrc' : 'ly.newTtml')}
           </Button>
         )}
         <Button
           size="sm"
+          icon="folder"
           onClick={async () => {
             const run = editorRun.current;
             try {
               const imported = await Lib!.importLyricsFile();
               if (imported !== null && run === editorRun.current && canEdit()) update(imported);
             } catch {
-              if (run === editorRun.current) notice('导入失败。');
+              if (run === editorRun.current) notice(tx('ly.importFailed'));
             }
           }}
         >
-          导入到草稿
+          {tx('ly.import')}
         </Button>
         <Button
           size="sm"
+          icon="download"
           onClick={async () => {
-            if ((ttml || target.format === 'ttml') && !openTtml(text)) {
-              notice('TTML 未通过 XML 校验。');
-              return;
-            }
+            if ((ttml || target.format === 'ttml') && !openTtml(text)) return notice(tx('ly.badXml'));
             try {
-              if (await Lib!.exportLyrics(id, text)) notice('已独立导出。');
+              if (await Lib!.exportLyrics(id, text)) notice(tx('ly.exported'));
             } catch {
-              notice('导出失败。');
+              notice(tx('ly.exportFailed'));
             }
           }}
         >
-          独立导出
+          {tx('ly.export')}
         </Button>
       </Row>
-      <LyricLookup
-        id={id}
-        useDraft={update}
-        matchTrack={
-          ttml && writable
-            ? (original, auxiliary, kind) => {
-                setRemoteReference({ original, auxiliary });
-                setReference('@online');
-                setRole(kind);
-                setPlan(translationPlan(text, original, auxiliary));
-                requestAnimationFrame(() => {
-                  if (!matchDetails.current) return;
-                  matchDetails.current.open = true;
-                  matchDetails.current.querySelector('summary')?.focus();
-                });
-              }
-            : undefined
-        }
-      />
-      {(ttml || (stageTranslation && translationTargets.length)) && writable && LyricAI && (
-        <AiLyricTranslation
-          text={text}
-          context={[trackOf(id)?.title, trackOf(id)?.artist, trackOf(id)?.album].filter(Boolean).join(' / ')}
-          apply={update}
-          stageAuxiliary={stageTranslation}
-          auxiliaryTargets={translationTargets}
+      <Disclosure title={tx('ly.search')}>
+        <LyricLookup
+          id={id}
+          useDraft={update}
+          matchTrack={
+            ttml && writable
+              ? (original, auxiliary, kind) => {
+                  setRemoteReference({ original, auxiliary });
+                  setReference('@online');
+                  setRole(kind);
+                  setPlan(translationPlan(text, original, auxiliary));
+                  setMigrate(true);
+                }
+              : undefined
+          }
         />
-      )}
-      {timed && ttml ? (
-        <div className={s.editor}>
-          <Note>每行对应原文的一段。选中有多个逐字锚点的文本时，请返回按行视图分别修改。</Note>
-          <LyricTextEditor label="TTML 时间戳文本" value={timedText} update={setTimedText} xml />
-          <Row>
-            <Button
-              size="sm"
-              onClick={() => {
-                const next = applyTimedTtmlText(text, timedText);
-                if (next === null) {
-                  notice('无法保持原有逐字锚点。请核对行数和时间，或在按行视图修改。');
-                  return;
-                }
-                update(next);
-                clearTimed(timedTtmlText(next));
-                setTimed(false);
-                notice('已应用时间戳文本到草稿。');
-              }}
-            >
-              应用到原文草稿
-            </Button>
-            <Button size="sm" onClick={() => clearTimed(timedTtmlText(text))}>
-              恢复时间戳文本
-            </Button>
-          </Row>
-        </div>
-      ) : rows ? (
-        <>
-          <Row>
-            <label>
-              编辑轨道{' '}
-              <select
-                value={lane}
-                onChange={(e) => {
-                  setLane(e.target.value);
-                  setRemoveLane(false);
-                }}
-              >
-                {lanes.map((name) => (
-                  <option key={name} value={name}>
-                    {name === 'main:' ? '原词' : name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button
-              size="sm"
-              disabled={!undo.length}
-              onClick={() => {
-                setRedo([...redo, text]);
-                setText(undo[undo.length - 1]);
-                setUndo(undo.slice(0, -1));
-                setPlan(null);
-              }}
-            >
-              撤销
-            </Button>
-            <Button
-              size="sm"
-              disabled={!redo.length}
-              onClick={() => {
-                setUndo([...undo, text]);
-                setText(redo[redo.length - 1]);
-                setRedo(redo.slice(0, -1));
-                setPlan(null);
-              }}
-            >
-              重做
-            </Button>
-          </Row>
-          <details>
-            <summary>在当前语言轨查找与替换</summary>
-            <Row>
-              <label>
-                查找 <input value={findLine} onChange={(e) => setFindLine(e.target.value)} />
-              </label>
-              <label>
-                替换为 <input value={replaceLine} onChange={(e) => setReplaceLine(e.target.value)} />
-              </label>
-              <Button
-                size="sm"
-                disabled={!findLine}
-                onClick={() => {
-                  const [kind, locale] = lane.split(':');
-                  const updated = replaceTtmlTrack(text, kind, locale, findLine, replaceLine);
-                  update(updated);
-                  notice(updated === text ? '没有匹配项。' : '已替换该轨中的匹配文本，可撤销。');
-                }}
-              >
-                替换本轨
-              </Button>
-            </Row>
-          </details>
-          <details>
-            <summary>新增译文或音译</summary>
-            <Row>
-              <select
-                aria-label="新语言轨类型"
-                value={newLaneRole}
-                onChange={(e) => setNewLaneRole(e.target.value as typeof newLaneRole)}
-              >
-                <option value="translation">译文</option>
-                <option value="transliteration">音译</option>
-              </select>
-              <label>
-                语言 <input value={newLaneLanguage} onChange={(e) => setNewLaneLanguage(e.target.value)} size={8} />
-              </label>
-              <label>
-                原文行{' '}
-                <select value={newLaneRow} onChange={(e) => setNewLaneRow(Number(e.target.value))}>
-                  {rows
-                    .filter((row) => row.kind === 'main')
-                    .map((row, index) => (
-                      <option key={index} value={index}>
-                        {row.begin ?? '—'} · {row.slots.map((part) => part.value).join('')}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            </Row>
-            <label className={s.editor}>
-              附属歌词 <input value={newLaneText} onChange={(e) => setNewLaneText(e.target.value)} />
-            </label>
-            <Button
-              size="sm"
-              disabled={!newLaneText}
-              onClick={() => {
-                const result = addTranslations(
-                  text,
-                  newLaneLanguage,
-                  [{ row: newLaneRow, translation: newLaneText }],
-                  newLaneRole,
-                );
-                if (!result) {
-                  notice('请检查语言代码和目标行。');
-                  return;
-                }
-                if (!result.added) {
-                  notice('该行已存在同语言内容。请选中对应轨道编辑。');
-                  return;
-                }
-                update(result.text);
-                setLane(newLaneRole + ':' + newLaneLanguage);
-                setNewLaneText('');
-              }}
-            >
-              添加到草稿
-            </Button>
-          </details>
-          {lane === 'main:' ? (
-            <Row>
-              <label>
-                新行时间 <input value={lineStart} size={7} onChange={(e) => setLineStart(e.target.value)} />
-              </label>
-              <Button
-                size="sm"
-                onClick={() => {
-                  const updated = appendTtmlLine(text, lineStart);
-                  if (updated === text) notice('无法添加，请检查时间格式。');
-                  else update(updated);
-                }}
-              >
-                添加歌词行
-              </Button>
-            </Row>
-          ) : (
-            /^(translation|transliteration):/.test(lane) && (
-              <Row>
-                <Button size="sm" onClick={() => setRemoveLane(!removeLane)}>
-                  删除当前语言轨
-                </Button>
-                {removeLane && (
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      const [k, locale] = lane.split(':');
-                      update(removeTtmlLanguage(text, k, locale));
-                      setLane('main:');
-                      setRemoveLane(false);
-                      notice('已在草稿中删除该语言轨。');
-                    }}
-                  >
-                    确认从草稿删除
-                  </Button>
-                )}
-              </Row>
-            )
-          )}
-          <div className={s.lines} data-lyric-editor-lines="" aria-label="TTML 歌词行">
-            {rows.map(
-              (row, i) =>
-                row.kind + ':' + row.lang === lane && (
-                  <div key={i} className={s.line}>
-                    <small>{row.label || i + 1}</small>
-                    {row.kind === 'main' &&
-                      (['begin', 'end'] as const).map((time) => (
-                        <TtmlTimeInput
-                          key={time}
-                          time={time}
-                          value={row[time]}
-                          label={`第 ${i + 1} 行`}
-                          commit={(value) => {
-                            const revised = updateTtml(text, i, { time, value });
-                            if (revised === text) notice('无法识别该时间格式。');
-                            else update(revised);
-                          }}
-                        />
-                      ))}
-                    <div className={s.words}>
-                      {(row.slots.length ? row.slots : [{ value: '', begin: null, end: null, timing: false }]).map(
-                        (part, slot) => (
-                          <div key={slot} className={s.word}>
-                            <input
-                              aria-label={`第 ${i + 1} 行文本 ${slot + 1}`}
-                              value={part.value}
-                              size={Math.max(2, Math.min(32, [...part.value].length * 2))}
-                              onChange={(e) => update(updateTtml(text, i, { slot, value: e.target.value }))}
-                            />
-                            {part.timing && (
-                              <details>
-                                <summary>逐字时间</summary>
-                                {(['begin', 'end'] as const).map((time) => (
-                                  <TtmlTimeInput
-                                    key={time}
-                                    time={time}
-                                    label={`第 ${i + 1} 行第 ${slot + 1} 段`}
-                                    value={part[time] ?? null}
-                                    commit={(value) => {
-                                      const revised = updateTtml(text, i, { time, value, word: slot });
-                                      if (revised === text) notice('无法识别该时间格式。');
-                                      else update(revised);
-                                    }}
-                                  />
-                                ))}
-                              </details>
-                            )}
-                          </div>
-                        ),
-                      )}
-                    </div>
-                  </div>
-                ),
-            )}
-          </div>
-        </>
-      ) : (
-        <LyricTextEditor value={text} update={update} xml={ttml || target.format === 'ttml'} />
-      )}
+      </Disclosure>
       {ttml && (remoteReference || fields.some((f) => f.format === 'lrc')) && (
-        <details ref={matchDetails}>
-          <summary>从增强 LRC 迁移译文</summary>
+        <Disclosure title={tx('ly.migrate')} open={migrate} onToggle={setMigrate}>
+          <Dropdown
+            label={tx('ly.reference')}
+            value={reference}
+            options={[
+              ['', tx('ly.pickSource')],
+              ...(remoteReference ? [['@online', tx('lyricLookup.onlineReference')] as Opt] : []),
+              ...fields.filter((f) => f.format === 'lrc').map((f) => [f.id, f.label] as Opt),
+            ]}
+            onChange={(v) => {
+              setReference(v);
+              setPlan(null);
+            }}
+          />
           <Row>
-            <label>
-              参考来源{' '}
-              <select
-                value={reference}
-                onChange={(e) => {
-                  setReference(e.target.value);
-                  setPlan(null);
-                }}
-              >
-                <option value="">选择来源</option>
-                {remoteReference && <option value="@online">{tx('lyricLookup.onlineReference')}</option>}
-                {fields
-                  .filter((f) => f.format === 'lrc')
-                  .map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.label}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <select aria-label="目标轨类型" value={role} onChange={(e) => setRole(e.target.value as typeof role)}>
-              <option value="translation">译文</option>
-              <option value="transliteration">音译</option>
-            </select>
-            <label>
-              语言 <input value={language} size={8} onChange={(e) => setLanguage(e.target.value)} />
-            </label>
+            <Seg size="sm" value={role} onChange={setRole} options={auxOptions()} />
+            <Input label={tx('ly.langCode')} value={language} onChange={setLanguage} width={110} />
+          </Row>
+          <Row>
             <Button
               size="sm"
               disabled={!reference}
@@ -895,147 +1009,116 @@ function LyricDraft({
                 )
               }
             >
-              生成匹配预览
+              {tx('ly.matchPreview')}
             </Button>
           </Row>
           {plan && (
             <>
-              <p>
-                {plan.rows.filter((row) => row.row != null).length} / {plan.rows.length}{' '}
-                行已匹配。未匹配的行将保留在参考来源。
-              </p>
-              <ol className={s.lines}>
-                {plan.rows.map((match, i) => (
-                  <li key={i}>
-                    <div>
-                      {match.line} · {match.time.toFixed(2)} 秒
-                    </div>
-                    <div>{match.translation}</div>
-                    <select
-                      aria-label={`第 ${i + 1} 行译文的匹配结果`}
-                      value={match.row ?? ''}
-                      onChange={(e) =>
-                        setPlan({
-                          ...plan,
-                          rows: plan.rows.map((item, n) =>
-                            n === i ? { ...item, row: e.target.value === '' ? null : Number(e.target.value) } : item,
-                          ),
-                        })
-                      }
-                    >
-                      <option value="">跳过 / 待确认</option>
-                      {plan.anchors.map((anchor, row) => (
-                        <option key={row} value={row}>
-                          {match.suggested.includes(row) ? '建议 · ' : ''}
-                          {anchor.time ?? '—'} · {anchor.text}
-                        </option>
-                      ))}
-                    </select>
-                    <details>
-                      <summary>同时关联到另一行</summary>
-                      <select
-                        aria-label={`第 ${i + 1} 行译文的第二目标`}
-                        value={extraRows[i] ?? -1}
-                        onChange={(e) => setExtraRows({ ...extraRows, [i]: Number(e.target.value) })}
-                      >
-                        <option value={-1}>不添加</option>
-                        {plan.anchors.map((anchor, row) => (
-                          <option key={row} value={row}>
-                            {anchor.time ?? '—'} · {anchor.text}
-                          </option>
-                        ))}
-                      </select>
-                    </details>
-                  </li>
-                ))}
-              </ol>
-              <Button
-                size="sm"
-                onClick={() => {
-                  const matches = plan.rows.flatMap((row, index) =>
-                    extraRows[index] >= 0 ? [row, { ...row, row: extraRows[index] }] : [row],
+              <Note>
+                {tx('ly.matched', { n: plan.rows.filter((row) => row.row != null).length, of: plan.rows.length })}
+              </Note>
+              <ol className={s.plan}>
+                {plan.rows.map((match, i) => {
+                  const anchors = plan.anchors.map(
+                    (anchor, row) =>
+                      [
+                        String(row),
+                        (match.suggested.includes(row) ? tx('ly.suggested') + ' · ' : '') +
+                          (anchor.time ?? '—') +
+                          ' · ' +
+                          anchor.text,
+                      ] as Opt,
                   );
-                  const result = addTranslations(text, language, matches, role);
-                  if (!result) {
-                    notice('无法应用译文，请检查文档和语言代码。');
-                    return;
-                  }
-                  update(result.text);
-                  notice(`已加入 ${result.added} 行译文到草稿。已有同语言译文保持原样。`);
-                }}
-              >
-                应用到草稿
-              </Button>
+                  return (
+                    <li key={i}>
+                      <small>
+                        {match.line} · {match.time.toFixed(2)} s
+                      </small>
+                      <span>{match.translation}</span>
+                      <Dropdown
+                        label={tx('ly.matchFor', { n: i + 1 })}
+                        value={match.row == null ? '' : String(match.row)}
+                        options={[['', tx('ly.skip')], ...anchors]}
+                        onChange={(v) =>
+                          setPlan({
+                            ...plan,
+                            rows: plan.rows.map((item, n) =>
+                              n === i ? { ...item, row: v === '' ? null : Number(v) } : item,
+                            ),
+                          })
+                        }
+                      />
+                      <Dropdown
+                        label={tx('ly.alsoFor', { n: i + 1 })}
+                        value={String(extraRows[i] ?? -1)}
+                        options={[['-1', tx('ly.noSecond')], ...anchors.map(([v, l]) => [v, l] as Opt)]}
+                        onChange={(v) => setExtraRows({ ...extraRows, [i]: Number(v) })}
+                      />
+                    </li>
+                  );
+                })}
+              </ol>
+              <Row>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const matches = plan.rows.flatMap((row, index) =>
+                      extraRows[index] >= 0 ? [row, { ...row, row: extraRows[index] }] : [row],
+                    );
+                    const result = addTranslations(text, language, matches, role);
+                    if (!result) return notice(tx('ly.applyFailed'));
+                    update(result.text);
+                    notice(tx('ly.applied', { n: result.added }));
+                  }}
+                >
+                  {tx('ly.addToDraft')}
+                </Button>
+              </Row>
             </>
           )}
-        </details>
+        </Disclosure>
       )}
-      <Row>
-        <Button
-          kind="primary"
-          size="sm"
-          disabled={!writable || (!!field && text === original)}
-          onClick={() => mutate(text)}
-        >
-          写入 {target.label}
+      {(ttml || (stageTranslation && translationTargets.length)) && writable && LyricAI && (
+        <AiLyricTranslation
+          text={text}
+          context={[trackOf(id)?.title, trackOf(id)?.artist, trackOf(id)?.album].filter(Boolean).join(' / ')}
+          apply={update}
+          stageAuxiliary={stageTranslation}
+          auxiliaryTargets={translationTargets}
+        />
+      )}
+      {/* writing back: to this source alone */}
+      <div className={s.draftFoot}>
+        <Button kind="primary" disabled={!writable || (!!field && text === original)} onClick={() => mutate(text)}>
+          {tx('ly.write', { name: target.label })}
         </Button>
         {text !== original && (
           <Button
-            size="sm"
+            kind="ghost"
             onClick={() => {
               clear();
               setPlan(null);
               notice('');
             }}
           >
-            舍弃草稿
+            {tx('edit.discard')}
           </Button>
         )}
         {field?.writable && (
-          <Button size="sm" onClick={() => setConfirmDelete(!confirmDelete)}>
-            删除此来源
+          <Button kind="danger" size="sm" onClick={() => setConfirmDelete(!confirmDelete)}>
+            {tx('ly.delete')}
           </Button>
         )}
-      </Row>
+      </div>
       {confirmDelete && (
         <Row>
-          <Note>仅删除 {target.label}。</Note>
-          <Button size="sm" onClick={() => mutate(null)}>
-            确认删除
+          <Note>{tx('ly.deleteOnly', { name: target.label })}</Note>
+          <Button kind="danger" size="sm" onClick={() => mutate(null)}>
+            {tx('ly.confirmDelete')}
           </Button>
         </Row>
       )}
       {message && <Note>{message}</Note>}
     </fieldset>
-  );
-}
-
-function TtmlTimeInput({
-  time,
-  label,
-  value,
-  commit,
-}: {
-  time: 'begin' | 'end';
-  label: string;
-  value: string | null;
-  commit: (value: string) => void;
-}) {
-  const name = time === 'begin' ? '开始' : '结束';
-  return (
-    <label>
-      {name}{' '}
-      <input
-        aria-label={label + name}
-        key={value}
-        defaultValue={value ?? ''}
-        onBlur={(e) => {
-          const edited = e.currentTarget.value;
-          if (edited === (value ?? '')) return;
-          e.currentTarget.value = value ?? '';
-          commit(edited);
-        }}
-      />
-    </label>
   );
 }

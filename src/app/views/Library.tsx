@@ -236,16 +236,15 @@ function PlayButtons({ ids, album }: { ids: string[]; album?: boolean }) {
     here = !!cur && ids.includes(cur);
   return (
     <>
-      <Button kind="primary" size="sm" icon="play" disabled={!ids.length} onClick={() => playIds(ids, 0)}>
+      <Button kind="primary" icon="play" disabled={!ids.length} onClick={() => playIds(ids, 0)}>
         {tx('s.playAll')}
       </Button>
       {album && ids.length > 1 && (
-        <Button size="sm" icon="disc" title={tx('s.albumPlayHelp')} onClick={() => playIds(ids, 0, { album: true })}>
+        <Button icon="disc" title={tx('s.albumPlayHelp')} onClick={() => playIds(ids, 0, { album: true })}>
           {tx('s.albumPlay')}
         </Button>
       )}
       <Button
-        size="sm"
         icon="shuffle"
         disabled={!ids.length}
         onClick={() => {
@@ -255,7 +254,7 @@ function PlayButtons({ ids, album }: { ids: string[]; album?: boolean }) {
       >
         {tx('s.shuffle')}
       </Button>
-      {here && <IconButton n="locate" size="sm" label={tx('s.locate')} onClick={locatePlaying} />}
+      {here && <IconButton n="locate" label={tx('s.locate')} onClick={locatePlaying} />}
     </>
   );
 }

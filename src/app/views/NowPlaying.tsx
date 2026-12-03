@@ -1,9 +1,9 @@
 // The engine's picture sits within the listening spread. The cover and song information share it with the lyric column.
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import { ui, useStore, trackOf, openMenu, lib } from '../state';
 import { Icon } from '../ui/icons';
-import { IconButton, Cover, Swap, Badge } from '../ui/kit';
+import { IconButton, Cover, Swap, Badge, Popover } from '../ui/kit';
 import { engine } from '../playback/stage';
 import { player } from '../playback/player';
 import { refs, openFx, refreshSpread } from '../layers';
@@ -11,7 +11,7 @@ import { NpLyrics } from '../ui/NpLyrics';
 import { QualityTag } from '../ui/quality';
 import { Marquee } from '../ui/Marquee';
 import { HifiBadge, Heart } from './Player';
-import { pickPlaylist, editMeta, npSettings } from './Modals';
+import { pickPlaylist, editMeta, npLyrics, NpViewOptions } from './Modals';
 import { canEdit } from '../editing';
 import s from './NowPlaying.module.css';
 
@@ -27,7 +27,16 @@ export function Stage() {
     };
   }, []);
   return (
-    <div data-test="stage" className={s.stage} ref={el} data-vis="false" data-backdrop={backdrop} aria-hidden="true" />
+    <div
+      data-test="stage"
+      data-mid-part=""
+      data-sheet-fade=""
+      className={s.stage}
+      ref={el}
+      data-vis="false"
+      data-backdrop={backdrop}
+      aria-hidden="true"
+    />
   );
 }
 
@@ -62,8 +71,7 @@ export function NowPlaying() {
   if (!t) return null;
   const more = (e: React.MouseEvent) =>
     openMenu(e, [
-      canEdit() && { label: tx('np.findLyr'), icon: 'search', run: () => npSettings('lyrics') },
-      { label: tx('np.set') + '…', icon: 'lyrics', run: () => npSettings('view') },
+      canEdit() && { label: tx('np.lyrics') + '…', icon: 'lyrics', run: () => npLyrics() },
       '-',
       { label: tx('s.addToPl'), icon: 'plus', run: () => pickPlaylist([t.id]) },
       canEdit() && { label: tx('s.meta.menu'), icon: 'tag', run: () => editMeta(t) },
@@ -76,6 +84,7 @@ export function NowPlaying() {
       <div className={s.spread} ref={spread} data-test="spread-surface" data-vis="false" aria-hidden="true" />
       <section
         data-test="np"
+        data-mid-part=""
         className={s.np + ' on-picture'}
         ref={root}
         data-vis="false"
@@ -95,7 +104,7 @@ export function NowPlaying() {
                   </div>
                 </div>
               </div>
-              <div className={s.info}>
+              <div className={s.info} data-sheet-fade="">
                 <div className={s.infoIn}>
                   <div className={s.meta}>
                     <Swap k={t.id} dir={dir}>
@@ -126,7 +135,7 @@ export function NowPlaying() {
                 </div>
               </div>
             </div>
-            <div className={s.right}>
+            <div className={s.right} data-sheet-fade="">
               {/* a new song's lyrics come in from the side the queue went (a replan of the same song: in place, at once) */}
               <div key={shownId || ''} className={s.swapIn} style={{ ['--sd' as string]: dir }}>
                 {loading ? (
@@ -169,5 +178,31 @@ function NoLyrics() {
       <b>{tx('s.noLyrics')}</b>
       <p>{tx('s.noLyricsHelp')}</p>
     </div>
+  );
+}
+
+/** The play page's 显示 control, on its top bar: how the page is shown (background, the lyrics' face and size…), in a
+ *  small panel at hand — a way of looking, not an edit, so it needs no edit mode. */
+export function NpDisplay({ className }: { className?: string }) {
+  const [open, setOpen] = useState(false),
+    btn = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        ref={btn}
+        className={className}
+        data-test="np-display"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon n="sliders" size={16} />
+        <span>{tx('np.view')}</span>
+      </button>
+      <Popover open={open} anchor={btn} onClose={() => setOpen(false)} label={tx('np.view')} width={320}>
+        <NpViewOptions />
+      </Popover>
+    </>
   );
 }

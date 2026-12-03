@@ -78,37 +78,31 @@
   font: italic 650 clamp(21px, 2.1vw, 29px) / 1 var(--font-book);
 }
 .places {
-  align-self: stretch;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: clamp(4px, 1vw, 18px);
   min-width: 0;
 }
 .places button {
-  position: relative;
+  height: 36px;
+  padding-inline: var(--s-3);
+  border-radius: var(--r-2);
   color: var(--fg-2);
   white-space: nowrap;
-  padding-inline: 9px;
   font-weight: 550;
-  transition: color var(--t-fast) var(--ease);
+  transition:
+    color var(--t-fast) var(--ease),
+    background var(--t-fast) var(--ease);
 }
-.places button::after {
-  content: '';
-  position: absolute;
-  inset: auto 9px 0;
-  height: 2px;
-  background: currentColor;
-  scale: 0 1;
-  transition: scale var(--t-med) var(--ease);
-}
-.places button:is(:hover, [aria-current]) {
+.places button:hover {
   color: var(--fg);
+  background: var(--hover);
 }
+/* (the page that is open: a block of the element grey, as the shelves' chosen one — no underline) */
 .places button[aria-current] {
+  color: var(--fg);
   font-weight: 720;
-}
-.places button[aria-current]::after {
-  scale: 1;
+  background: var(--surface-2);
 }
 .tbEnd {
   margin-inline-start: auto;
@@ -116,6 +110,23 @@
   align-items: center;
   gap: 4px;
   flex: none;
+}
+/* the title bar's controls end where the page does: by the window's buttons, or by the player bar's block */
+.tb {
+  --tb-end: 200px;
+  padding-inline-end: var(--tb-end);
+}
+.shell[data-card='true'] .tb {
+  --tb-end: calc(var(--dock-w) + var(--dock-inset) + var(--gutter) - 8px);
+}
+.tbWin {
+  position: absolute;
+  inset: 0 12px 0 auto;
+  display: flex;
+  align-items: center;
+}
+.shell[data-page='workshop'] .spreadAction {
+  display: none;
 }
 /* the title bar's quieter controls: blocks of grey, no outlines; a mode that is on, a darker block and heavier type */
 .modeEntry {
@@ -126,16 +137,18 @@
   padding-inline: var(--s-3);
   border-radius: var(--r-pill);
   white-space: nowrap;
-  color: var(--fg-2);
-}
-.modeEntry:hover {
-  background: var(--hover);
-  color: var(--fg);
-}
-.modeEntry[aria-pressed='true'] {
   background: var(--surface-2);
   color: var(--fg);
-  font-weight: 650;
+  font-weight: 600;
+  transition: background var(--t-fast) var(--ease);
+}
+.modeEntry:hover {
+  background: var(--surface-3);
+}
+/* (a mode that is on is in ink, as the one main button of a view is) */
+.modeEntry[aria-pressed='true'] {
+  background: var(--pick);
+  color: var(--on-pick);
 }
 @media (max-width: 1220px) {
   .modeEntry span {
@@ -179,8 +192,7 @@
     color var(--t-fast) var(--ease);
 }
 .round[aria-current] {
-  background: var(--pick);
-  color: var(--on-pick);
+  background: var(--surface-2);
 }
 .busy {
   width: 24px;
@@ -253,7 +265,7 @@
   scrollbar-gutter: stable;
 }
 .shell[data-card='true'] .page {
-  inset-inline-end: var(--dock-w);
+  inset-inline-end: calc(var(--dock-w) + var(--dock-inset));
 }
 .pageInner {
   max-width: var(--chapter-width);
@@ -275,7 +287,10 @@
 @media (max-width: 1000px), (max-height: 675px) {
   .shell[data-card='true'] .page {
     inset-inline-end: 0;
-    inset-block-end: var(--dock-compact);
+    inset-block-end: calc(var(--dock-compact) + var(--dock-inset));
+  }
+  .shell[data-card='true'] .tb {
+    --tb-end: 200px;
   }
 }
 @media (max-width: 860px) {
@@ -323,14 +338,48 @@
 
 /* ---------- the playing page's sheet (layers.ts slides it) ---------- */
 .npScrim,
+.npShade,
 .npPanel {
   position: fixed;
   inset: 0;
   visibility: hidden;
 }
 .npScrim[data-vis='true'],
+.npShade[data-vis='true'],
 .npPanel[data-vis='true'] {
   visibility: visible;
+}
+/* the sheet's grounds (layers.ts sets their strengths): the player bar's grey, under the page's dark */
+.npGround {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.npGround[data-ground='bar'] {
+  background: var(--dock-ground);
+  opacity: 0;
+}
+.npGround[data-ground='page'] {
+  background: var(--spread-bg);
+}
+/* (what is written on the sheet fades in as it grows: a layer of its own for as long as it moves) */
+.npPanel[data-growing='true'] [data-sheet-fade] {
+  will-change: opacity;
+  /* (set every frame from the move itself: no transition of their own to lag behind it) */
+  transition: none !important;
+}
+/* the sheet's shadow, a layer of its own just left of its edge: layers.ts moves it with the sheet and fades it out over
+   the last of the way out, so it is gone before the sheet is */
+.npShade {
+  z-index: calc(var(--z-np) - 1);
+  inset: 0 auto 0 -56px;
+  width: 56px;
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.26), rgba(0, 0, 0, 0.08) 35%, transparent);
+  /* (and the hair of light at the sheet's edge: the sheet's own is outside its clip while it grows) */
+  box-shadow: inset -1px 0 rgba(255, 255, 255, 0.14);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
 }
 .npScrim {
   z-index: calc(var(--z-np) - 1);
@@ -340,14 +389,11 @@
 .npPanel {
   z-index: var(--z-np);
   overflow: clip;
-  background: var(--spread-bg);
+  /* (its ground is its two ground layers, so it can grow out of the player bar's grey) */
+  background: transparent;
   color: var(--spread-fg);
   /* a window's small corners, none when the window fills the screen */
   border-radius: var(--r-win);
-  box-shadow:
-    -1px 0 0 rgba(255, 255, 255, 0.04),
-    -24px 0 48px -12px rgba(0, 0, 0, 0.45),
-    -4px 0 12px -4px rgba(0, 0, 0, 0.3);
   contain: layout paint;
 }
 /* (a layer of its own for as long as it shows: promoted only while it moved, it was rasterised again as it started) */
@@ -416,8 +462,6 @@
 .npBack:hover {
   background: #ffffff24;
 }
-/* in the effect lyrics the bar keeps only the window's buttons (the view has its own way back) */
-.shell[data-layer='fx'] .npBack,
 .npBack[inert] {
   opacity: 0;
   visibility: hidden;
@@ -425,11 +469,26 @@
     opacity var(--t-out) var(--ease),
     visibility 0s var(--t-out);
 }
-.npBar .winbtns {
+/* between the playing page and the effect lyrics only the middle changes (layers.ts, midSwap): the picture, the page's
+   cover and lyrics, the effect view fade out and back in; the top bar and the player bar stay */
+.npPanel [data-mid-part] {
+  transition: opacity var(--t-swap) var(--ease);
+}
+.npPanel[data-mid='out'] [data-mid-part] {
+  opacity: 0 !important;
+  transition-duration: var(--t-menu);
+}
+.npBarEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
   margin-inline-start: auto;
 }
+.npBack[aria-expanded='true'] {
+  background: #ffffff2e;
+}
 @media (prefers-reduced-motion: reduce) {
-  .npPanel {
-    box-shadow: none;
+  .npShade {
+    display: none;
   }
 }

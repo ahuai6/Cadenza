@@ -24,6 +24,9 @@
   --chapter-width: 1440px;
   --dock-w: clamp(320px, 29vw, 460px);
   --dock-compact: 80px;
+  /* (the player bar's block stands this far in from the window's edges) */
+  --dock-inset: 8px;
+  --dock-shadow: -1px 0 0 rgba(0, 0, 0, 0.02), -12px 0 32px -18px rgba(0, 0, 0, 0.18);
   --dock-gutter: clamp(20px, 3vw, 46px);
   --dock-block: clamp(16px, 3vh, 36px);
   --dock-gap: clamp(9px, 1.7vh, 18px);
@@ -174,7 +177,7 @@
   --surface-3: #494239;
   --float: #322e28;
   --float-2: #413a32;
-  --dock-ground: var(--bg);
+  --dock-ground: var(--block);
   --pick: #f3f1ec;
   --on-pick: #1d1b18;
   --fg: #f3f1ec;
@@ -242,7 +245,7 @@
   --surface-3: #ded8cc;
   --float: var(--bg);
   --float-2: #ede9e0;
-  --dock-ground: var(--bg);
+  --dock-ground: var(--block);
   --pick: #1d1b18;
   --on-pick: #f3f1ec;
   --fg: #1d1b18;

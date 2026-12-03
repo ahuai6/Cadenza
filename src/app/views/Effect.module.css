@@ -16,31 +16,6 @@
   cursor: none !important;
 }
 
-/* the bottom bar rises when the pointer moves and sinks after a still moment */
-.bottom {
-  position: absolute;
-  left: 50%;
-  bottom: 18px;
-  width: min(1120px, calc(100% - 36px));
-  translate: -50% 0;
-  display: grid;
-  /* back, title, play mode, progress, transport, tools */
-  grid-template-columns: auto minmax(120px, 220px) auto minmax(140px, 1fr) auto auto;
-  align-items: center;
-  gap: 14px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-3);
-  opacity: calc(var(--show) * var(--bar, 1));
-  transform: translateY(calc((1 - var(--bar, 1)) * 18px));
-  transition:
-    opacity var(--t-show) var(--ease),
-    transform var(--t-slow) var(--ease);
-}
-.fx[data-bar='false'] .bottom {
-  --bar: 0;
-  pointer-events: none;
-}
 .meta {
   display: grid;
   min-width: 0;
@@ -75,8 +50,8 @@
 /* the lyric list: the song's lines, on glass, above the bar */
 .list {
   position: absolute;
-  right: 24px;
-  bottom: 104px;
+  right: var(--s-4);
+  bottom: calc(var(--card-h) + var(--s-2));
   width: min(420px, calc(100vw - 32px));
   height: min(56vh, 560px);
   border-radius: var(--r-xl);
@@ -92,25 +67,36 @@
   bottom: 0;
   width: 22px;
 }
+/* the song's settings: between the top bar and the player bar (both stay in reach — it covers neither), against the
+   right edge; a drawer's motion: it moves in a little and fades in, and leaves faster than it came */
 .panel {
   position: absolute;
-  top: calc(var(--tb-h) + 10px);
-  right: 10px;
-  bottom: 10px;
-  width: min(468px, calc(100vw - 20px));
+  top: var(--tb-h);
+  right: var(--s-4);
+  bottom: calc(var(--card-h) + var(--s-2));
+  width: min(480px, calc(100vw - 2 * var(--s-4)));
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
   grid-template-rows: auto 1fr;
-  border-radius: var(--r-xl);
+  border-radius: var(--r-3);
   overflow: hidden;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
-    0 30px 80px -24px rgba(0, 0, 0, 0.7);
-  transform: translateX(calc(100% + 24px));
-  transition: transform var(--t-panel) var(--ease);
+  box-shadow: 0 24px 64px -24px rgba(0, 0, 0, 0.7);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(24px);
+  transition:
+    opacity var(--t-out) var(--ease),
+    transform var(--t-out) var(--ease),
+    visibility 0s var(--t-out);
 }
 .panel[data-open='true'] {
+  opacity: 1;
+  visibility: visible;
   transform: none;
+  transition:
+    opacity var(--t-enter) var(--ease),
+    transform var(--t-enter) var(--ease),
+    visibility 0s;
 }
 .rail {
   grid-row: 1 / -1;
@@ -167,8 +153,28 @@
   outline: none;
   box-shadow: var(--focus);
 }
-.railTab[data-k='export'] {
-  margin-top: auto;
+.railGap {
+  flex: 1;
+}
+/* the edit mode's switch at the foot of the rail: a rail tab's size, in ink when it is on */
+.railEdit {
+  width: 60px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-2);
+  color: var(--fg-3);
+  transition:
+    background var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+.railEdit:hover {
+  color: var(--fg);
+  background: var(--hover);
+}
+.railEdit[aria-pressed='true'] {
+  color: var(--on-pick);
+  background: var(--pick);
 }
 .phead {
   display: flex;
@@ -288,7 +294,7 @@
 }
 .aspect {
   width: 92px;
-  height: 32px;
+  height: 36px;
   font-variant-numeric: tabular-nums;
   font-size: 13px;
 }
@@ -298,41 +304,12 @@
   font-size: 13px;
 }
 
-.fx[data-bar='false'] .bottom:focus-within {
-  --bar: 1;
-  pointer-events: auto;
-}
 @media (max-width: 1060px) {
-  .bottom {
-    grid-template-columns: auto minmax(48px, 1fr) auto auto auto;
-    gap: 6px;
-  }
-  .bottom > [data-times] {
-    grid-row: 2;
-    grid-column: 1 / -1;
-  }
   .list {
-    bottom: 132px;
+    bottom: calc(var(--card-h) + var(--s-2));
   }
 }
 @media (max-width: 660px) {
-  .bottom {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    justify-content: center;
-  }
-  .bottom > [data-times] {
-    flex-basis: 100%;
-    order: 1;
-  }
-  .meta {
-    flex: 1 1 80px;
-  }
-  .tools {
-    flex-wrap: wrap;
-    justify-content: center;
-  }
   .edge {
     width: 0;
   }

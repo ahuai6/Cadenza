@@ -354,11 +354,13 @@ export function ListeningDock() {
 }
 
 /* ---------- the spread's transport ---------- */
-export function PlayerCard() {
+/** The player bar at the foot of the playing page — and of the effect lyrics, the same bar (their own tools at its
+ *  right, `tools`): switching between the two changes only what is between the bars. */
+export function PlayerCard({ tools }: { tools?: React.ReactNode }) {
   const id = useStore(player, (x) => x.id),
-    onStage = useStore(ui, (x) => x.layer === 'np'),
-    // (full screen on the play page, the pointer still: the bar rests out of sight with the page's own controls)
-    idle = useStore(ui, (x) => x.idle && x.layer === 'np');
+    onStage = useStore(ui, (x) => x.layer !== 'none'),
+    // (the pointer still — full screen on the play page, any time over the effect lyrics: the bar rests out of sight)
+    idle = useStore(ui, (x) => x.idle && x.layer !== 'none');
   useStore(lib, (x) => x.tracks);
   const t = trackOf(id),
     card = useRef<HTMLDivElement>(null);
@@ -374,7 +376,14 @@ export function PlayerCard() {
   });
   if (!t) return null;
   return (
-    <div className={s.card + ' on-picture'} ref={card} data-test="card" data-idle={idle || undefined} inert={!onStage}>
+    <div
+      className={s.card + ' on-picture'}
+      ref={card}
+      data-test="card"
+      data-sheet-fade=""
+      data-idle={idle || undefined}
+      inert={!onStage}
+    >
       <Progress className={s.line} />
       <div className={s.row}>
         <div className={s.spreadLeft}>
@@ -387,8 +396,9 @@ export function PlayerCard() {
         </div>
         <div className={s.right}>
           <div className={s.end}>
+            {tools}
             <Volume />
-            <DeskButton />
+            {!tools && <DeskButton />}
             <QueueButton />
             <Heart id={t.id} />
           </div>

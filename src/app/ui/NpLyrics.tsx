@@ -60,7 +60,6 @@ const shownSong = new Map<string, string>();
 // (the dots' curves: soft, no overshoot — Apple Music's)
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
 const easeIn = (x: number) => x ** 3;
-const easeInOut = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 export function NpLyrics({
   lines,
   live,
@@ -107,6 +106,8 @@ export function NpLyrics({
     wait: -1,
     /** the room the dots take while a line is waited for (px): the lines from it on make way for them */
     gap: 0,
+    /** where the dots were put as they came in (they stay there): for which wait, and the list's scroll then */
+    dotsAt: null as null | { wait: number; y: number; manual: number },
     /** the music's level as the glow reads it: eased, so the glow swells and fades with the music, never flickers */
     lvl: 0.5,
     lvlAt: 0,
@@ -137,27 +138,30 @@ export function NpLyrics({
     }
     return r;
   };
-  // the wait's dots: one row of their own in the list, in the room the waited-for line and those after it make, riding
-  // with that line as it moves (they are not part of the line: it keeps its own light, and is not made the current one)
+  // the wait's dots: one row of their own, in the room the waited-for line and those after it make. Their place is
+  // fixed when they come in — where that line will rest once it has made way — and kept until they are gone: riding the
+  // line as it moved, they went down with it as it made way and then quickly up with the list as the line came round.
+  // (Only the user scrolling the list carries them along with it.)
   const placeDots = () => {
     const S = st.current,
       el = dotsEl.current;
     if (!el) return;
     const w = S.wait >= 0 ? S.ls[S.wait] : null;
     if (!w) {
-      // (the wait over: the dots stay where they are and shrink away there — never carried up with the lines)
+      // (the wait over: the dots stay where they are and shrink away there)
       if (el.dataset.on === 'true') {
         el.dataset.on = 'leaving';
         setTimeout(() => {
           if (el.dataset.on === 'leaving') el.dataset.on = 'false';
         }, 420);
       }
+      S.dotsAt = null;
       return;
     }
+    if (!S.dotsAt || S.dotsAt.wait !== S.wait)
+      S.dotsAt = { wait: S.wait, y: S.tops[S.wait] + w.next - 3 - S.gap * 0.5, manual: S.manual };
     el.dataset.on = 'true';
-    // (leaving already: held in place while they shrink)
-    if (parseFloat(el.style.getPropertyValue('--end') || '0') > 0) return;
-    el.style.transform = `translate3d(0,${(S.tops[S.wait] + w.y - 3 - S.gap * 0.5).toFixed(2)}px,0)`;
+    el.style.transform = `translate3d(0,${(S.dotsAt.y + S.manual - S.dotsAt.manual).toFixed(2)}px,0)`;
   };
   const step = (now: number) => {
     const S = st.current,
@@ -343,20 +347,18 @@ export function NpLyrics({
         }
         const el = dotsEl.current;
         if (el && w >= 0) {
-          // all of it from the dots' own middle, never toward a side: they open out of nothing as the wait begins (and
-          // the lines make room for them), grow a little and light one by one through it, each breathing with the beat as
-          // the effect lyrics' dots do; half a beat before the voice they swell once and close back into nothing
+          // all of it from the dots' own middle, never toward a side, and only in size and light: they open out of
+          // nothing as the wait begins (and the lines make room for them), light one by one through it, each breathing
+          // with the beat as the effect lyrics' dots do, and over the last half beat before the voice shrink and fade away
           const bl = Math.max(0.25, engine.session?.map?.beatLen(to) ?? 0.5),
             outAt = to - bl * 0.5,
             span = Math.max(0.5, outAt - from),
-            inK = easeOut(Math.min(1, Math.max(0, (p.t - from) / Math.min(0.7, span * 0.4)))),
-            e = Math.min(1, Math.max(0, (p.t - outAt) / (bl * 0.5))),
-            grow = 1 + 0.07 * easeInOut(Math.min(1, (p.t - from) / span)),
-            out = e <= 0 ? 1 : e < 0.4 ? 1 + 0.14 * easeInOut(e / 0.4) : 1.14 * (1 - easeIn((e - 0.4) / 0.6));
+            inK = easeOut(Math.min(1, Math.max(0, (p.t - from) / Math.min(0.5, span * 0.4)))),
+            e = easeIn(Math.min(1, Math.max(0, (p.t - outAt) / (bl * 0.5))));
           put(el, '--wait', Math.min(1, (p.t - from) / span).toFixed(3));
           put(el, '--pulse', (p.rs ? p.rs.pulse : 0).toFixed(3));
-          put(el, '--s', ((0.55 + 0.45 * inK) * grow * out).toFixed(4));
-          put(el, '--a', (inK * (e < 0.4 ? 1 : 1 - easeIn((e - 0.4) / 0.6))).toFixed(3));
+          put(el, '--s', ((0.6 + 0.4 * inK) * (1 - 0.4 * e)).toFixed(4));
+          put(el, '--a', (inK * (1 - e)).toFixed(3));
         }
       }
       {

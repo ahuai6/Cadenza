@@ -105,11 +105,11 @@ input[type='text'],
 input[type='search'],
 input[type='number'],
 textarea {
-  background: var(--surface);
-  border: 1px solid var(--line-2);
+  background: var(--surface-2);
+  border: 0;
   border-radius: var(--r-2);
-  padding: 7px 11px;
-  min-height: 34px;
+  padding: 8px 12px;
+  min-height: 36px;
   transition:
     border-color var(--t-fast) var(--ease),
     background var(--t-fast) var(--ease),
@@ -117,15 +117,15 @@ textarea {
   user-select: text;
   -webkit-user-select: text;
 }
-input:hover,
+input:is([type='text'], [type='search'], [type='number']):hover,
 textarea:hover {
-  border-color: color-mix(in oklab, var(--fg) 28%, transparent);
+  background: var(--surface-3);
 }
-input:focus-visible,
+input:is([type='text'], [type='search'], [type='number']):focus-visible,
 textarea:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: 2px solid var(--fg);
+  outline-offset: 0;
+  background: var(--surface-2);
 }
 textarea {
   resize: vertical;

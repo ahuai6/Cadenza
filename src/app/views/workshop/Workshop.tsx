@@ -7,13 +7,25 @@ import type { Session } from '../../../engine';
 import { desktop, offerFile, pickSavePath, D, Lib, type Track } from '../../bridge';
 import { ui, useStore, toast } from '../../state';
 import { Icon } from '../../ui/icons';
-import { Button, IconButton, Section, Row, Check, TextField, Note, Slider, Dropdown, usePresence } from '../../ui/kit';
+import {
+  Button,
+  IconButton,
+  Section,
+  Row,
+  Check,
+  TextField,
+  Note,
+  Slider,
+  Dropdown,
+  Disclosure,
+  usePresence,
+} from '../../ui/kit';
 import { LyricTextEditor } from '../../ui/LyricTextEditor';
 import { isTtml } from '../../../engine';
 import { yieldAudio } from '../../playback/player';
 import { songForWorkshop } from '../../playback/song-data';
 import { DEFAULT_LYRIC_ASPECT, storedStyle } from '../../../theme/style';
-import { StylePage, EndPane, ExportPanel } from '../panes';
+import { StylePart, STYLE_PARTS, type StylePartId, EndPane, ExportPanel } from '../panes';
 import {
   ws,
   engine,
@@ -38,9 +50,13 @@ import s from './Workshop.module.css';
 import { canEdit, editTask, useEditing, useEditingDraft } from '../../editing';
 import { EditControls } from '../../ui/EditModeButton';
 
+// (one page a rail tab, as a song's panel has them: no tabs within a page)
 const TABS: [string, string, string][] = [
-  ['lyrics', 'tab.lyrics', 'lyrics'],
-  ['look', 's.sec.style', 'palette'],
+  ['lyrics', 'ptab.lyrics', 'lyrics'],
+  ['theme', 'ptab.theme', 'palette'],
+  ['look', 'ptab.look', 'image'],
+  ['motion', 'ptab.motion', 'motion'],
+  ['fx', 'ptab.fx', 'sparkles'],
   ['end', 'tab.end', 'film'],
 ];
 const fmt = (x: number) => `${String(Math.floor(x / 60)).padStart(2, '0')}:${(x % 60).toFixed(2).padStart(5, '0')}`;
@@ -213,7 +229,9 @@ export function Workshop({ note, web }: { note?: boolean; web?: boolean }) {
           {props && (
             <>
               {tab === 'lyrics' && <LyricsPane key={draftKey} s={props.s} draftKey={draftKey} />}
-              {tab === 'look' && <StylePage {...props} media={<MediaBox s={props.s} />} />}
+              {(STYLE_PARTS as readonly string[]).includes(tab) && (
+                <StylePart {...props} part={tab as StylePartId} media={<MediaBox s={props.s} />} />
+              )}
               {tab === 'end' && (
                 <EndingControls>
                   <EndPane {...props} />
@@ -502,18 +520,17 @@ function LyricsPane({ s: ss, draftKey }: { s: Session; draftKey: string }) {
       <EditControls>
         <Section>
           <Note>{tx('lyr.intro')}</Note>
-          <details className={s.help}>
-            <summary>{tx('lyr.fmt')}</summary>
+          <Disclosure className={s.help} title={tx('lyr.fmt')}>
             <h4>{tx('lyr.line')}</h4>
             <pre>{'[00:04.00] 我們 沿著 街道\n[00:04.00] we walk down the street'}</pre>
             <h4>{tx('lyr.kar')}</h4>
             <pre>{'[01:20.81]<01:20.810>穿<01:21.240>過 <01:21.960>光<01:24.400>'}</pre>
             <p dangerouslySetInnerHTML={{ __html: tx('lyr.karHelp') }} />
             <h4>{tx('lyr.marks')}</h4>
-            <pre>{'[01:02.00]#1 夜に駆ける\n[01:10.00]I love you (love you)'}</pre>
+            <pre>{'[01:02.00]#1 走過夜晚\n[01:10.00]Into the light (the light)'}</pre>
             <p dangerouslySetInnerHTML={{ __html: tx('lyr.marksHelp') }} />
             <p>{tx('lyr.auto')}</p>
-          </details>
+          </Disclosure>
           <LyricTextEditor label={tx('lyr.ta')} className={s.lyrics} value={text} update={setText} xml={isTtml(text)} />
           <Row>
             <TextField

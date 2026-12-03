@@ -41,6 +41,7 @@
 | [视觉世界](records/VISUAL-WORLDS.md) | 阶段 4：视觉世界接口的设计、取舍与 4a–4d 实现 |
 | [世界图层](records/WORLD-LAYERS.md) | 阶段 5：渲染路线的实测、路线 C 与 5a–5e 实现 |
 | [界面整合](records/UI-INTEGRATION.md) | 阶段 6：全局界面的清单、做了什么与流畅度的实测 |
+| [界面重做方案](records/UI-REDESIGN.md) | 阶段 6 第二轮：alpha.17 之后的全界面审计与新设计 |
 | [测试记录](records/TEST-HISTORY.md) | 各阶段跑了哪些测试、测到的数字 |
 | [风格系统](records/STYLE-SYSTEM.md) | 2.10.0 外观、风格、微调三层的来源与后续变动 |
 | [2.9.2 审查](records/AUDIT-2.9.2.md)、[2.22.1 核对](records/CHECKLIST-2.22.1.md) | 早期的审查与需求核对，只作纪录 |

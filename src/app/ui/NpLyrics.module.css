@@ -208,7 +208,7 @@
 }
 @keyframes dotsOut {
   to {
-    scale: 0;
+    scale: 0.6;
     opacity: 0;
   }
 }

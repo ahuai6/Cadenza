@@ -1,6 +1,7 @@
-// The playing page is one sheet over the whole window (docs/DESIGN.md, 布局与组件): one reversible spring slides it
-// over the library from the right. Only its transform and the scrim's opacity change in a frame — nothing is measured,
-// clipped or re-laid out while it moves (the earlier spread grew a clip path every frame, a repaint of the whole page).
+// The playing page is one sheet over the whole window (docs/DESIGN.md, 布局与组件), and it opens in one continuous move
+// out of the player bar's own block: that block grows to the left until it fills the window, carrying the cover and the
+// player bar with its leading edge, its grey turning into the page's dark as it goes. One reversible spring drives it.
+// Nothing is measured or laid out while it moves: the two ends are measured as a move starts.
 import { Drive, duration } from './motion';
 import { engine } from './playback/stage';
 import { ui, settings } from './state';
@@ -20,36 +21,203 @@ export const refs = {
   fxUi: null as HTMLElement | null,
   panel: null as HTMLElement | null,
   scrim: null as HTMLElement | null,
+  shade: null as HTMLElement | null,
+  /** the sheet's two grounds: the player bar's grey it grows out of, and the page's dark it turns into */
+  groundBar: null as HTMLElement | null,
+  groundPage: null as HTMLElement | null,
 };
 
 /** How much the library under the sheet is dimmed when the sheet is all the way in. */
 const SCRIM = 0.32;
+/** The sheet's shadow is at full strength once this much of it is in; it fades out over the last of the way out. */
+const SHADE_FULL = 0.2;
 /** An attribute set only when it changes: a write, even of the same value, can make the page restyle. */
 function mark(el: HTMLElement | null, key: string, value: boolean) {
   if (el && el.dataset[key] !== String(value)) el.dataset[key] = String(value);
 }
-/* A frame of the slide writes two things: the sheet's transform and the scrim's opacity (neither restyles anything);
-   the rest changes only when the sheet starts or finishes moving. (Inherited custom properties written every frame
-   used to restyle the whole page in each frame of the slide: 2-10 ms a frame.) */
+/* The growth, measured as a move starts: the player bar's block (its edges' distances from the window's, its corner)
+   and where the sheet's content starts — shifted so that the page's cover lies exactly on the bar's cover, when the two
+   are the same size at the same height (the content then moves with the growing edge, the cover with it: one picture
+   that travels, not one covered by another). Where they are not (a narrow window, the bar at the foot), the content
+   starts at the block's edge and the cover is flown on its own (takeOff). */
+type Grow = {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+  rad: number;
+  x0: number;
+  bound: boolean;
+  /** what is written on the sheet, each with the strength it has at rest (the picture is faint on the page) */
+  fade: [HTMLElement, number][];
+};
+let grow: Grow | null = null;
+/** The sheet's place now (its content's left edge): what a measurement of what is on it is relative to. */
+let lastX = 0;
+const ramp = (p: number, a: number, b: number) => Math.max(0, Math.min(1, (p - a) / (b - a)));
+function measureGrow() {
+  const { dock, dockCover, npCover, panel } = refs;
+  grow = null;
+  if (!dock || !panel || engine.view === 'effect' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const d = dock.getBoundingClientRect();
+  if (d.width < 8 || d.height < 8) return;
+  const W = innerWidth,
+    H = innerHeight;
+  let x0 = Math.round(d.left),
+    bound = false;
+  if (dockCover && npCover) {
+    const dc = dockCover.getBoundingClientRect(),
+      nc = npCover.getBoundingClientRect(),
+      restLeft = nc.left - lastX;
+    if (dc.width > 8 && Math.abs(dc.width - nc.width) <= 2 && Math.abs(dc.top - nc.top) <= 2) {
+      x0 = Math.round(dc.left - restLeft);
+      bound = true;
+    }
+  }
+  grow = {
+    l: d.left,
+    t: d.top,
+    r: W - d.right,
+    b: H - d.bottom,
+    rad: parseFloat(getComputedStyle(dock).borderTopLeftRadius) || 0,
+    x0,
+    bound,
+    fade: [...panel.querySelectorAll<HTMLElement>('[data-sheet-fade]')].map((el) => {
+      el.style.opacity = '';
+      return [el, +getComputedStyle(el).opacity || 1] as [HTMLElement, number];
+    }),
+  };
+}
+/** The window's own corner (none when it fills the screen). */
+const winCorner = () => {
+  const r = document.documentElement.dataset;
+  return r.winmax === 'true' || r.winfull === 'true' ? 0 : 8;
+};
+/* A frame of the move writes transforms, opacities and the sheet's clip — nothing that restyles the page: the sheet's
+   place and clip (the bar's block growing to the window), its two grounds' strengths (the bar's grey, then the page's
+   dark), the strength of what is written on it, its shadow's place and strength, and the scrim's. (Inherited custom
+   properties written every frame used to restyle the whole page in each frame: 2-10 ms a frame.) The shadow is a layer
+   of its own at the sheet's edge, so it fades out with the move instead of going at once when the sheet is hidden. */
 function applyNp(value: number) {
   const p = Math.max(0, Math.min(1, value));
-  const { panel, scrim, stage, np, spread, dock } = refs;
+  const { panel, scrim, shade, stage, np, spread, dock } = refs;
   const fx = engine.view === 'effect';
   const on = p > 0 || fx;
+  const W = innerWidth;
+  const g = !fx && p > 0 && p < 1 ? grow : null;
+  // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the move)
+  const x = fx ? 0 : g ? Math.round(g.x0 * (1 - p)) : Math.round((1 - p) * W);
+  // the visible sheet's edges in the window: the bar's block at 0, the whole window at 1
+  const left = g ? g.l * (1 - p) : x;
+  lastX = x;
   if (panel) {
     mark(panel, 'vis', on);
     mark(panel, 'moving', p > 0 && p < 1 && !fx);
-    // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the slide)
-    panel.style.transform = `translate3d(${fx ? 0 : Math.round((1 - p) * innerWidth)}px, 0, 0)`;
+    mark(panel, 'growing', !!g);
+    panel.style.transform = `translate3d(${x}px, 0, 0)`;
+    if (g) {
+      const k = 1 - p,
+        rad = g.rad * k + winCorner() * p;
+      // (in the sheet's own coordinates: it stands x to the right)
+      panel.style.clipPath = `inset(${(g.t * k).toFixed(1)}px ${(x + g.r * k).toFixed(1)}px ${(g.b * k).toFixed(1)}px ${(left - x).toFixed(1)}px round ${rad.toFixed(1)}px)`;
+    } else if (panel.style.clipPath) panel.style.clipPath = '';
+    // the grounds and what is written on them, both ways the same: the bar's own content (lifted over the sheet while
+    // it grows — the sheet's grey stands in for the bar's own ground, the same block) fades out as the block starts to
+    // grow, the grey turns into the page's dark, and the page's content fades in; closing, all of it backwards, so the
+    // bar is back as it was with nothing to change at the end (the cover, bound to the move, is there throughout)
+    // (the grey stays whole under the dark as it comes: two half-strength grounds let the library show through)
+    const grey = g ? 1 : 0,
+      dark = g ? ramp(p, 0.18, 0.6) : 1,
+      text = g ? ramp(p, 0.3, 0.75) : 1;
+    if (refs.groundBar) refs.groundBar.style.opacity = grey.toFixed(3);
+    if (refs.groundPage) refs.groundPage.style.opacity = dark.toFixed(3);
+    for (const [el, rest] of grow?.fade ?? []) el.style.opacity = g ? (text * rest).toFixed(3) : '';
+    const barContent = dock?.firstElementChild as HTMLElement | null | undefined;
+    if (barContent) barContent.style.opacity = g ? (1 - ramp(p, 0.02, 0.28)).toFixed(3) : '';
+  }
+  mark(dock, 'riding', !!g);
+  if (shade) {
+    mark(shade, 'vis', p > 0 && p < 1 && !fx);
+    shade.style.transform = `translate3d(${Math.round(left)}px, 0, 0)`;
+    shade.style.opacity = Math.min(1, p / SHADE_FULL).toFixed(3);
   }
   if (scrim) {
     mark(scrim, 'vis', p > 0 && !fx);
     scrim.style.opacity = (p * SCRIM).toFixed(3);
   }
+  // (the bar's cover under the page's while the two are one: never two edges)
+  if (refs.dockCover && !flight) refs.dockCover.style.visibility = g?.bound ? 'hidden' : '';
   mark(spread, 'vis', on && !fx);
   mark(stage, 'vis', on);
   mark(np, 'vis', on && !fx);
   mark(dock, 'expanding', p > 0);
+  if (flight) fly(p);
+}
+
+/* ---------- the cover's flight between the dock and the sheet ---------- */
+/* While the sheet slides in, the song's cover travels on its own from where it is in the dock to where it rests on the
+   sheet (and back as the sheet goes): one picture that moves, not one covered over by another. A copy of the sheet's
+   cover is flown above both, on the same spring as the sheet; the two real covers are hidden for as long as it flies.
+   Its two ends are measured once, as the move starts. */
+type Box = { left: number; top: number; width: number; height: number };
+let flight: { el: HTMLElement; from: Box; to: Box; target: number } | null = null;
+const boxOf = (el: Element, dx = 0): Box => {
+  const r = el.getBoundingClientRect();
+  return { left: r.left - dx, top: r.top, width: r.width, height: r.height };
+};
+function takeOff(target: number) {
+  const { npCover, dockCover, panel } = refs;
+  if (flight) {
+    flight.target = target;
+    return;
+  }
+  if (
+    !npCover ||
+    !dockCover ||
+    !panel ||
+    grow?.bound ||
+    engine.view === 'effect' ||
+    matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+    return;
+  const from = boxOf(dockCover),
+    to = boxOf(npCover, lastX);
+  if (from.width < 8 || to.width < 8) return;
+  const el = npCover.cloneNode(true) as HTMLElement;
+  el.dataset.test = 'cover-flight';
+  Object.assign(el.style, {
+    position: 'fixed',
+    left: to.left + 'px',
+    top: to.top + 'px',
+    width: to.width + 'px',
+    height: to.height + 'px',
+    margin: '0',
+    zIndex: 'calc(var(--z-np) + 1)',
+    transformOrigin: '0 0',
+    pointerEvents: 'none',
+    opacity: '1',
+    willChange: 'transform',
+  });
+  document.body.appendChild(el);
+  npCover.style.visibility = 'hidden';
+  dockCover.style.visibility = 'hidden';
+  flight = { el, from, to, target };
+  fly(np.x);
+}
+function fly(p: number) {
+  const f = flight!;
+  if ((f.target === 1 && p >= 0.9995) || (f.target === 0 && p <= 0.0005)) return land();
+  const k = f.from.width / f.to.width + (1 - f.from.width / f.to.width) * p,
+    dx = (f.from.left - f.to.left) * (1 - p),
+    dy = (f.from.top - f.to.top) * (1 - p);
+  f.el.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${k.toFixed(4)})`;
+}
+function land() {
+  if (!flight) return;
+  flight.el.remove();
+  flight = null;
+  if (refs.npCover) refs.npCover.style.visibility = '';
+  if (refs.dockCover) refs.dockCover.style.visibility = '';
 }
 // (critically damped: it comes to rest at the edge without passing it, in about --t-panel)
 const np = new Drive(0, applyNp, { stiffness: 210, damping: 29 });
@@ -75,67 +243,47 @@ engine.on('frame', () => {
   else setTimeout(run, 200);
 });
 
-/* ---------- np ⇄ fx: a full-screen blur ---------- */
+/* ---------- np ⇄ fx: only the middle changes ---------- */
+/* The playing page and the effect lyrics share their top bar and their player bar (docs/DESIGN.md, 动效): going from
+   one to the other, the bars stay where they are and only what is between them changes — the page's cover and lyrics
+   and its picture fade out, the view underneath is swapped, and the new picture fades in (the effect view's waiting
+   picture, the cover over a blur of itself, covers the middle until its first frame is drawn). */
 /** The song's own deepest tone (its cover's base colour, sunk most of the way to black): the effect view's letterbox
- *  and the blur's veil take it, so they sit with the play page instead of a fixed near-black. */
+ *  takes it, so it sits with the play page instead of a fixed near-black. */
 function deepTone(): [number, number, number] {
   const A = engine.session?.ambient;
   const b = A ? A.base : [10, 8, 16];
   return [0, 1, 2].map((i) => Math.round(b[i] * 0.22 + 4)) as [number, number, number];
 }
 const hex = (c: number[]) => '#' + c.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
-const veil = document.createElement('div');
-Object.assign(veil.style, { position: 'fixed', inset: '0', zIndex: '87', pointerEvents: 'none', display: 'none' });
-veil.dataset.test = 'veil';
-document.body.appendChild(veil);
-let veilK = 0;
-const setVeil = (k: number) => {
-  veilK = k;
-  veil.style.display = k > 0.002 ? '' : 'none';
-  const b = (k * 26).toFixed(1);
-  // (lite: no backdrop blur — the veil dims a little more instead)
-  const lite = document.documentElement.dataset.gfx === 'lite';
-  veil.style.backdropFilter = lite ? 'none' : `blur(${b}px) saturate(${(1 + 0.15 * k).toFixed(3)})`;
-  veil.style.background = `rgba(${deepTone().join(',')}, ${((lite ? 0.62 : 0.18) * k).toFixed(3)})`;
-};
 const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
-// (one tween drives the veil at a time: a newer one, of this request or a later one, takes it over from where it is)
-let veilTok = 0;
-async function tween(to: number, ms: number, ease: (u: number) => number, my: number) {
-  if (!ms) {
-    setVeil(to);
-    return my === tok;
-  }
-  const from = veilK,
-    t0 = performance.now(),
-    mine = ++veilTok;
-  for (;;) {
-    const u = Math.min(1, (performance.now() - t0) / ms);
-    setVeil(from + (to - from) * ease(u));
-    if (u >= 1) return true;
+const after = async (ms: number, my: number) => {
+  const t0 = performance.now();
+  while (performance.now() - t0 < ms) {
     await frame();
-    if (my !== tok || mine !== veilTok) return false;
+    if (my !== tok) return false;
   }
-}
-const easeIn = (u: number) => u * u * (3 - 2 * u) * 0.4 + u * u * 0.6,
-  easeOut = (u: number) => 1 - (1 - u) ** 3;
-/** Soften everything, change what is underneath, give it two frames to draw, and bring it back into focus. */
-async function blurSwap(swap: () => void, my: number) {
-  if (!duration('--t-enter')) {
+  return true;
+};
+/** Fade the middle out, change what is underneath, give it two frames to draw, and fade the middle back in. */
+async function midSwap(swap: () => void, my: number) {
+  const panel = refs.panel;
+  if (!panel || !duration('--t-enter')) {
     swap();
     document.documentElement.dataset.fxbar = document.documentElement.dataset.fxmode;
-    setVeil(0);
     return true;
   }
-  if (!(await tween(1, duration('--t-med'), easeIn, my))) return false;
+  panel.dataset.mid = 'out';
+  if (!(await after(duration('--t-menu'), my))) return false;
   swap();
   await frame();
   await frame();
-  // the title bar follows the clearing, not the swap: it shows again only once the blur starts to lift (two slow first
-  // frames of the new view would otherwise let it fade in over a picture still fully blurred)
   document.documentElement.dataset.fxbar = document.documentElement.dataset.fxmode;
   if (my !== tok) return false;
-  return tween(0, duration('--t-panel'), easeOut, my);
+  panel.dataset.mid = 'in';
+  const done = await after(duration('--t-swap'), my);
+  if (done) delete panel.dataset.mid;
+  return done;
 }
 /** The effect lyrics' frame shape (Settings: 16:9, 16:10, 9:16, 1:1), as a ratio. */
 const fxRatio = () => ASPECTS[fxAspect()] || ASPECTS[DEFAULT_LYRIC_ASPECT];
@@ -180,19 +328,18 @@ engine.on('frame', () => {
 let tok = 0;
 async function go(target: 'none' | 'np' | 'fx') {
   const my = ++tok;
-  // a request that interrupts a blur leaves the veil wherever it was: when this one does not go straight into a blur of
-  // its own (which starts from the veil as it is), the veil clears now instead of staying over everything
-  const swapsNow = engine.view === 'effect' ? target !== 'fx' : target === 'fx' && np.x >= 0.999 && np.target === 1;
-  if (!swapsNow && veilK > 0) {
-    document.documentElement.dataset.fxbar = document.documentElement.dataset.fxmode;
-    void tween(0, duration('--t-enter'), easeOut, my);
-  }
+  // (a request that interrupts a swap of the middle brings the middle back at once: nothing stays faded out)
+  if (refs.panel?.dataset.mid) delete refs.panel.dataset.mid;
   if (target === 'none') {
     if (engine.view === 'effect') {
-      if (!(await blurSwap(toNp, my))) return;
+      if (!(await midSwap(toNp, my))) return;
     }
+    // (measured from rest only: a close that reverses an opening goes on from where it is)
+    if (np.x >= 0.999 || !grow) measureGrow();
+    takeOff(0);
     const done = await np.to(0);
     if (!done || my !== tok) return;
+    land();
     engine.setView('hidden');
     applyNp(0);
     return;
@@ -200,7 +347,7 @@ async function go(target: 'none' | 'np' | 'fx') {
   if (engine.view === 'hidden') engine.setView('ambient');
   if (np.x < 0.999 || np.target !== 1) {
     if (engine.view === 'effect') {
-      if (!(await blurSwap(toNp, my))) return;
+      if (!(await midSwap(toNp, my))) return;
     }
     if (np.x < 0.0005 && !refs.npCover) {
       await frame();
@@ -208,6 +355,8 @@ async function go(target: 'none' | 'np' | 'fx') {
       if (my !== tok) return;
     }
     if (np.x < 0.0005 && !(await warmSheet(my))) return;
+    if (np.x < 0.0005 || !grow) measureGrow();
+    takeOff(1);
     const done = np.to(1);
     if (target === 'np') {
       await done;
@@ -216,10 +365,10 @@ async function go(target: 'none' | 'np' | 'fx') {
     if (!(await done) || my !== tok) return;
   }
   if (target === 'np') {
-    if (engine.view === 'effect') await blurSwap(toNp, my);
+    if (engine.view === 'effect') await midSwap(toNp, my);
     return;
   }
-  if (engine.view !== 'effect') await blurSwap(toFx, my);
+  if (engine.view !== 'effect') await midSwap(toFx, my);
 }
 /* The sheet's first picture is drawn before it moves. Shown for the first time, the whole page — the large lyric type,
    the cover, the shadows, the faded edges of the lyric column — is rasterised by the graphics card in the first frames,
@@ -232,6 +381,17 @@ async function warmSheet(my: number) {
   panel.style.transform = 'translate3d(0, 0, 0)';
   panel.style.opacity = '0.001';
   panel.style.pointerEvents = 'none';
+  // (drawn as it is while it grows, too: its clip, and what fades in on it as layers of their own — the first growth
+  // made them, 70-80 ms frames at its start, when the sheet had been warmed only as it is at rest)
+  panel.dataset.growing = 'true';
+  panel.style.clipPath = 'inset(0 0 0 0 round 8px)';
+  const fading = [...panel.querySelectorAll<HTMLElement>('[data-sheet-fade]')];
+  for (const el of fading) el.style.opacity = '0.999';
+  // (and the player bar riding over it, its content a layer of its own, as while the sheet grows out of it)
+  const bar = refs.dock,
+    barContent = bar?.firstElementChild as HTMLElement | null | undefined;
+  if (bar) bar.dataset.riding = 'true';
+  if (barContent) barContent.style.opacity = '0.999';
   // (until the frames run at their pace again — two in a row under 20 ms — or a third of a second at most)
   let last = await frame(),
     calm = 0;
@@ -243,6 +403,11 @@ async function warmSheet(my: number) {
   }
   panel.style.opacity = '';
   panel.style.pointerEvents = '';
+  panel.style.clipPath = '';
+  delete panel.dataset.growing;
+  for (const el of fading) el.style.opacity = '';
+  if (bar) bar.dataset.riding = 'false';
+  if (barContent) barContent.style.opacity = '';
   if (my !== tok) {
     applyNp(np.x);
     return false;

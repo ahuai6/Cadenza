@@ -139,6 +139,16 @@ async function mutate(win, id, request) {
   return win.evaluate(({ id, request }) => window.cadenzaLib.mutateLyrics(id, request), { id, request });
 }
 const details = (win) => win.evaluate(() => window.cadenzaLib.taskDetails());
+// The lyric editor's controls are the shared kit's (4.0.0-alpha.18): a list is a Dropdown (a combobox whose options
+// are drawn at the page's top level), a part that opens is a Disclosure (a button with aria-expanded).
+async function pick(scope, label, text) {
+  await scope.getByRole('combobox', { name: label, exact: true }).first().click();
+  await scope.page().getByRole('option').filter({ hasText: text }).first().click();
+}
+async function openPart(scope, title) {
+  const head = scope.getByRole('button', { name: new RegExp('^' + title) }).first();
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+}
 async function quiet(win) {
   await win.waitForFunction(() => {
     const value = window.__cadenza.lib.get();
@@ -189,19 +199,19 @@ async function quiet(win) {
     await win.locator('#p-extra button').first().click();
     const panel = win.locator('[data-test=space-lyrics]');
     await panel.locator('header button').first().click();
-    await panel.getByText('从增强 LRC 迁移译文', { exact: true }).click();
-    await panel.getByLabel('参考来源').selectOption(original.fields[1].id);
+    await openPart(panel, '从增强 LRC 迁移译文');
+    await pick(panel, '参考来源', original.fields[1].label);
     await panel.getByRole('button', { name: '生成匹配预览' }).click();
-    await panel.getByText('3 / 3 行已匹配。', { exact: false }).waitFor();
-    await panel.getByRole('button', { name: '应用到草稿' }).click();
-    await panel.getByRole('button', { name: '时间戳文本', exact: true }).click();
-    const timed = panel.getByRole('textbox', { name: 'TTML 时间戳文本', exact: true });
+    await panel.getByText('3 / 3 行已匹配', { exact: false }).waitFor();
+    await panel.getByRole('button', { name: '加入草稿', exact: true }).click();
+    await panel.getByRole('radio', { name: '时间戳文本', exact: true }).click();
+    const timed = panel.getByRole('textbox', { name: '时间戳文本', exact: true });
     await timed.fill((await timed.inputValue()).replace('First line', 'First! line'));
-    await panel.getByRole('button', { name: '应用到原文草稿' }).click();
-    assert.equal(await panel.getByRole('textbox', { name: '第 1 行文本 1', exact: true }).inputValue(), 'First!');
+    await panel.getByRole('button', { name: '应用到草稿', exact: true }).click();
+    assert.equal(await panel.getByRole('textbox', { name: '第 1 行第 1 段', exact: true }).inputValue(), 'First!');
     const permit = panel.getByRole('button', { name: '写入 TTML', exact: true });
     await permit.click();
-    await panel.getByText('已保存到所选来源。', { exact: true }).waitFor();
+    await panel.getByText('已写入所选来源。', { exact: true }).waitFor();
     await win.waitForFunction(() =>
       window.__cadenza.player
         .get()
@@ -241,26 +251,23 @@ async function quiet(win) {
       };
     });
     const ai = panel.locator('[data-test=lyric-ai]');
-    await panel
-      .locator('summary')
-      .filter({ hasText: /^AI 歌词翻译$/ })
-      .click();
-    await ai.getByText('服务与授权设置', { exact: true }).click();
-    const apiSettings = ai.locator('fieldset');
+    await openPart(panel, 'AI 歌词翻译');
+    await openPart(ai, '服务与授权设置');
+    const apiSettings = ai.locator('fieldset').first();
     await win.screenshot({ path: path.join(scratch, 'ai-settings-before-setup.png') });
-    await apiSettings.locator('select').nth(1).selectOption('compatible');
+    await pick(apiSettings, '服务', 'OpenAI-compatible');
     await apiSettings.getByLabel('名称', { exact: true }).fill('Isolated AI fixture');
     await apiSettings.getByLabel('Base URL', { exact: true }).fill('https://fixture.invalid/v1');
     await apiSettings.getByLabel('API Key', { exact: true }).fill('isolated-key');
     await apiSettings.getByLabel('模型', { exact: true }).fill('fixture-model');
     await apiSettings.getByLabel('目标语言（语言代码）', { exact: true }).fill('es');
     await apiSettings.getByRole('button', { name: '保存设置' }).click();
-    await ai.getByText('服务与授权设置', { exact: true }).click();
     await ai
-      .locator('select:has(option[value=chatgpt])')
-      .locator('option')
+      .getByRole('combobox', { name: '服务', exact: true })
+      .last()
       .filter({ hasText: 'Isolated AI fixture' })
-      .waitFor({ state: 'attached' });
+      .waitFor();
+    await ai.getByRole('button', { name: /^服务与授权设置/ }).click();
     await ai.getByRole('button', { name: '测试连接并获取模型' }).click();
     await ai.getByText('连接成功', { exact: true }).waitFor();
     await win.screenshot({ path: path.join(scratch, 'ai-translation-editor.png') });
@@ -294,16 +301,16 @@ async function quiet(win) {
     await run.app.evaluate(({ dialog }, destination) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
     }, copy);
-    await panel.getByRole('button', { name: '独立导出', exact: true }).click();
-    await panel.getByText('已独立导出。', { exact: true }).waitFor();
+    await panel.getByRole('button', { name: '另存一份', exact: true }).click();
+    await panel.getByText('已另存一份。', { exact: true }).waitFor();
     assert.equal(fs.readFileSync(copy, 'utf8'), currentTtml);
     assert.equal(hash(file), digest);
 
-    const chooser = panel.getByLabel('歌词来源');
-    await chooser.selectOption(saved.fields.find((field) => field.label === 'LYRICS').id);
+    await pick(panel, '歌词来源', 'LYRICS');
+    await panel.getByRole('radio', { name: '文本', exact: true }).click();
     const area = panel.getByRole('textbox', { name: '歌词正文' });
-    await panel.getByText('批量调整时间戳', { exact: true }).click();
-    await panel.getByLabel('偏移毫秒', { exact: true }).fill('240');
+    await openPart(panel, '整体调整时间');
+    await panel.getByLabel('偏移（毫秒）', { exact: true }).fill('240');
     await panel.getByRole('button', { name: '应用偏移', exact: true }).click();
     assert.ok((await area.inputValue()).includes('[00:01.640]First line'));
     await area.press('Control+z');
@@ -318,16 +325,13 @@ async function quiet(win) {
     await area.press('Control+y');
     assert.equal(await area.inputValue(), enhanced.replaceAll('Translation', 'Localized'));
 
-    await ai.locator(':scope > summary').click();
-    const service = ai.locator('select:has(option[value=chatgpt])');
-    const fixtureService = service.locator('option').filter({ hasText: 'Isolated AI fixture' });
-    await fixtureService.waitFor({ state: 'attached' });
-    await service.selectOption(await fixtureService.getAttribute('value'));
+    await openPart(panel, 'AI 歌词翻译');
+    await pick(ai, '服务', 'Isolated AI fixture');
     await ai.getByRole('button', { name: '生成译文' }).click();
     await ai.locator('input[value="Offline line-0"]').waitFor();
     await ai.getByRole('button', { name: '应用到草稿' }).click();
-    await win.waitForFunction(
-      () => document.querySelector('select[aria-label="歌词来源"]')?.value === 'sidecar:translation',
+    await win.waitForFunction(() =>
+      /translation/i.test(document.querySelector('[role=combobox][aria-label="歌词来源"]')?.textContent || ''),
     );
     const translatedFile = file + '.translation.lrc';
     assert.equal(fs.existsSync(translatedFile), false);
@@ -338,7 +342,8 @@ async function quiet(win) {
     );
     assert.match(fs.readFileSync(translatedFile, 'utf8'), /Offline line-0/);
     assert.equal(hash(file), digest);
-    await chooser.selectOption(saved.fields.find((field) => field.label === 'LYRICS').id);
+    await pick(panel, '歌词来源', 'LYRICS');
+    await panel.getByRole('radio', { name: '文本', exact: true }).click();
     assert.equal(await area.inputValue(), enhanced.replaceAll('Translation', 'Localized'));
 
     const denied = path.join(scratch, 'music', 'combined.flac');
@@ -423,17 +428,17 @@ async function quiet(win) {
       await activate(win, track);
       await win.locator('#p-extra button').first().click();
       await panel.locator('[data-test=open-lyric-sources]').click();
-      await panel.getByLabel('歌词来源').waitFor();
-      await panel.getByText('从增强 LRC 迁移译文', { exact: true }).click();
-      await panel.getByLabel('参考来源').selectOption(original.fields.find((row) => row.label === 'LYRICS').id);
+      await panel.getByRole('combobox', { name: '歌词来源', exact: true }).waitFor();
+      await openPart(panel, '从增强 LRC 迁移译文');
+      await pick(panel, '参考来源', 'LYRICS');
       await panel.getByRole('button', { name: '生成匹配预览' }).click();
       const statistics = panel.getByText(/\d+ \/ \d+ 行已匹配/);
       await statistics.waitFor();
       const evidence = /^\d+ \/ \d+/.exec(await statistics.textContent())[0];
       assert.ok(Number(evidence.split(' / ')[0]) > 0);
-      await panel.getByRole('button', { name: '应用到草稿' }).click();
+      await panel.getByRole('button', { name: '加入草稿', exact: true }).click();
       await panel.getByRole('button', { name: '写入 TTML', exact: true }).click();
-      await panel.getByText('已保存到所选来源。', { exact: true }).waitFor();
+      await panel.getByText('已写入所选来源。', { exact: true }).waitFor();
       const saved = await source(win, track.id);
       assert.match(saved.fields.find((row) => row.label === 'TTML').text, /xml:lang="zh-Hans"/);
       assert.equal(

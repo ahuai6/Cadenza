@@ -15,7 +15,8 @@
 .spread {
   z-index: 1;
   pointer-events: none;
-  background: var(--spread-bg);
+  /* (no ground of its own: the sheet's two grounds are it, so the sheet can grow out of the player bar's grey) */
+  background: none;
 }
 /* the picture reaches the top of the window: the title bar's place is part of the page */
 .stage {

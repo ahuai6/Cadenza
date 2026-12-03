@@ -4,31 +4,19 @@ import { tx } from '../../i18n';
 import { lib, trackOf, useStore } from '../state';
 import s from './BackgroundActivity.module.css';
 
-const phaseLabel = {
-  rhythm: '节奏分析',
-  upgrade: '神经节奏与音源分离补全',
-  loudness: '响度分析',
-  validate: '缓存校验',
-  paused: '分析已暂停',
-  idle: '',
+// (what each piece of the background work is called, in the dictionary: act.* in words.ts)
+const phaseLabel = (phase: string) => (phase === 'idle' ? '' : tx('act.phase.' + phase));
+const stageLabel = (stage: string) => tx('act.stage.' + stage);
+const PROBLEMS: Record<string, string> = {
+  'analysis PCM budget': 'pcm',
+  'analysis file budget': 'file',
+  'analysis duration unavailable': 'duration',
+  fingerprint: 'fingerprint',
+  unavailable: 'unavailable',
+  protected: 'protected',
+  read: 'read',
 };
-const analysisStageLabel = {
-  decode: '解码与提取特征',
-  beats: '识别节拍',
-  stems: '分离鼓轨',
-  merge: '融合节奏结果',
-  write: '写入分析缓存',
-};
-
-const problemLabel: Record<string, string> = {
-  'analysis PCM budget': '解码数据超出当前分析预算',
-  'analysis file budget': '文件超出当前分析预算',
-  'analysis duration unavailable': '暂时无法核实时长',
-  fingerprint: '音频指纹验证失败',
-  unavailable: '文件暂不可访问',
-  protected: '受保护的文件',
-  read: '无法读取音频',
-};
+const problemLabel = (reason: string) => (PROBLEMS[reason] ? tx('act.problem.' + PROBLEMS[reason]) : reason);
 export function BackgroundActivity({ className = '' }: { className?: string }) {
   const progress = useStore(lib, (value) => value.progress);
   const task = useStore(lib, (value) => value.analysisTask);
@@ -45,11 +33,12 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
     task.phase === 'loudness' ||
     task.phase === 'validate';
   const work = [
-    progress.phase === 'scan' && (progress.total ? `扫描 ${progress.done} / ${progress.total}` : '正在发现音乐文件'),
-    progress.hashing > 0 && '计算音频指纹',
+    progress.phase === 'scan' &&
+      (progress.total ? tx('act.scan', { done: progress.done, total: progress.total }) : tx('act.finding')),
+    progress.hashing > 0 && tx('act.hashing'),
     (task.phase !== 'idle' || analyzing) &&
-      (task.stage ? analysisStageLabel[task.stage] : phaseLabel[task.phase] || '节奏分析'),
-    progress.queued > 0 && `指纹等待 ${progress.queued}`,
+      (task.stage ? stageLabel(task.stage) : phaseLabel(task.phase) || tx('act.phase.rhythm')),
+    progress.queued > 0 && tx('act.queued', { n: progress.queued }),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -77,7 +66,7 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
     };
   }, [open]);
   if (!Lib) return null;
-  const title = work || '后台任务详情';
+  const title = work || tx('act.details');
   return (
     <>
       <button
@@ -106,14 +95,14 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
         popover="auto"
         className={s.popup}
         role="dialog"
-        aria-label="后台任务"
+        aria-label={tx('act.title')}
         onToggle={(e) => setOpen(e.newState === 'open')}
       >
         <header>
-          <b>后台任务</b>
+          <b>{tx('act.title')}</b>
           <button
             type="button"
-            aria-label="关闭后台任务"
+            aria-label={tx('act.close')}
             onClick={() => {
               popover.current?.hidePopover();
               button.current?.focus();
@@ -122,33 +111,33 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
             ×
           </button>
         </header>
-        <p role="status">{work || '当前没有运行中的任务'}</p>
+        <p role="status">{work || tx('act.none')}</p>
         {(task.id || analyzing) && <p>{trackOf(task.id || analyzing)?.title}</p>}
         {details && (
           <>
             <dl>
               <div>
-                <dt>已缓存</dt>
+                <dt>{tx('act.cached')}</dt>
                 <dd>{details.cached}</dd>
               </div>
               <div>
-                <dt>待完成分析</dt>
+                <dt>{tx('act.pending')}</dt>
                 <dd>{details.pending}</dd>
               </div>
               <div>
-                <dt>指纹排队</dt>
+                <dt>{tx('act.fpQueue')}</dt>
                 <dd>{progress.queued}</dd>
               </div>
               <div>
-                <dt>跳过</dt>
+                <dt>{tx('act.skipped')}</dt>
                 <dd>{details.skipped}</dd>
               </div>
               <div>
-                <dt>失败</dt>
+                <dt>{tx('act.failed')}</dt>
                 <dd>{details.failed}</dd>
               </div>
               <div>
-                <dt>不可访问目录</dt>
+                <dt>{tx('act.unreachable')}</dt>
                 <dd>{progress.unavailable}</dd>
               </div>
             </dl>
@@ -156,7 +145,7 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
               <ul>
                 {details.recent.map((item, i) => (
                   <li key={i}>
-                    <b>{item.file}</b> <span>{problemLabel[item.reason] || item.reason}</span>
+                    <b>{item.file}</b> <span>{problemLabel(item.reason)}</span>
                   </li>
                 ))}
               </ul>

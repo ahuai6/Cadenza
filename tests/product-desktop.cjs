@@ -176,6 +176,8 @@ async function run(ui) {
       await ready(true);
       // The edit button is the only non-close command in the lyrics panel's header.
       await panel.locator('header button').first().click();
+      // (a draft opens line by line since 4.0.0-alpha.18; the text is its second way, and is kept once chosen)
+      await panel.getByRole('radio', { name: /^(文本|文字|Text)$/ }).click();
       const draft = panel.locator('textarea');
       await draft.fill(source + '\n[00:08.00]Unsaved');
       await main.keyboard.press('Control+Shift+E');

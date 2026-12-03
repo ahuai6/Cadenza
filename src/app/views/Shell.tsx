@@ -13,8 +13,8 @@ import { PosterWall } from './Wall';
 import { SettingsView } from './Settings';
 import { boot, bindKeys, go } from '../actions/boot';
 import { ListeningDock, PlayerCard, QueuePanel } from './Player';
-import { Stage, NowPlaying } from './NowPlaying';
-import { EffectView } from './Effect';
+import { Stage, NowPlaying, NpDisplay } from './NowPlaying';
+import { EffectView, FxTools, FxPanelButton, fxParts } from './Effect';
 import { ModalHost, askText, editMeta, exportTrack } from './Modals';
 import { WorkshopPage, sendToWorkshop } from './workshop/Workshop';
 import { setHost } from '../commands';
@@ -69,7 +69,8 @@ export function Shell() {
     idle = useStore(ui, (x) => x.idle);
   useEffect(() => {
     const setIdle = (v: boolean) => ui.get().idle !== v && ui.set({ idle: v });
-    if (!full || layer === 'none') {
+    // (full screen over the playing page; over the effect lyrics at any size, as their bars always rested)
+    if (layer === 'none' || (!full && layer !== 'fx')) {
       setIdle(false);
       return;
     }
@@ -79,6 +80,9 @@ export function Shell() {
       clearTimeout(tm);
       // (not while something has the keyboard's focus or a menu is open: what is being used stays)
       tm = window.setTimeout(() => {
+        const u = ui.get(),
+          parts = fxParts.get();
+        if (u.queue || u.modal || u.menu || parts.panel || parts.list) return;
         if (!document.querySelector(':focus-visible, [aria-expanded="true"]')) setIdle(true);
       }, 2600);
     };
@@ -127,7 +131,7 @@ export function Shell() {
         {/* (the play controls at the foot of the page slide with it) */}
         {hasTrack && (
           <Guard name="player bar" k={songId}>
-            <PlayerCard />
+            <PlayerCard tools={layer === 'fx' ? <FxTools /> : undefined} />
           </Guard>
         )}
         {hasTrack && (
@@ -172,24 +176,38 @@ function ChapterWash() {
  *  a place to drag the window by, and the window's buttons. layers.ts slides it; its scrim dims the library it covers. */
 function NpPanel({ children }: { children: React.ReactNode }) {
   const panel = useRef<HTMLDivElement>(null),
-    scrim = useRef<HTMLDivElement>(null);
+    scrim = useRef<HTMLDivElement>(null),
+    shade = useRef<HTMLDivElement>(null),
+    groundBar = useRef<HTMLDivElement>(null),
+    groundPage = useRef<HTMLDivElement>(null);
   const layer = useStore(ui, (x) => x.layer);
   useLayoutEffect(() => {
     refs.panel = panel.current;
     refs.scrim = scrim.current;
+    refs.shade = shade.current;
+    refs.groundBar = groundBar.current;
+    refs.groundPage = groundPage.current;
     refreshSpread();
     return () => {
       refs.panel = null;
       refs.scrim = null;
+      refs.shade = null;
+      refs.groundBar = null;
+      refs.groundPage = null;
     };
   }, []);
   return (
     <>
-      <div className={s.npScrim} ref={scrim} data-vis="false" aria-hidden="true" onClick={back} />
+      <div className={s.npScrim} ref={scrim} data-vis="false" data-test="np-scrim" aria-hidden="true" onClick={back} />
+      <div className={s.npShade} ref={shade} data-vis="false" aria-hidden="true" />
       <div className={s.npPanel} ref={panel} data-vis="false" data-test="np-panel">
+        {/* (the grounds the sheet is: the player bar's grey it grows out of, the page's dark it becomes — layers.ts) */}
+        <div className={s.npGround} ref={groundBar} data-ground="bar" aria-hidden="true" />
+        <div className={s.npGround} ref={groundPage} data-ground="page" aria-hidden="true" />
         {children}
         <div
           className={s.npBar}
+          data-sheet-fade=""
           data-test="np-bar"
           onDoubleClick={(e) => {
             if (!(e.target as HTMLElement).closest('button,input')) D?.win('max');
@@ -199,14 +217,18 @@ function NpPanel({ children }: { children: React.ReactNode }) {
             type="button"
             className={s.npBack}
             data-test="np-collapse"
-            aria-label={tx('s.collapse')}
-            inert={layer !== 'np'}
+            aria-label={tx(layer === 'fx' ? 's.fxExit' : 's.collapse')}
+            inert={layer === 'none'}
             onClick={back}
           >
-            <Icon n="chevronRight" size={18} />
-            <span>{tx('s.collapse')}</span>
+            <Icon n={layer === 'fx' ? 'chevronLeft' : 'chevronRight'} size={18} />
+            <span>{tx(layer === 'fx' ? 's.fxExit' : 's.collapse')}</span>
           </button>
-          <WindowButtons className={s.winbtns} />
+          <div className={s.npBarEnd}>
+            {layer === 'np' && <NpDisplay className={s.npBack} />}
+            {layer === 'fx' && <FxPanelButton className={s.npBack} />}
+            <WindowButtons className={s.winbtns} />
+          </div>
         </div>
       </div>
     </>
@@ -297,8 +319,10 @@ function TitleBar() {
         >
           <Icon n="settings" size={18} />
         </button>
-        <WindowButtons className={s.winbtns} />
       </div>
+      {/* (the window's buttons sit at the window's corner — over the player bar's block when it is there — and the
+          title bar's own controls end at the page's edge, never across the two) */}
+      <WindowButtons className={s.winbtns + ' ' + s.tbWin} />
     </header>
   );
 }

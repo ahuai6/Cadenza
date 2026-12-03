@@ -13,24 +13,30 @@ const ROOT = path.resolve(__dirname, '..'),
   CACHE = process.env.CADENZA_E2E_FIXTURES || path.join(__dirname, '.cache'),
   SHOTS = process.argv[2] || os.tmpdir();
 let failed = 0;
-// the song panel's 外觀與風格 page, with its Advanced open (the knobs, one's own styles and the effects are under it)
-// the look & style page, on one of its four tabs (3.5.0: 外觀 / 風格 / 進階 / 特效)
+// a page of the song panel's side rail (4.0.0-alpha.18: 主題 / 畫面 / 動態 / 特效 / 歌詞 / 匯出 — one page a tab; the
+// old names of the look & style page's tabs are kept as what each test asks for: 外觀 → 畫面, 風格 and 進階 → 動態)
+const RAIL = { 主題: 'theme', 外觀: 'look', 畫面: 'look', 風格: 'motion', 進階: 'motion', 動態: 'motion', 特效: 'fx' };
 async function openStyle(sp, page = '外觀') {
   await openSongPanel(sp);
-  await sp.getByRole('tab', { name: '外觀與風格', exact: true }).click();
+  await sp.locator('[data-k=' + RAIL[page] + ']').click();
   await new Promise((r) => setTimeout(r, 300));
-  await sp.getByRole('tab', { name: page, exact: true }).click();
-  await new Promise((r) => setTimeout(r, 300));
+}
+// the motion style, from the 動態 page's dropdown (it was a page of tiles)
+async function pickMotion(sp, name) {
+  await sp.getByRole('combobox', { name: '動態風格', exact: true }).click();
+  await sp.page().getByRole('option').filter({ hasText: name }).first().click();
 }
 async function openSongPanel(sp) {
   // The effect panel can retract while a screenshot or style transition is in progress.
   const win = sp.page(),
     { width, height } = win.viewportSize();
   if ((await sp.getAttribute('data-open')) !== 'true') {
-    await win.mouse.move(width / 2, height - 60);
-    await win.locator('[data-test=fx-bar]').getByRole('button', { name: '這首歌的特效歌詞' }).click();
+    await win.mouse.move(width / 2, height / 2);
+    await win.locator('[data-test=fx-settings]').click();
   }
-  await win.mouse.move(width - 32, height / 2);
+  // (into the panel, through the points between, as a hand moves: 4.0.0-alpha.18 — the edge no longer reopens a panel
+  // that closed under a pointer jumped onto it)
+  await win.mouse.move(width - 170, height / 2, { steps: 4 });
   await win.waitForFunction(
     () => {
       const el = document.querySelector('[data-test=song-panel]');
@@ -492,24 +498,30 @@ const ok = (name, pass, detail) => {
     const progress = window.__cadenza.layers.npProgress();
     return progress > 0.16 && progress < 0.9;
   });
-  // (4.0.0 phase 6: the playing page is a sheet the height of the window, the title bar's place included, that slides
-  // over the library from the right with a scrim over what it leaves; it used to grow out of the dock under the title
-  // bar, a clip path widening and the cover flying across)
+  // (4.0.0-alpha.18: the playing page opens in one move out of the player bar's own block — the block grows to the left
+  // to fill the window, carrying the page's cover, laid exactly on the bar's, and the player bar with its leading edge —
+  // with a scrim over the library it leaves; alpha.17 slid a separate sheet in from the window's edge instead)
   const mid = await C(() => {
     const c = window.__cadenza,
       find = (name) => document.querySelector('[data-test="' + name + '"]'),
       panel = find('np-panel'),
-      box = panel.getBoundingClientRect(),
-      sheet = find('sheet').getBoundingClientRect(),
-      scrim = panel.previousElementSibling;
+      x = new DOMMatrix(getComputedStyle(panel).transform).m41,
+      cover = find('np-cover').getBoundingClientRect(),
+      dockCover = find('dock-cover').getBoundingClientRect(),
+      card = find('card').getBoundingClientRect(),
+      sheet = find('sheet').getBoundingClientRect();
     return {
       p: c.layers.npProgress(),
-      left: box.left,
-      top: box.top,
-      height: box.height,
-      W: innerWidth,
-      H: innerHeight,
-      scrim: +scrim.style.opacity,
+      x: Math.round(x),
+      clip: !!panel.style.clipPath,
+      coverTop: Math.round(cover.top),
+      dockCoverTop: Math.round(dockCover.top),
+      coverLeft: Math.round(cover.left),
+      dockCoverLeft: Math.round(dockCover.left),
+      coverOn: Math.round(cover.left - x),
+      cardOn: Math.round(card.left - x),
+      flying: !!find('cover-flight'),
+      scrim: +find('np-scrim').style.opacity,
       sheet: sheet.left,
       paperStill: getComputedStyle(find('sheet')).transform === 'none',
       showing: panel.dataset.vis,
@@ -519,12 +531,14 @@ const ok = (name, pass, detail) => {
   await W(140);
   const rev = await C(() => window.__cadenza.layers.npProgress());
   ok(
-    'opening: the playing page slides over the whole window from the right, the library holds still under a scrim',
+    'opening: the player bar’s block grows over the window, its cover and the player bar moving with it',
     mid.p > 0 &&
       mid.p < 1 &&
-      Math.abs(mid.left - mid.W * (1 - mid.p)) < 2 &&
-      mid.top === 0 &&
-      mid.height === mid.H &&
+      mid.clip &&
+      mid.x > 0 &&
+      Math.abs(mid.coverTop - mid.dockCoverTop) <= 2 &&
+      mid.coverLeft <= mid.dockCoverLeft + 1 &&
+      !mid.flying &&
       mid.scrim > 0 &&
       Math.abs(mid.scrim - mid.p * 0.32) < 0.02 &&
       mid.paperStill &&
@@ -538,6 +552,7 @@ const ok = (name, pass, detail) => {
     stage: document.querySelector('[data-test=stage]').dataset.vis,
     view: window.__cadenza.engine.view,
     source: getComputedStyle(document.querySelector('[data-test=dock-cover]')).opacity,
+    shown: getComputedStyle(document.querySelector('[data-test=dock-cover]')).visibility,
   }));
   ok(
     'reversed half-way: the spread contracts and hands the artwork back to the dock',
@@ -546,7 +561,8 @@ const ok = (name, pass, detail) => {
       after.np === 'false' &&
       after.stage === 'false' &&
       after.view === 'hidden' &&
-      after.source === '1',
+      after.source === '1' &&
+      after.shown === 'visible',
     JSON.stringify({ mid: mid.p, rev, ...after }),
   );
   await expand();
@@ -628,30 +644,36 @@ const ok = (name, pass, detail) => {
   await win.keyboard.press('Escape');
   await W(400);
 
-  /* ---------- into the effect lyrics: a full-screen blur, the view changes underneath ---------- */
+  /* ---------- into the effect lyrics: the bars stay, only the middle changes (4.0.0-alpha.18; was a full blur) ---------- */
   await win.getByRole('button', { name: '特效歌詞' }).click();
-  // sample the blur veil while it runs: it rises, the view changes at its peak, and it clears
+  // sample the middle and the bars while it runs: the middle fades out, the view changes, the middle fades back in; the
+  // player bar and the top bar never move or fade
   const ho = await C(
     () =>
       new Promise((res) => {
         const seen = [];
         const t0 = performance.now();
+        const card = document.querySelector('[data-test=card]'),
+          bar = document.querySelector('[data-test=np-bar]'),
+          stage = document.querySelector('[data-test=stage]');
         const tick = () => {
-          const v = document.querySelector('[data-test=veil]');
           seen.push({
-            b:
-              v && v.style.display !== 'none'
-                ? parseFloat((v.style.backdropFilter.match(/blur\(([\d.]+)/) || [0, 0])[1])
-                : 0,
+            mid: document.querySelector('[data-test=np-panel]').dataset.mid || '',
+            stage: +getComputedStyle(stage).opacity,
+            card: +getComputedStyle(card).opacity,
+            cardY: Math.round(card.getBoundingClientRect().top),
+            bar: +getComputedStyle(bar).opacity,
             view: window.__cadenza.engine.view,
           });
           if (performance.now() - t0 < 1300) requestAnimationFrame(tick);
           else
             res({
-              peak: Math.max(...seen.map((x) => x.b)),
-              endBlur: seen[seen.length - 1].b,
-              viewAtPeak: seen.reduce((m, x) => (x.b > m.b ? x : m), seen[0]).view,
-              last: seen[seen.length - 1].view,
+              out: seen.some((x) => x.mid === 'out'),
+              low: Math.min(...seen.map((x) => x.stage)),
+              cardMin: Math.min(...seen.map((x) => x.card)),
+              cardMoved: new Set(seen.map((x) => x.cardY)).size,
+              barMin: Math.min(...seen.map((x) => x.bar)),
+              last: seen[seen.length - 1],
             });
         };
         tick();
@@ -659,8 +681,14 @@ const ok = (name, pass, detail) => {
   );
   await shot('fx-opening');
   ok(
-    'into the effect lyrics: a full-screen blur rises, the view changes under it, and it clears',
-    ho.peak > 20 && ho.endBlur < 0.5 && ho.last === 'effect',
+    'into the effect lyrics: only the middle fades out and back; the player bar and the top bar stay',
+    ho.out &&
+      ho.low < 0.2 &&
+      ho.cardMin > 0.99 &&
+      ho.cardMoved === 1 &&
+      ho.barMin > 0.99 &&
+      ho.last.view === 'effect' &&
+      !ho.last.mid,
     JSON.stringify(ho),
   );
   ok('effect lyrics: open', await layerIs('fx'));
@@ -711,14 +739,16 @@ const ok = (name, pass, detail) => {
   await win.mouse.move(700, 400);
   await W(3200);
   const idle = await C(() => {
-    const f = document.querySelector('[data-test=fx]');
-    return { bar: f.dataset.bar, cursor: f.dataset.cursor, css: getComputedStyle(f).cursor };
+    const f = document.querySelector('[data-test=fx]'),
+      c = document.querySelector('[data-test=card]');
+    return { bar: String(!c.hasAttribute('data-idle')), cursor: f.dataset.cursor, css: getComputedStyle(f).cursor };
   });
   await win.mouse.move(760, 430);
   await W(150);
   const woke = await C(() => {
-    const f = document.querySelector('[data-test=fx]');
-    return { bar: f.dataset.bar, cursor: f.dataset.cursor, css: getComputedStyle(f).cursor };
+    const f = document.querySelector('[data-test=fx]'),
+      c = document.querySelector('[data-test=card]');
+    return { bar: String(!c.hasAttribute('data-idle')), cursor: f.dataset.cursor, css: getComputedStyle(f).cursor };
   });
   ok(
     'effect view: pointer and bar hide when still and return on any movement',
@@ -727,21 +757,21 @@ const ok = (name, pass, detail) => {
   );
   await W(400);
   await shot('fx-bar');
-  // the bar is one row: every control on it, and the progress line taking the room left over
+  // the player bar is the play page's own: one row of controls under its progress line, the effect lyrics' tools in it
   const barRow = await C(() => {
-    const b = document.querySelector('[data-test=fx-bar]'),
-      r = b.getBoundingClientRect(),
-      kids = [...b.children].map((k) => k.getBoundingClientRect()),
+    const b = document.querySelector('[data-test=card]'),
+      row = b.children[1],
+      kids = [...row.querySelectorAll(':scope > div')].map((k) => k.getBoundingClientRect()),
       prog = b.querySelector('[role=slider]')?.getBoundingClientRect();
     return {
-      h: Math.round(r.height),
       rows: new Set(kids.map((k) => Math.round(k.top + k.height / 2))).size,
       prog: prog ? Math.round(prog.width) : 0,
+      list: !!b.querySelector('button[aria-label="歌詞列表"]'),
     };
   });
   ok(
-    'effect view: the bar is one row with a progress line',
-    barRow.rows === 1 && barRow.prog > 120,
+    'effect view: the player bar is the play page’s, one row with a progress line and the effect lyrics’ tools',
+    barRow.rows === 1 && barRow.prog > 120 && barRow.list,
     JSON.stringify(barRow),
   );
 
@@ -868,7 +898,7 @@ const ok = (name, pass, detail) => {
   {
     const sp = win.locator('[data-test=song-panel]');
     await openStyle(sp, '風格');
-    await sp.getByRole('radio', { name: /商籟/ }).click();
+    await pickMotion(sp, '商籟');
     await W(1200);
     const eng = await C(() => window.__cadenza.player.get().session.style.engine);
     await openStyle(sp, '進階');
@@ -884,11 +914,11 @@ const ok = (name, pass, detail) => {
     );
     await shot('fx-sonnet-effects');
     await openStyle(sp, '風格');
-    await sp.getByRole('radio', { name: /凝彩/ }).click();
+    await pickMotion(sp, '凝彩');
     await W(1500);
     const eng2 = await C(() => window.__cadenza.player.get().session.style.engine);
     await shot('fx-tempera');
-    await sp.getByRole('radio', { name: /敘事/ }).click();
+    await pickMotion(sp, '敘事');
     await W(600);
     const back = await C(() => window.__cadenza.player.get().session.style.engine ?? null);
     ok(
@@ -1073,6 +1103,9 @@ const ok = (name, pass, detail) => {
   await win.locator('[data-test=song-panel]').getByRole('tab', { name: '歌詞' }).click();
   await W(300);
   await shot('fx-panel-lyrics');
+  // (the draft opens line by line since 4.0.0-alpha.18; the text, with its cue toolbar, is the second way)
+  await win.locator('[data-test=song-panel]').getByRole('radio', { name: '文字', exact: true }).click();
+  await W(200);
   const ime = {};
   await win.locator('[data-test=song-panel] textarea').first().click();
   await C(() =>
@@ -1187,7 +1220,7 @@ const ok = (name, pass, detail) => {
     await f.press('Enter');
     await P.getByRole('button', { name: '存成我的風格' }).click();
     const shown = await win
-      .locator('[data-test=song-panel] [role=radio][aria-checked=true]', { hasText: '我的測試' })
+      .locator('[data-test=song-panel] [role=combobox]', { hasText: '我的測試' })
       .first()
       .textContent({ timeout: 3000 })
       .catch(() => '');
@@ -1236,7 +1269,7 @@ const ok = (name, pass, detail) => {
   });
   await win.mouse.move(700, 860);
   await W(300);
-  await win.locator('[data-test=fx-bar]').getByRole('button', { name: 'MV' }).click();
+  await win.locator('[data-test=card]').getByRole('button', { name: 'MV' }).click();
   await W(400);
   await shot('fx-mvbind');
   await win.locator('[data-test=modal]').getByRole('button', { name: /選擇/ }).click();
@@ -1297,13 +1330,8 @@ const ok = (name, pass, detail) => {
           brand = tb.children[0],
           mid = tb.children[1];
         const tick = () => {
-          const v = document.querySelector('[data-test=veil]'),
-            b =
-              v && v.style.display !== 'none'
-                ? parseFloat((v.style.backdropFilter.match(/blur\(([\d.]+)/) || [0, 0])[1])
-                : 0;
           seen.push({
-            b,
+            b: document.querySelector('[data-test=np-panel]').dataset.mid === 'out' ? 20 : 0,
             view: window.__cadenza.engine.view,
             o: Math.max(
               +getComputedStyle(brand).opacity * (getComputedStyle(brand).visibility === 'visible'),
@@ -1332,8 +1360,8 @@ const ok = (name, pass, detail) => {
   ok('effect lyrics: Esc hands back to now playing', await layerIs('np'));
   await W(300);
   await shot('np-back');
-  // interrupted blurs: effect lyrics and back again faster than a blur takes, then settled — the veil must clear (an
-  // interrupted blur used to leave the whole window blurred for good)
+  // interrupted swaps: effect lyrics and back again faster than a swap takes, then settled — the middle must be back
+  // (an interrupted blur once left the whole window blurred for good; the middle swap must not leave it faded out)
   for (const [l, ms] of [
     ['fx', 120],
     ['np', 90],
@@ -1348,12 +1376,12 @@ const ok = (name, pass, detail) => {
   await layerIs('np');
   await W(1200);
   const veilLeft = await C(() => {
-    const v = document.querySelector('[data-test=veil]');
-    return v ? { shown: v.style.display !== 'none', f: v.style.backdropFilter } : null;
+    const p = document.querySelector('[data-test=np-panel]');
+    return { mid: p.dataset.mid || '', np: +getComputedStyle(document.querySelector('[data-test=np]')).opacity };
   });
   ok(
-    'transitions: blurs interrupted again and again leave no veil once settled',
-    veilLeft && !veilLeft.shown,
+    'transitions: swaps interrupted again and again leave the middle back once settled',
+    !veilLeft.mid && veilLeft.np > 0.99,
     JSON.stringify(veilLeft),
   );
   const npEdge = await C(() => {
@@ -1984,8 +2012,10 @@ const ok = (name, pass, detail) => {
         white.dock === 'rgb(244, 244, 244)' &&
         paper.tone === 'paper' &&
         paper.bg === '#faf8f3' &&
-        paper.dock === 'rgb(243, 241, 236)' &&
-        queueFill === paper.dock,
+        // (4.0.0-alpha.18: the paper tone's player bar is a block of its own on the page, as the neutral one is; the
+        // queue keeps its floating ground)
+        paper.dock === 'rgb(235, 231, 223)' &&
+        queueFill === 'rgb(243, 241, 236)',
       JSON.stringify({ white, paper, queueFill }),
     );
   }

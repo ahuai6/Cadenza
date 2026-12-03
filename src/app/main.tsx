@@ -1,4 +1,5 @@
 import './lyric-words';
+import './lyric-editor-words';
 // Two ways in: the desktop app (the music library, the player and the workshop) or the web build (the workshop alone,
 // its project kept in this browser). The desktop app has two interfaces, chosen at start by the `ui` setting: the
 // classic pages or the space. The desktop lyrics have an isolated entry route.

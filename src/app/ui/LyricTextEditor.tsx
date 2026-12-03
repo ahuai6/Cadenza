@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { CueBar, cueKeyDown } from './cues';
-import { Button, Row } from './kit';
+import { tx } from '../../i18n';
+import { Button, Row, Dropdown, Check, Input, Disclosure, kit } from './kit';
 import s from './LyricSources.module.css';
 
 export function LyricTextEditor({
@@ -58,7 +59,7 @@ export function LyricTextEditor({
       const check = whole ? '(?<![\\p{L}\\p{N}_])(?:' + pattern + ')(?![\\p{L}\\p{N}_])' : pattern;
       return [...value.matchAll(new RegExp(check, matchCase ? 'gu' : 'giu'))].filter((match) => match[0].length);
     } catch {
-      notice('搜索表达式不合法。');
+      notice(tx('ly.badPattern'));
       return null;
     }
   }
@@ -69,7 +70,7 @@ export function LyricTextEditor({
     const match = previous
       ? (hit.findLast((item) => item.index < el.selectionStart) ?? hit[hit.length - 1])
       : (hit.find((item) => item.index >= el.selectionEnd) ?? hit[0]);
-    notice(match ? `共 ${hit.length} 项` : '没有匹配项。');
+    notice(match ? tx('ly.hits', { n: hit.length }) : tx('ly.noHits'));
     if (match) {
       el.focus();
       el.setSelectionRange(match.index, match.index + match[0].length);
@@ -104,11 +105,13 @@ export function LyricTextEditor({
     }
     parts.push(value.slice(at));
     edit(parts.join(''));
-    notice(`已替换 ${edits.length} 项。` + (edits.length !== selected.length ? ' 已保留时间与元数据标记。' : ''));
+    notice(
+      tx('ly.replacedN', { n: edits.length }) + (edits.length !== selected.length ? ' ' + tx('ly.keptMarks') : ''),
+    );
   }
   return (
     <div
-      className={s.editor}
+      className={s.textEditor}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || !e.ctrlKey || e.altKey) return;
         const key = e.key.toLowerCase();
@@ -124,68 +127,68 @@ export function LyricTextEditor({
       }}
     >
       <Row>
-        <Button size="sm" onClick={() => setPanel(panel ? null : 'replace')}>
-          查找与替换
+        <Button size="sm" aria-pressed={!!panel} onClick={() => setPanel(panel ? null : 'replace')}>
+          {tx('ly.findReplace')}
         </Button>
-        <Button size="sm" disabled={!history.undo.length} onClick={() => undo()}>
-          撤销
+        <Button size="sm" kind="ghost" disabled={!history.undo.length} onClick={() => undo()}>
+          {tx('ly.undo')}
         </Button>
-        <Button size="sm" disabled={!history.redo.length} onClick={() => undo(true)}>
-          重做
+        <Button size="sm" kind="ghost" disabled={!history.redo.length} onClick={() => undo(true)}>
+          {tx('ly.redo')}
         </Button>
       </Row>
       {panel && (
-        <div className={s.editor}>
+        <div className={s.findBar}>
           <Row>
-            <label>
-              查找 <input ref={find} value={query} onChange={(e) => setQuery(e.target.value)} />
-            </label>
-            <select aria-label="匹配方式" value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="literal">普通文本</option>
-              <option value="wildcard">通配符</option>
-              <option value="regex">正则表达式</option>
-            </select>
-            <label>
-              <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
-              区分大小写
-            </label>
-            <label>
-              <input type="checkbox" checked={whole} onChange={(e) => setWhole(e.target.checked)} />
-              全词
-            </label>
-            <Button size="sm" onClick={() => move(true)}>
-              上一项
+            <FindInput inputRef={find} value={query} onChange={setQuery} />
+            <Dropdown
+              label={tx('ly.matchMode')}
+              value={mode}
+              options={[
+                ['literal', tx('ly.literal')],
+                ['wildcard', tx('ly.wildcard')],
+                ['regex', tx('ly.regex')],
+              ]}
+              onChange={setMode}
+            />
+          </Row>
+          <Row>
+            <Check label={tx('ly.matchCase')} checked={matchCase} onChange={setMatchCase} />
+            <Check label={tx('ly.wholeWord')} checked={whole} onChange={setWhole} />
+            <Button size="sm" kind="ghost" onClick={() => move(true)}>
+              {tx('ly.prevHit')}
             </Button>
-            <Button size="sm" onClick={() => move(false)}>
-              下一项
+            <Button size="sm" kind="ghost" onClick={() => move(false)}>
+              {tx('ly.nextHit')}
             </Button>
           </Row>
           {panel === 'replace' && (
-            <Row>
-              <label>
-                替换为 <input value={replacement} onChange={(e) => setReplacement(e.target.value)} />
-              </label>
-              <Button size="sm" onClick={() => replace('selected')}>
-                替换当前项
-              </Button>
-              <Button size="sm" onClick={() => replace('selection')}>
-                在选区替换
-              </Button>
-              <Button size="sm" onClick={() => replace('all')}>
-                全部替换
-              </Button>
-            </Row>
+            <>
+              <Input label={tx('ly.replaceWith')} value={replacement} onChange={setReplacement} />
+              <Row>
+                <Button size="sm" onClick={() => replace('selected')}>
+                  {tx('ly.replaceOne')}
+                </Button>
+                <Button size="sm" onClick={() => replace('selection')}>
+                  {tx('ly.replaceInSelection')}
+                </Button>
+                <Button size="sm" onClick={() => replace('all')}>
+                  {tx('ly.replaceAll')}
+                </Button>
+              </Row>
+            </>
           )}
-          {message && <span role="status">{message}</span>}
+          {message && (
+            <span role="status" className={s.status}>
+              {message}
+            </span>
+          )}
         </div>
       )}
       {!xml && (
-        <details>
-          <summary>批量调整时间戳</summary>
+        <Disclosure title={tx('ly.shiftAll')}>
           <Row>
-            <label>
-              偏移毫秒 <input type="number" value={shift} onChange={(e) => setShift(e.target.value)} />
-            </label>
+            <Input label={tx('ly.shiftMs')} value={shift} onChange={setShift} width={120} />
             <Button
               size="sm"
               disabled={!Number(shift) || !Number.isSafeInteger(Number(shift))}
@@ -225,22 +228,26 @@ export function LyricTextEditor({
                   },
                 );
                 if (negative) {
-                  notice('部分时间戳超出可表示范围。草稿保持原样。');
+                  notice(tx('ly.shiftRange'));
                   return;
                 }
                 edit(adjusted);
-                notice(`已调整 ${count} 个时间戳，可撤销。`);
+                notice(tx('ly.shifted', { n: count }));
               }}
             >
-              应用偏移
+              {tx('ly.shiftApply')}
             </Button>
           </Row>
-          {message && !panel && <span role="status">{message}</span>}
-        </details>
+          {message && !panel && (
+            <span role="status" className={s.status}>
+              {message}
+            </span>
+          )}
+        </Disclosure>
       )}
       {!xml && <CueBar target={input} />}
-      <label className={s.editor}>
-        {label || (xml ? 'TTML XML' : '歌词正文')}
+      <label className={kit.field}>
+        <span>{label || (xml ? 'TTML XML' : tx('ly.body'))}</span>
         <textarea
           className={className}
           ref={input}
@@ -257,5 +264,27 @@ export function LyricTextEditor({
         />
       </label>
     </div>
+  );
+}
+
+/** The find field: the shortcut (Ctrl+F) puts the caret in it. */
+function FindInput({
+  inputRef,
+  value,
+  onChange,
+}: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      aria-label={tx('ly.find')}
+      placeholder={tx('ly.find')}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
 }

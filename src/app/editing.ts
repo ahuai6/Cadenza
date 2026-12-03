@@ -37,7 +37,7 @@ function stageDraft(key: string, value: string | null) {
   changedDrafts.set(key, value);
   clearTimeout(draftTimer);
   draftTimer = window.setTimeout(() => {
-    if (!flushDrafts()) toast('歌词草稿暂时无法写入本机存储。请保存或导出后再退出。');
+    if (!flushDrafts()) toast(tx('edit.draftStorage'));
   }, 500);
 }
 function draftValue<T>(key: string, read: () => T): T {

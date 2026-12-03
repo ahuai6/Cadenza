@@ -64,6 +64,16 @@ export {
   updateTtml,
 } from '../lyrics/document';
 export { subLines, splitBrackets } from '../lyrics/subs';
+export {
+  parseLrcRows,
+  editLrc,
+  addLrcRow,
+  removeLrcRow,
+  lrcRowText,
+  lrcSeconds,
+  isLrcTime,
+  type LrcRow,
+} from '../lyrics/lrc-rows';
 export { autoSpacing, spacingKey, type Spacing } from '../lyrics/spacing';
 export { loadSegmenter } from '../text/segment';
 export type { Line as LyricLine } from '../lyrics/model';

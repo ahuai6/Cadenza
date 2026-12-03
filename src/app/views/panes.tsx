@@ -33,7 +33,7 @@ import {
 import { desktop, offerFile, pickSavePath, fileSink, D } from '../bridge';
 import { remember, keep, toast } from '../state';
 import { Icon } from '../ui/icons';
-import { Button, Section, Row, Select, Slider, Check, TextField, Note, Seg, kit } from '../ui/kit';
+import { Button, Section, Row, Select, Slider, Check, TextField, Note, kit } from '../ui/kit';
 import { ColorField } from '../ui/color';
 import { FontPicker } from '../ui/fonts';
 import { useThemes, saveTheme, deleteTheme } from '../themes';
@@ -102,7 +102,14 @@ const LOOK_ICON: Record<string, string> = {
   video: 'film',
 };
 /** The presets, the saved custom themes, and the theme being edited (save, save as, delete). */
-export function ThemePane({ s: ss, edit, ctx, choose, draftKey = ss.spec.key }: PaneProps) {
+export function ThemePane({
+  s: ss,
+  edit,
+  ctx,
+  choose,
+  draftKey = ss.spec.key,
+  looks = ctx !== 'song',
+}: PaneProps & { looks?: boolean }) {
   const st = ss.style,
     custom = st.preset === 'custom',
     saved = useThemes();
@@ -112,7 +119,8 @@ export function ThemePane({ s: ss, edit, ctx, choose, draftKey = ss.spec.key }: 
   );
   const editing = useEditing();
   const isSaved = custom && !!st.id && saved.some((t) => t.id === st.id);
-  const presets = ctx === 'song' ? ['cover', 'vinyl', 'liquid', 'gothic'] : Object.keys(PRESETS);
+  // (a song's themes are chosen whole on the theme page — the looks are not offered apart there; the workshop's are)
+  const presets = !looks ? [] : ctx === 'song' ? ['cover', 'vinyl', 'liquid', 'gothic'] : Object.keys(PRESETS);
   // a look keeps the motion style and the knobs (a custom theme); a locked preset in the workshop is taken whole
   const resetCover = () =>
     edit((x) => {
@@ -132,7 +140,10 @@ export function ThemePane({ s: ss, edit, ctx, choose, draftKey = ss.spec.key }: 
     toast(tx('th.saved', { name: n }));
   };
   return (
-    <Section title={tx('th.h')} note={!custom && ctx === 'workshop' ? tx('th.locked') : tx('th.help')}>
+    <Section
+      title={tx(looks ? 'th.h' : 'th.mine')}
+      note={!custom && ctx === 'workshop' ? tx('th.locked') : tx(looks ? 'th.help' : 'th.mineHelp')}
+    >
       <div className={s.presets}>
         {presets.map((k) => (
           <button
@@ -431,7 +442,7 @@ export function MotionPane({
   choose,
   part,
   draftKey = ss.spec.key,
-}: PaneProps & { part?: 'tiles' | 'rest' }) {
+}: PaneProps & { part?: 'tiles' | 'pick' | 'rest' }) {
   const st = ss.style,
     custom = st.preset === 'custom',
     set = (k: string, v: unknown) => edit((x) => x.setStyle(k, v));
@@ -485,7 +496,28 @@ export function MotionPane({
   return (
     <>
       <fieldset disabled={part === 'rest' && !custom} className={s.set}>
-        {part !== 'rest' && (
+        {part === 'pick' && (
+          <Section title={tx('mo.style')} note={tx('mo.pickHelp')}>
+            <Select
+              label={tx('mo.style')}
+              value={own ? 'mine:' + own.id : cur}
+              options={[
+                ...Object.keys(MOTIONS).map(
+                  (id) => [id, name(id) + (id === rec ? ' · ' + tx('mo.rec') : '')] as [string, string],
+                ),
+                ...mine.map((m) => ['mine:' + m.id, m.name] as [string, string]),
+              ]}
+              onChange={(v) =>
+                choose?.(v.startsWith('mine:') ? { kind: 'saved-motion', id: v.slice(5) } : { kind: 'motion', id: v })
+              }
+            />
+            <Note>
+              {own ? tx('mo.mineFit', { name: name(own.motion.base) }) : tx('mo.' + cur + '.fit')}
+              {!own && cur !== rec ? ' ' + tx('mo.recNote', { name: name(rec) }) : ''}
+            </Note>
+          </Section>
+        )}
+        {part === 'tiles' && (
           <Section title={tx('mo.builtin')} note={tx('mo.help')}>
             <div className={s.motions} role="radiogroup" aria-label={tx('mo.style')}>
               {Object.keys(MOTIONS).map((id) => (
@@ -513,7 +545,7 @@ export function MotionPane({
         )}
         {part !== 'rest' && (
           <Section title={tx('mo.mine')} note={tx('mo.mineHelp')}>
-            {!!mine.length && (
+            {part === 'tiles' && !!mine.length && (
               <div className={s.motions} role="radiogroup" aria-label={tx('mo.mine')}>
                 {mine.map((m) => (
                   <button
@@ -556,7 +588,7 @@ export function MotionPane({
             </EditControls>
           </Section>
         )}
-        {part !== 'tiles' && (
+        {part !== 'tiles' && part !== 'pick' && (
           <>
             {st.engine && ENGINE_PARAMS[st.engine as keyof typeof ENGINE_PARAMS] ? (
               <EngineSection s={ss} edit={edit} group="style" />
@@ -719,46 +751,59 @@ export function PairingPane({ s: ss, choose }: PaneProps) {
     </Section>
   );
 }
-const PAGE_TABS = ['theme', 'look', 'style', 'adv', 'fx'] as const;
-type PageTab = (typeof PAGE_TABS)[number];
-let lastTab: PageTab = 'theme';
-export function StylePage({ media, ...p }: PaneProps & { media?: React.ReactNode }) {
+/** The pages a song's (and the workshop's) picture is set on, each a page of its own in the panel's side rail: 主题 —
+ *  the themes, built in (the director's and Folia's pairings) and one's own; 画面 — the backdrop, the colours, the type
+ *  (and `media`, the MV); 动态 — the motion style, its tuning, the camera, the transitions and every knob; 特效 — the
+ *  effects. A theme sets them all; the other three adjust it. */
+export const STYLE_PARTS = ['theme', 'look', 'motion', 'fx'] as const;
+export type StylePartId = (typeof STYLE_PARTS)[number];
+export function StylePart({ part, media, ...p }: PaneProps & { part: StylePartId; media?: React.ReactNode }) {
   const editing = useEditing();
-  const [tab, setTab0] = useState<PageTab>(lastTab),
-    setTab = (t: PageTab) => setTab0((lastTab = t));
+  // (the theme as it comes is not changed in place: adjusting it starts one's own copy of it)
+  const adjust = part !== 'theme' && !p.s.custom && (
+    <EditControls>
+      <Row>
+        <Button size="sm" onClick={() => p.edit((session) => session.makeCustom())}>
+          {tx('th.from')}
+        </Button>
+      </Row>
+    </EditControls>
+  );
   return (
     <>
-      <Seg<PageTab>
-        role="tablist"
-        fit
-        label={tx('s.sec.style')}
-        value={tab}
-        options={PAGE_TABS.map((t) => [t, tx('stab.' + t)])}
-        onChange={setTab}
-      />
-      {tab === 'theme' && <PairingPane {...p} />}
-      {tab === 'look' && (
+      {part !== 'theme' && !editing && <Note>{tx('edit.required')}</Note>}
+      {part === 'theme' && (
         <>
+          {p.ctx === 'song' && <PairingPane {...p} />}
           <ThemePane {...p} />
+        </>
+      )}
+      {part === 'look' && (
+        <>
+          {adjust}
           <EditControls>
             <LookPane {...p} media={media} />
             <TextPane {...p} />
           </EditControls>
         </>
       )}
-      {tab === 'style' && <MotionPane {...p} part="tiles" />}
-      {(tab === 'adv' || tab === 'fx') && !editing && <Note>{tx('edit.required')}</Note>}
-      <EditControls>
-        {(tab === 'adv' || tab === 'fx') && !p.s.custom && (
-          <Row>
-            <Button size="sm" onClick={() => p.edit((session) => session.makeCustom())}>
-              {tx('th.from')}
-            </Button>
-          </Row>
-        )}
-        {tab === 'adv' && <MotionPane {...p} part="rest" />}
-        {tab === 'fx' && <EffectsPane {...p} />}
-      </EditControls>
+      {part === 'motion' && (
+        <>
+          <MotionPane {...p} part="pick" />
+          {adjust}
+          <EditControls>
+            <MotionPane {...p} part="rest" />
+          </EditControls>
+        </>
+      )}
+      {part === 'fx' && (
+        <>
+          {adjust}
+          <EditControls>
+            <EffectsPane {...p} />
+          </EditControls>
+        </>
+      )}
     </>
   );
 }

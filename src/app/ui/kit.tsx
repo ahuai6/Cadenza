@@ -559,6 +559,195 @@ export function TextField({
     </div>
   );
 }
+/** A small floating panel anchored at the control that opened it (a menu's motion; it closes on a click elsewhere or
+ *  Escape). Opens below the control, or above it where there is more room there; kept inside the window. */
+export function Popover({
+  open,
+  anchor,
+  onClose,
+  label,
+  width = 320,
+  children,
+}: {
+  open: boolean;
+  anchor: React.RefObject<HTMLElement | null>;
+  onClose: () => void;
+  label: string;
+  width?: number;
+  children: ReactNode;
+}) {
+  const { shown, closing } = usePresence(open),
+    box = useRef<HTMLDivElement>(null),
+    [pos, setPos] = useState<CSSProperties | null>(null);
+  const pict = !!anchor.current?.closest('.on-picture');
+  useLayoutEffect(() => {
+    if (!open || !anchor.current) return;
+    const place = () => {
+      const a = anchor.current!.getBoundingClientRect(),
+        w = Math.min(width, innerWidth - 16),
+        below = innerHeight - a.bottom - 12,
+        above = a.top - 12,
+        down = below >= above;
+      setPos({
+        width: w,
+        left: Math.max(8, Math.min(a.right - w, innerWidth - w - 8)),
+        ...(down
+          ? { top: a.bottom + 8, maxHeight: below - 8, transformOrigin: 'top right' }
+          : { bottom: innerHeight - a.top + 8, maxHeight: above - 8, transformOrigin: 'bottom right' }),
+      });
+    };
+    place();
+    addEventListener('resize', place);
+    return () => removeEventListener('resize', place);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      const t = e.target as HTMLElement;
+      // (a dropdown of its own is drawn outside it, in the page's top layer: a pick there is not a click away)
+      if (box.current?.contains(t) || anchor.current?.contains(t) || t.closest?.('[role="listbox"]')) return;
+      onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.querySelector('[role="listbox"]')) return;
+      e.stopPropagation();
+      onClose();
+      anchor.current?.focus();
+    };
+    addEventListener('pointerdown', away, true);
+    addEventListener('keydown', key, true);
+    return () => {
+      removeEventListener('pointerdown', away, true);
+      removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+  if (!shown || !pos) return null;
+  return createPortal(
+    <div
+      ref={box}
+      className={s.pop + ' glass' + (pict ? ' on-picture' : '')}
+      role="dialog"
+      aria-label={label}
+      data-pop=""
+      data-closing={closing || undefined}
+      inert={closing}
+      style={pos}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+/** A part that opens and closes under its title (in place of the system's own disclosure triangle): the title row is a
+ *  button with a chevron that turns as it opens; what is under it fades in. Uncontrolled unless `open` is given. */
+export function Disclosure({
+  title,
+  note,
+  open: given,
+  defaultOpen = false,
+  onToggle,
+  children,
+  className,
+}: {
+  title: ReactNode;
+  note?: ReactNode;
+  open?: boolean;
+  defaultOpen?: boolean;
+  onToggle?: (open: boolean) => void;
+  children?: ReactNode;
+  className?: string;
+}) {
+  const [own, setOwn] = useState(defaultOpen),
+    open = given ?? own,
+    id = useId();
+  return (
+    <div className={s.disc + (className ? ' ' + className : '')} data-open={open}>
+      <button
+        type="button"
+        className={s.discHead}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          setOwn(!open);
+          onToggle?.(!open);
+        }}
+      >
+        <Icon n="chevronRight" size={14} />
+        <span>{title}</span>
+        {note && <small>{note}</small>}
+      </button>
+      {open && (
+        <div id={id} className={s.discBody}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+/** Text of several lines: a block of the element grey, the monospaced face for lyrics and their times. */
+export function TextArea({
+  label,
+  value,
+  onChange,
+  rows = 8,
+  mono = true,
+  placeholder,
+  className,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  rows?: number;
+  mono?: boolean;
+  placeholder?: string;
+  className?: string;
+}) {
+  return (
+    <textarea
+      className={s.ta + (className ? ' ' + className : '')}
+      data-mono={mono || undefined}
+      aria-label={label}
+      spellCheck={false}
+      rows={rows}
+      value={value}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+/** A one-line text input on its own (no label above it: the label is read out). */
+export function Input({
+  label,
+  value,
+  onChange,
+  onEnter,
+  placeholder,
+  className,
+  width,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  onEnter?: () => void;
+  placeholder?: string;
+  className?: string;
+  width?: number | string;
+}) {
+  return (
+    <input
+      type="text"
+      className={s.input + (className ? ' ' + className : '')}
+      aria-label={label}
+      value={value}
+      placeholder={placeholder ?? label}
+      style={width != null ? { width } : undefined}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && onEnter) onEnter();
+      }}
+    />
+  );
+}
 export const Section = ({
   title,
   note,

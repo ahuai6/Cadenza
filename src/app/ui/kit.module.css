@@ -1,22 +1,30 @@
 /* The interface's building blocks. Hit areas are the visible shapes (no invisible padding around a button).
-   Controls: --r-2. What floats (menus, dropdowns, the toast): --r-3, a solid surface and a hairline. */
+   Everything is a block of ground, never an outline (docs/DESIGN.md, 大块分割): a button, a field, a dropdown is a
+   block of the element grey (--surface-2), a shade darker under the pointer (--surface-3); the one main button of a
+   view is in ink. Controls: --r-2. What floats (menus, dropdowns, the toast): --r-3, a solid surface. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--s-2);
-  height: 32px;
+  height: 36px;
   padding: 0 var(--s-4);
   border-radius: var(--r-2);
-  background: transparent;
+  background: var(--surface-2);
   color: var(--fg);
-  font-weight: 560;
+  font-weight: 600;
   white-space: nowrap;
-  box-shadow: inset 0 0 0 1px var(--line-2);
+  transition:
+    background var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
 }
 .btn:hover:not(:disabled) {
-  background: var(--hover);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 30%, transparent);
+  background: var(--surface-3);
+}
+.btn:focus-visible,
+.dd:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
 }
 .btn[data-kind='primary'] {
   /* (the one filled button of a view, in reverse — colour is kept for what is playing: docs/DESIGN.md) */
@@ -25,27 +33,24 @@
   box-shadow: none;
 }
 .btn[data-kind='primary']:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--pick) 88%, var(--fg-3));
-  box-shadow: none;
+  background: color-mix(in oklab, var(--pick) 86%, var(--fg-3));
 }
 .btn[data-kind='ghost'],
 .btn[data-kind='quiet'] {
-  box-shadow: none;
+  background: transparent;
   color: var(--fg-2);
 }
 .btn[data-kind='ghost']:hover:not(:disabled),
 .btn[data-kind='quiet']:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--surface-2);
   color: var(--fg);
-  box-shadow: none;
 }
 .btn[data-kind='danger'] {
   color: var(--danger);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--danger) 40%, transparent);
+  background: color-mix(in oklab, var(--danger) 10%, var(--surface-2));
 }
 .btn[data-kind='danger']:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--danger) 10%, transparent);
-  box-shadow: inset 0 0 0 1px var(--danger);
+  background: color-mix(in oklab, var(--danger) 18%, var(--surface-2));
 }
 .btn[data-size='sm'] {
   height: 28px;
@@ -62,7 +67,6 @@
   background: var(--glass);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: inset 0 0 0 1px var(--glass-edge);
 }
 .btn[data-glass]:hover:not(:disabled) {
   background: var(--hover);
@@ -407,8 +411,7 @@
   height: 32px;
   padding: 0 var(--s-2) 0 var(--s-3);
   border-radius: var(--r-2);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-2);
+  background: var(--surface-2);
   color: var(--fg);
   text-align: left;
   transition:
@@ -426,21 +429,14 @@
   color: var(--fg-3);
   transition: transform var(--t-med) var(--ease);
 }
-.dd:hover {
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 30%, transparent);
-}
+.dd:hover,
 .dd[aria-expanded='true'] {
-  box-shadow:
-    inset 0 0 0 1px var(--accent),
-    0 0 0 3px var(--accent-soft);
+  background: var(--surface-3);
 }
 .dd[aria-expanded='true'] > svg {
   transform: rotate(180deg);
 }
-:global(.on-picture) .dd {
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
+
 .drop {
   position: fixed;
   z-index: 120;
@@ -778,4 +774,81 @@
       transform: translateY(8px);
     }
   }
+}
+
+/* a part that opens under its title: the title row is a quiet button, the chevron turns a quarter as it opens */
+.disc {
+  display: grid;
+  min-width: 0;
+}
+.discHead {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--item);
+  padding: 0 var(--s-2);
+  margin-inline: calc(-1 * var(--s-2));
+  border-radius: var(--r-2);
+  color: var(--fg);
+  font-weight: 600;
+  text-align: left;
+  transition: background var(--t-fast) var(--ease);
+}
+.discHead:hover {
+  background: var(--surface-2);
+}
+.discHead > svg {
+  flex: none;
+  color: var(--fg-3);
+  transition: transform var(--t-menu) var(--ease);
+}
+.disc[data-open='true'] > .discHead > svg {
+  transform: rotate(90deg);
+}
+.discHead > small {
+  margin-inline-start: auto;
+  color: var(--fg-3);
+  font-weight: 500;
+}
+.discBody {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-2) 0 var(--s-3);
+  animation: discIn var(--t-menu) var(--ease) both;
+}
+@keyframes discIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .discBody {
+    animation: none;
+  }
+}
+.ta {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+.ta:not([data-mono]) {
+  font-family: inherit;
+  font-size: inherit;
+}
+.input {
+  min-width: 0;
+}
+
+/* a small panel anchored at its control (Popover): a menu's ground and motion, room for a few settings */
+.pop {
+  position: fixed;
+  z-index: 115;
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  border-radius: var(--r-3);
+  color: var(--fg);
 }

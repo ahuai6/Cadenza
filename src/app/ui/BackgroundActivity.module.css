@@ -70,3 +70,30 @@
   color: inherit;
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
+/* a menu's motion (docs/DESIGN.md 动效): in over --t-menu from 4 px above, out over --t-out — the popover is the
+   page's own top layer, so its showing and hiding are let through the transition (allow-discrete) */
+.popup {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--t-out) var(--ease),
+    transform var(--t-out) var(--ease),
+    overlay var(--t-out) allow-discrete,
+    display var(--t-out) allow-discrete;
+}
+.popup:popover-open {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--t-menu);
+}
+@starting-style {
+  .popup:popover-open {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .popup {
+    transform: none;
+  }
+}
