@@ -70,7 +70,9 @@ function createNetease({ fetch, hosts = HOSTS, publicKey, now = Date.now } = {})
         channel: 'netease',
         requestId: `${now()}_${String(Math.floor(Math.random() * 1000)).padStart(4, '0')}`,
         ...(cookies.MUSIC_U ? { MUSIC_U: cookies.MUSIC_U } : {}),
-        NMTID: device.nmtid,
+        // (only the NMTID the platform itself issued: the client leaves it out until the server sets one, as upstream
+        // does — a made-up one is part of what drew -460 at once, 4.0.0-alpha.26.1)
+        ...(device.issued ? { NMTID: device.issued } : {}),
       };
       url = `${hosts.eapi}/eapi/${uri.slice(5)}`;
       body = new URLSearchParams(eapi(uri, { ...data, header, e_r: false }));
@@ -112,12 +114,15 @@ function createNetease({ fetch, hosts = HOSTS, publicKey, now = Date.now } = {})
       throw new SourceError('service', 'body ' + response.status);
     }
     const code = Number(json?.code ?? response.status);
+    const set = setCookies(response);
+    if (set.NMTID) device.issued = set.NMTID;
     if (code === -460 || code === 405 || code === 509) {
+      console.warn('[netease] asked to wait', mode, uri, code, String(json?.message || json?.msg || ''));
       coolUntil = now() + COOLDOWN_MS;
       throw new SourceError('cooldown');
     }
     if (code === 301 || code === 302) throw new SourceError('signed-out');
-    return { json, code, set: setCookies(response) };
+    return { json, code, set };
   }
   const ok = (r) => {
     if (r.code !== 200) throw new SourceError('service', 'code ' + r.code);
@@ -158,14 +163,16 @@ function createNetease({ fetch, hosts = HOSTS, publicKey, now = Date.now } = {})
 
     /** Start a QR sign-in: the key to ask about and the address the code shows. */
     async qrStart(session, signal) {
-      const json = ok(await call('eapi', '/api/login/qrcode/unikey', { type: 3 }, session, signal));
+      // (the QR sign-in is the web page's own flow, music.163.com/login?codekey=: asked the way the web client asks,
+      // weapi — unsigned eapi requests drew -460 at once, 4.0.0-alpha.26.1)
+      const json = ok(await call('weapi', '/api/login/qrcode/unikey', { type: 1 }, session, signal));
       if (!json.unikey) throw new SourceError('service', 'no key');
       return { key: json.unikey, url: QR_LOGIN(json.unikey) };
     },
     /** Where a QR sign-in stands: waiting, scanned (waiting for the phone to confirm), expired, or done with the
      *  cookies the platform set. */
     async qrPoll(session, key, signal) {
-      const r = await call('eapi', '/api/login/qrcode/client/login', { key, type: 3 }, session, signal);
+      const r = await call('weapi', '/api/login/qrcode/client/login', { key, type: 1 }, session, signal);
       if (r.code === 801) return { state: 'waiting' };
       if (r.code === 802) return { state: 'scanned' };
       if (r.code === 800) return { state: 'expired' };
