@@ -123,7 +123,17 @@ export function Shell() {
           </Guard>
         </Turn>
       </main>
-      {page !== 'workshop' && hasTrack && <ListeningDock />}
+      {page !== 'workshop' && hasTrack && (
+        <ListeningDock
+          corner={
+            // (the window's buttons, where the title bar has them: they stay while the playing page grows over the
+            // title bar's corner and fade with the bar's content, instead of going at once under the page — 4.0.0-alpha.19)
+            <div className={s.winRide} inert aria-hidden="true">
+              <WindowButtons className={s.winbtns} />
+            </div>
+          }
+        />
+      )}
       {/* (each large part in a Guard: one failing shows nothing of itself until the next song — never a white window) */}
       {/* the playing page: one sheet the height of the window that slides over the library from the right (layers.ts) */}
       <NpPanel>
@@ -199,7 +209,9 @@ function NpPanel({ children }: { children: React.ReactNode }) {
   return (
     <>
       <div className={s.npScrim} ref={scrim} data-vis="false" data-test="np-scrim" aria-hidden="true" onClick={back} />
-      <div className={s.npShade} ref={shade} data-vis="false" aria-hidden="true" />
+      <div className={s.npShade} ref={shade} data-vis="false" aria-hidden="true">
+        <i />
+      </div>
       <div className={s.npPanel} ref={panel} data-vis="false" data-test="np-panel">
         {/* (the grounds the sheet is: the player bar's grey it grows out of, the page's dark it becomes — layers.ts) */}
         <div className={s.npGround} ref={groundBar} data-ground="bar" aria-hidden="true" />

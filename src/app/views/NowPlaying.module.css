@@ -18,16 +18,16 @@
   /* (no ground of its own: the sheet's two grounds are it, so the sheet can grow out of the player bar's grey) */
   background: none;
 }
-/* the picture reaches the top of the window: the title bar's place is part of the page */
+/* the picture reaches the top of the window: the title bar's place is part of the page. Every backdrop, the cover's
+   own colours included, is drawn at the same strength over the page's dark ground (4.0.0-alpha.19: the cover's
+   colours were drawn at 0.23, a figure from 3.6.0's warm grey ground, which over the neutral near-black ground left the
+   page almost black). The backdrops carry their own veil for the white words. */
 .stage {
   z-index: 2;
   background: var(--spread-bg);
-  opacity: 0.23;
+  opacity: 0.82;
   contain: strict;
   pointer-events: none;
-}
-.stage:not([data-backdrop='ambient']) {
-  opacity: 0.82;
 }
 :global(html[data-fxmode='true']) .stage {
   opacity: 1;

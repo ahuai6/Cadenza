@@ -44,7 +44,13 @@ const wrote = new WeakMap<HTMLElement, Record<string, string>>();
 /** a wait worth marking: a gap of at least this long (seconds) between the last line's singing and the next line, in the
  *  intro or anywhere in the song; the dots begin this long after the singing is over */
 const WAIT_MIN = 5,
-  WAIT_AFTER = 0.8;
+  WAIT_AFTER = 0.8,
+  /** how long the dots wait for their room (seconds): the lines below start making way one wave step (52 ms) a line
+   *  after the wait begins and their spring (K, C) has covered about three quarters of the way by this time — the dots
+   *  grew in on top of the waited-for line's words while it was still moving off them (4.0.0-alpha.18) */
+  DOTS_ROOM = 0.24,
+  /** how long the dots take to grow in, once they have their room (seconds) */
+  DOTS_IN = 0.45;
 function put(el: HTMLElement, k: string, v: string) {
   let m = wrote.get(el);
   if (!m) wrote.set(el, (m = {}));
@@ -161,7 +167,10 @@ export function NpLyrics({
     if (!S.dotsAt || S.dotsAt.wait !== S.wait)
       S.dotsAt = { wait: S.wait, y: S.tops[S.wait] + w.next - 3 - S.gap * 0.5, manual: S.manual };
     el.dataset.on = 'true';
-    el.style.transform = `translate3d(0,${(S.dotsAt.y + S.manual - S.dotsAt.manual).toFixed(2)}px,0)`;
+    // (placed by `translate`, not `transform`: the dots grow and shrink by `scale`, which applies outside `transform` —
+    // a place in `transform` was scaled with them, and the dots slid down as they came in and up as they went,
+    // 4.0.0-alpha.18; `translate` applies outside `scale`, so they grow and shrink where they are)
+    el.style.translate = `0 ${(S.dotsAt.y + S.manual - S.dotsAt.manual).toFixed(2)}px`;
   };
   const step = (now: number) => {
     const S = st.current,
@@ -353,7 +362,7 @@ export function NpLyrics({
           const bl = Math.max(0.25, engine.session?.map?.beatLen(to) ?? 0.5),
             outAt = to - bl * 0.5,
             span = Math.max(0.5, outAt - from),
-            inK = easeOut(Math.min(1, Math.max(0, (p.t - from) / Math.min(0.5, span * 0.4)))),
+            inK = easeOut(Math.min(1, Math.max(0, (p.t - from - DOTS_ROOM) / Math.min(DOTS_IN, span * 0.4)))),
             e = easeIn(Math.min(1, Math.max(0, (p.t - outAt) / (bl * 0.5))));
           put(el, '--wait', Math.min(1, (p.t - from) / span).toFixed(3));
           put(el, '--pulse', (p.rs ? p.rs.pulse : 0).toFixed(3));

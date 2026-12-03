@@ -129,6 +129,17 @@
   display: flex;
   align-items: center;
 }
+/* (the same buttons drawn again on the player bar, exactly where the title bar's are — under them at rest: see
+   ListeningDock's corner) */
+.winRide {
+  position: fixed;
+  inset: 0 12px auto auto;
+  height: var(--tb-h);
+  display: flex;
+  align-items: center;
+  color: var(--fg);
+  pointer-events: none;
+}
 .shell[data-page='workshop'] .spreadAction {
   display: none;
 }
@@ -372,18 +383,28 @@
   /* (set every frame from the move itself: no transition of their own to lag behind it) */
   transition: none !important;
 }
-/* the sheet's shadow, a layer of its own just left of its edge: layers.ts moves it with the sheet and fades it out over
-   the last of the way out, so it is gone before the sheet is */
+/* the sheet's shadow, a layer of its own under it: a box the size of the sheet's visible part (layers.ts moves and
+   stretches it with the sheet) casting the player bar's own shadow — so where the sheet starts and ends as the bar's
+   block, its shadow is the bar's, the same pixels, and the bar hands it over and takes it back without a change
+   (4.0.0-alpha.19: the bar's shadow went at once as the sheet started to grow and came back at once as it landed) —
+   and, faded in over the first of the way (its child), the sheet's deeper shadow along its leading edge */
 .npShade {
   z-index: calc(var(--z-np) - 1);
+  border-radius: var(--r-3);
+  box-shadow: var(--dock-shadow);
+  transform-origin: 0 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.npShade > i {
+  position: absolute;
   inset: 0 auto 0 -56px;
   width: 56px;
   background: linear-gradient(to left, rgba(0, 0, 0, 0.26), rgba(0, 0, 0, 0.08) 35%, transparent);
   /* (and the hair of light at the sheet's edge: the sheet's own is outside its clip while it grows) */
   box-shadow: inset -1px 0 rgba(255, 255, 255, 0.14);
   opacity: 0;
-  pointer-events: none;
-  will-change: transform, opacity;
+  will-change: opacity;
 }
 .npScrim {
   z-index: calc(var(--z-np) - 1);

@@ -291,7 +291,7 @@ export function toggleQueue(at: HTMLElement) {
 let queueAnchor: HTMLElement | null = null;
 
 /** The dock and spread use the same transport and song model. Its artwork is the origin of the shared move. */
-export function ListeningDock() {
+export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
   const shownId = useStore(player, (x) => x.shownId || x.id),
     dir = useStore(player, (x) => x.dir),
     expanded = useStore(ui, (x) => x.layer !== 'none');
@@ -348,6 +348,10 @@ export function ListeningDock() {
         <Button className={s.compactExpand} kind="ghost" icon="lyrics" onClick={openNp}>
           {tx('s.expand')}
         </Button>
+        {/* (what of the title bar lies over the bar's block, drawn again as part of the bar — the shell's window
+            buttons: hidden under the title bar's own at rest, it rides over the playing page with the bar's content
+            as the page grows out of the bar, and fades with it) */}
+        {corner}
       </div>
     </aside>
   );

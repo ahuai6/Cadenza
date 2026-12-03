@@ -74,6 +74,17 @@ function measureGrow() {
       bound = true;
     }
   }
+  // (what is written on the sheet is read at rest with its own transitions off — [data-growing] turns them off: a fade
+  // of its own still running was read as its rest, the picture's 0.82 as the 0.999 the warm-up had left it at, and the
+  // whole page's picture stepped down as the sheet landed and up as it left, 4.0.0-alpha.18)
+  const was = panel.dataset.growing;
+  panel.dataset.growing = 'true';
+  const fade = [...panel.querySelectorAll<HTMLElement>('[data-sheet-fade]')].map((el) => {
+    el.style.opacity = '';
+    return [el, +getComputedStyle(el).opacity || 1] as [HTMLElement, number];
+  });
+  if (was === undefined) delete panel.dataset.growing;
+  else panel.dataset.growing = was;
   grow = {
     l: d.left,
     t: d.top,
@@ -82,10 +93,7 @@ function measureGrow() {
     rad: parseFloat(getComputedStyle(dock).borderTopLeftRadius) || 0,
     x0,
     bound,
-    fade: [...panel.querySelectorAll<HTMLElement>('[data-sheet-fade]')].map((el) => {
-      el.style.opacity = '';
-      return [el, +getComputedStyle(el).opacity || 1] as [HTMLElement, number];
-    }),
+    fade,
   };
 }
 /** The window's own corner (none when it fills the screen). */
@@ -138,8 +146,13 @@ function applyNp(value: number) {
   mark(dock, 'riding', !!g);
   if (shade) {
     mark(shade, 'vis', p > 0 && p < 1 && !fx);
-    shade.style.transform = `translate3d(${Math.round(left)}px, 0, 0)`;
-    shade.style.opacity = Math.min(1, p / SHADE_FULL).toFixed(3);
+    // (the box under the sheet's visible part: its top and foot come in from the bar's block's as the sheet grows)
+    const H = innerHeight,
+      top = g ? g.t * (1 - p) : 0,
+      foot = g ? g.b * (1 - p) : 0;
+    shade.style.transform = `translate3d(${Math.round(left)}px, ${top.toFixed(1)}px, 0) scaleY(${((H - top - foot) / H).toFixed(4)})`;
+    const edge = shade.firstElementChild as HTMLElement | null;
+    if (edge) edge.style.opacity = Math.min(1, p / SHADE_FULL).toFixed(3);
   }
   if (scrim) {
     mark(scrim, 'vis', p > 0 && !fx);
@@ -404,8 +417,11 @@ async function warmSheet(my: number) {
   panel.style.opacity = '';
   panel.style.pointerEvents = '';
   panel.style.clipPath = '';
-  delete panel.dataset.growing;
+  // (their strengths back while their transitions are still off, and the style taken, before the transitions are back:
+  // the other way round, each ran a fade of its own from 0.999 back to its rest)
   for (const el of fading) el.style.opacity = '';
+  void panel.offsetWidth;
+  delete panel.dataset.growing;
   if (bar) bar.dataset.riding = 'false';
   if (barContent) barContent.style.opacity = '';
   if (my !== tok) {

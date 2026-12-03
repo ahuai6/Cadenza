@@ -1,7 +1,8 @@
 /* The camera and the frame's motion at a moment: the planned path plus the dynamic layer.
    - the cone: the rhythm SDK's subwoofer spring (strong low-end accents push the frame in, it returns with one small
      rebound) drives a zoom pump and a slight roll, instead of a jolt;
-   - impacts: the strongest accents (the impact cue) kick the same kind of spring harder, with a colour split;
+   - impacts: the strongest accents (the impact cue) kick the same kind of spring harder, with a colour split (the
+     waltz's family sways with them instead: impactPush);
    - handheld float: a slow, never-repeating drift of position, roll and a slight tilt;
    - idle: in a long instrumental the frame drifts, eases back and turns slowly;
    - builds lean in toward the drop, and everything holds still in the half beat before it;
@@ -13,6 +14,7 @@ import { impulse } from '../core/spring';
 import type { Signals, RhythmSample } from '../rhythm/signals';
 import type { ScenePlan } from './types';
 import { basePose } from './camera';
+import { cameraProgram } from './cameras';
 import { NO_FX, type Cam, type Fx } from './project';
 import { transK } from './passages';
 
@@ -103,6 +105,22 @@ export function settleAt(plan: ScenePlan, t: number): number {
     if (dt < len) z *= Math.exp(-0.12 * (1 - dt / len) ** 4);
   }
   return z;
+}
+/** An impact, as a hit: a stiff spring (rad/s, damping ratio) that strikes at once and rings out. */
+const IMPACT_W = 2 * Math.PI * 3.2,
+  IMPACT_Z = 0.5,
+  /** an impact, as a sway: when it is furthest out (s) */
+  IMPACT_SWAY = 0.18;
+/** An impact's push as the frame takes it, by time since the hit (0 before it, 1 at its peak). Most camera programs take
+ *  it as a hit: the spring strikes at once and rings out, one swing back past rest. The programs that go round on curves
+ *  (the waltz's family) take it as a sway — one swing out from still and back to rest, never past it, as their own kicks
+ *  are: on a picture holding still (an outro's held line), the hit's swing back read as the words twitching on every
+ *  bar (4.0.0-alpha.18). The same peak, over about the same time. */
+export function impactPush(dt: number, sway: boolean): number {
+  if (dt <= 0) return 0;
+  if (!sway) return impulse(dt, IMPACT_W, IMPACT_Z);
+  const u = dt / IMPACT_SWAY;
+  return u * u * Math.exp(2 * (1 - u));
 }
 /** degrees the camera turns its head per frame-a-second of travel across the screen, and the most it turns */
 const TURN_HEAD = 3.2,
@@ -260,19 +278,21 @@ export function cameraAt(plan: ScenePlan, sig: Signals, t: number, motion = 1): 
     }
   fx.z *= 1 + 0.05 * rs.build * motion * calm * hold;
   let split = 0;
-  const IK = (M.impk ?? 0.8) * mo;
+  const IK = (M.impk ?? 0.8) * mo,
+    sway = cameraProgram(c.style).curves;
   if (IK > 0.001)
     for (const e of plan.cues.impacts) {
       const dt = t - e.t;
       if (dt < 0) break;
       if (dt > 0.9) continue;
       const k = IK * (0.5 + 0.6 * e.k),
-        v = impulse(dt, 2 * Math.PI * 3.2, 0.5);
+        v = impactPush(dt, sway);
       fx.z *= 1 + k * 0.06 * v;
       fx.x += Math.cos(e.ang) * k * W * 0.008 * v;
       fx.y += Math.sin(e.ang) * k * W * 0.008 * v;
       fx.r += e.sg * k * 0.9 * v;
-      split = Math.max(split, k * Math.max(0, v));
+      // (the colour split is the hit's flash of colour, the same quick one whichever way the frame takes the push)
+      split = Math.max(split, k * Math.max(0, impactPush(dt, false)));
     }
   // the centred stage never turns or rocks: only its distance and position breathe
   if (centre) {
