@@ -38,6 +38,7 @@
 | [G6](records/G6.md) | 节奏分析与后台资源：输入、计算、缓存签名与清理 |
 | [G7](records/G7.md) | 二维 GPU 渲染与风格世界的实现、探针与对照 |
 | [G8](records/G8.md) | 音乐响应、GPU 合成与创作执行的测量 |
+| [在线部分](records/ONLINE.md) | 跟随 Folia 的在线服务：授权取舍、界面、流式与缓存、账号与歌单同步、空间模式、在线歌词（调研与方案） |
 | [视觉世界](records/VISUAL-WORLDS.md) | 阶段 4：视觉世界接口的设计、取舍与 4a–4d 实现 |
 | [世界图层](records/WORLD-LAYERS.md) | 阶段 5：渲染路线的实测、路线 C 与 5a–5e 实现 |
 | [界面整合](records/UI-INTEGRATION.md) | 阶段 6：全局界面的清单、做了什么与流畅度的实测 |
