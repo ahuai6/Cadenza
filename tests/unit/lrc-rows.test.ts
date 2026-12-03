@@ -3,6 +3,7 @@ import {
   addLrcRow,
   editLrc,
   lrcRowText,
+  withLrcLines,
   lrcSeconds,
   parseLrcRows,
   removeLrcRow,
@@ -62,5 +63,22 @@ describe('LRC rows', () => {
     expect(lrcSeconds('01:02.50')).toBeCloseTo(62.5);
     expect(lrcSeconds('1:02')).toBe(62);
     expect(lrcSeconds('x')).toBeNaN();
+  });
+});
+
+describe('withLrcLines', () => {
+  it('lays each translation line after its lyric line, with the lyric line own stamp', () => {
+    const main = '[ti:T]\n[00:01.00]one\n[00:03.50]two\n[00:06.00]three';
+    const tr = '[00:01.00]一\n[00:03.52]二\n[00:09.00]无';
+    const r = withLrcLines(main, tr);
+    expect(r.added).toBe(2);
+    expect(r.text).toBe('[ti:T]\n[00:01.00]one\n[00:01.00]一\n[00:03.50]two\n[00:03.50]二\n[00:06.00]three');
+    const rows = parseLrcRows(r.text).rows;
+    expect(rows[2].sub).toBe(true);
+    expect(rows[4].sub).toBe(true);
+  });
+  it('goes after a line own translation, and keeps the line ending', () => {
+    const r = withLrcLines('[00:01.00]one\r\n[00:01.00]uno\r\n[00:02.00]two', '[00:01.00]一');
+    expect(r.text).toBe('[00:01.00]one\r\n[00:01.00]uno\r\n[00:01.00]一\r\n[00:02.00]two');
   });
 });

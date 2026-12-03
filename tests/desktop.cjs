@@ -1103,6 +1103,13 @@ const ok = (name, pass, detail) => {
   await win.locator('[data-test=song-panel]').getByRole('tab', { name: '歌詞' }).click();
   await W(300);
   await shot('fx-panel-lyrics');
+  // (4.0.0-alpha.20: the draft is under 編輯與進階, below the lyrics to choose from)
+  await win
+    .locator('[data-test=song-panel]')
+    .getByRole('button', { name: /^編輯與進階/ })
+    .first()
+    .click();
+  await W(300);
   // (the draft opens line by line since 4.0.0-alpha.18; the text, with its cue toolbar, is the second way)
   await win.locator('[data-test=song-panel]').getByRole('radio', { name: '文字', exact: true }).click();
   await W(200);

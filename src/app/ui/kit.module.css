@@ -89,6 +89,11 @@
 .ib[aria-pressed='true'] {
   color: var(--accent-ink);
 }
+/* (a switch among icon buttons — the edit mode on a player bar: on, it holds the element grey, as a chosen tab does) */
+.ib[data-latch][aria-pressed='true'] {
+  background: var(--surface-2);
+  color: var(--fg);
+}
 .ib[data-size='sm'] {
   width: 28px;
   height: 28px;
@@ -671,7 +676,9 @@
   }
 }
 
-/* the context menu (and its submenus): grows from where it was asked for, fades out quickly */
+/* the context menu (and its submenus): grows from where it was asked for, fades out quickly. Its items are rows, as a
+   list's are: the one under the pointer takes the element grey, inset from the menu's edge — they do not grow or
+   brighten as a button does (4.0.0-alpha.20: a hovered item swelled into the menu's edge, as if lifted off it) */
 .menu {
   position: fixed;
   z-index: var(--z-menu);
@@ -679,7 +686,7 @@
   max-width: min(380px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow: auto;
-  padding: var(--s-1);
+  padding: 6px;
   border-radius: var(--r-3);
   display: grid;
   gap: 1px;
@@ -691,7 +698,7 @@
   gap: var(--s-3);
   min-height: var(--item);
   padding: 0 var(--s-3);
-  border-radius: calc(var(--r-3) - 4px);
+  border-radius: calc(var(--r-3) - 6px);
   text-align: left;
   color: var(--fg);
   white-space: nowrap;
@@ -701,8 +708,15 @@
   text-overflow: ellipsis;
 }
 .menu button:hover:not(:disabled),
-.menu button[aria-expanded='true'] {
-  background: var(--hover);
+.menu button[aria-expanded='true'],
+.menu button:focus-visible {
+  background: var(--surface-2);
+}
+.menu button:active:not(:disabled) {
+  background: var(--surface-3);
+}
+.menu button:focus-visible {
+  outline: none;
 }
 .menu button svg {
   color: var(--fg-3);
@@ -717,7 +731,7 @@
 .menu hr {
   border: 0;
   height: 1px;
-  margin: 4px var(--s-3);
+  margin: 5px var(--s-3);
   background: var(--line);
 }
 .toast {

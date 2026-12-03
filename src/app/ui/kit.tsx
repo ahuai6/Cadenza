@@ -90,6 +90,8 @@ type IbProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   filled?: boolean;
   count?: number;
 };
+/** An icon button's look, for a control of its own that sits among icon buttons (EditModeButton on a player bar). */
+export const iconButtonLook = s.ib;
 /** An icon button: its label is its tooltip and its accessible name. */
 export function IconButton({
   n,
@@ -1023,7 +1025,6 @@ function MenuList({
             role="menuitem"
             data-danger={it.danger || undefined}
             disabled={it.disabled}
-            data-feedback=""
             aria-haspopup={it.sub ? 'menu' : undefined}
             aria-expanded={it.sub ? sub?.i === i : undefined}
             onPointerEnter={(e) => {

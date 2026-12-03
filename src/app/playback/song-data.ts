@@ -64,17 +64,22 @@ export function editSong(fn: (s: Session) => unknown) {
 /** Listening choices preserve the saved per-song style and offer only registered presets. */
 export function chooseSongPreset(choice: PresetChoice) {
   const { session, shownId } = player.get();
-  if (!session || !shownId || !applyExistingPreset(session, choice)) return;
-  if (canEdit() && !player.get().song?.locked) {
-    editSong(() => {});
-    return;
-  }
-  const family = (option: PresetChoice) => option.kind === 'look' || option.kind === 'theme';
-  const prior = songChoices<PresetChoice>(shownId).filter((option) => family(option) !== family(choice));
-  // (a theme or a saved theme is the whole of it: the song's earlier choices go)
-  setSongChoices(shownId, [...(choice.kind === 'theme' || choice.kind === 'pairing' ? [] : prior), choice]);
-  engine.invalidate();
-  bumpScene();
+  if (!session || !shownId) return;
+  // (made ready out of sight and shown whole: Engine.restyle)
+  void engine.restyle(() => {
+    if (!applyExistingPreset(session, choice)) return false;
+    if (canEdit() && !player.get().song?.locked) {
+      editSong(() => {});
+      return true;
+    }
+    const family = (option: PresetChoice) => option.kind === 'look' || option.kind === 'theme';
+    const prior = songChoices<PresetChoice>(shownId).filter((option) => family(option) !== family(choice));
+    // (a theme or a saved theme is the whole of it: the song's earlier choices go)
+    setSongChoices(shownId, [...(choice.kind === 'theme' || choice.kind === 'pairing' ? [] : prior), choice]);
+    engine.invalidate();
+    bumpScene();
+    return true;
+  });
 }
 /** The listening choices made for a song, applied to its new session. */
 /** The song's own choices (a look, a theme, a motion style), put on a session as it opens (Session.open `choose`):

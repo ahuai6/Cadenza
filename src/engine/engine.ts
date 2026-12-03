@@ -13,6 +13,7 @@ import { cameraAt, settleAt, worldFrame, type CamFrame } from '../director/evalu
 import { pathDiag, basePose } from '../director/camera';
 import { drawFrame, PROFILE } from '../render/renderer';
 import { ENGINE_WAIT, drawsSame, prepareWorld, releaseWorld, retainWorld } from '../render/engines';
+import { hostsReady } from '../folia/host';
 import { layoutOf, worldOf } from '../render/worlds';
 import { observeWebgl } from '../core/webgl';
 import { setGpuLyrics, gpuLyrics } from '../render/gfx';
@@ -127,7 +128,10 @@ export class Engine extends Emitter<EngineEvents> {
   /** Whether the canvas shows a picture: a scene drawn, or the song before's held over while the next is made (not once
    *  it has begun to fade). Without one the canvas is empty, and the effect lyrics cover it with the song's cover. */
   pictured = false;
+  /** a change of style being made ready (restyle): the picture stays covered and nothing is drawn until it is */
+  private covered = 0;
   private pictureIs(on: boolean) {
+    on = on && !this.covered;
     if (on === this.pictured) return;
     this.pictured = on;
     this.emit('picture', on);
@@ -344,7 +348,7 @@ export class Engine extends Emitter<EngineEvents> {
   /** Draw at once (a resize clears the canvas: waiting for the next frame showed it black for a moment). */
   private redrawNow() {
     const s = this.session;
-    if (!s || this.view === 'hidden') return;
+    if (!s || this.view === 'hidden' || this.covered) return;
     try {
       this.pictureIs(this.draw(s));
       this.dirty = false;
@@ -661,6 +665,39 @@ export class Engine extends Emitter<EngineEvents> {
     return true;
   }
 
+  /** Change the shown song's style (a theme, a look, a motion) as one change: while the effect lyrics show, the picture
+   *  is covered at once (the waiting cover — the canvas has no picture as far as the page is concerned) and nothing
+   *  more is drawn, the change is made, the song is planned again, and what the new style draws with — a Folia world's
+   *  runtime, the renderers of its effects, its type — is made out of sight; then the picture comes back whole. Before,
+   *  the new style was drawn from the next frame, half made (4.0.0-alpha.20). `apply` makes the change (false: none was
+   *  made). A later change takes over from an earlier one still being made. */
+  async restyle(apply: () => boolean): Promise<boolean> {
+    const s = this.session;
+    if (!s || this.view !== 'effect') {
+      const done = apply();
+      if (done) this.invalidate();
+      return done;
+    }
+    const my = ++this.restyles;
+    this.covered++;
+    this.pictureIs(false);
+    try {
+      if (!apply()) return false;
+      if (s.needsFlush) await s.flush();
+      if (this.session !== s || my !== this.restyles) return true;
+      const ac = new AbortController();
+      await this.prepare(s, ac.signal, 4000);
+      // (the renderers the probe frame asked for, and the type it set)
+      await Promise.race([hostsReady(), new Promise((r) => setTimeout(r, 4000))]);
+      await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 1500))]);
+      return true;
+    } finally {
+      this.covered--;
+      this.dirty = true;
+    }
+  }
+  private restyles = 0;
+
   /** Prepares a session's first picture before it is shown, out of sight and between frames, rather than in the first
    *  frames it shows in: a world that lays out its own words (a Folia style) makes its runtime and the scene where the
    *  song is; then the frame is drawn once on a canvas nobody sees, so its rasters, fonts, cover and backdrop are made.
@@ -904,7 +941,7 @@ export class Engine extends Emitter<EngineEvents> {
     if (this.view === 'ambient') this.dirty = true; // the ambient field is alive even while paused
     const due = frameDue(now, this.lastDraw, this.render.fps, this.refresh);
     let drew = false;
-    if (vis && this.dirty && due) {
+    if (vis && this.dirty && due && !this.covered) {
       this.dirty = false;
       this.lastDraw = now;
       drew = true;

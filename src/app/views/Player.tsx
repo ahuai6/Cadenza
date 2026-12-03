@@ -32,6 +32,7 @@ import { setSettings } from '../actions/settings';
 import { refs, openNp, npProgress } from '../layers';
 import { Marquee } from '../ui/Marquee';
 import { NpLyrics } from '../ui/NpLyrics';
+import { EditModeButton } from '../ui/EditModeButton';
 import s from './Player.module.css';
 
 /* ---------- progress: written straight to the DOM on every tick ---------- */
@@ -404,6 +405,8 @@ export function PlayerCard({ tools }: { tools?: React.ReactNode }) {
             <Volume />
             {!tools && <DeskButton />}
             <QueueButton />
+            {/* (the edit mode, where the page's and the effect lyrics' own settings are: 4.0.0-alpha.20) */}
+            <EditModeButton bar />
             <Heart id={t.id} />
           </div>
         </div>

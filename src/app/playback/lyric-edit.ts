@@ -68,3 +68,4 @@ export async function commitLyricField(id: string, request: LyricMutation) {
     return result;
   });
 }
+export { lyricWhy } from './player';

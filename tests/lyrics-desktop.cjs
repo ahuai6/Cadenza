@@ -199,6 +199,8 @@ async function quiet(win) {
     await win.locator('#p-extra button').first().click();
     const panel = win.locator('[data-test=space-lyrics]');
     await panel.locator('header button').first().click();
+    // (4.0.0-alpha.20: the draft is under 编辑与高级, below the lyrics to choose from)
+    await openPart(panel, '编辑与高级');
     await openPart(panel, '从增强 LRC 迁移译文');
     await pick(panel, '参考来源', original.fields[1].label);
     await panel.getByRole('button', { name: '生成匹配预览' }).click();
@@ -306,7 +308,7 @@ async function quiet(win) {
     assert.equal(fs.readFileSync(copy, 'utf8'), currentTtml);
     assert.equal(hash(file), digest);
 
-    await pick(panel, '歌词来源', 'LYRICS');
+    await pick(panel, '编辑的来源', 'LYRICS');
     await panel.getByRole('radio', { name: '文本', exact: true }).click();
     const area = panel.getByRole('textbox', { name: '歌词正文' });
     await openPart(panel, '整体调整时间');
@@ -331,7 +333,7 @@ async function quiet(win) {
     await ai.locator('input[value="Offline line-0"]').waitFor();
     await ai.getByRole('button', { name: '应用到草稿' }).click();
     await win.waitForFunction(() =>
-      /translation/i.test(document.querySelector('[role=combobox][aria-label="歌词来源"]')?.textContent || ''),
+      /translation/i.test(document.querySelector('[role=combobox][aria-label="编辑的来源"]')?.textContent || ''),
     );
     const translatedFile = file + '.translation.lrc';
     assert.equal(fs.existsSync(translatedFile), false);
@@ -342,7 +344,7 @@ async function quiet(win) {
     );
     assert.match(fs.readFileSync(translatedFile, 'utf8'), /Offline line-0/);
     assert.equal(hash(file), digest);
-    await pick(panel, '歌词来源', 'LYRICS');
+    await pick(panel, '编辑的来源', 'LYRICS');
     await panel.getByRole('radio', { name: '文本', exact: true }).click();
     assert.equal(await area.inputValue(), enhanced.replaceAll('Translation', 'Localized'));
 
@@ -428,7 +430,8 @@ async function quiet(win) {
       await activate(win, track);
       await win.locator('#p-extra button').first().click();
       await panel.locator('[data-test=open-lyric-sources]').click();
-      await panel.getByRole('combobox', { name: '歌词来源', exact: true }).waitFor();
+      await openPart(panel, '编辑与高级');
+      await panel.getByRole('combobox', { name: '编辑的来源', exact: true }).waitFor();
       await openPart(panel, '从增强 LRC 迁移译文');
       await pick(panel, '参考来源', 'LYRICS');
       await panel.getByRole('button', { name: '生成匹配预览' }).click();

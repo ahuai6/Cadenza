@@ -105,3 +105,40 @@ export function removeLrcRow(text: string, row: number): string {
   r.rows.splice(row, 1);
   return writeLrcRows(r);
 }
+
+/** Lay an LRC translation or reading (a separate LRC of the same song, as an online lookup gives it) into a lyric LRC:
+ *  each of its lines goes right after the lyric line it belongs to, written with that line's own time stamps — a line
+ *  with the same time as the one before it is that line's translation or reading (parse.ts). A line belongs to the
+ *  lyric line with the same time, or the nearest within a twentieth of a second; a line with none is left out, and a
+ *  lyric line takes at most one. The lyric's own text is written back as it was. */
+export function withLrcLines(main: string, extra: string): { text: string; added: number } {
+  const { rows, eol } = parseLrcRows(main);
+  const lines = parseLrcRows(extra)
+    .rows.filter((row) => row.raw === undefined && !row.sub && lrcRowText(row).trim())
+    .map((row) => ({ at: lrcSeconds(row.times[0]), text: lrcRowText(row) }))
+    .filter((line) => Number.isFinite(line.at));
+  const taken = new Set<number>();
+  const out: string[] = [];
+  let added = 0;
+  rows.forEach((row, i) => {
+    out.push(writeLrcRow(row));
+    if (row.raw !== undefined) return;
+    // (after this line's own translations and readings, if it has some: placed once, at the last of them)
+    if (rows[i + 1]?.sub) return;
+    let k = i;
+    while (k > 0 && rows[k].sub) k--;
+    const lead = rows[k],
+      at = lrcSeconds(lead.times[0]);
+    let best = -1;
+    for (let j = 0; j < lines.length; j++) {
+      if (taken.has(j)) continue;
+      const d = Math.abs(lines[j].at - at);
+      if (d <= 0.05 && (best < 0 || d < Math.abs(lines[best].at - at))) best = j;
+    }
+    if (best < 0) return;
+    taken.add(best);
+    added++;
+    out.push(lead.times.map((t) => '[' + t + ']').join('') + lines[best].text);
+  });
+  return { text: out.join(eol), added };
+}

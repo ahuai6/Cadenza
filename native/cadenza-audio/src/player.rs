@@ -184,6 +184,23 @@ impl Scheduling {
     fn begin() -> Self {
         #[cfg(windows)]
         unsafe {
+            // This process has no window. Windows 11 puts such a process under power throttling (EcoQoS) while nobody
+            // touches the computer: its timers are coalesced and its 1 ms timer request may be ignored, so the device's
+            // position reports, due every 20 ms, came late by tens of ms; the page's clock interpolates only 55 ms past a
+            // report, and the picture stalled and jumped until the mouse moved (4.0.0-alpha.20). Opt this process out
+            // of both: its speed and its timer resolution are its own.
+            use windows::Win32::System::Threading::*;
+            let state = PROCESS_POWER_THROTTLING_STATE {
+                Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+                StateMask: 0,
+            };
+            let _ = SetProcessInformation(
+                GetCurrentProcess(),
+                ProcessPowerThrottling,
+                &state as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            );
             let timer = windows::Win32::Media::timeBeginPeriod(1) == 0;
             let mut index = 0;
             let mmcss = windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW(windows::core::w!("Pro Audio"), &mut index).ok();

@@ -223,8 +223,26 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   };
   if (view >= 0.999) drawTheme(g);
   else {
-    inBackdrop(g);
-    pageFx.draw(g, f, { bd, params: paramsFor(pageFx, st.fxp?.[pageFx.id]) });
+    // the play page's backdrop holds still: the effect lyrics' camera — its roll, its push, its sway — is the effect
+    // lyrics', and takes the page's backdrop only as the effect lyrics come in (by the hand-over's own progress), so
+    // it is whole by the time they are up and nothing jumps at either end (4.0.0-alpha.20: the page's backdrop turned
+    // and swayed with a camera nobody saw)
+    const pk = sstep(view),
+      pageBd: BackdropView = {
+        ...bd,
+        roll: bd.roll * pk,
+        zoom: 1 + (bd.zoom - 1) * pk,
+        ox: bd.ox * pk,
+        oy: bd.oy * pk,
+      };
+    g.save();
+    if (pk > 0) {
+      g.translate(W / 2, H / 2);
+      g.rotate(pageBd.roll * D2R);
+      g.scale(pageBd.zoom, pageBd.zoom);
+      g.translate(-W / 2, -H / 2);
+    }
+    pageFx.draw(g, f, { bd: pageBd, params: paramsFor(pageFx, st.fxp?.[pageFx.id]) });
     g.restore();
     if (view > 0.001) {
       const cv = g.canvas as HTMLCanvasElement;

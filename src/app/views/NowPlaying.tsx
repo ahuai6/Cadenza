@@ -71,7 +71,7 @@ export function NowPlaying() {
   if (!t) return null;
   const more = (e: React.MouseEvent) =>
     openMenu(e, [
-      canEdit() && { label: tx('np.lyrics') + '…', icon: 'lyrics', run: () => npLyrics() },
+      { label: tx('np.lyrics') + '…', icon: 'lyrics', run: () => npLyrics() },
       '-',
       { label: tx('s.addToPl'), icon: 'plus', run: () => pickPlaylist([t.id]) },
       canEdit() && { label: tx('s.meta.menu'), icon: 'tag', run: () => editMeta(t) },
@@ -129,6 +129,18 @@ export function NowPlaying() {
                     <button type="button" className={s.fx} data-feedback="" data-test="open-fx" onClick={openFx}>
                       <Icon n="sparkles" size={16} />
                       {tx('s.fxLyrics')}
+                    </button>
+                    {/* (the song's lyrics: which play, finding more, keeping them — a button of its own, not a menu's
+                        item behind the edit mode, 4.0.0-alpha.20) */}
+                    <button
+                      type="button"
+                      className={s.fx + ' ' + s.quiet}
+                      data-feedback=""
+                      data-test="open-lyrics"
+                      onClick={() => void npLyrics()}
+                    >
+                      <Icon n="lyrics" size={16} />
+                      {tx('np.lyrics')}
                     </button>
                     <IconButton n="more" label={tx('s.more')} onClick={more} />
                   </div>

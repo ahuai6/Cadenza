@@ -440,6 +440,13 @@ D?.onMedia((op) => {
   else if (op === 'prev') void prev();
 });
 
+/** A failed lyrics write's reason, in words: the main process answers with a code (library.cjs, applyLyricMutation),
+ *  which was shown as it was — "format", "changed" — in the toast and under the editor. */
+export const lyricWhy = (why?: string) => {
+  const k = 'ly.why.' + (why || '');
+  const v = tx(k);
+  return v === k ? tx('ly.why.other') : v;
+};
 /* ---------- edits written into a song's file ---------- */
 /** Serialize writes and keep any new prepare for this file behind the edit. Playback controls retain their latest intent. */
 export async function writeIntoFile(id: string, write: () => ReturnType<NonNullable<typeof Lib>['writeLyrics']>) {
@@ -459,7 +466,7 @@ export async function writeIntoFile(id: string, write: () => ReturnType<NonNulla
       }
     }
     const r = await write().catch((e) => ({ ok: false, target: undefined, why: String(e) }));
-    if (!r.ok) toast(tx(r.why === 'busy' ? 's.lyr.tagBusy' : 's.lyr.tagFail', { why: r.why || '' }), 4200);
+    if (!r.ok) toast(tx(r.why === 'busy' ? 's.lyr.tagBusy' : 's.lyr.tagFail', { why: lyricWhy(r.why) }), 4200);
     else {
       const fresh = await Lib!.get().catch(() => null);
       if (fresh) lib.set(fresh);

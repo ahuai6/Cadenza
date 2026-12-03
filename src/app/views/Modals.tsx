@@ -15,8 +15,6 @@ import { LyricsTab } from './Effect';
 import { Row, Slider, Check, Select, option } from '../ui/kit';
 import { FontPicker } from '../ui/fonts';
 import { ensureFont } from '../../engine';
-import { canEdit, useEditing } from '../editing';
-import { EditModeButton } from '../ui/EditModeButton';
 import s from '../ui/dialogs.module.css';
 export { ModalHost, askText, editMeta, askConfirm } from '../ui/dialogs';
 const NP_FONT_EXTRA = (): [string, string][] => [['ui', tx('np.font.ui')]];
@@ -25,7 +23,7 @@ export const pickPlaylist = (ids: string[]) => open<string>({ kind: 'playlist', 
 export const askMv = () => open<boolean>({ kind: 'mv' });
 export const askMvOffset = () => open<boolean>({ kind: 'mvOffset' });
 /** The play page's lyrics (their source, timing and text), as a dialog. How the page shows them is NpViewOptions. */
-export const npLyrics = () => (canEdit() ? open<boolean>({ kind: 'np' }) : Promise.resolve(null));
+export const npLyrics = () => open<boolean>({ kind: 'np' });
 /** Export a library song as a video: it is opened (paused) with everything bound to it, then the export dialog. */
 export async function exportTrack(t: Track, list?: Track[]) {
   if (t.protected) return;
@@ -39,19 +37,13 @@ export async function exportTrack(t: Track, list?: Track[]) {
 
 /** What the play page can be drawn over: the song's own ambient field, or one of Folia's backgrounds. */
 const NP_BACKDROPS = ['ambient', 'f-common', 'f-latent', 'f-sora', 'f-monet', 'f-nomand'];
-/** The play page's lyrics, as a dialog (the page's ⋯ menu): their source, timing and text. Needs the edit mode. */
+/** The play page's lyrics, as a dialog (the page's own button, and its ⋯ menu): which play, finding more, keeping them;
+ *  editing them (below, in the edit mode). */
 function NpModal() {
-  const editing = useEditing();
   const session = useStore(player, (x) => x.session);
   return (
     <>
       <Head title={tx('np.lyrics')} />
-      {!editing && (
-        <>
-          <p className={s.help}>{tx('edit.required')}</p>
-          <EditModeButton />
-        </>
-      )}
       {session && (
         <div className={s.npBody}>
           <LyricsTab />

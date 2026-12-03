@@ -473,13 +473,11 @@ function SpacingEditor() {
   );
 }
 export function LyricsTab() {
-  const editing = useEditing();
   const id = useStore(player, (value) => value.shownId);
   const offset = useStore(player, (value) => value.session?.spec.lshift || 0);
   const hasLyrics = useStore(player, (value) => value.hasLyrics);
   return (
     <>
-      {!editing && <Note>{tx('edit.required')}</Note>}
       {id && <LyricSourcesEditor key={id} id={id} />}
       <EditControls>
         <Slider

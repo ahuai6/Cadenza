@@ -72,6 +72,7 @@ export {
   lrcRowText,
   lrcSeconds,
   isLrcTime,
+  withLrcLines,
   type LrcRow,
 } from '../lyrics/lrc-rows';
 export { autoSpacing, spacingKey, type Spacing } from '../lyrics/spacing';

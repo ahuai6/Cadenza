@@ -1,18 +1,28 @@
 import { tx } from '../../i18n';
 import { toggleEditing, useEditing, useEditSwitch } from '../editing';
 import { Icon } from './icons';
-import { usePresence } from './kit';
+import { iconButtonLook, usePresence } from './kit';
 import type { ReactNode } from 'react';
 import s from './EditModeButton.module.css';
 
-export function EditModeButton({ className, compact = false }: { className?: string; compact?: boolean }) {
+/** The edit mode's switch: with its name (a panel, the title bar), or — `bar` — an icon among a player bar's. */
+export function EditModeButton({
+  className,
+  compact = false,
+  bar = false,
+}: {
+  className?: string;
+  compact?: boolean;
+  bar?: boolean;
+}) {
   const on = useEditing(),
     switching = useEditSwitch();
   return (
     <button
       type="button"
-      className={className}
-      data-feedback=""
+      className={bar ? iconButtonLook : className}
+      data-latch={bar || undefined}
+      data-feedback={bar ? undefined : ''}
       data-test="edit-mode"
       aria-label={tx('edit.mode')}
       aria-pressed={on}
@@ -22,7 +32,7 @@ export function EditModeButton({ className, compact = false }: { className?: str
       onClick={() => void toggleEditing()}
     >
       <Icon n="pencil" size={16} />
-      {!compact && <span>{tx('edit.mode')}</span>}
+      {!compact && !bar && <span>{tx('edit.mode')}</span>}
     </button>
   );
 }

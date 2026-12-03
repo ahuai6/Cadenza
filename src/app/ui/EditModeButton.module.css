@@ -6,7 +6,12 @@
     grid-template-rows var(--t-med) var(--ease),
     opacity var(--t-med) var(--ease);
 }
+/* (what it holds is spaced as a section's rows are: laid one after another with no gap, a name field and the row of
+   buttons under it ran into each other — 4.0.0-alpha.20) */
 .fold > div {
+  display: grid;
+  align-content: start;
+  gap: var(--s-3);
   min-block-size: 0;
   overflow: clip;
   padding-inline: 4px;
@@ -22,6 +27,9 @@
   transition-property: grid-template-columns, opacity;
 }
 .fold[data-inline] > div {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
   min-inline-size: 0;
   margin-inline: 0;
   padding-inline: 0;
