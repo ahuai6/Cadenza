@@ -97,6 +97,14 @@ export function ttmlTime(v: string | undefined): number | null {
 const PLACEHOLDER =
   /^\s*(待翻[译譯]|翻[译譯]待[补補]|暂无翻[译譯]|暫無翻譯|无翻[译譯]|無翻譯|translation pending|tbd|n\/a|-+|…+|\.\.\.)\s*$/i;
 /** Is this TTML (rather than LRC or plain text)? */
+/** Which tracks a TTML carries besides its lines: a translation, a reading (in the head, Apple's way, or beside each
+ *  line, AMLL's), so a list can say so before the lyrics are opened. */
+export function ttmlTracks(src: string): { translation: boolean; reading: boolean } {
+  return {
+    translation: /role="x-translation"|<(?:\w+:)?translation[\s>]/.test(src),
+    reading: /role="x-(?:roman|reading|transliteration)"|<(?:\w+:)?transliteration[\s>]/.test(src),
+  };
+}
 export const isTtml = (src: string) => /^\s*(?:﻿)?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<tt[\s>]/i.test(src);
 
 /** Parse TTML, shifted so that `off` (the audio range start) is time 0; lines beyond `len` dropped. */

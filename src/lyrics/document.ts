@@ -13,7 +13,9 @@ export const emptyTtml =
   '"><head/><body><div><p begin="0s" end="3s"></p></div></body></tt>';
 
 export function openTtml(text: string) {
-  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  // (the strict parser refuses a declaration that is not at the very start: whitespace before it is let go, as the
+  // player's own reader lets it go)
+  const doc = new DOMParser().parseFromString(text.replace(/^[\s\uFEFF]+(?=<\?xml)/, ''), 'application/xml');
   if (doc.doctype || doc.querySelector('parsererror') || doc.documentElement.localName !== 'tt') return null;
   return doc;
 }
@@ -45,9 +47,11 @@ function textSlots(root: Element, body: boolean) {
   visit(root);
   return slots;
 }
+/** The body's lines: its p elements in the TTML namespace — or in none, as AMLL's files write them (a `div xmlns=""` puts
+ *  every line in no namespace: read as none, the editor found no line in them, 4.0.0 phase 7). */
 function paragraphs(doc: Document) {
   const body = child(doc.documentElement, 'body');
-  return body ? elements(body, 'p').filter((p) => p.namespaceURI === body.namespaceURI) : [];
+  return body ? elements(body, 'p').filter((p) => p.namespaceURI === body.namespaceURI || !p.namespaceURI) : [];
 }
 function editableRows(doc: Document) {
   const paragraphsInBody = paragraphs(doc);
@@ -79,9 +83,22 @@ function editableRows(doc: Document) {
 export function readableTtml(text: string) {
   const doc = openTtml(text);
   if (!doc) return null;
-  return editableRows(doc).map(({ node, kind, lang }) => ({
+  const rows = editableRows(doc);
+  // (which line each translation or reading belongs to: the line it sits in, AMLL's way, or the line its `for` names,
+  // Apple's; the rows' own order — the one an edit addresses — stays as it is)
+  const mains = rows.filter((row) => row.kind === 'main').map((row) => row.node);
+  const byKey = new Map(mains.map((p, i) => [attr(p, 'key'), i] as const));
+  const lineOf = (node: Element, kind: string) => {
+    if (kind === 'main') return mains.indexOf(node);
+    const p = node.closest('p');
+    const k = p ? mains.indexOf(p) : -1;
+    return k >= 0 ? k : (byKey.get(node.getAttribute('for') ?? undefined) ?? -1);
+  };
+  return rows.map(({ node, kind, lang }) => ({
     kind,
     lang,
+    /** the line (its index among the main rows) a translation, reading or background belongs to; -1 if none */
+    line: lineOf(node, kind),
     begin: node.getAttribute('begin'),
     end: node.getAttribute('end'),
     label: attr(node, 'key') || node.getAttribute('for'),

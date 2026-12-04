@@ -169,6 +169,10 @@ async function quiet(win) {
     'X_KEEP_SENTINEL=keep untouched',
   ]);
   synth(path.join(music, 'blank.flac'), 'flac');
+  // (AMLL's TTML as its HTTP API hands it out: lines in no namespace under a div xmlns="", the translation and the
+  // reading beside each line; the words are the fixture's own)
+  const amll = fs.readFileSync(path.join(__dirname, 'fixtures', 'ttml', 'amll.ttml'), 'utf8').trim();
+  synth(path.join(music, 'amll.flac'), 'flac', ['-metadata', 'TTML=' + amll]);
   const mp3 = path.join(music, 'plain.mp3');
   synth(mp3, 'libmp3lame');
   require('../electron/tag-lyrics.cjs').write(mp3, 'id3', 'id3:new', enhanced);
@@ -398,6 +402,32 @@ async function quiet(win) {
     assert.equal(embedded.text, auxiliary);
     assert.equal((await waitFile(win, 'blank.flac')).audioContentId, candidate.audioContentId);
     console.log('Pass blank FLAC create TTML/LRC/sidecar, independent deletion, backup, exact blank/time-only lines');
+
+    // AMLL's TTML in the panel and the editor (4.0.0 phase 7: its lines were in no namespace, and the editor found none;
+    // its translation and reading went unsaid on its card)
+    {
+      const song = await waitFile(win, 'amll.flac');
+      await activate(win, song);
+      const panel = win.locator('[data-test=space-lyrics]');
+      const card = panel.getByRole('radio').filter({ hasText: 'TTML' }).first();
+      // (the panel opens on the lyrics as they read; its header's button turns it to their sources)
+      if (!(await card.isVisible())) await panel.locator('header button').first().click();
+      await card.waitFor();
+      const tags = await card.innerText();
+      assert.ok(tags.includes('译文') && tags.includes('音译'), tags);
+      const lines = panel.getByRole('list', { name: '歌词行', exact: true }).first().locator('li');
+      assert.equal(await lines.count(), 9);
+      await openPart(panel, '编辑歌词');
+      assert.equal(await panel.getByRole('textbox', { name: '第 1 行第 1 段', exact: true }).inputValue(), '朝');
+      // (each line's translation and reading listed under it)
+      assert.deepEqual(
+        (await lines.allInnerTexts()).slice(0, 3).map((t) => t.replace(/\s+/g, ' ').trim()),
+        ['00:01.000 朝の光', '清晨的光', 'asa no hikari'],
+      );
+      await pick(panel.locator('[data-test=ttml-rows]'), '歌词轨', 'translation:zh-CN');
+      assert.equal(await panel.getByRole('textbox', { name: '第 4 行第 1 段', exact: true }).inputValue(), '清晨的光');
+      console.log('Pass AMLL TTML: its lines read in the panel and the editor, its translation and reading named');
+    }
 
     for (const name of ['plain.mp3', 'plain.ogg', 'plain.opus']) {
       const music = await waitFile(win, name);

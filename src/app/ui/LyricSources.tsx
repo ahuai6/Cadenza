@@ -18,6 +18,7 @@ import {
   translationPlan,
   updateTtml,
   isTtml,
+  ttmlTracks,
   parseLrcRows,
   editLrc,
   addLrcRow,
@@ -94,6 +95,15 @@ type Choice = { kind: 'field'; id: string } | { kind: 'hit'; id: string };
 
 /** A lyric source's name: its file's, or for an online song's own lyrics as its source gave them, the source's name
  *  (with "translation" or "reading" for those). */
+/** The tracks lyrics carry besides their lines, as a card's tags: a translation, a reading — given beside them (an
+ *  online result's), or inside a TTML (AMLL's lines carry theirs; they went unsaid, 4.0.0 phase 7). */
+function trackTags(text: string, translation = false, reading = false) {
+  const inside = isTtml(text) ? ttmlTracks(text) : { translation: false, reading: false };
+  return [
+    ...(translation || inside.translation ? [tx('ly.translation')] : []),
+    ...(reading || inside.reading ? [tx('ly.transliteration')] : []),
+  ];
+}
 function fieldLabel(f: { id: string; label: string }) {
   const m = /^platform:(.+)$/.exec(f.id);
   if (!m) return f.label;
@@ -239,7 +249,11 @@ export function LyricSourcesEditor({ id }: { id: string }) {
                   notice('');
                 }}
                 title={fieldLabel(f)}
-                tags={[f.format.toUpperCase(), ...(f.id === data.primary ? [tx('ly.playing')] : [])]}
+                tags={[
+                  f.format.toUpperCase(),
+                  ...trackTags(f.text),
+                  ...(f.id === data.primary ? [tx('ly.playing')] : []),
+                ]}
                 text={f.text}
               />
             ))}
@@ -569,12 +583,17 @@ function LyricChoice({
  *  never the file's own markup. */
 function LyricLines({ text }: { text: string }) {
   const lines = useMemo(() => {
-    if (isTtml(text))
-      return (readableTtml(text) ?? []).map((row) => ({
+    if (isTtml(text)) {
+      // (each line followed by its own translations and readings, wherever the file keeps them; those of no line last)
+      const rows = (readableTtml(text) ?? []).map((row, i) => ({
         at: row.begin ?? '',
         text: row.slots.map((slot) => slot.value).join(''),
         sub: row.kind !== 'main',
+        order: (row.line < 0 ? Infinity : row.line) * 2 + (row.kind === 'main' ? 0 : 1),
+        i,
       }));
+      return rows.sort((a, b) => a.order - b.order || a.i - b.i);
+    }
     return parseLrcRows(asTimedLrc(text))
       .rows.filter((row) => row.raw === undefined)
       .map((row) => ({ at: row.times[0] ?? '', text: lrcRowText(row), sub: !!row.sub }));
@@ -688,8 +707,7 @@ function LyricLookup({
                   item.source,
                   item.format.toUpperCase(),
                   tx('lyricLookup.' + item.precision),
-                  ...(item.translation ? [tx('ly.translation')] : []),
-                  ...(item.transliteration ? [tx('ly.transliteration')] : []),
+                  ...trackTags(item.synced ?? '', !!item.translation, !!item.transliteration),
                   ...item.warnings.map((warning) => tx('lyricLookup.' + warning)),
                 ]}
                 text={text}
@@ -945,7 +963,7 @@ function TtmlRows({
   const laneName = (name: string) => (name === 'main:' ? tx('ly.mainTrack') : name);
   const put = (next: string) => (next === text ? notice(tx('ly.badTime')) : update(next));
   return (
-    <div className={s.rowsBox}>
+    <div className={s.rowsBox} data-test="ttml-rows">
       <Row>
         <Dropdown
           label={tx('ly.track')}
