@@ -79,7 +79,11 @@ const translation = aiLyrics(aiRoot, vault, chatgpt, (...args) => fetch(...args)
 const { onlineHost, reason: onlineReason } = require('./online.cjs');
 // (a test points the sources at its own stand-in services; an installed app never reads these)
 const onlineTest =
-  !app.isPackaged && (process.env.CADENZA_TEST_NETEASE || process.env.CADENZA_TEST_QQ || process.env.CADENZA_TEST_KUGOU)
+  !app.isPackaged &&
+  (process.env.CADENZA_TEST_NETEASE ||
+    process.env.CADENZA_TEST_QQ ||
+    process.env.CADENZA_TEST_KUGOU ||
+    process.env.CADENZA_TEST_BODIAN)
     ? {
         ...(process.env.CADENZA_TEST_NETEASE
           ? {
@@ -89,6 +93,7 @@ const onlineTest =
           : {}),
         qq: process.env.CADENZA_TEST_QQ,
         kugou: process.env.CADENZA_TEST_KUGOU,
+        bodian: process.env.CADENZA_TEST_BODIAN,
       }
     : null;
 const online = onlineHost({

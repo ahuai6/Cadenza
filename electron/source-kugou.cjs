@@ -2,10 +2,13 @@
 // playlists and liked songs, the address of a song at the best tier their account may play (never a way around a
 // membership: the full song is asked for, a preview part never), and the platform's word-timed lyrics. The requests and
 // their signatures are the ones KuGou's own clients make (from the open-source KuGouMusicApi v1.6.0 by MakcRe, MIT,
-// which Folia's KuGou module uses). Two of its steps are not followed: it registers a made-up phone with KuGou's risk
-// service to get a device id, and it makes up a person's behaviour to pass KuGou's verification. A KuGou that asks to
-// verify is told to the listener instead. These are unofficial interfaces: the platform may change or refuse them at
-// any time, and the interface says so.
+// which Folia's KuGou module uses). Like Folia it speaks as KuGou's concept client (酷狗概念版), whose membership is the
+// one the account earns itself; the day of listening membership that client hands out for today is taken for the
+// account when it has none (as Folia does, 4.0.0-alpha.31). Not followed: registering a made-up phone with KuGou's
+// risk service, making up a person's behaviour to pass KuGou's verification (a KuGou that asks to verify is told to
+// the listener instead), and the rewards that are earned by watching an advertisement (reporting one watched, or
+// upgrading the day's membership with one), since no advertisement is watched here. These are unofficial interfaces:
+// the platform may change or refuse them at any time, and the interface says so.
 //
 // The adapter knows nothing of the library, the cache or the window: it turns a session (the token the sign-in gave)
 // and a question into plain records, and every failure into a SourceError the interface can name.
@@ -20,17 +23,21 @@ const HOSTS = {
   vip: 'https://kugouvip.kugou.com',
   lyrics: 'https://lyrics.kugou.com',
 };
-// the Android client (upstream util/config.json, util/request.js)
-const APPID = 1005;
-const CLIENTVER = 20489;
+// the concept client (upstream util/config.json liteAppid and liteClientver, util/request.js; the salts and the key
+// are its own: util/helper.js and util/crypto.js where the platform is 'lite')
+const APPID = 3116;
+const CLIENTVER = 11440;
+// (the QR sign-in is the standard client's: upstream login_qr_key and login_qr_check name its appid in any platform)
+const QR_APPID = 1005;
 const SRCAPPID = 2919;
 const UA = 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi';
-const ANDROID_SALT = 'OIlwieks28dk2k092lksi2UIkp';
+const ANDROID_SALT = 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA';
 const WEB_SALT = 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt';
-const KEY_SALT = '57ae12eb6890223e355ccfcb74edf70d';
-// the key a user's details are asked with (upstream util/crypto.js publicRasKey: raw RSA, the JSON zero-filled on the right)
+const KEY_SALT = '185672dd44712f60bb1736df5a377e82';
+// the key a user's details are asked with (upstream util/crypto.js publicLiteRasKey: raw RSA, the JSON zero-filled on
+// the right)
 const PUBLIC_KEY = crypto.createPublicKey(
-  '-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDIAG7QOELSYoIJvTFJhMpe1s/gbjDJX51HBNnEl5HXqTW6lQ7LC8jr9fWZTwusknp+sVGzwd40MwP6U5yDE27M/X1+UR4tvOGOqp94TJtQ1EPnWGWXngpeIW5GxoQGao1rmYWAu6oi1z9XkChrsUdC6DJE5E221wf/4WLFxwAtRQIDAQAB\n-----END PUBLIC KEY-----',
+  '-----BEGIN PUBLIC KEY-----\nMIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDECi0Np2UR87scwrvTr72L6oO01rBbbBPriSDFPxr3Z5syug0O24QyQO8bg27+0+4kBzTBTBOZ/WWU0WryL1JSXRTXLgFVxtzIY41Pe7lPOgsfTCn5kZcvKhYKJesKnnJDNr5/abvTGf+rHG3YRwsCHcQ08/q6ifSioBszvb3QiwIDAQAB\n-----END PUBLIC KEY-----',
 );
 const QR_PAGE = (key) => `https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=${encodeURIComponent(key)}`;
 /** the tiers, lowest first, and the quality each is asked for by (upstream module/song_url.js) */
@@ -38,6 +45,10 @@ const TIERS = ['standard', 'exhigh', 'lossless', 'hires'];
 const QUALITY = { standard: '128', exhigh: '320', lossless: 'flac', hires: 'high' };
 /** the hash each tier's file has in a search hit (the song's own hash otherwise) */
 const HASH_FIELD = { standard: 'FileHash', exhigh: 'HQFileHash', lossless: 'SQFileHash', hires: 'ResFileHash' };
+/** KuGou's mark of a song only a membership plays (the list and search records' `privilege`) */
+const MEMBERS_ONLY = 10;
+/** the daily listening membership (upstream module/youth_day_vip.js) */
+const DAY_SOURCE = 90139;
 const COOLDOWN_MS = 60000;
 const SEARCH_PAGE = 30;
 const LIST_PAGE = 100;
@@ -76,10 +87,41 @@ const randomString = (n) => {
   return s;
 };
 
+/** today as KuGou's calendar has it (China time), YYYY-MM-DD */
+function kugouDay(ms) {
+  const d = new Date(ms + 8 * 3600_000);
+  return d.toISOString().slice(0, 10);
+}
+/** whether KuGou's membership answer says the account has a membership now: its own flag, or one of its products'
+ *  (an entry whose end has passed does not count) */
+function memberIn(v, ms) {
+  if (Number(pick(v, 'is_vip', 'vip_type') || 0) > 0) return true;
+  const live = (b) => {
+    if (Number(pick(b, 'is_vip', 'vip_type') || 0) <= 0) return false;
+    const end = Date.parse(String(pick(b, 'vip_end_time', 'end_time') || '').replace(' ', 'T') + '+08:00');
+    return !Number.isFinite(end) || end > ms;
+  };
+  return Array.isArray(v?.busi_vip) && v.busi_vip.some(live);
+}
+/** a title without a leading "artist - " the record names apart already (Folia's normalizeSongTitleForLyricSearch) */
+const sameName = (a) =>
+  a
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\p{P}\p{S}\s]+/gu, '');
+function bareTitle(title, artist) {
+  const both = /^(.+?)\s+-\s+(.+)$/u.exec(title.trim());
+  return both && artist && sameName(both[1]) === sameName(artist) ? both[2].trim() : title.trim();
+}
+
 function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
   const hosts = { ...HOSTS, ...given };
   let coolUntil = 0;
   const known = new Map();
+  /** what each account's membership is known to be (true, false; absent: not known) */
+  const members = new Map();
+  /** the days a listening membership was asked for, per account (once a day at most) */
+  const asked = new Set();
   const remember = (s) => {
     known.delete(s.id);
     known.set(s.id, s);
@@ -90,7 +132,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
   /** One request, signed the way its route is, with the device's ids and the account's token. */
   async function call(
     session,
-    { host = hosts.gateway, path, method = 'GET', params = {}, body, router, sign = 'android' },
+    { host = hosts.gateway, path, method = 'GET', params = {}, body, router, sign = 'android', type },
     signal,
   ) {
     if (now() < coolUntil) throw new SourceError('cooldown');
@@ -127,7 +169,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
           'kg-rec': '1',
           'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
           ...(router ? { 'x-router': router } : {}),
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(body === undefined ? (type ? { 'Content-Type': type } : {}) : { 'Content-Type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: text }),
       },
@@ -168,9 +210,11 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
           .filter(Boolean)
           .join(' / ')
       : String(pick(s, 'SingerName', 'singername', 'author_name') || '');
-    // (a playlist's song may carry only "artist - title")
+    // (a playlist's song carries "artist - title" as its name: the artist dropped where the record names it apart,
+    // taken from it where it does not — 4.0.0-alpha.31)
     const both = !artist && /^(.+?)\s+-\s+(.+)$/u.exec(title);
     if (both) [artist, title] = [both[1].trim(), both[2].trim()];
+    else title = bareTitle(title, artist);
     const length = Number(
       pick(s, 'Duration', 'duration', 'timelen', 'timelength') ?? pick(audio, 'duration', 'timelength') ?? 0,
     );
@@ -189,10 +233,64 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
       // (seconds in a search hit, milliseconds in a list)
       duration: length > 10000 ? length / 1000 : length,
       state: 'ok',
+      // (whether only a membership plays it: the list says so before the account is asked)
+      members: Number(pick(s, 'Privilege', 'privilege') ?? pick(audio, 'privilege') ?? 0) === MEMBERS_ONLY,
       albumId: String(pick(s, 'AlbumID', 'album_id') ?? pick(albumInfo, 'album_id') ?? ''),
       albumAudioId: String(pick(s, 'MixSongID', 'album_audio_id', 'mixsongid') ?? ''),
       hashes,
     });
+  }
+
+  /** a record as this account sees it: a members-only song dimmed for an account known to have no membership */
+  const shown = (session, r) =>
+    r.state === 'ok' && r.members && members.get(String(session.cookies?.userid)) === false
+      ? { ...r, state: 'locked' }
+      : r;
+  /** the account's membership now (null: KuGou did not say) */
+  async function membership(session, signal) {
+    try {
+      const v = ok(
+        await call(
+          session,
+          {
+            host: hosts.vip,
+            path: '/v1/get_union_vip',
+            params: { busi_type: 'concept', opt_product_types: 'dvip,qvip', product_type: 'svip' },
+          },
+          signal,
+        ),
+      );
+      return memberIn(v, now());
+    } catch (error) {
+      if (error?.code === 'signed-out' || error?.code === 'canceled') throw error;
+      return null;
+    }
+  }
+  /** Ask for today's listening membership (once a day per account); whether KuGou granted it. */
+  async function takeDay(session, signal) {
+    const day = kugouDay(now());
+    const key = session.cookies.userid + ' ' + day;
+    if (asked.has(key)) return false;
+    asked.add(key);
+    try {
+      const json = await call(
+        session,
+        {
+          path: '/youth/v1/recharge/receive_vip_listen_song',
+          method: 'POST',
+          params: { source_id: DAY_SOURCE, receive_day: day },
+          type: 'application/x-www-form-urlencoded',
+        },
+        signal,
+      );
+      const granted = Number(json?.status) === 1 || Number(json?.error_code ?? json?.errcode ?? -1) === 0;
+      if (!granted) console.warn('[kugou] day membership', json?.status, json?.error_code ?? json?.errcode);
+      return granted;
+    } catch (error) {
+      if (error?.code === 'signed-out' || error?.code === 'canceled') throw error;
+      console.warn('[kugou] day membership', error?.code);
+      return false;
+    }
   }
 
   return {
@@ -219,7 +317,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
             appid: 1001,
             type: 1,
             plat: 4,
-            qrcode_txt: `https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=${APPID}&`,
+            qrcode_txt: `https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=${QR_APPID}&`,
             srcappid: SRCAPPID,
           },
           sign: 'web',
@@ -236,7 +334,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
         {
           host: hosts.login,
           path: '/v2/get_userinfo_qrcode',
-          params: { plat: 4, appid: APPID, srcappid: SRCAPPID, qrcode: key },
+          params: { plat: 4, appid: QR_APPID, srcappid: SRCAPPID, qrcode: key },
           sign: 'web',
         },
         signal,
@@ -285,17 +383,12 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
       } catch (error) {
         if (error?.code === 'signed-out' || error?.code === 'canceled') throw error;
       }
-      let member = false;
-      try {
-        const v = ok(
-          await call(session, { host: hosts.vip, path: '/v1/get_union_vip', params: { busi_type: 'concept' } }, signal),
-        );
-        member =
-          Number(pick(v, 'is_vip', 'vip_type') || 0) > 0 ||
-          (Array.isArray(v?.busi_vip) && v.busi_vip.some((b) => Number(pick(b, 'is_vip', 'vip_type') || 0) > 0));
-      } catch (error) {
-        if (error?.code === 'signed-out') throw error;
-      }
+      // (the concept client's membership, now that the songs are asked for as the concept client too — 4.0.0-alpha.31:
+      // before, its membership was read while the songs were asked for as the standard client, which does not honour
+      // it; none: today's listening membership is asked for, and read again)
+      let member = await membership(session, signal);
+      if (member === false && (await takeDay(session, signal))) member = (await membership(session, signal)) ?? false;
+      if (member !== null) members.set(String(c.userid), member);
       return {
         id: String(c.userid),
         name: String(pick(profile, 'nickname', 'nick_name', 'username') || c.nickname || c.userid),
@@ -327,7 +420,10 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
       );
       const found = (data.lists || data.info || []).filter((s) => pick(s, 'FileHash', 'hash'));
       const total = Number(data.total || 0);
-      return { songs: found.map(song), more: found.length > 0 && (page + 1) * SEARCH_PAGE < total };
+      return {
+        songs: found.map((s) => shown(session, song(s))),
+        more: found.length > 0 && (page + 1) * SEARCH_PAGE < total,
+      };
     },
     /** The account's playlists (its liked songs first: KuGou keeps them as the list named 我喜欢). */
     async playlists(session, uid, signal) {
@@ -403,7 +499,10 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
     // (the records were remembered from the list or search they came in; one not seen since the app started is
     // left out — the catalogue keeps what the lists hold)
     async details(session, ids) {
-      return ids.map((id) => known.get(id)).filter(Boolean);
+      return ids
+        .map((id) => known.get(id))
+        .filter(Boolean)
+        .map((r) => shown(session, r));
     },
 
     /**
@@ -428,15 +527,15 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
               hash,
               ssa_flag: 'is_fromtrack',
               version: 11430,
-              page_id: 151369488,
+              page_id: 967177915,
               quality: QUALITY[t],
               album_audio_id: Number(s.albumAudioId || 0),
               behavior: 'play',
-              pid: 2,
+              pid: 411,
               cmd: 26,
               pidversion: 3001,
               IsFreePart: 0,
-              ppage_id: '463467626,350369493,788954147',
+              ppage_id: '356753938,823673182,967485191',
               cdnBackup: 1,
               module: '',
               clientver: 11430,

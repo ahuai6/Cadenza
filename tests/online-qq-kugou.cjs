@@ -54,6 +54,9 @@ function fakeQq(over = {}) {
       album: { mid: 'ALB' + (from + i), name: '专辑' },
       interval: 200,
       file: { media_mid: 'MEDIA' + (from + i), ...st.files },
+      // (every other song paid for, the 900th taken down — 4.0.0-alpha.31)
+      pay: { pay_play: (from + i) % 2 },
+      action: { switch: from + i === 2 ? 0x8000000 | 17 : 17 },
     }));
   const fetch = async (url, init = {}) => {
     const u = new URL(url);
@@ -125,7 +128,10 @@ function fakeQq(over = {}) {
       if (forced !== undefined) return json({ code: 0, req_0: { code: forced } });
       const ok = (data) => json({ code: 0, req_0: { code: 0, data } });
       if (method === 'GetLoginUserInfo') return ok({ info: { nick: '听众', logo: 'https://thirdqq.qlogo.cn/a.jpg' } });
-      if (method === 'SRFVipQuery_V2') return ok({ infoMap: { 123456: { HugeVip: 0, iVipFlag: st.member ? 1 : 0 } } });
+      if (method === 'SRFVipQuery_V2')
+        return ok({
+          infoMap: { 123456: st.member === null ? {} : { HugeVip: 0, iVipFlag: st.member ? 1 : 0 } },
+        });
       if (method === 'DoSearchForQQMusicLite') {
         if (param.search_type === 0 && st.refuseSignedSearch) return json({ code: 0, req_0: { code: 2001 } });
         return ok({ body: { item_song: songs(3) }, meta: { nextpage: param.page_num < 2 ? 2 : -1 } });
@@ -221,6 +227,7 @@ test('QQ: search, a refused signed-in search asked anonymously, playlists with t
       cover: 'https://y.gtimg.cn/music/photo_new/T002R800x800M000ALB0.jpg',
       duration: 200,
       state: 'ok',
+      members: false,
       media: 'MEDIA0',
       sizes: undefined,
     },
@@ -262,6 +269,31 @@ test('QQ: search, a refused signed-in search asked anonymously, playlists with t
   // (a song not seen in a list is asked for)
   const [other] = await src.details(session, ['MID900']);
   assert.equal(other.title, '歌900');
+});
+
+test('QQ: songs only a membership plays are dimmed for an account without one, taken-down songs gone', async () => {
+  for (const [member, shown] of [
+    [false, ['ok', 'locked', 'gone']],
+    [true, ['ok', 'ok', 'gone']],
+    // (a membership QQ did not tell: nothing dimmed on a guess)
+    [null, ['ok', 'ok', 'gone']],
+  ]) {
+    const fake = fakeQq({ member });
+    const src = createQq({ fetch: fake.fetch, hosts: qqHosts });
+    const session = qqSession(src);
+    assert.equal((await src.account(session)).member, member);
+    const r = await src.search(session, '歌', 0);
+    assert.deepEqual(
+      r.songs.map((s) => s.state),
+      shown,
+      'member ' + member,
+    );
+    const ids = await src.playlistIds(session, '777');
+    assert.deepEqual(
+      (await src.details(session, ids)).map((s) => s.state),
+      shown.slice(0, 2),
+    );
+  }
 });
 
 test('QQ: addresses within the account, previews and songs it may not play refused, credential and waiting', async () => {
@@ -323,7 +355,13 @@ test('QQ: the online host shows its code as a picture and keeps the sign-in for 
   const make = () =>
     onlineHost({
       vault,
-      library: { onlineFiles: () => [], onlineKept: async () => false, onlineOrigin: () => null },
+      library: {
+        onlineFiles: () => [],
+        onlineKept: async () => false,
+        onlineOrigin: () => null,
+        onlineView: async () => null,
+        listedIds: () => [],
+      },
       cacheRoot: path.join(dir, 'cache'),
       catalogueFile: path.join(dir, 'catalogue.json'),
       queueFile: path.join(dir, 'queue.json'),
@@ -342,6 +380,34 @@ test('QQ: the online host shows its code as a picture and keeps the sign-in for 
   const state = (await make().summary()).find((s) => s.id === 'qq');
   assert.equal(state.status, 'connected');
   assert.equal(state.account.name, '听众');
+
+  // (a song the list showed lit that the platform then gives this account no address for: listed dimmed from then on,
+  // until the account signs in again — 4.0.0-alpha.31)
+  const listed = await host.search('qq', '歌', 0);
+  const song = listed.songs.find((s) => s.state === 'ok');
+  fake.st.vkey = (names) => names.map((n) => ({ filename: n, purl: '' }));
+  await assert.rejects(host.fetchSong(song.id, 't1'), { code: 'locked' });
+  const again = await host.search('qq', '歌', 0);
+  assert.equal(again.songs.find((s) => s.id === song.id).state, 'locked');
+  await host.signOut('qq');
+  fake.st.pollCodes = ['0'];
+  sent.length = 0;
+  await host.signIn('qq');
+  for (let i = 0; i < 200 && !sent.some(([c, v]) => c === 'online:signIn' && v.phase === 'done'); i++)
+    await new Promise((r) => setTimeout(r, 10));
+  assert.equal((await host.search('qq', '歌', 0)).songs.find((s) => s.id === song.id).state, 'ok');
+
+  // (the next start: the kept sign-in's account is asked again before the first search, so a membership that has
+  // ended shows — and the paid songs dim — without signing in again)
+  fake.st.member = false;
+  const restarted = make();
+  const dimmed = await restarted.search('qq', '歌', 0);
+  assert.deepEqual(
+    dimmed.songs.map((s) => s.state),
+    ['ok', 'locked', 'gone'],
+  );
+  assert.equal((await restarted.summary()).find((s) => s.id === 'qq').account.member, false);
+  assert.equal((await make().summary()).find((s) => s.id === 'qq').account.member, false);
 });
 
 /* ---------------------------------------------------------------- KuGou ------------------------------------------------- */
@@ -351,6 +417,9 @@ function fakeKugou(over = {}) {
   const seen = [];
   const st = {
     qr: [1, 2, 4],
+    vip: () => ({ is_vip: 0, busi_vip: [{ is_vip: 1 }] }),
+    claims: [],
+    grant: true,
     // tier → the answer of /v5/url
     url: {
       flac: { status: 2 },
@@ -373,7 +442,12 @@ function fakeKugou(over = {}) {
     }
     if (u.pathname === '/v3/get_my_info')
       return json({ status: 1, data: { nickname: '酷狗听众', pic: 'https://imge.kugou.com/a.jpg' } });
-    if (u.pathname === '/v1/get_union_vip') return json({ status: 1, data: { is_vip: 0, busi_vip: [{ is_vip: 1 }] } });
+    if (u.pathname === '/v1/get_union_vip') return json({ status: 1, data: st.vip() });
+    if (u.pathname === '/youth/v1/recharge/receive_vip_listen_song') {
+      st.claims.push({ q, type: init.headers['Content-Type'], body: init.body });
+      if (st.grant) st.vip = () => ({ is_vip: 0, busi_vip: [{ is_vip: 1, vip_end_time: '2999-01-01 00:00:00' }] });
+      return json(st.grant ? { status: 1, error_code: 0 } : { status: 0, error_code: 20028 });
+    }
     if (u.pathname === '/v3/search/song')
       return json({
         status: 1,
@@ -392,6 +466,14 @@ function fakeKugou(over = {}) {
               ResFileHash: '',
               Duration: 269,
               Image: 'http://imge.kugou.com/stdmusic/{size}/20200101/x.jpg',
+              Privilege: 8,
+            },
+            {
+              SongName: '周杰伦 - 稻香',
+              SingerName: '周杰伦',
+              FileHash: 'dddd',
+              Duration: 223,
+              Privilege: 10,
             },
           ],
         },
@@ -417,7 +499,9 @@ function fakeKugou(over = {}) {
           count: 120,
           songs: Array.from({ length: n }, (_, i) => ({
             hash: 'H' + (begin + i),
+            // (the list's name is "artist - title"; some songs name their singers apart too — 4.0.0-alpha.31)
             name: '某人 - 歌' + (begin + i),
+            ...(i % 2 ? { singerinfo: [{ name: '某人' }] } : {}),
             timelen: 180000,
           })),
         },
@@ -442,7 +526,8 @@ test('KuGou: signatures, QR sign-in and the account', async () => {
   // (the Android client's: params by name, then the body, salted; the web client's: `k=v` strings sorted)
   assert.equal(
     signAndroid({ b: 2, a: 1 }, '{"x":1}'),
-    md5('OIlwieks28dk2k092lksi2UIkp' + 'a=1b=2' + '{"x":1}' + 'OIlwieks28dk2k092lksi2UIkp'),
+    // (the concept client's salt — 4.0.0-alpha.31)
+    md5('LnT6xpN3khm36zse0QzvmgTZ3waWdRSA' + 'a=1b=2' + '{"x":1}' + 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA'),
   );
   assert.equal(
     signWeb({ b: 2, a: 1 }),
@@ -482,6 +567,48 @@ test('KuGou: signatures, QR sign-in and the account', async () => {
     signAndroid(Object.fromEntries(Object.entries(info.q).filter(([k]) => k !== 'signature')), info.init.body),
   );
   assert.equal(info.q.token, 'TOKEN');
+  assert.equal(info.q.appid, '3116');
+  // (a member already: no day asked for)
+  assert.equal(fake.st.claims.length, 0);
+});
+
+test('KuGou: an account without a membership takes the day of listening membership, once a day', async () => {
+  const expired = () => ({ is_vip: 0, busi_vip: [{ is_vip: 1, vip_end_time: '2020-01-01 00:00:00' }] });
+  const fake = fakeKugou({ vip: expired });
+  let clock = Date.UTC(2026, 11, 4, 17, 0); // 01:00 on the 5th in China
+  const src = createKugou({ fetch: fake.fetch, hosts: kgHosts, now: () => clock });
+  const session = { device: src.newDevice(), cookies: { token: 'TOKEN', userid: '4242' } };
+  assert.equal((await src.account(session)).member, true);
+  assert.equal(fake.st.claims.length, 1);
+  const claim = fake.st.claims[0];
+  assert.deepEqual([claim.q.source_id, claim.q.receive_day], ['90139', '2026-12-05']);
+  assert.equal(claim.type, 'application/x-www-form-urlencoded');
+  assert.equal(claim.body, undefined);
+  assert.equal(
+    claim.q.signature,
+    signAndroid(Object.fromEntries(Object.entries(claim.q).filter(([k]) => k !== 'signature'))),
+  );
+
+  // (refused: the account stays without one, its members-only songs dimmed; asked again only the next day)
+  fake.st.vip = expired;
+  fake.st.grant = false;
+  const other = { device: src.newDevice(), cookies: { token: 'T2', userid: '5555' } };
+  assert.equal((await src.account(other)).member, false);
+  assert.equal((await src.account(other)).member, false);
+  assert.equal(fake.st.claims.length, 2);
+  const r = await src.search(other, '晴天', 0);
+  assert.deepEqual(
+    r.songs.map((s) => [s.title, s.artist, s.state]),
+    [
+      ['晴天', '周杰伦', 'ok'],
+      ['稻香', '周杰伦', 'locked'],
+    ],
+  );
+  clock += 24 * 3600_000;
+  await src.account(other);
+  assert.equal(fake.st.claims.length, 3);
+  // (the member account sees the same song lit)
+  assert.equal((await src.search(session, '晴天', 0)).songs[1].state, 'ok');
 });
 
 test('KuGou: search, playlists, paging, addresses down the tiers, previews, verification, lyrics', async () => {
@@ -517,8 +644,9 @@ test('KuGou: search, playlists, paging, addresses down the tiers, previews, veri
   );
   const ids = await src.playlistIds(session, 'collection_3_4242_2_0');
   assert.equal(ids.length, 120);
-  const [first] = await src.details(session, ids.slice(0, 1));
+  const [first, second] = await src.details(session, ids.slice(0, 2));
   assert.deepEqual([first.title, first.artist, first.duration], ['歌0', '某人', 180]);
+  assert.deepEqual([second.title, second.artist], ['歌1', '某人']);
 
   // (lossless asked: the flac is refused for this account, the 320 comes; the key is the client's)
   const lease = await src.lease(session, 'AAAA', 'lossless', 269);
@@ -532,7 +660,8 @@ test('KuGou: search, playlists, paging, addresses down the tiers, previews, veri
       ['320', 'bbbb'],
     ],
   );
-  assert.equal(asks[1].q.key, md5('bbbb' + '57ae12eb6890223e355ccfcb74edf70d' + 1005 + session.device.mid + '4242'));
+  assert.equal(asks[1].q.key, md5('bbbb' + '185672dd44712f60bb1736df5a377e82' + 3116 + session.device.mid + '4242'));
+  assert.deepEqual([asks[1].q.page_id, asks[1].q.pid], ['967177915', '411']);
   assert.equal(asks[1].q.IsFreePart, '0');
   assert.equal(asks[1].init.headers['x-router'], 'trackercdn.kugou.com');
 

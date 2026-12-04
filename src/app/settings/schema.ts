@@ -92,6 +92,7 @@ export const SCHEMA = {
   srcNetease: toggle(false, { group: 'online' }),
   srcQq: toggle(false, { group: 'online' }),
   srcKugou: toggle(false, { group: 'online' }),
+  srcBodian: toggle(false, { group: 'online' }),
   onlineTier: choice(['standard', 'exhigh', 'lossless', 'hires'], 'lossless', {
     group: 'online',
     label: 's.ol.tier',

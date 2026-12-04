@@ -17,6 +17,7 @@ const { pipeline } = require('node:stream/promises');
 const { createNetease } = require('./source-netease.cjs');
 const { createQq } = require('./source-qq.cjs');
 const { createKugou } = require('./source-kugou.cjs');
+const { createBodian } = require('./source-bodian.cjs');
 const { SourceError } = require('./source-common.cjs');
 const { replace } = require('./library-storage.cjs');
 const { openStream, headerReady, mapPath } = require('./online-stream.cjs');
@@ -49,7 +50,7 @@ const STREAMS = 2;
 const LYRIC_SUFFIXES = ['.translation.lrc', '.transliteration.lrc'];
 
 /** setting key that turns each source on */
-const SWITCH = { netease: 'srcNetease', qq: 'srcQq', kugou: 'srcKugou' };
+const SWITCH = { netease: 'srcNetease', qq: 'srcQq', kugou: 'srcKugou', bodian: 'srcBodian' };
 
 /** The id a song of a source has in the app (the library's id shape: 32 hex digits), the same every time. */
 const songKey = (source, song) =>
@@ -90,6 +91,7 @@ function onlineHost({
         ? { hosts: { gateway: test.kugou, login: test.kugou, vip: test.kugou, lyrics: test.kugou } }
         : {}),
     }),
+    bodian: createBodian(test?.bodian ? { hosts: { api: test.bodian, lyric: test.bodian } } : {}),
   };
   /** per source: { session, account, status, kept (whether the sign-in is saved for the next start) } */
   const states = new Map();
@@ -106,6 +108,8 @@ function onlineHost({
   let catalogueRead = null,
     catalogueTimer = 0;
   const lists = new Map();
+  /** songs a fetch found this account may not play (or the platform no longer has), by id: their state */
+  const refusals = new Map();
   const jobs = new Map();
   const tokens = new Map();
   /** songs arriving while they play, by id: { stream, fetch } (oldest first) */
@@ -163,6 +167,7 @@ function onlineHost({
   async function withSession(id, work) {
     const { src, st } = await ready(id);
     try {
+      await refreshAccount(id, src, st);
       return await work(src, st);
     } catch (error) {
       if (error?.code === 'signed-out' && st.status === 'connected') {
@@ -171,6 +176,33 @@ function onlineHost({
       }
       throw error;
     }
+  }
+
+  /**
+   * A sign-in kept from an earlier run: its account asked again once per run, before the first thing asked of the
+   * source — its membership decides which songs show dimmed (and KuGou's day of listening membership is taken here).
+   * The source not answering leaves the kept account as it was.
+   */
+  const refreshed = new Map();
+  function refreshAccount(id, src, st) {
+    if (!refreshed.has(id))
+      refreshed.set(
+        id,
+        (async () => {
+          const session = st.session;
+          try {
+            const account = await src.account(session, AbortSignal.timeout(20000));
+            if (st.session !== session) return;
+            st.account = account;
+            await vault.save(scope(id), { session, account }).catch(() => {});
+            pushState();
+          } catch (error) {
+            refreshed.delete(id);
+            if (error?.code === 'signed-out') throw error;
+          }
+        })(),
+      );
+    return refreshed.get(id);
   }
 
   /* ---------- signing in ---------- */
@@ -210,6 +242,8 @@ function onlineHost({
             st.session = session;
             st.account = account;
             st.status = 'connected';
+            refusals.clear();
+            refreshed.set(id, Promise.resolve());
             try {
               await vault.save(scope(id), { session, account });
               st.kept = true;
@@ -248,6 +282,7 @@ function onlineHost({
     st.account = null;
     st.status = 'signed-out';
     lists.clear();
+    refusals.clear();
     await vault.remove(scope(id)).catch(() => {});
     pushState();
     if (session) await sources[id].signOut(session).catch(() => {});
@@ -331,8 +366,10 @@ function onlineHost({
     state: s.state || 'ok',
   });
   /** a song record for the page, remembered so it can be fetched by its id */
-  function record(source, s) {
-    const id = songKey(source, s.id);
+  function record(source, given) {
+    const id = songKey(source, given.id);
+    // (what playing it found, where the list could not tell)
+    const s = given.state === 'ok' && refusals.has(id) ? { ...given, state: refusals.get(id) } : given;
     known.delete(id);
     known.set(id, { source, song: s.id, meta: s });
     if (known.size > KNOWN_MAX) known.delete(known.keys().next().value);
@@ -416,9 +453,14 @@ function onlineHost({
     if (!job) {
       const controller = new AbortController();
       job = { source: entry.source, controller, waiters: new Set(), promise: null };
-      job.promise = download(key, entry, controller.signal).finally(() => {
-        if (jobs.get(key) === job) jobs.delete(key);
-      });
+      job.promise = download(key, entry, controller.signal)
+        .catch((error) => {
+          refused(key, error);
+          throw error;
+        })
+        .finally(() => {
+          if (jobs.get(key) === job) jobs.delete(key);
+        });
       jobs.set(key, job);
     }
     job.waiters.add(token);
@@ -433,6 +475,21 @@ function onlineHost({
       job.waiters.delete(token);
       tokens.delete(token);
     }
+  }
+  /** A song the platform would not give this account (or no longer has): listed so from now on — the lists cannot
+   *  always tell beforehand (4.0.0-alpha.31) — until the account signs in again or the song is given after all. */
+  function refused(key, error) {
+    const state =
+      error?.code === 'gone' ? 'gone' : error?.code === 'locked' || error?.code === 'preview' ? 'locked' : '';
+    if (!state) return;
+    refusals.delete(key);
+    refusals.set(key, state);
+    if (refusals.size > KNOWN_MAX) refusals.delete(refusals.keys().next().value);
+    for (const map of [known, catalogue]) {
+      const e = map.get(key);
+      if (e) map.set(key, { ...e, meta: { ...e.meta, state } });
+    }
+    if (catalogue.has(key)) saveCatalogue();
   }
   function cancel(token) {
     const key = tokens.get(token);
@@ -516,6 +573,7 @@ function onlineHost({
     await lyrics;
     const picture_ = await cover;
     signal.throwIfAborted();
+    refusals.delete(key);
     await library.adoptOnline({ id: key, file, origin, meta, cover: picture_, fetch: fetchId });
     void keepCache();
   }
@@ -552,6 +610,7 @@ function onlineHost({
       await lyrics;
       const picture_ = await cover;
       signal.throwIfAborted();
+      refusals.delete(key);
       await library.adoptOnline({
         id: key,
         file,
@@ -791,6 +850,7 @@ const delay = (ms, signal) =>
 /** a failure as one of the reasons the page can name */
 const REASONS = new Set([
   'verify',
+  'region',
   'signed-out',
   'cooldown',
   'locked',

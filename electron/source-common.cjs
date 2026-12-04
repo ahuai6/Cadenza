@@ -1,7 +1,7 @@
 // What every online source adapter shares: the error a failure becomes (its code is what the interface names), and a
 // request with a time limit and the listener's cancel, answered as JSON or bytes.
 class SourceError extends Error {
-  /** code: signed-out | cooldown | locked | preview | gone | network | service | canceled | verify */
+  /** code: signed-out | cooldown | locked | preview | gone | network | service | canceled | verify | region */
   constructor(code, detail) {
     super(code + (detail ? ': ' + detail : ''));
     this.code = code;

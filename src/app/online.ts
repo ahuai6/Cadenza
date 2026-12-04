@@ -136,7 +136,14 @@ export async function ensurePlayable(id: string, signal: AbortSignal) {
   const withdraw = () => void Online!.cancel(token);
   signal.addEventListener('abort', withdraw, { once: true });
   try {
-    const kept = await answer(Online.fetch(id, token));
+    const kept = await answer(Online.fetch(id, token)).catch((e: unknown) => {
+      // (a song the platform would not give this account is listed dimmed from now on, as its source now lists it)
+      if (e instanceof OnlineError && (e.why === 'locked' || e.why === 'preview' || e.why === 'gone')) {
+        const listed = listedOnline.get(id);
+        if (listed) Object.assign(listed, { protected: true, remote: e.why === 'gone' ? 'gone' : 'locked' });
+      }
+      throw e;
+    });
     signal.throwIfAborted();
     // (taken in at once: the library's own update of the page comes a moment later)
     lib.set(patchLibrary(lib.get(), { tracks: [], removed: [], online: [kept] }));

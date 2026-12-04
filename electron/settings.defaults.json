@@ -15,6 +15,7 @@
   "srcNetease": false,
   "srcQq": false,
   "srcKugou": false,
+  "srcBodian": false,
   "onlineTier": "lossless",
   "onlineCache": "5",
   "openAtLogin": false,

@@ -404,6 +404,7 @@ export const pcmUrl = (id: string, revision: string, at: number) =>
 /** why a request to a source failed */
 export type OnlineWhy =
   | 'verify'
+  | 'region'
   | 'signed-out'
   | 'cooldown'
   | 'locked'
@@ -421,7 +422,8 @@ export interface OnlineSource {
   status: 'signed-out' | 'connected' | 'expired';
   /** whether the sign-in is kept for the next start (no secure storage: only until the app closes) */
   kept: boolean;
-  account: { name: string; avatar: string; member: boolean } | null;
+  /** `member`: whether the account has the source's membership (null: the source did not say) */
+  account: { name: string; avatar: string; member: boolean | null } | null;
 }
 /** a song of a source as listed: `id` is the one it plays (and is kept) under */
 export interface OnlineSong {

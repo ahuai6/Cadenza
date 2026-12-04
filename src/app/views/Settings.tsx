@@ -495,7 +495,12 @@ function OnlineGroup() {
                   </b>
                   <small>
                     {src.status === 'connected'
-                      ? [tx('s.ol.status.connected'), src.account?.member && tx('s.ol.member')]
+                      ? [
+                          tx('s.ol.status.connected'),
+                          src.account?.member === true
+                            ? tx('s.ol.member')
+                            : src.account?.member === false && tx('s.ol.notMember'),
+                        ]
                           .filter(Boolean)
                           .join(' · ')
                       : name}

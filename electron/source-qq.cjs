@@ -49,6 +49,8 @@ const SIGNED_OUT = new Set([1000, 104400, 104401]);
 const TOO_OFTEN = new Set([104604]);
 /** the platform's search answer for a request it will not take signed in (upstream businessCodes: search 2001) */
 const SEARCH_REFUSED = 2001;
+/** a song QQ no longer offers on any of its clients (`action.switch` bit 27, Folia's qqAvailability takenDown) */
+const TAKEN_DOWN = 0x8000000;
 const COOLDOWN_MS = 60000;
 const SEARCH_PAGE = 20;
 const LIST_PAGE = 100;
@@ -70,6 +72,13 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
   const hosts = { ...HOSTS, ...given };
   let coolUntil = 0;
   const known = new Map();
+  /** what each account's membership is known to be (true, false; absent: not known) */
+  const members = new Map();
+  /** a record as this account sees it: a song only a membership plays, dimmed for an account known to have none */
+  const shown = (session, r) =>
+    r.state === 'ok' && r.members && members.get(String(session.cookies?.musicid)) === false
+      ? { ...r, state: 'locked' }
+      : r;
   const remember = (s) => {
     known.delete(s.id);
     known.set(s.id, s);
@@ -142,6 +151,7 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
     const sizes = {};
     for (const [tier, f] of Object.entries(FILES)) sizes[tier] = Number(file[f.size] || 0);
     const mid = String(pick(s, 'mid', 'songmid') || '');
+    const down = (Number(s.action?.switch) & TAKEN_DOWN) !== 0;
     return remember({
       id: mid,
       title: String(pick(s, 'title', 'name', 'songname') || ''),
@@ -154,7 +164,9 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
       duration: Number(s.interval || 0),
       // (a song the platform has no file of at all is listed dimmed; whether this account may play it is the address's
       // answer)
-      state: Object.values(sizes).some((n) => n > 0) || !file.media_mid ? 'ok' : 'gone',
+      state: !down && (Object.values(sizes).some((n) => n > 0) || !file.media_mid) ? 'ok' : 'gone',
+      // (QQ's mark of a song whose playing is paid for: a green or super membership plays it — 4.0.0-alpha.31)
+      members: Number(s.pay?.pay_play ?? s.pay?.payplay) === 1,
       media: String(file.media_mid || ''),
       sizes,
     });
@@ -246,15 +258,19 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
         if (error?.code === 'signed-out' || error?.code === 'canceled') throw error;
         console.warn('[qq] profile', error?.message);
       }
-      let member = false;
+      let member = null;
       try {
         const vip = await musicu(session, 'userInfo.VipQueryServer', 'SRFVipQuery_V2', { uin_list: [uin] }, signal);
         const v = vip.infoMap?.[uin] || {};
-        // (upstream services/user/vip.js: HugeVip is the super membership, iVipFlag the green one)
-        member = Number(v.HugeVip) === 1 || Number(v.iVipFlag) === 1;
+        // (upstream services/user/vip.js vipLevelOf: HugeVip 1 is the super membership; HugeVip 0 with iVipFlag 1 the
+        // green one, with iVipFlag 0 none; anything else is not known, and not taken for none)
+        const huge = Number(v.HugeVip),
+          green = Number(v.iVipFlag);
+        member = huge === 1 ? true : huge === 0 && (green === 0 || green === 1) ? green === 1 : null;
       } catch (error) {
-        if (error?.code === 'signed-out') throw error;
+        if (error?.code === 'signed-out' || error?.code === 'canceled') throw error;
       }
+      if (member !== null) members.set(String(c.musicid), member);
       return {
         id: uin,
         name: String(pick(info, 'nick', 'nickname', 'name') || uin),
@@ -289,7 +305,10 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
         });
       }
       const found = data.body?.item_song || [];
-      return { songs: found.map(song), more: Number(data.meta?.nextpage) > 0 && found.length > 0 };
+      return {
+        songs: found.map((s) => shown(session, song(s))),
+        more: Number(data.meta?.nextpage) > 0 && found.length > 0,
+      };
     },
     /** The account's playlists, its liked songs first, then the ones it made, then the ones it saved. */
     async playlists(session, uid, signal) {
@@ -364,7 +383,7 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
       const out = [];
       for (const id of ids) {
         try {
-          out.push(await detail(session, id, signal));
+          out.push(shown(session, await detail(session, id, signal)));
         } catch (error) {
           if (error?.code !== 'gone' && error?.code !== 'service') throw error;
         }
