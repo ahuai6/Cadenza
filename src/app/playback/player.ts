@@ -20,7 +20,7 @@ import {
   nativeMusic,
   hifi,
 } from './hifi';
-import { PlaybackCoordinator, weightedPick, type Mode } from './coordinator';
+import { PlaybackCoordinator, weightedPick, type Mode, type PlaybackRequest } from './coordinator';
 import { prepareOutput, preload, keepPreload, clearPreload, type PreparedOutput } from './outputs';
 import { MODES, NO_MV, player, projection } from './projection';
 import {
@@ -34,7 +34,7 @@ import {
   visualTrace,
 } from './visual';
 import { tracePhase } from './trace';
-import { ensurePlayable, pinOnline, whyText } from '../online';
+import { ensurePlayable, mediaOf, pinOnline, twinOf, whyText } from '../online';
 export { MODES, MODE_ICON, player, type Mode, type MvState } from './projection';
 
 export function forgetPrepared(id: string) {
@@ -78,40 +78,16 @@ const transport = new PlaybackCoordinator<PreparedOutput>(
         await edit.catch(() => {});
       }
       request.signal.throwIfAborted();
-      // (an online song is fetched and kept first: from then on it plays like a file of the library)
-      await ensurePlayable(request.entry.id, request.signal);
-      request.signal.throwIfAborted();
-      // Settings can change while requests wait for the device transaction.
-      const route = hifiOn() ? 'hifi' : 'std';
+      // (the song's own file plays, or its twin on a source when the listener chose it; when its own file will not
+      // play, its twin does — online.ts mediaOf)
+      const own = mediaOf(request.entry.id);
       let output: PreparedOutput;
       try {
-        if (route === 'std') await waitReleased();
-        request.signal.throwIfAborted();
-        await engine.clock.outputDevice(route === 'hifi');
-        request.signal.throwIfAborted();
-        applyBalance();
-        output = await prepareOutput(
-          { ...request, route },
-          trackOf(request.entry.id),
-          transport.get().album,
-          transport.get().position,
-        );
+        output = await openOutput(request, own);
       } catch (error) {
-        if (route === 'std' || request.signal.aborted) throw error;
-        await hifiRelease();
-        request.signal.throwIfAborted();
-        await engine.clock.outputDevice(false);
-        request.signal.throwIfAborted();
-        if (!warnedFormat) {
-          warnedFormat = true;
-          toast(tx('s.hifi.notThis'));
-        }
-        output = await prepareOutput(
-          { ...request, route: 'std' },
-          trackOf(request.entry.id),
-          transport.get().album,
-          transport.get().position,
-        );
+        const twin = own === request.entry.id ? twinOf(own) : null;
+        if (!twin || request.signal.aborted) throw error;
+        output = await openOutput(request, twin);
       }
       if (tr) tracePhase(tr, 'audioPrepared', performance.now() - tr.t0);
       return output;
@@ -219,13 +195,45 @@ engine.on('tick', () => {
   if (s.phase !== 'playing' || !next || !s.target || next.id === s.target.id) return;
   if (s.duration > 0 && s.duration - transport.time <= AHEAD_SECONDS) makeAhead(next.id);
 });
+/** The output for a request, playing the audio of `media` (the entry's own song, or its twin). */
+async function openOutput(request: PlaybackRequest, media: string): Promise<PreparedOutput> {
+  // (an online song is fetched and kept first: from then on it plays like a file of the library)
+  await ensurePlayable(media, request.signal);
+  request.signal.throwIfAborted();
+  // Settings can change while requests wait for the device transaction.
+  const route = hifiOn() ? 'hifi' : 'std';
+  try {
+    if (route === 'std') await waitReleased();
+    request.signal.throwIfAborted();
+    await engine.clock.outputDevice(route === 'hifi');
+    request.signal.throwIfAborted();
+    applyBalance();
+    return await prepareOutput({ ...request, route }, trackOf(media), transport.get().album, transport.get().position);
+  } catch (error) {
+    if (route === 'std' || request.signal.aborted) throw error;
+    await hifiRelease();
+    request.signal.throwIfAborted();
+    await engine.clock.outputDevice(false);
+    request.signal.throwIfAborted();
+    if (!warnedFormat) {
+      warnedFormat = true;
+      toast(tx('s.hifi.notThis'));
+    }
+    return await prepareOutput(
+      { ...request, route: 'std' },
+      trackOf(media),
+      transport.get().album,
+      transport.get().position,
+    );
+  }
+}
 let lastPlayedEntry = 0;
 let lastPlayedGeneration = 0;
 function schedulePreload() {
   clearTimeout(preloadTimer);
   const { candidate, target, route, generation, phase, album } = transport.get();
   if (!target || settings.get().prerender === false || phase === 'error') return clearPreload();
-  let track = candidate ? trackOf(candidate.id) : null;
+  let track = candidate ? trackOf(mediaOf(candidate.id)) : null;
   // (an online song not on this computer — not fetched yet, or let go from the cache — has nothing to read ahead; one
   // still arriving is read as it arrives)
   if (track?.remote || track?.origin?.gone) track = null;

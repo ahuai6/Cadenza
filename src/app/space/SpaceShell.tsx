@@ -14,7 +14,7 @@ import { PlayerExtras, SpacePanel, WinButtons, type Panel } from './SpacePanels'
 import { SpaceDetail, type Detail } from './SpaceDetail';
 import { ContextMenu, Toast, usePresence } from '../ui/kit';
 import { menuFor, setHost } from '../commands';
-import { ModalHost, askText, editMeta } from '../ui/dialogs';
+import { ModalHost, askConfirm, askText, editMeta } from '../ui/dialogs';
 import { targetOf } from './targets';
 import { MiniLyrics } from '../ui/MiniLyrics';
 import { lang as langStore } from '../../i18n';
@@ -132,7 +132,7 @@ export function SpaceShell() {
     if (!menuOpen && !modalOpen) world.current?.takePointer();
   }, [menuOpen, modalOpen]);
   // (what the space can do for the library's commands: ask a name, open a song's information)
-  useEffect(() => setHost({ ask: askText, editTags: editMeta }), []);
+  useEffect(() => setHost({ ask: askText, confirm: askConfirm, editTags: editMeta }), []);
   useEffect(() => {
     document.getElementById('mini')?.setAttribute('aria-pressed', String(mini));
     world.current?.pause(mini || away);

@@ -4,7 +4,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import type { OnlineList, OnlineSong, OnlineWhy } from '../bridge';
-import { lib, useStore } from '../state';
+import { lib, openMenu, useStore } from '../state';
+import { menuFor } from '../commands';
 import { online, sourcesOn, sourceName, whyText, asTrack, search, playlists, playlist, OnlineError } from '../online';
 import { Icon } from '../ui/icons';
 import { Button, Cover, Empty, Seg, Turn } from '../ui/kit';
@@ -192,7 +193,14 @@ function Lists({ source, kicker }: { source: string; kicker: string }) {
         <div className={L.cards + ' stagger'} data-kind="playlist" data-test="online-lists">
           {lists.map((p, i) => (
             <div key={p.id} className={L.cardWrap} style={{ '--i': i } as React.CSSProperties}>
-              <button type="button" className={L.card} onClick={() => setView({ list: { id: p.id, name: p.name } })}>
+              <button
+                type="button"
+                className={L.card}
+                onClick={() => setView({ list: { id: p.id, name: p.name } })}
+                onContextMenu={(e) =>
+                  openMenu(e, menuFor({ kind: 'remoteList', source, list: String(p.id), name: p.name }))
+                }
+              >
                 <Cover k={p.cover || null} />
                 <b>{p.name}</b>
                 <small>{tx('s.tracks', { n: p.count })}</small>

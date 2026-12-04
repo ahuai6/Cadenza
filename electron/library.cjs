@@ -24,6 +24,7 @@ const { binPath } = require('./audio.cjs');
 const identity = require('./audio-identity.cjs');
 const { replace, assertDirectory } = require('./library-storage.cjs');
 const { createLibraryStore } = require('./library-store.cjs');
+const { pairUp } = require('./playlist-sync.cjs');
 const { manifest: mp4Manifest } = require('./mp4-integrity.cjs');
 const { isDeepStrictEqual } = require('node:util');
 const { promisify } = require('node:util');
@@ -100,6 +101,7 @@ async function load() {
   db.derived ??= {};
   // (the online songs added to the library, listed with its own: 4.0.0-alpha.28)
   if (!Array.isArray(db.added)) db.added = [];
+  if (!db.twins || typeof db.twins !== 'object' || Array.isArray(db.twins)) db.twins = {};
   // (online songs kept before their lyrics had a home of their own, 4.0.0-alpha.26: named now, as a new fetch would)
   let named = false;
   for (const t of Object.values(db.tracks)) {
@@ -288,8 +290,9 @@ function view() {
     online: shown.filter((t) => t.origin).map(trackView),
     identityConflicts: identityConflicts(),
     favorites: db.favorites.slice(),
-    playlists: db.playlists.map((p) => ({ ...p, tracks: p.tracks.slice() })),
+    playlists: db.playlists.map(playlistView),
     added: db.added.slice(),
+    twins: twinsView(),
   };
 }
 const identityConflicts = () =>
@@ -312,7 +315,8 @@ function patchView() {
   if (toPage.lists.has('folders')) patch.folders = db.folders.slice();
   if (toPage.lists.has('favorites')) patch.favorites = db.favorites.slice();
   if (toPage.lists.has('added')) patch.added = db.added.slice();
-  if (toPage.lists.has('playlists')) patch.playlists = db.playlists.map((p) => ({ ...p, tracks: p.tracks.slice() }));
+  if (toPage.lists.has('playlists')) patch.playlists = db.playlists.map(playlistView);
+  if (toPage.lists.has('twins')) patch.twins = twinsView();
   toPage.tracks.clear();
   toPage.contents.clear();
   toPage.lists.clear();
@@ -2353,17 +2357,34 @@ function register(ipcMain, getWin, canEdit) {
     if (!p) return false;
     if (op === 'rename') p.name = String(b || '').slice(0, 80) || p.name;
     else if (op === 'delete') db.playlists = db.playlists.filter((x) => x !== p);
+    // (a followed playlist let go: it stays, as a playlist of the library's own)
+    else if (op === 'unlink') delete p.link;
     else if (op === 'add') {
-      for (const id of [].concat(b)) if (isSong(id) && !p.tracks.includes(id)) p.tracks.push(id);
+      for (const id of [].concat(b)) if (isSong(id) && !p.tracks.includes(storedEntry(p, id))) p.tracks.push(id);
       online.pin([].concat(b));
-    } else if (op === 'remove') p.tracks = p.tracks.filter((id) => ![].concat(b).includes(id));
-    else if (op === 'order') {
+    } else if (op === 'remove') {
+      const gone = new Set([].concat(b).map((id) => storedEntry(p, id)));
+      p.tracks = p.tracks.filter((id) => !gone.has(id));
+    } else if (op === 'order') {
       const current = new Set(p.tracks);
-      const ordered = [...new Set([].concat(b).filter((id) => current.has(id)))];
+      const ordered = [...new Set([].concat(b).map((id) => storedEntry(p, id)))].filter((id) => current.has(id));
       const moved = new Set(ordered);
       p.tracks = [...ordered, ...p.tracks.filter((id) => !moved.has(id))];
     }
     touchList('playlists');
+    changed();
+    return true;
+  });
+  // a song of the library and its twin on a source: which one plays (`version`), or they are told apart (`unpair`)
+  ipcMain.handle('lib:twin', (_e, id, op, value) => {
+    const twin = typeof id === 'string' && Object.hasOwn(db.twins, id) ? db.twins[id] : null;
+    if (!twin?.online) return false;
+    if (op === 'version') {
+      if (value === 'online') twin.version = 'online';
+      else delete twin.version;
+    } else if (op === 'unpair') unpair(id);
+    else return false;
+    touchTwin(id);
     changed();
     return true;
   });
@@ -2555,8 +2576,115 @@ let online = { has: () => false, pin: () => {} };
 const useOnline = (catalogue) => (online = catalogue);
 /** a song the listener's lists may hold: one of the library's, or an online song (kept, or known to its catalogue) */
 const isSong = (id) => typeof id === 'string' && (!!db.tracks[id] || online.has(id));
-/** the songs the listener's lists hold (the online catalogue keeps what these need) */
-const listedIds = () => new Set([...db.favorites, ...db.added, ...db.playlists.flatMap((p) => p.tracks)]);
+/** the songs the listener's lists hold (the online catalogue keeps what these need), and the twins of library songs */
+const listedIds = () =>
+  new Set([
+    ...db.favorites,
+    ...db.added,
+    ...db.playlists.flatMap((p) => p.tracks),
+    ...Object.values(db.twins).flatMap((t) => (t.online ? [t.online] : [])),
+  ]);
+
+/* ---------- a song of the library and the same recording on a source (its twin), and followed playlists ---------- */
+// A source's song matched to a song of the library stands for it: a followed playlist holds the library's song, which
+// plays its own file unless the listener chose the source's (`version`), or its file is gone (player.ts). Its lyrics,
+// lyric style, favourite and rhythm stay the library song's. The listener may tell them apart; they are not matched
+// again (`apart`). db.twins: { [library song]: { online?, version?: 'online', apart?: [source songs] } }
+/** Which songs of the library these songs of a source are (online id to library id): playlist-sync.cjs pairUp. */
+function matchLocal(songs) {
+  const own = [];
+  for (const t of Object.values(db.tracks)) {
+    if (t.origin || t.detached) continue;
+    const v = trackView(t);
+    own.push({ id: t.id, title: v.title, artist: v.artist, duration: v.duration });
+  }
+  return pairUp(songs, own, db.twins, (id) => !!activeTrack(id));
+}
+/** pairs from matchLocal, kept (their source songs pinned to the catalogue: one may play in place of its twin) */
+function pairTwins(pairs) {
+  const made = [];
+  for (const [song, local] of pairs) {
+    const twin = db.twins[local] || {};
+    if (twin.online) continue;
+    db.twins[local] = { ...twin, online: song };
+    touchTwin(local);
+    made.push(song);
+  }
+  if (made.length) online.pin(made);
+}
+/** A library song and its twin told apart: followed playlists that held it for its twin hold the twin again. */
+function unpair(id) {
+  const twin = db.twins[id];
+  for (const p of db.playlists)
+    if (p.link?.base.includes(twin.online) && p.tracks.includes(id)) {
+      p.tracks = p.tracks.map((x) => (x === id ? twin.online : x));
+      online.pin([twin.online]);
+      touchList('playlists');
+    }
+  db.twins[id] = { apart: [...new Set([...(twin.apart || []), twin.online])] };
+}
+function touchTwin(id) {
+  store.mark('twins', id);
+  toPage.lists.add('twins');
+}
+/** the twins as the page sees them: { [library song]: { online, version? } } */
+function twinsView() {
+  const out = {};
+  for (const [id, t] of Object.entries(db.twins))
+    if (t.online) out[id] = t.version ? { online: t.online, version: t.version } : { online: t.online };
+  return out;
+}
+/** the source's song an entry of a playlist stands for (itself, unless it is a library song with a twin) */
+const keyOf = (id) => (Object.hasOwn(db.twins, id) && db.twins[id].online) || id;
+/** an entry as the page sees it: a library song no longer here shows as its twin, when it has one */
+function shownEntry(id) {
+  const t = db.tracks[id];
+  const twin = Object.hasOwn(db.twins, id) ? db.twins[id].online : null;
+  return twin && (!t || t.detached) ? twin : id;
+}
+/** the entry the page means by `id` in this playlist (it may name a twin shown in place of its library song) */
+const storedEntry = (p, id) => (p.tracks.includes(id) ? id : (p.tracks.find((x) => shownEntry(x) === id) ?? id));
+/** a playlist as the page sees it: a followed one says from where and when it was last synced, not what it listed */
+function playlistView({ link, ...p }) {
+  return {
+    ...p,
+    tracks: p.tracks.map(shownEntry),
+    ...(link ? { link: { source: link.source, list: link.list, at: link.at } } : {}),
+  };
+}
+/** A source's playlist taken into the library (playlist-sync.cjs): followed (`link`) or copied. Answers its id. */
+function keepPlaylist({ name, tracks, twins, link }) {
+  pairTwins(twins);
+  const p = {
+    id: 'p' + Date.now().toString(36),
+    name: String(name || '').slice(0, 80) || 'Playlist',
+    created: Date.now(),
+    tracks: tracks.filter(isSong),
+    ...(link ? { link } : {}),
+  };
+  online.pin(p.tracks);
+  db.playlists.push(p);
+  touchList('playlists');
+  changed();
+  return p.id;
+}
+/** a followed playlist's entries and link (copies), or null */
+function linkedPlaylist(id) {
+  const p = db.playlists.find((x) => x.id === id);
+  return p?.link ? { tracks: p.tracks.slice(), link: { ...p.link, base: p.link.base.slice() } } : null;
+}
+/** A followed playlist synced: its entries after the merge, and what its source listed now. */
+function syncedPlaylist(id, { tracks, base, twins, at }) {
+  const p = db.playlists.find((x) => x.id === id);
+  if (!p?.link) return false;
+  pairTwins(twins);
+  p.tracks = tracks.filter(isSong);
+  p.link = { ...p.link, base, at };
+  online.pin(p.tracks);
+  touchList('playlists');
+  changed();
+  return true;
+}
 /** what a once-kept online song was (its source, its id there, the tier it came at, its names), even with its file gone */
 function onlineOrigin(id) {
   const t = db.tracks[id];
@@ -2773,6 +2901,11 @@ module.exports = {
   onlineCover,
   useOnline,
   listedIds,
+  matchLocal,
+  keyOf,
+  keepPlaylist,
+  linkedPlaylist,
+  syncedPlaylist,
   adoptOnline,
   onlineArrived,
   onlineGone,

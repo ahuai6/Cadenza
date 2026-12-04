@@ -18,7 +18,7 @@ import { OnlineView } from './Online';
 import { ListeningDock, PlayerCard, QueuePanel } from './Player';
 import { Stage, NowPlaying, NpDisplay } from './NowPlaying';
 import { EffectView, FxTools, FxPanelButton, fxParts } from './Effect';
-import { ModalHost, askText, editMeta, exportTrack } from './Modals';
+import { ModalHost, askConfirm, askText, editMeta, exportTrack } from './Modals';
 import { WorkshopPage, sendToWorkshop } from './workshop/Workshop';
 import { setHost } from '../commands';
 import { Guard } from '../ui/Guard';
@@ -80,7 +80,14 @@ export function Shell() {
   }, []);
   // (what this interface can do for the library's commands: ask a name, open the tag editor, the export, the workshop)
   useEffect(
-    () => setHost({ ask: askText, editTags: editMeta, exportVideo: exportTrack, toWorkshop: sendToWorkshop }),
+    () =>
+      setHost({
+        ask: askText,
+        confirm: askConfirm,
+        editTags: editMeta,
+        exportVideo: exportTrack,
+        toWorkshop: sendToWorkshop,
+      }),
     [],
   );
   // full screen over the picture: the window's buttons (leaving full screen) show only while the pointer moves, as the

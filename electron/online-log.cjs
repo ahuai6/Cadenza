@@ -1,12 +1,12 @@
 // The online sources' notes, kept in a file (4.0.0-alpha.33): what the adapters and the host say when a source refuses
-// or answers unexpectedly ([online], [qq], [kugou], [bodian], [qishui] warnings) goes to <userData>/logs/online.log
+// or answers unexpectedly ([online], [qq], [kugou], [bodian] warnings) goes to <userData>/logs/online.log
 // as well as the console, so a failure the listener meets can be read afterwards. The notes name steps, routes and
 // codes; they never carry an address, a token or a song's content (the adapters write them that way). The file keeps
 // to a size: past it, it becomes online.old.log and a new one starts.
 const fs = require('node:fs');
 const path = require('node:path');
 
-const SOURCES = /^\[(online|qq|kugou|bodian|qishui|netease)\]/;
+const SOURCES = /^\[(online|qq|kugou|bodian|netease)\]/;
 const MAX_BYTES = 512 * 1024;
 const MAX_LINE = 800;
 

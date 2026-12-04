@@ -69,17 +69,15 @@ export interface PreparedOutput extends Output {
   readonly nativeSeq?: number;
   syncGain(): void;
 }
+/** Open the output for a request: `track` is the song whose audio plays (the entry's own, or its twin on a source). */
 export async function prepareOutput(
   request: PlaybackRequest,
   track: Track | null,
   album: boolean,
   at: number,
 ): Promise<PreparedOutput> {
-  const {
-    entry: { id },
-    route,
-    signal,
-  } = request;
+  const { route, signal } = request;
+  const id = track?.id ?? request.entry.id;
   const trackDuration = track?.duration || 0;
   const revision = track?.mediaRevision;
   if (route === 'hifi') {

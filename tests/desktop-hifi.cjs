@@ -230,6 +230,9 @@ const ok = (name, pass, detail) => {
   await W(800);
 
   // the workshop plays through the standard output: the device is let go of, and taken again on the way back
+  // (the workshop is in the title bar in edit mode, 4.0.0-alpha.23: turned on first, as a listener would)
+  await win.locator('[data-test=titlebar] [data-test=edit-mode]').click();
+  await win.locator('[data-test=titlebar] [data-test=edit-mode][aria-pressed=true]').waitFor();
   await win.getByRole('button', { name: '歌詞工坊' }).click();
   await W(1800);
   const ws = await C(() => ({

@@ -75,6 +75,13 @@ export interface Playlist {
   tracks: string[];
   /** a cover the user chose for it (a cover key); without one it shows its songs' covers */
   cover?: string;
+  /** followed from an online source's playlist (electron/playlist-sync.cjs): which, and when it was last synced (ms) */
+  link?: { source: string; list: string; at: number };
+}
+/** a song of the library and the same recording on an online source (its twin), and which of them plays */
+export interface Twin {
+  online: TrackId;
+  version?: 'online';
 }
 export interface LibView {
   folders: string[];
@@ -85,6 +92,8 @@ export interface LibView {
   playlists: Playlist[];
   /** online songs the listener added to the library: listed with its own songs (state.ts libraryTracks) */
   added?: TrackId[];
+  /** library songs with a twin on an online source, by the library song */
+  twins?: Record<TrackId, Twin>;
   identityConflicts?: { id: TrackId; file: string; reason: 'missing' | 'changed' }[];
 }
 /** What changed in the library since the last update: songs whose view changed (new ones join at the end), songs that
@@ -188,6 +197,8 @@ export interface LibApi {
   /** an online song added to the library, or taken out of it */
   addToLibrary(id: string, on: boolean): Promise<boolean>;
   playlist(op: string, a?: unknown, b?: unknown): Promise<unknown>;
+  /** a library song and its twin: which plays (`version`: 'online' or 'local'), or they are told apart (`unpair`) */
+  twin(id: TrackId, op: 'version' | 'unpair', value?: 'online' | 'local'): Promise<boolean>;
   played(id: string): Promise<void>;
   analysis(id: string, version?: number): Promise<unknown>;
   analysisToken(id: string): Promise<AnalysisToken | null>;
@@ -476,6 +487,12 @@ export interface OnlineApi {
     list: string,
     offset: number,
   ): Promise<OnlineResult<{ songs: OnlineSong[]; total: number; next: number | null }>>;
+  /** keep a source's playlist in the library: followed (`follow`) or copied once; the new playlist's id */
+  take(source: string, list: string, name: string, follow: boolean): Promise<OnlineResult<string>>;
+  /** what syncing a followed playlist would change, and the token that writes it */
+  syncPreview(id: string): Promise<OnlineResult<{ token: string; added: OnlineSong[]; removed: OnlineSong[] }>>;
+  /** write a sync the listener saw */
+  syncApply(id: string, token: string): Promise<OnlineResult<boolean>>;
   /** make a listed song playable (fetched and kept): the kept song */
   fetch(id: TrackId, token: string): Promise<OnlineResult<Track>>;
   cancel(token: string): Promise<OnlineResult<void>>;

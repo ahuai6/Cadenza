@@ -77,11 +77,11 @@ const SUITES = [
     what: 'Bodian against a stand-in: signature, QR sign-in, search, playlists, play rights, tiers, region, lyrics, GET with body',
   },
   {
-    id: 'online-qishui',
-    cmd: 'node --test tests/online-qishui.cjs',
+    id: 'playlist-sync',
+    cmd: 'node --test tests/playlist-sync.cjs',
     lane: 'logic',
-    on: ['electron/online', 'electron/source-'],
-    what: 'Qishui against a stand-in: QR to ticket, guard-signed requests, client token, playlists, plain audio only, lyrics',
+    on: ['electron/playlist-sync', 'electron/library', 'electron/online'],
+    what: "Playlists from a source: three-way merge, pairing a source's songs with the library's, follow, preview, apply",
   },
   {
     id: 'online-stream',

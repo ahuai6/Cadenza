@@ -18,7 +18,6 @@ const { createNetease } = require('./source-netease.cjs');
 const { createQq } = require('./source-qq.cjs');
 const { createKugou } = require('./source-kugou.cjs');
 const { createBodian } = require('./source-bodian.cjs');
-const { createQishui } = require('./source-qishui.cjs');
 const { SourceError } = require('./source-common.cjs');
 const { replace } = require('./library-storage.cjs');
 const { openStream, headerReady, mapPath } = require('./online-stream.cjs');
@@ -40,6 +39,13 @@ const MAX_BYTES = 800 * 1024 * 1024;
 /** the largest cover picture taken */
 const MAX_COVER = 6 * 1024 * 1024;
 const PROGRESS_MS = 250;
+/**
+ * Sources taken away; a kept sign-in and cached files of theirs are removed at start, and a listing of their songs is
+ * let go (the catalogue drops sources it does not know). Qishui (alpha.32-33) went in 4.0.0-alpha.34: the platform
+ * stopped giving its car interface any playing information, and the library it followed (qishui-music-api) was
+ * withdrawn by its author with a rights notice.
+ */
+const RETIRED = ['qishui'];
 /** beside a song's platform lyrics: which source and which way of getting them they came from */
 const PLATFORM_LYRICS = '.platform-lyrics.json';
 const FORMATS = { mp3: '.mp3', flac: '.flac', m4a: '.m4a', aac: '.aac', ogg: '.ogg' };
@@ -58,7 +64,6 @@ const SWITCH = {
   qq: 'srcQq',
   kugou: 'srcKugou',
   bodian: 'srcBodian',
-  qishui: 'srcQishui',
 };
 
 /** The id a song of a source has in the app (the library's id shape: 32 hex digits), the same every time. */
@@ -110,10 +115,6 @@ function onlineHost({
         : {}),
     }),
     bodian: createBodian(test?.bodian ? { hosts: { api: test.bodian, lyric: test.bodian } } : {}),
-    qishui: createQishui({
-      fetch,
-      ...(test?.qishui ? { hosts: { douyin: test.qishui, client: test.qishui, qishui: test.qishui } } : {}),
-    }),
   };
   /** per source: { session, account, status, kept (whether the sign-in is saved for the next start) } */
   const states = new Map();
@@ -140,6 +141,11 @@ function onlineHost({
   const scope = (id) => ({ domain: 'source', provider: id, account: 'default' });
   const on = (id) => !!sources[id] && settings()[SWITCH[id]] === true;
   function load() {
+    if (!loaded)
+      for (const id of RETIRED) {
+        void vault.remove(scope(id)).catch(() => {});
+        void fsp.rm(path.join(cacheRoot, id), { recursive: true, force: true }).catch(() => {});
+      }
     loaded ||= Promise.all(
       Object.keys(sources).map(async (id) => {
         const st = { session: null, account: null, status: 'signed-out', kept: true };
@@ -487,6 +493,32 @@ function onlineHost({
         next: at + LIST_PAGE < entry.ids.length ? at + LIST_PAGE : null,
       };
     });
+
+  /**
+   * A playlist's songs, all of them up to `max`, as the page lists them (playlist-sync.cjs keeps it in the library):
+   * its ids asked for afresh, and the songs pinned to the catalogue, since a list of the library now holds them.
+   */
+  const playlistSongs = (id, list, max) =>
+    withSession(id, async (src, st) => {
+      const ids = (await src.playlistIds(st.session, String(list))).slice(0, max);
+      lists.set(id + '\0' + list, { ids, at: Date.now() });
+      const out = [];
+      for (let at = 0; at < ids.length; at += LIST_PAGE)
+        out.push(...(await src.details(st.session, ids.slice(at, at + LIST_PAGE))).map((s) => record(id, s)));
+      pin(out.map((s) => s.id));
+      return out;
+    });
+  /** which source a request of the page was for, for a warning: its first argument names it, or a song of it */
+  function sourceOf(operation, first) {
+    if (typeof first !== 'string') return '';
+    if (Object.hasOwn(sources, first)) return first;
+    return operation === 'fetch' || operation === 'keepOffline' ? entryOf(first)?.source || '' : '';
+  }
+  /** an online song as the page lists it, from what is known of it (null: nothing is) */
+  function describe(key) {
+    const e = entryOf(key);
+    return e ? pageRecord(key, e.source, e.meta) : null;
+  }
 
   /* ---------- fetching a song to play ---------- */
   /**
@@ -890,6 +922,9 @@ function onlineHost({
     search,
     playlists,
     playlist,
+    playlistSongs,
+    describe,
+    sourceOf,
     fetchSong,
     cancel,
     cacheUsage,

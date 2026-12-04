@@ -356,6 +356,17 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 154px), 1fr));
   gap: 34px 26px;
 }
+/* playlists followed from an online source: a wall for each source, under its name */
+.followed {
+  margin-top: var(--s-7);
+}
+.groupTitle {
+  margin: 0 0 18px;
+  font-size: var(--type-head);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--fg);
+}
 .cardWrap {
   position: relative;
   min-width: 0;

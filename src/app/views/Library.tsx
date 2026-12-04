@@ -1,7 +1,7 @@
 // The library page: favourites and playlists (kept by the app), and songs, albums, artists and genres (from the files).
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { tx } from '../../i18n';
-import { Lib, type Track } from '../bridge';
+import { Lib, type Playlist, type Track } from '../bridge';
 import {
   ui,
   lib,
@@ -30,7 +30,7 @@ import { askText } from './Modals';
 import { AlbumLine } from './AlbumLine';
 import { PlaylistCover } from '../ui/PlaylistCover';
 import { Marquee } from '../ui/Marquee';
-import { whyText } from '../online';
+import { sourceName, whyText } from '../online';
 import { SourceTag } from '../ui/SourceTag';
 import s from './Library.module.css';
 
@@ -728,7 +728,8 @@ function Favorites({ idx, search, kicker }: { idx: Idx; search: string; kicker: 
   );
 }
 /** The playlists as a wall of posters: each its cover (the user's, or its songs' covers dealt into a poster), its name
- *  and its count under it; and a last tile that makes a new one. */
+ *  and its count under it; and a last tile that makes a new one. Those followed from an online source come after, a
+ *  wall for each source under its name. */
 function Playlists({ search }: { search: string }) {
   const pls = useStore(lib, (x) => x.playlists).filter((p) => match(search, p.name)),
     idx = useIndex();
@@ -736,35 +737,49 @@ function Playlists({ search }: { search: string }) {
     const name = await askText(tx('s.newPlaylist'), tx('s.plName'), tx('s.untitledPl'));
     if (name != null) Lib!.playlist('create', name || tx('s.untitledPl'), []);
   };
-  return (
-    <div className={s.cards + ' stagger'} data-kind="playlist" data-test="playlists">
-      {pls.map((p, pi) => {
-        const target = { kind: 'playlist', id: p.id, name: p.name, ids: p.tracks } as const;
-        return (
-          <div key={p.id} className={s.cardWrap} style={{ '--i': pi } as React.CSSProperties}>
-            <CardPlay ids={p.tracks} />
-            <button
-              type="button"
-              className={s.card}
-              onClick={() => ui.set({ detail: { kind: 'playlist', key: p.id } })}
-              onContextMenu={(e) => openMenu(e, menuFor(target))}
-            >
-              <PlaylistCover cover={p.cover} songs={p.tracks} covers={p.tracks.map((id) => songOf(idx, id)?.cover)} />
-              <b>{p.name}</b>
-              <small>{tx('s.tracks', { n: p.tracks.length })}</small>
-            </button>
-          </div>
-        );
-      })}
-      <div className={s.cardWrap} style={{ '--i': pls.length } as React.CSSProperties}>
-        <button type="button" className={s.card + ' ' + s.newCard} onClick={create}>
-          <span aria-hidden="true">
-            <Icon n="plus" size={28} />
-          </span>
-          <b>{tx('s.newPlaylist')}</b>
+  const own = pls.filter((p) => !p.link);
+  const followed = new Map<string, Playlist[]>();
+  for (const p of pls) if (p.link) followed.set(p.link.source, [...(followed.get(p.link.source) ?? []), p]);
+  const card = (p: Playlist, pi: number) => {
+    const target = { kind: 'playlist', id: p.id, name: p.name, ids: p.tracks } as const;
+    return (
+      <div key={p.id} className={s.cardWrap} style={{ '--i': pi } as React.CSSProperties}>
+        <CardPlay ids={p.tracks} />
+        <button
+          type="button"
+          className={s.card}
+          onClick={() => ui.set({ detail: { kind: 'playlist', key: p.id } })}
+          onContextMenu={(e) => openMenu(e, menuFor(target))}
+        >
+          <PlaylistCover cover={p.cover} songs={p.tracks} covers={p.tracks.map((id) => songOf(idx, id)?.cover)} />
+          <b>{p.name}</b>
+          <small>{tx('s.tracks', { n: p.tracks.length })}</small>
         </button>
       </div>
-    </div>
+    );
+  };
+  return (
+    <>
+      <div className={s.cards + ' stagger'} data-kind="playlist" data-test="playlists">
+        {own.map(card)}
+        <div className={s.cardWrap} style={{ '--i': own.length } as React.CSSProperties}>
+          <button type="button" className={s.card + ' ' + s.newCard} onClick={create}>
+            <span aria-hidden="true">
+              <Icon n="plus" size={28} />
+            </span>
+            <b>{tx('s.newPlaylist')}</b>
+          </button>
+        </div>
+      </div>
+      {[...followed].map(([source, list]) => (
+        <section key={source} className={s.followed} data-test="playlists-followed">
+          <h2 className={s.groupTitle}>{tx('s.pl.from', { source: sourceName(source) })}</h2>
+          <div className={s.cards + ' stagger'} data-kind="playlist">
+            {list.map(card)}
+          </div>
+        </section>
+      ))}
+    </>
   );
 }
 

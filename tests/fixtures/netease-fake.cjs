@@ -123,7 +123,14 @@ function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers
       });
     },
     '/api/v6/playlist/detail': ({ data }) =>
-      json({ code: 200, playlist: { id: data.id, trackIds: Array.from({ length: 250 }, (_, i) => ({ id: i + 1 })) } }),
+      json({
+        code: 200,
+        playlist: {
+          id: data.id,
+          // (a test may set the songs a playlist lists: `state.trackIds`)
+          trackIds: (state.trackIds ?? Array.from({ length: 250 }, (_, i) => i + 1)).map((id) => ({ id })),
+        },
+      }),
     '/api/v3/song/detail': ({ data }) => {
       const ids = JSON.parse(data.c).map((x) => x.id);
       return json({ code: 200, songs: ids.map(songOf), privileges: ids.map(rights) });

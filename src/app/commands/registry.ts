@@ -14,7 +14,9 @@ export type Target =
   | { kind: 'track'; track: Track; list: Track[]; playlist?: string }
   /** several songs as one thing: an album, an artist, a genre, a selection */
   | { kind: 'tracks'; ids: string[] }
-  | { kind: 'playlist'; id: string; name: string; ids: string[] };
+  | { kind: 'playlist'; id: string; name: string; ids: string[] }
+  /** a playlist of an online source's account, as the online page lists it */
+  | { kind: 'remoteList'; source: string; list: string; name: string };
 export type Kind = Target['kind'];
 type Of<K extends Kind> = Extract<Target, { kind: K }>;
 
@@ -22,6 +24,8 @@ type Of<K extends Kind> = Extract<Target, { kind: K }>;
 export interface Host {
   /** ask for a line of text (null: cancelled) */
   ask?(title: string, label: string, value: string): Promise<string | null | undefined>;
+  /** ask for a yes or no (false: no, or cancelled) */
+  confirm?(title: string, text: string, yes: string): Promise<boolean | null | undefined>;
   editTags?(t: Track): void;
   exportVideo?(t: Track, list: Track[]): void;
   toWorkshop?(t: Track): void;

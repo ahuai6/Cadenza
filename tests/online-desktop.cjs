@@ -2,7 +2,8 @@
 // local server: the source turned on in the settings, connecting it by QR code (the stand-in confirms on its third
 // poll), the online page in the title bar, a search, a song played (fetched, kept, playing with the platform's lyrics),
 // a song the account may not play, the playlists and a playlist's pages, a song played while it arrives (its rhythm read
-// as it arrives, a jump past what has arrived), the account in the settings, disconnecting.
+// as it arrives, a jump past what has arrived), a playlist synced to the library and synced again (a song of the library
+// standing for its twin, which version plays, telling them apart), the account in the settings, disconnecting.
 // Screenshots in both themes go to the folder given (default tests/.cache/online-shots). Nothing reaches a real
 // service: the songs have no covers, and the app is pointed at the stand-in only because it runs unpackaged.
 const assert = require('node:assert/strict');
@@ -13,6 +14,7 @@ const { execFileSync } = require('node:child_process');
 const { _electron } = require('playwright');
 const { identifyBuild, initializeProfile } = require('../electron/profile.cjs');
 const { fakeNetease, testKeys, serve } = require('./fixtures/netease-fake.cjs');
+const { songKey } = require('../electron/online.cjs');
 
 const root = path.join(__dirname, '..');
 const shots = path.resolve(process.argv[2] || path.join(root, 'tests', '.cache', 'online-shots'));
@@ -57,6 +59,26 @@ async function main() {
   fs.mkdirSync(profile);
   initializeProfile(profile, identifyBuild(require('../package.json').version));
   fs.mkdirSync(path.join(profile, 'library'), { recursive: true });
+  // a song of the library that is the stand-in's Song 3 (its title, an artist, its length): its twin there
+  const own = path.join(scratch, 'own');
+  fs.mkdirSync(own);
+  execFileSync('ffmpeg', [
+    ...['-hide_banner', '-loglevel', 'error', '-i', song, '-c', 'copy'],
+    ...['-metadata', 'title=Song 3', '-metadata', 'artist=Artist A', path.join(own, 'song3.mp3')],
+  ]);
+  fs.writeFileSync(
+    path.join(profile, 'library', 'db.json'),
+    JSON.stringify({
+      version: 2,
+      folders: [own],
+      tracks: {},
+      favorites: [],
+      playlists: [],
+      overrides: {},
+      fieldOrigins: {},
+      derived: {},
+    }),
+  );
   fs.writeFileSync(
     path.join(profile, 'settings.json'),
     JSON.stringify({ lang: 'zh-Hans', ui: 'classic', rhythmEngine: 'dsp', closeToTray: false, theme: 'light' }),
@@ -137,21 +159,35 @@ async function main() {
     await get(() => window.__cadenza.setSettings({ srcQq: false }));
     await tabs.waitFor({ state: 'detached' });
 
-    // a song this account may not play says so and does not play
+    // a song this account may not play says so and does not play (what was there stays: the library's own song,
+    // restored paused at start, 4.0.0-alpha.34)
+    const shownBefore = await get(() => window.__cadenza.player.get().id);
     await page.locator('[data-test=online] [role=listitem]').nth(3).dblclick();
     await page.waitForFunction(() => window.__cadenza.ui.get().toast?.text.includes('不能播放'));
-    assert.equal(await get(() => window.__cadenza.player.get().id), null);
+    assert.equal(await get(() => window.__cadenza.player.get().id), shownBefore);
+    assert.equal(await get(() => window.__cadenza.player.get().playing), false);
 
     // play: fetched, kept, playing, with the platform's lyrics and their translation laid in
     await page.locator('[data-test=online] [role=listitem]').first().dblclick();
     await page.waitForFunction(() => window.__cadenza.player.get().playing, null, { timeout: 30000 });
+    // (it may begin while it arrives, 4.0.0-alpha.28: what is kept is read once all of it is here)
+    await page.waitForFunction(
+      () => {
+        const c = window.__cadenza;
+        const t = c.lib.get().online.find((x) => x.id === c.player.get().id);
+        return t && !t.origin.arriving;
+      },
+      null,
+      { timeout: 30000 },
+    );
     const kept = await get(() => {
       const c = window.__cadenza;
       const id = c.player.get().id;
       const t = c.lib.get().online.find((x) => x.id === id);
       return t && { origin: t.origin, title: t.title, local: c.lib.get().tracks.length };
     });
-    assert.deepEqual(kept, { origin: { source: 'netease', tier: 'exhigh' }, title: 'Song 1', local: 0 });
+    // (the library's songs are its own one, Song 3's twin: a kept online song is not one of them)
+    assert.deepEqual(kept, { origin: { source: 'netease', tier: 'exhigh' }, title: 'Song 1', local: 1 });
     await page.waitForFunction(() => window.__cadenza.player.get().hasLyrics, null, { timeout: 15000 });
     const lyricText = () => get(() => window.__cadenza.player.get().lyrics?.text || '');
     assert.match(await lyricText(), /一行[\s\S]*A line/, 'the platform translation plays with the lyrics');
@@ -214,6 +250,96 @@ async function main() {
     await page.waitForFunction(() => !document.querySelector('[data-test=online-more]'));
     await page.evaluate(() => document.querySelector('[data-scroll]')?.scrollTo(0, 0));
     await shot('playlist');
+
+    // a playlist synced to the library as the listener asks (4.0.0-alpha.34): its own menu on the online page. Song 3
+    // is a song of the library: the playlist holds that one, and the source's Song 3 is its twin.
+    const key = (n) => songKey('netease', String(n));
+    fake.state.trackIds = [1, 2, 3, 4, 5];
+    await get(() => window.__cadenza.online.set({ view: { ...window.__cadenza.online.get().view, list: null } }));
+    await page.waitForFunction(() => window.__cadenza.lib.get().tracks.some((t) => t.title === 'Song 3'), null, {
+      timeout: 30000,
+    });
+    const card = page.locator('[data-test=online-lists] button').first();
+    await card.waitFor();
+    const listName = (await card.locator('b').textContent()).trim();
+    await card.click({ button: 'right' });
+    await shot('list-menu');
+    await page.getByRole('menuitem', { name: '同步到音乐库' }).click();
+    const followed = () => page.evaluate(() => window.__cadenza.lib.get().playlists.find((p) => p.link));
+    await page.waitForFunction(() => window.__cadenza.lib.get().playlists.some((p) => p.link), null, {
+      timeout: 15000,
+    });
+    const local3 = await get(() => window.__cadenza.lib.get().tracks.find((t) => t.title === 'Song 3')?.id);
+    assert.ok(local3, 'the library has its own Song 3');
+    let p = await followed();
+    assert.equal(p.name, listName);
+    assert.deepEqual(p.tracks, [key(1), key(2), local3, key(4), key(5)]);
+    assert.deepEqual(await get((id) => window.__cadenza.lib.get().twins[id], local3), { online: key(3) });
+    // the library's playlists: the followed one under its source's name
+    await get(() => window.__cadenza.ui.set({ page: 'library', section: 'playlists', detail: null }));
+    await page.locator('[data-test=playlists-followed]').waitFor();
+    assert.match(await page.locator('[data-test=playlists-followed] h2').textContent(), /来自网易云音乐/);
+    await shot('followed');
+
+    // the listener removes Song 2 in the library; the source drops Song 5 and lists Song 9 after Song 3
+    await get(([id, k]) => window.cadenzaLib.playlist('remove', id, [k]), [p.id, key(2)]);
+    fake.state.trackIds = [1, 2, 3, 9, 4];
+    await page.locator('[data-test=playlists-followed] button', { hasText: listName }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '立即同步' }).click();
+    const ask = page.getByRole('dialog');
+    await ask.waitFor();
+    const said = await ask.textContent();
+    assert.match(said, /新增了 1 首：Song 9/);
+    assert.match(said, /移除了 1 首：Song 5/);
+    await shot('sync-ask');
+    await ask.getByRole('button', { name: '同步' }).click();
+    await page.waitForFunction(
+      (k) =>
+        window.__cadenza.lib
+          .get()
+          .playlists.find((p) => p.link)
+          ?.tracks.includes(k),
+      key(9),
+      { timeout: 15000 },
+    );
+    p = await followed();
+    // Song 2 stays removed (the listener's), Song 9 comes in after Song 3 (the library's), Song 5 goes
+    assert.deepEqual(p.tracks, [key(1), local3, key(9), key(4)]);
+
+    // which version plays: the library's file by default, the source's when chosen (the entry stays the library song)
+    await page.locator('[data-test=playlists-followed] button', { hasText: listName }).click();
+    const row3 = page.locator('[role=listitem]', { hasText: 'Song 3' }).first();
+    await row3.waitFor();
+    await row3.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '播放版本' }).hover();
+    await shot('version-menu');
+    await page.getByRole('menuitem', { name: '网易云音乐' }).click();
+    await page.waitForFunction((id) => window.__cadenza.lib.get().twins[id]?.version === 'online', local3);
+    const hits3 = fake.state.cdnHits;
+    await get((id) => window.__cadenza.api.playIds([id], 0), local3);
+    await page.waitForFunction(
+      (id) => window.__cadenza.player.get().id === id && window.__cadenza.player.get().playing,
+      local3,
+      { timeout: 30000 },
+    );
+    assert.ok(fake.state.cdnHits > hits3, "the source's Song 3 was fetched to play in the library song's place");
+    await get(() => window.__cadenza.player.get().playing && window.__cadenza.api.toggle());
+
+    // told apart: the followed playlist holds the source's Song 3 again, and they are not paired on the next sync
+    await row3.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '不是同一首' }).click();
+    await page.waitForFunction((id) => !window.__cadenza.lib.get().twins[id], local3);
+    p = await followed();
+    assert.deepEqual(p.tracks, [key(1), key(3), key(9), key(4)]);
+    await get(() => window.__cadenza.ui.set({ page: 'library', section: 'playlists', detail: null }));
+    await page.locator('[data-test=playlists-followed] button', { hasText: listName }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '立即同步' }).click();
+    await page.waitForTimeout(1500);
+    p = await followed();
+    assert.deepEqual(p.tracks, [key(1), key(3), key(9), key(4)]);
+    fake.state.trackIds = null;
+    // (the queue as the restart below expects it: the favourited online song, paused)
+    await get((id) => window.__cadenza.api.playIds([id], 0, { play: false }), id3);
 
     // a restart: still connected; the favourite and the queue read their online songs again
     await app.close();

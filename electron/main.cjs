@@ -85,8 +85,7 @@ const onlineTest =
   (process.env.CADENZA_TEST_NETEASE ||
     process.env.CADENZA_TEST_QQ ||
     process.env.CADENZA_TEST_KUGOU ||
-    process.env.CADENZA_TEST_BODIAN ||
-    process.env.CADENZA_TEST_QISHUI)
+    process.env.CADENZA_TEST_BODIAN)
     ? {
         ...(process.env.CADENZA_TEST_NETEASE
           ? {
@@ -97,7 +96,6 @@ const onlineTest =
         qq: process.env.CADENZA_TEST_QQ,
         kugou: process.env.CADENZA_TEST_KUGOU,
         bodian: process.env.CADENZA_TEST_BODIAN,
-        qishui: process.env.CADENZA_TEST_QISHUI,
       }
     : null;
 const online = onlineHost({
@@ -125,6 +123,8 @@ const online = onlineHost({
 });
 // (the library's lists may hold online songs not fetched yet: it asks the catalogue)
 library.useOnline(online);
+// (a source's playlist kept in the library when the listener asks: followed, or copied once)
+const playlistSync = require('./playlist-sync.cjs').createPlaylistSync({ online, library });
 const onlineOperations = {
   state: () => online.summary(),
   catalogue: () => online.catalogued(),
@@ -135,6 +135,9 @@ const onlineOperations = {
   search: (source, q, page) => online.search(source, q, page),
   playlists: (source) => online.playlists(source),
   playlist: (source, list, offset) => online.playlist(source, list, offset),
+  take: (source, list, name, follow) => playlistSync.take(source, String(list), String(name || ''), !!follow),
+  syncPreview: (id) => playlistSync.preview(String(id)),
+  syncApply: (id, token) => playlistSync.apply(String(id), String(token)),
   fetch: (id, token) => online.fetchSong(id, token),
   cancel: (token) => online.cancel(token),
   cacheUsage: () => online.cacheUsage(),
@@ -148,7 +151,7 @@ for (const [name, operation] of Object.entries(onlineOperations)) {
       return { ok: true, value: await operation(...args) };
     } catch (error) {
       const why = onlineReason(error);
-      if (why === 'service') console.warn('[online]', name, error?.message);
+      if (why === 'service') console.warn('[online]', name, online.sourceOf(name, args[0]), error?.message);
       return { ok: false, why };
     }
   });

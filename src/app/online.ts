@@ -1,7 +1,7 @@
 // Online sources, for the interface (either one): each source's state and the sign-in under way (from
 // electron/online.cjs), the songs its lists show, and making one of them playable before it plays. A listed song is a
 // Track of its own here until it is fetched; then the kept song (lib.online) stands in for it, under the same id.
-import { tx } from '../i18n';
+import { currentLang, tx } from '../i18n';
 import {
   Online,
   type OnlineList,
@@ -120,6 +120,64 @@ export const cancelSignIn = (source: string) => {
   void Online?.cancelSignIn(source);
 };
 export const signOut = (source: string) => answer(Online?.signOut(source));
+
+/** Keep a source's playlist in the library, as the listener asked: followed (synced again when asked) or copied. */
+export async function followList(source: string, list: string, name: string, follow: boolean) {
+  try {
+    await answer(Online?.take(source, list, name, follow));
+    toast(tx(follow ? 's.ol.follow.done' : 's.ol.copy.done', { name }));
+  } catch (e) {
+    toast(whyText(e instanceof OnlineError ? e.why : 'service'), 4200);
+  }
+}
+/** the first few titles of songs, as a list in a sentence */
+function titles(songs: OnlineSong[]) {
+  const SHOWN = 5;
+  const list = new Intl.ListFormat(currentLang(), { type: 'conjunction' }).format(
+    songs.slice(0, SHOWN).map((s) => s.title),
+  );
+  return songs.length > SHOWN ? list + '…' : list;
+}
+/**
+ * Sync a playlist followed from a source: what changed there is shown, and written on the listener's yes (merged with
+ * what they did to it in the library, electron/playlist-sync.cjs).
+ */
+export async function syncPlaylist(
+  p: { id: string; name: string; link?: { source: string } },
+  confirm: (title: string, text: string, yes: string) => Promise<boolean | null | undefined>,
+) {
+  const source = sourceName(p.link?.source ?? '');
+  try {
+    const r = await answer(Online?.syncPreview(p.id));
+    if (r.added.length || r.removed.length) {
+      const text = [
+        r.added.length ? tx('s.pl.sync.added', { source, n: r.added.length, titles: titles(r.added) }) : '',
+        r.removed.length ? tx('s.pl.sync.removed', { source, n: r.removed.length, titles: titles(r.removed) }) : '',
+        tx('s.pl.sync.keep'),
+      ];
+      if (
+        !(await confirm(tx('s.pl.sync.title', { name: p.name }), text.filter(Boolean).join(' '), tx('s.pl.sync.yes')))
+      )
+        return;
+    }
+    const done = await answer(Online?.syncApply(p.id, r.token));
+    if (done) toast(tx(r.added.length || r.removed.length ? 's.pl.sync.done' : 's.pl.sync.none', { name: p.name }));
+  } catch (e) {
+    toast(whyText(e instanceof OnlineError ? e.why : 'service'), 4200);
+  }
+}
+
+/** The song whose audio plays for this one: a library song's twin on a source when the listener chose it, else itself
+ *  (electron/library.cjs keeps the twins). */
+export function mediaOf(id: string): string {
+  const twin = lib.get().twins?.[id];
+  return twin?.version === 'online' && trackOf(twin.online) ? twin.online : id;
+}
+/** a library song's twin on a source (null: none), which plays when the song's own file will not */
+export const twinOf = (id: string) => {
+  const twin = lib.get().twins?.[id]?.online;
+  return twin && trackOf(twin) ? twin : null;
+};
 
 let tokens = 0;
 /**

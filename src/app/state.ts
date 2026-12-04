@@ -221,7 +221,7 @@ export function patchLibrary(view: LibView, patch: LibPatch): Partial<LibView> {
   if (patch.tracks.length || gone.size) next.tracks = merge(view.tracks, patch.tracks);
   if (patch.online?.length || (gone.size && view.online?.some((t) => gone.has(t.id))))
     next.online = merge(view.online || [], patch.online || []);
-  for (const k of ['folders', 'favorites', 'playlists', 'added', 'identityConflicts'] as const)
+  for (const k of ['folders', 'favorites', 'playlists', 'added', 'twins', 'identityConflicts'] as const)
     if (patch[k] !== undefined) (next as Record<string, unknown>)[k] = patch[k];
   return next;
 }
