@@ -417,6 +417,25 @@ const SONG = `(() => {
         .catch(() => 0);
       ok('online: a playlist opens into its songs (one the account may not play, dimmed)', n === 3, String(n));
       await shot('online-list');
+      // (each row says where it comes from, and a song this account may not play has its lock — 4.0.0-alpha.37)
+      const tags = await p.$$eval('[data-test="space-online-songs"] [data-source]', (l) => l.length),
+        locks = await p.$$eval('[data-test="space-online-songs"] li[data-protected]', (l) => l.length);
+      ok(
+        'online: each song shows its source, the one it may not play is locked',
+        tags === 3 && locks === 1,
+        `${tags} ${locks}`,
+      );
+      // (a single click chooses a song; a double click plays it)
+      const queued = () => p.evaluate(() => window.__cadenza.player.get().queue.includes('oL20'));
+      await p.click('[data-test="space-online-songs"] li:first-child button');
+      await wait(500);
+      const afterOne = await queued();
+      await p.dblclick('[data-test="space-online-songs"] li:first-child button');
+      const afterTwo = await p
+        .waitForFunction(() => window.__cadenza.player.get().queue.includes('oL20'), null, { timeout: 5000 })
+        .then(() => true)
+        .catch(() => false);
+      ok('online: a song plays on a double click, not a single one', !afterOne && afterTwo, `${afterOne} ${afterTwo}`);
       await p.click('[data-test="space-online-songs"] li button', { button: 'right' });
       await wait(300);
       const menu = await p.$$eval('[role="menu"] [role="menuitem"]', (b) => b.map((x) => x.textContent.trim()));

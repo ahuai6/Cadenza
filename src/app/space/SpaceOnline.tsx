@@ -3,7 +3,8 @@
 // in the space's own card. Songs and playlists have the library's menus (the command registry).
 import { useEffect, useRef, useState } from 'react';
 import { tx } from '../../i18n';
-import type { OnlineList, OnlineSong, OnlineWhy } from '../bridge';
+import type { OnlineList, OnlineSong, OnlineWhy, Track } from '../bridge';
+import { SourceTag } from '../ui/SourceTag';
 import { useStore, fmtTime, openMenu, lib, toast } from '../state';
 import { Icon } from '../ui/icons';
 import { player, playIds } from '../playback/player';
@@ -273,26 +274,16 @@ function Songs({ songs }: { songs: OnlineSong[] }) {
     <ol className={s.list} data-test="space-online-songs">
       {tracks.map((t, i) => (
         <li key={t.id + ':' + i} data-cur={t.id === curId} data-protected={t.protected || undefined}>
-          <button
-            type="button"
-            className={s.row}
-            onClick={() => {
+          <SongRow
+            t={t}
+            n={i + 1}
+            cur={t.id === curId}
+            play={() => {
               if (t.protected) return toast(whyText(t.remote === 'gone' ? 'gone' : 'locked'), 4200);
               void playIds(ids, ids.indexOf(t.id)).catch(() => {});
             }}
-            onContextMenu={(e) => openMenu(e, menuFor({ kind: 'track', track: t, list: tracks }))}
-            aria-label={tx('s.play') + ' ' + t.title}
-            title={t.protected ? whyText(t.remote === 'gone' ? 'gone' : 'locked') : undefined}
-          >
-            <span className={s.num}>
-              {t.id === curId ? <Icon n="play" size={12} /> : t.protected ? <Icon n="lock" size={12} /> : i + 1}
-            </span>
-            <span className={s.text}>
-              <b>{t.title}</b>
-              <small>{t.artist}</small>
-            </span>
-            <span className={s.dur}>{fmtTime(t.duration)}</span>
-          </button>
+            menu={(e) => openMenu(e, menuFor({ kind: 'track', track: t, list: tracks }))}
+          />
           <button
             type="button"
             className={s.rm}
@@ -305,6 +296,63 @@ function Songs({ songs }: { songs: OnlineSong[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/**
+ * A song's row in a card of the space (an online source's lists, an album or a playlist opened): its number, its title
+ * and artist, where it comes from and whether this account may play it (as the classic list's row says it: the source's
+ * short name, a lock with the reason), its length. A double click or Enter plays it (4.0.0-alpha.37, the listener's
+ * wish: a single click only chooses it, as in the classic list).
+ */
+export function SongRow({
+  t,
+  n,
+  cur,
+  play,
+  menu,
+}: {
+  t: Track;
+  n: number;
+  cur: boolean;
+  play(): void;
+  menu?(e: React.MouseEvent): void;
+}) {
+  const why = t.protected
+    ? t.origin
+      ? whyText(t.remote === 'gone' ? 'gone' : 'locked')
+      : tx('s.badge.protected')
+    : '';
+  return (
+    <button
+      type="button"
+      className={s.row}
+      onDoubleClick={play}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          play();
+        }
+      }}
+      onContextMenu={menu}
+      aria-label={t.title}
+      title={why || undefined}
+    >
+      <span className={s.num}>{cur ? <Icon n="play" size={12} /> : n}</span>
+      <span className={s.text}>
+        <b>{t.title}</b>
+        <small>{t.artist || tx('s.unknownArtist')}</small>
+      </span>
+      <span className={s.badges}>
+        <SourceTag t={t} />
+        {t.protected && (
+          <span className={s.lock} aria-label={why}>
+            <Icon n="lock" size={13} />
+          </span>
+        )}
+      </span>
+      <span className={s.dur}>{fmtTime(t.duration)}</span>
+    </button>
   );
 }
 

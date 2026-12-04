@@ -182,7 +182,7 @@ export function SpaceSettings({
               onChange={(v) => set({ spaceFont: v })}
             />
           </Field>
-          {fields('fxCapSubs', 'fxCapReads', 'spaceLyric', 'deskLyrics', 'deskLock', 'deskSize')}
+          {fields('fxCapOrig', 'fxCapSubs', 'fxCapReads', 'spaceLyric', 'deskLyrics', 'deskLock', 'deskSize')}
         </Group>
         <Group id="look" title={ts('g.look')}>
           {fields('theme')}

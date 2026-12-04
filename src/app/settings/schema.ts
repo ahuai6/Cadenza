@@ -78,6 +78,8 @@ export const SCHEMA = {
   // lyrics
   fxCapSubs: toggle(true, { group: 'lyrics', label: 's.set.fxCapSubs' }),
   fxCapReads: toggle(true, { group: 'lyrics', label: 's.set.fxCapReads' }),
+  // (the line's own words over its translation in the captions, 4.0.0-alpha.37)
+  fxCapOrig: toggle(true, { group: 'lyrics', label: 's.set.fxCapOrig' }),
   lyricsTarget: choice(['tag', 'lrc'], 'tag', { group: 'lyrics' }),
   // the lyrics on the desktop: three lines in a window of their own, over everything; locked, it lets the pointer through
   // (and is unlocked only from the app)

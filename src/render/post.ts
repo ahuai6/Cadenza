@@ -316,15 +316,17 @@ export function captionLayout(f: Pick<RenderFrame, 'W' | 'H'>, subs: (string | S
 }
 /** A caption's size and strength by what it is: a translation as ever; a reading softer; a translation's bracketed part
  *  (as a harmony is) smaller and softer still. */
-const capScale = (k: SubKind) => (k === 'harm' ? 0.84 : k === 'read' ? 0.92 : 1);
-const capAlpha = (k: SubKind) => (k === 'harm' ? 0.62 : k === 'read' ? 0.55 : 1);
+/** a caption line's kind: the line's own words over its translation (`orig`, 4.0.0-alpha.37), or a sub-line */
+type CapKind = SubKind | 'orig';
+const capScale = (k: CapKind) => (k === 'harm' ? 0.84 : k === 'read' ? 0.92 : 1);
+const capAlpha = (k: CapKind) => (k === 'harm' ? 0.62 : k === 'read' ? 0.55 : k === 'orig' ? 0.8 : 1);
 export function drawCaptions(
   g: Ctx,
   f: RenderFrame,
   bottom: number,
-  show: { subs: boolean; reads: boolean; independent?: boolean } = { subs: true, reads: true },
+  show: { subs: boolean; reads: boolean; orig?: boolean; independent?: boolean } = { subs: true, reads: true },
 ) {
-  if (f.cam.ov >= 1 || !f.plan.hasSubs || (!show.subs && !show.reads)) return;
+  if (f.cam.ov >= 1 || !f.plan.hasSubs || (!show.subs && !show.reads && !show.orig)) return;
   const w = f.W,
     h = f.H,
     T = f.pal.text; // (going over the ending's ramp: below)
@@ -338,7 +340,13 @@ export function drawCaptions(
   }
   if (current) {
     const L = current,
-      subs = subLines(show.subs ? L : { ...L, subs: [] }, show.reads);
+      below: { s: string; kind: CapKind }[] = subLines(show.subs ? L : { ...L, subs: [] }, show.reads),
+      // (the line's own words above its translation and reading, as a reference to read them against — the listener's
+      // wish, 4.0.0-alpha.37; only where there is something under it, or it is all the captions shown)
+      subs =
+        show.orig && L.text.trim() && (below.length || (!show.subs && !show.reads))
+          ? [{ s: L.text.trim(), kind: 'orig' as const }, ...below]
+          : below;
     if (!subs.length) return;
     const o =
       (f.t >= L.t ? clamp((f.t - L.t - 0.1) / 0.3) : 0) *

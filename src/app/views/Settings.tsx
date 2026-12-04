@@ -104,6 +104,7 @@ export function SettingsView() {
           </Field>
         </Group>
         <Group title={tx('s.set.fxCaps')} help={tx('s.set.fxCapsHelp')}>
+          <SettingField k="fxCapOrig" />
           <SettingField k="fxCapSubs" />
           <SettingField k="fxCapReads" />
         </Group>

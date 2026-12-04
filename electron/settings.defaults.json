@@ -6,6 +6,7 @@
   "lang": "",
   "fxCapSubs": true,
   "fxCapReads": true,
+  "fxCapOrig": true,
   "lyricsTarget": "tag",
   "deskLyrics": false,
   "deskLock": false,

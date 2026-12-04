@@ -74,6 +74,7 @@ export interface RenderSettings {
   /** the detailed debug log (engine/debug.ts) */ debug?: boolean;
   /** the captions under the effect lyrics: translations, readings (both shown unless set false) */ capSubs?: boolean;
   capReads?: boolean;
+  /** the line's own words over its translation in the captions (shown unless set false) */ capOrig?: boolean;
 }
 /** The live picture's own measures, while asked for (RenderSettings.stats): frames a second, the page's time per frame
  *  and per layer, smoothed; what the GPU lyric layer drew; the last plan. */
@@ -1102,6 +1103,7 @@ export class Engine extends Emitter<EngineEvents> {
       captions: true,
       capSubs: this.render.capSubs !== false,
       capReads: this.render.capReads !== false,
+      capOrig: this.render.capOrig !== false,
       captionBottom: s.plan.H * 0.9,
       under: (gg, ff) => this.handoff.drawCover(gg, ff),
       overlay: (gg, ff) => this.handoff.draw(gg, ff),

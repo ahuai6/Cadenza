@@ -39,7 +39,7 @@ export function SpaceShell() {
     [extra, setExtra] = useState<HTMLElement | null>(null),
     [detail, setDetail] = useState<Detail>(null),
     [winHost, setWinHost] = useState<HTMLElement | null>(null);
-  const world = useRef<{ dispose(): void; takePointer(): void; closed(): void; pause(on: boolean): void } | null>(null);
+  const world = useRef<ReturnType<typeof createWorld> | null>(null);
   const lang = useStore(langStore, (x) => x.lang),
     lite = useStore(settings, (x) => x.gfx === 'lite'),
     // (dusk or midnight: the scene is built for one of them, and built again when it changes)

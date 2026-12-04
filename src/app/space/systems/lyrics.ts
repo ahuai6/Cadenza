@@ -1,9 +1,9 @@
-// The lyrics in the air: each line of the song appears in front of you as it is sung — placed in the clear, near the
-// middle of the view, never under the HUD, never over another line, never through anything solid — and, when the next
-// is about to come, bleaches, tips over and falls to whatever is under it.
+// The lyrics in the air: each line of the song appears in front of you as it is sung — near the middle of the view,
+// never under the HUD, never over another line; drawn over the room, so walls and things neither hide it nor move it
+// (4.0.0-alpha.37) — and, when the next is about to come, bleaches, tips over and falls to whatever is under it.
 //
-// The module knows nothing of the building. It is given the scene and the camera, what is solid, whether a point is
-// inside a room, and the band of the screen the HUD leaves free. A new scene brings its own.
+// The module knows nothing of the building. It is given the scene and the camera, what is solid (where a falling glyph
+// lands), and the band of the screen the HUD leaves free. A new scene brings its own.
 import * as THREE from 'three';
 
 /** A line of the song, as the scene lyrics need it. */
@@ -33,12 +33,13 @@ export interface AirLyricsOptions {
   onFace?(): void;
   /** everything solid: what blocks the sight of a line, and what a falling glyph lands on */
   solids(): THREE.Object3D[];
-  /** more that a line must not cross, though nothing lands on it (the wall of songs) */
-  obstacles?(): THREE.Object3D[];
-  /** is this point inside a room (a line is never placed in a wall or outside) */
-  inside(p: THREE.Vector3): boolean;
   /** the band of the screen the HUD leaves free, in NDC (y up) */
-  freeBand(): { yTop: number; yBot: number };
+  freeBand(): {
+    yTop: number;
+    yBot: number;
+    /** where a card open at the right of the view begins (NDC), if one is */
+    xRight?: number;
+  };
   /** reduced motion: a line leaving only fades */
   reduced(): boolean;
   /** where the very first line comes from (it flies in from there), if anywhere */
@@ -94,10 +95,8 @@ export interface Flying {
   hurry: number;
   /** the tilt toward the visitor's eyes it had as it let go: eased back upright as it falls, never at once */
   pitch: number;
-  /** which side of the view it keeps to (1 right, -1 left), and how far in toward the visitor its place is drawn now
-   *  (a share of its distance, eased: never a jump) */
+  /** which side of the view it keeps to (1 right, -1 left) */
   side: number;
-  reach: number;
 }
 
 /** character height in metres */
@@ -106,11 +105,6 @@ const CH = 0.72;
  *  and to face them (per second: about 0.2 s and 0.13 s to close most of the way) */
 const FOLLOW_RATE = 5,
   FACE_RATE = 7.5;
-/** a line's place is drawn in toward the visitor no further than this share of its distance, to keep it in the room;
- *  how quickly it is drawn in (a wall coming) and let out again (per second) */
-const MIN_REACH = 0.25,
-  REACH_IN = 6,
-  REACH_OUT = 1.6;
 /** where a line keeps to: a little to the left or right of the view (radians off the view's middle, from the visitor),
  *  a little farther off (metres), and turned this much further from facing the visitor square, its outer end toward
  *  them: read at a slant, receding toward the middle of the view as a wall beside a path does (4.0.0-alpha.33, the
@@ -134,8 +128,16 @@ const GPX = 192;
 const GLYPHS_KEPT = 360;
 /** seconds before the next line that the one in the air begins to leave */
 const LEAVE_EARLY = 0.6;
-/** how much of the view's width a line may take, beside the middle: tried widest first */
-const SHARES = [0.56, 0.46, 0.36];
+/** how much of the view's width a line may take: tried widest first. Wide, so a long line runs across in a few rows
+ *  rather than a word a row (4.0.0-alpha.37, the listener's wish; it was 0.56 / 0.46 / 0.36 at a nearer distance) */
+const SHARES = [0.82, 0.7, 0.58];
+/** the distance a line's rows are measured at: the middle of where lines float */
+const MEASURE_AT = (NEAR + FAR) / 2;
+/** looking down, a line may come this far below the view's level (radians), its distance drawn in to keep it over the
+ *  floor; it faces the visitor, so below them it is tipped up to them (4.0.0-alpha.37, the listener's wish) */
+const LOW_EL = -0.95;
+/** a line never comes nearer than this (metres) */
+const NEAREST = 2.2;
 /** lines in the air, and falling, at most */
 const MAX_AIR = 4,
   MAX_FALLING = 8;
@@ -158,7 +160,7 @@ export class AirLyrics {
   };
   private on = false;
   /** the free band this frame (read from the page once a frame, at most) */
-  private band: { yTop: number; yBot: number } | null = null;
+  private band: ReturnType<AirLyricsOptions['freeBand']> | null = null;
   private lastIdx = -1;
   private lastPos: THREE.Vector3 | null = null;
   /** the side of the view the last line took (the next takes the other) */
@@ -170,7 +172,6 @@ export class AirLyrics {
   private advCache = new Map<string, number>();
   private advCtx = document.createElement('canvas').getContext('2d')!;
   private landed: { x: number; z: number; y: number }[] = [];
-  private ray = new THREE.Raycaster();
   private down = new THREE.Raycaster();
   private readonly ink: THREE.Color;
   private readonly faded: THREE.Color;
@@ -466,7 +467,7 @@ export class AirLyrics {
    *  space where there is one late enough. */
   private rowsOf(text: string, share: number): string[][] {
     const cam = this.o.camera,
-      wide = 2 * 5 * Math.tan((cam.fov * Math.PI) / 360) * cam.aspect * share;
+      wide = 2 * MEASURE_AT * Math.tan((cam.fov * Math.PI) / 360) * cam.aspect * share;
     const cs = [...text.trim()],
       rows: string[][] = [];
     let i = 0;
@@ -490,35 +491,6 @@ export class AirLyrics {
 
   /* ---------- where a line goes ---------- */
 
-  /** Is `to` seen from `from` (nothing solid between)? */
-  private seen(from: THREE.Vector3, to: THREE.Vector3): boolean {
-    this._b.subVectors(to, from);
-    const L = this._b.length();
-    this.ray.set(from, this._b.multiplyScalar(1 / L));
-    this.ray.far = L - 0.3;
-    return this.ray.intersectObjects(this.o.solids(), false).length === 0;
-  }
-  /** Does anything cross the line's panel (a sofa's back, a vase, a wall)? Rays along its rows and up its ends. */
-  private clearAt(p: THREE.Vector3, yaw: number, w: number, h: number): boolean {
-    const sx = Math.cos(yaw),
-      sz = -Math.sin(yaw),
-      W = w / 2 + 0.15,
-      H = h / 2 + 0.1,
-      solid = [...this.o.solids(), ...(this.o.obstacles?.() ?? [])];
-    const hit = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
-      this._a.set(ax, ay, az);
-      this._b.set(bx - ax, by - ay, bz - az);
-      const L = this._b.length();
-      this.ray.set(this._a, this._b.multiplyScalar(1 / L));
-      this.ray.far = L;
-      return this.ray.intersectObjects(solid, false).length > 0;
-    };
-    for (const f of [-1, 0, 1]) {
-      if (hit(p.x - sx * W, p.y + f * H, p.z - sz * W, p.x + sx * W, p.y + f * H, p.z + sz * W)) return false;
-      if (hit(p.x + sx * W * f, p.y - H, p.z + sz * W * f, p.x + sx * W * f, p.y + H, p.z + sz * W * f)) return false;
-    }
-    return true;
-  }
   /** A line's outline on the screen now: its four corners projected (NDC: x0, x1, y0, y1). */
   private screenRect(pos: THREE.Vector3, yaw: number, w: number, h: number): [number, number, number, number] {
     const sx = Math.cos(yaw),
@@ -549,48 +521,51 @@ export class AirLyrics {
       pitch = Math.asin(Math.max(-1, Math.min(1, view.y)));
     // (placed round where the visitor is, not where they are going: placed ahead of a walk, a line came up far off and
     // then had to be followed down to its place — 4.0.0-alpha.30.1; the following carries it along as they walk)
-    const band = this.o.freeBand(),
-      mid = (band.yTop + band.yBot) / 2;
-    const cands: { p: THREE.Vector3; yaw: number; score: number; half: THREE.Vector3 }[] = [];
+    const band = (this.band = this.o.freeBand()),
+      mid = (band.yTop + band.yBot) / 2,
+      right = Math.min(EDGE_NDC, band.xRight ?? EDGE_NDC);
+    // (where its middle keeps to: to its side, as far out as its width lets it stay whole in the free part of the view —
+    // a wide line comes in toward the middle; a card open at the right narrows that side)
+    const half = (width / (2 * MEASURE_AT * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect)) * 1.02,
+      lo = -EDGE_NDC + half,
+      hi = right - half,
+      target = Math.max(Math.min(lo, hi), Math.min(Math.max(lo, hi), side * SIDE_NDC)),
+      angle = SIDE_ANGLE * Math.max(0.15, Math.abs(target) / SIDE_NDC) * Math.sign(target || side) * side;
+    const cands: { p: THREE.Vector3; yaw: number; score: number }[] = [];
     for (let k = 0; k < 72; k++) {
       // (to the side it keeps to: the view turns to the left as the angle grows)
-      const a = yaw - side * Math.max(0.12, Math.min(0.7, SIDE_ANGLE + gauss() * 0.1)),
-        el = Math.max(-0.3, Math.min(0.5, pitch * 0.6 + gauss() * 0.07)),
-        d = NEAR + Math.random() * (FAR - NEAR);
+      const a = yaw - side * Math.max(-0.7, Math.min(0.7, angle + gauss() * 0.1)),
+        el = Math.max(LOW_EL, Math.min(0.5, pitch * 0.8 + gauss() * 0.07)),
+        floor = 0.35 + height / 2;
+      let d = NEAR + Math.random() * (FAR - NEAR);
+      // (looking down: drawn in so it stays over the floor)
+      if (el < 0) d = Math.min(d, Math.max(NEAREST, (cam.y - floor) / Math.sin(-el)));
       const dir = new THREE.Vector3(-Math.sin(a) * Math.cos(el), Math.sin(el), -Math.cos(a) * Math.cos(el)),
         p = cam.clone().addScaledVector(dir, d);
-      p.y = Math.max(0.35 + height / 2, Math.min(6, p.y));
-      if (p.distanceTo(cam) < 2.2) continue; // (never in your face)
+      p.y = Math.max(floor, Math.min(6, p.y));
+      if (p.distanceTo(cam) < NEAREST) continue; // (never in your face)
       // (turned as it will stand: its two ends are where its own row runs, slanted)
-      const toCam = Math.atan2(cam.x - p.x, cam.z - p.z) + slantOf(side),
-        half = new THREE.Vector3(Math.cos(toCam), 0, -Math.sin(toCam)).multiplyScalar(width / 2 + 0.3);
-      if (!this.o.inside(p.clone().add(half)) || !this.o.inside(p.clone().sub(half)) || !this.o.inside(p)) continue;
+      const toCam = Math.atan2(cam.x - p.x, cam.z - p.z) + slantOf(side);
+      // (no wall, room or thing is asked about: a line is drawn over the room and passes through walls, so where it goes is
+      // only a matter of the view — 4.0.0-alpha.37, the listener's wish; before, walls pushed lines about and drew them in)
       const rect = this.screenRect(p, toCam, width, height);
       if (this._q.copy(p).project(camera).z > 1) continue;
-      const fits = rect[0] > -EDGE_NDC && rect[1] < EDGE_NDC && rect[2] > band.yBot && rect[3] < band.yTop,
+      const fits = rect[0] > -EDGE_NDC && rect[1] < right && rect[2] > band.yBot && rect[3] < band.yTop,
         free = !this.lines.some((l) => !l.falling && overlaps(rect, this.screenRect(l.pos, l.yaw, l.width, l.height)));
       if (strict && (!fits || !free)) continue;
       const cx = (rect[0] + rect[1]) / 2,
         cy = (rect[2] + rect[3]) / 2;
       let score =
-        -Math.abs(cx - side * SIDE_NDC) * 2.2 -
+        -Math.abs(cx - target) * 2.2 -
         Math.abs(cy - mid) * 1.6 -
         Math.abs(p.y - cam.y) * 0.3 -
         (fits ? 0 : 20) -
         (free ? 0 : 30);
       if (this.lastPos && p.distanceTo(this.lastPos) < 0.6) score -= 5;
-      cands.push({ p, yaw: toCam, score, half });
+      cands.push({ p, yaw: toCam, score });
     }
     cands.sort((a, b) => b.score - a.score);
-    // (the costly tests — rays through the room — only for the best few)
-    for (const c of cands.slice(0, 24)) {
-      const ok =
-        this.seen(cam, c.p) &&
-        this.seen(cam, c.p.clone().add(c.half)) &&
-        this.seen(cam, c.p.clone().sub(c.half)) &&
-        this.clearAt(c.p, c.yaw, width, height);
-      if (ok) return c.p;
-    }
+    if (cands.length) return cands[0].p;
     if (strict) return null;
     const a = yaw - side * SIDE_ANGLE;
     return cands[0]?.p || cam.clone().add(new THREE.Vector3(-Math.sin(a), 0.1, -Math.cos(a)).multiplyScalar(NEAR));
@@ -676,7 +651,6 @@ export class AirLyrics {
       hurry: 0,
       pitch: 0,
       side,
-      reach: 1,
     });
     this.lastPos = pos;
     this.lastIdx = idx;
@@ -750,25 +724,14 @@ export class AirLyrics {
       if (r[3] > band.yTop) l.off.y -= Math.min(r[3] - band.yTop, 0.5) * perNdc * Math.min(1, dt * 6);
       else if (r[2] < band.yBot) l.off.y += Math.min(band.yBot - r[2], 0.5) * perNdc * Math.min(1, dt * 6);
       // (all of it in view: a line past the view's edge eases its place in toward the middle, a little each frame)
-      const over = r[1] > EDGE_NDC ? r[1] - EDGE_NDC : r[0] < -EDGE_NDC ? r[0] + EDGE_NDC : 0;
+      const edge = Math.min(EDGE_NDC, band.xRight ?? EDGE_NDC),
+        over = r[1] > edge ? r[1] - edge : r[0] < -EDGE_NDC ? r[0] + EDGE_NDC : 0;
       if (over) l.off.applyAxisAngle(UP, Math.max(-0.3, Math.min(0.3, over)) * Math.min(1, dt * 4));
     }
-    // where it keeps to, this frame: its place round the visitor — drawn in toward them where that place is in a wall
-    // or outside (the visitor by a wall, or gone on into a smaller room). How far in is eased, never stepped: a line
-    // drawn in by whole steps as a wall came and went jumped back and forth (4.0.0-alpha.33)
-    const r1full = Math.hypot(l.off.x, l.off.z),
+    // where it keeps to, this frame: its place round the visitor, as far off as it was placed — through a wall too, as it
+    // is drawn over the room (4.0.0-alpha.37: no longer drawn in where a wall comes, which moved it as the visitor walked)
+    const r1 = Math.hypot(l.off.x, l.off.z),
       a1 = Math.atan2(l.off.x, -l.off.z);
-    let want = MIN_REACH;
-    for (let s = 1; s >= MIN_REACH; s -= 0.05) {
-      this._b.set(Math.sin(a1) * r1full * s, l.off.y, -Math.cos(a1) * r1full * s);
-      this.fromView(this._b).add(cam);
-      if (this.o.inside(this._b)) {
-        want = s;
-        break;
-      }
-    }
-    l.reach += (want - l.reach) * (1 - Math.exp(-dt * (want < l.reach ? REACH_IN : REACH_OUT)));
-    const r1 = r1full * l.reach;
     // where it is now, seen from the visitor's view; eased toward that place by its angle round them, its distance and
     // its height apart, so a turn carries it round on a circle (a doorway's wall crossed on the way is no matter: it is
     // drawn over the room)

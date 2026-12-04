@@ -5,11 +5,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useOutsideClose } from '../ui/outside';
 import { tx } from '../../i18n';
 import { Lib, type Track } from '../bridge';
-import { lib, useStore, useIndex, fmtTime, songOf } from '../state';
+import { lib, useStore, useIndex, songOf, openMenu } from '../state';
 import { Icon } from '../ui/icons';
 import { Cover } from '../ui/kit';
 import { player, playIds } from '../playback/player';
-import { addToPlaylist, renamePlaylist, run, type Target } from '../commands';
+import { addToPlaylist, menuFor, renamePlaylist, run, type Target } from '../commands';
+import { SongRow } from './SpaceOnline';
 import { ts } from './i18n';
 import s from './SpacePanels.module.css';
 
@@ -206,15 +207,14 @@ export function SpaceDetail({ detail, closing, onClose }: { detail: Detail; clos
       {!one && (
         <ol className={s.list}>
           {view.tracks.map((t, i) => (
-            <li key={t.id + ':' + i} data-cur={t.id === curId}>
-              <button type="button" className={s.row} onClick={() => play(i)} aria-label={tx('s.play') + ' ' + t.title}>
-                <span className={s.num}>{t.id === curId ? <Icon n="play" size={12} /> : i + 1}</span>
-                <span className={s.text}>
-                  <b>{t.title}</b>
-                  <small>{t.artist}</small>
-                </span>
-                <span className={s.dur}>{fmtTime(t.duration)}</span>
-              </button>
+            <li key={t.id + ':' + i} data-cur={t.id === curId} data-protected={t.protected || undefined}>
+              <SongRow
+                t={t}
+                n={i + 1}
+                cur={t.id === curId}
+                play={() => (t.protected ? undefined : play(ids.indexOf(t.id)))}
+                menu={(e) => openMenu(e, menuFor(song(t)))}
+              />
               <button
                 type="button"
                 className={s.rm}

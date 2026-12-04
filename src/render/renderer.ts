@@ -58,6 +58,7 @@ export interface DrawOptions {
   captions?: boolean;
   /** the captions' translations / readings shown (both unless false) */ capSubs?: boolean;
   capReads?: boolean;
+  /** the line's own words over its translation in the captions (unless false) */ capOrig?: boolean;
   captionBottom?: number;
   overlay?: (g: Ctx, f: RenderFrame) => void;
   /** drawn on the backdrop, under the words */ under?: (g: Ctx, f: RenderFrame) => void;
@@ -406,6 +407,7 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
     drawCaptions(g, f, o.captionBottom ?? H * 0.9, {
       subs: o.capSubs !== false,
       reads: o.capReads !== false,
+      orig: o.capOrig !== false,
       independent,
     });
   drawIntro(g, f);

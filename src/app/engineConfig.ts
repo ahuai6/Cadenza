@@ -17,6 +17,7 @@ export function engineConfig(n: Partial<Settings>): EngineConfig {
       debug: !!n.debugLog,
       capSubs: n.fxCapSubs !== false,
       capReads: n.fxCapReads !== false,
+      capOrig: n.fxCapOrig !== false,
     },
     gfx,
     mv: { dark: n.mvDark ?? 0.34, blur: n.mvBlur ?? 0.12, desat: n.mvDesat ?? 0, fit: !!n.mvFit },
@@ -38,7 +39,8 @@ const KEYS: Record<keyof EngineConfig, (k: string) => boolean> = {
     k === 'perfHud' ||
     k === 'debugLog' ||
     k === 'fxCapSubs' ||
-    k === 'fxCapReads',
+    k === 'fxCapReads' ||
+    k === 'fxCapOrig',
   gfx: (k) => k === 'gfx',
   mv: (k) => k.startsWith('mv'),
   rhythm: (k) => k === 'rhythmEngine' || k === 'rhythmDrums' || k === 'rhythmRuntime' || k === 'rhythmDevice',

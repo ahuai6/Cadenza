@@ -58,7 +58,12 @@ function noTerminatorAcne() {
 export function createWorld(
   bind: SpaceBind,
   ui: SpaceUi,
-): { dispose(): void; takePointer(): void; closed(): void; pause(on: boolean): void } {
+): {
+  dispose(): void;
+  takePointer(): void;
+  closed(): void;
+  pause(on: boolean): void;
+} {
   const ac = new AbortController();
   let alive = true;
   let loop = null;
@@ -155,6 +160,10 @@ export function createWorld(
     logarithmicDepthBuffer: true,
   });
   renderer.toneMapping = THREE.NoToneMapping;
+  // (a compile error is looked for only while developing, as three.js advises: each program's log is a question the page
+  // waits on. The first entry's wait is mostly the scene's 66 programs being built at its first frame — about 1.2 s cold,
+  // 0.4 s warm, with 3 songs or 5000; measured 4.0.0-alpha.37, see docs/records/ROADMAP-4.0.md)
+  renderer.debug.checkShaderErrors = !!import.meta.env.DEV;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false; // soft edges on every cast shadow
@@ -2656,9 +2665,11 @@ export function createWorld(
   const sourceParts = [],
     /** where each stand and card stands (`source:id`, `card:id`): an opened source closes when you walk away from it */
     sourceAt = new Map();
-  /** how far apart the stands are, round the window (radians), and how far in from the outer wall (metres) */
-  const STAND_GAP = 0.07,
-    STAND_IN = 1.25;
+  /** how far apart the stands are, round the window (radians), and how far in from the outer wall (metres): behind the
+   *  window's long seat (2.7 m in), on the atrium's side, so the window stays clear — 4.0.0-alpha.37, the listener's
+   *  wish (before the seat, they stood in the view) */
+  const STAND_GAP = 0.085,
+    STAND_IN = 4.4;
   const SLEEVES = [MAT.clay, MAT.olive, MAT.mist, MAT.kraft, MAT.taupe];
   const sourceSub = (s) => (s.connected ? s.who || ts('src.connected') : ts('src.connect'));
   function buildSources() {
@@ -4206,7 +4217,14 @@ export function createWorld(
       const r = sub.getBoundingClientRect();
       if (r.bottom > 1) bot = Math.min(bot, r.bottom - 74);
     } // (the subtitles sit near the foot of the window)
-    return { yTop: 1 - (2 * top) / H, yBot: 1 - (2 * bot) / H };
+    // (a card open at the right — an album, an online source, the settings, the queue: the lines keep left of it)
+    const W = innerWidth || 1;
+    let right = W;
+    for (const el of document.querySelectorAll('[data-ledger], [data-test="space-queue"]')) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 1 && r.left > W * 0.4) right = Math.min(right, r.left - 16);
+    }
+    return { yTop: 1 - (2 * top) / H, yBot: 1 - (2 * bot) / H, xRight: (2 * right) / W - 1 };
   }
   const air = new AirLyrics({
     scene,
@@ -4223,10 +4241,8 @@ export function createWorld(
         L.m.visible = false;
       });
     },
+    // (what a falling glyph lands on; the lines in the air pass through walls and things — 4.0.0-alpha.37)
     solids,
-    obstacles: () => [],
-    // (and in the atrium, clear of the wall of songs: tested by distance, not by rays through its thousand covers)
-    inside: (p) => !!regionAt(p) && !(regionAt(p).room === 'atrium' && !inAtrium(p, PL.ATRIUM.r - 11.2)),
     freeBand,
     reduced: RM,
     origin: () => (room === 'listening' ? lyricMeshes[0].m.getWorldPosition(new V3()) : null),
@@ -4751,10 +4767,12 @@ export function createWorld(
     },
     // (an online source's stand at the great window, or its card on the studio's desk: stood `d` metres before it, on
     // the room's side, the view on it)
-    sourceStand: (kind, key, d = 2.2) => {
+    sourceStand: (kind, key, d = kind === 'card' ? 2.2 : 1.9) => {
       const at = sourceAt.get(kind + ':' + key);
       if (!at) return false;
-      const from = kind === 'card' ? PL.centre('settings') : PL.A,
+      // (a card: from the studio's middle; a stand: along the ring, as one walking round comes to it)
+      const pa = PL.polar({ x: at.x, z: at.z }),
+        from = kind === 'card' ? PL.centre('settings') : PL.at(pa.th - 0.4, pa.rho),
         u = new V2(from.x - at.x, from.z - at.z).normalize(),
         x = at.x + u.x * d,
         z = at.z + u.y * d;

@@ -220,10 +220,28 @@
   opacity: 0.8;
 }
 /* an album, a playlist or a song opened where you stand */
+/* (wide enough for a song's row whole: its source and whether it plays, beside its title — 4.0.0-alpha.37) */
 .detail {
   top: calc(80px + env(safe-area-inset-top, 0px));
   height: auto;
   bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  width: min(560px, calc(100% - 32px));
+}
+/* (a row's marks keep to the right, before its length, in one column down the list) */
+.badges {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+/* (a song's row: its title takes the room, so its marks and its length keep together at the right) */
+.row > .text {
+  flex: 1;
+}
+.lock {
+  display: grid;
+  place-items: center;
+  opacity: 0.75;
 }
 .dhead {
   display: flex;
