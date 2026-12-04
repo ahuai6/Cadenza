@@ -43,6 +43,7 @@
 | [世界图层](records/WORLD-LAYERS.md) | 阶段 5：渲染路线的实测、路线 C 与 5a–5e 实现 |
 | [界面整合](records/UI-INTEGRATION.md) | 阶段 6：全局界面的清单、做了什么与流畅度的实测 |
 | [界面重做方案](records/UI-REDESIGN.md) | 阶段 6 第二轮：alpha.17 之后的全界面审计与新设计 |
+| [4.0.0 剩余路线](records/ROADMAP-4.0.md) | alpha.28 之后重新梳理的待办：空间即时进入、在线后续批次、阶段 7（设置审计、遗留、技术债、干净安装）、发布后的安卓版 |
 | [测试记录](records/TEST-HISTORY.md) | 各阶段跑了哪些测试、测到的数字 |
 | [风格系统](records/STYLE-SYSTEM.md) | 2.10.0 外观、风格、微调三层的来源与后续变动 |
 | [2.9.2 审查](records/AUDIT-2.9.2.md)、[2.22.1 核对](records/CHECKLIST-2.22.1.md) | 早期的审查与需求核对，只作纪录 |

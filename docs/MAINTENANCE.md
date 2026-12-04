@@ -124,4 +124,5 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 - `src/app/space/world.ts` 仍然很大、没有完整类型；改它之前先看 `SKILL.md` 第 3 节的结构，照将来的边界写。
 - 主进程能力要改三处（`ipcMain.handle`、`preload.cjs`、`bridge.ts`），还没有由一份契约产生。
 - 播放控制（上一首、循环方式）与快捷键还没进指令登记表。
+- 以上三笔由用户 2026-12-04 决定在 4.0.0 阶段 7 处理（[剩余路线](records/ROADMAP-4.0.md)）。
 - 旧的审查与核对（`docs/records/` 里的 2.9.2 审查与 2.22.1 核对）只作纪录，不代表现况。
