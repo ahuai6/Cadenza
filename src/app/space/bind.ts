@@ -2,13 +2,14 @@
 // lyrics here, and plays through here; it never reaches the stores or the player itself. Reads are cheap and made once
 // a frame by the scene (no per-frame subscriptions); a change of library is announced, gathered over a moment, so a scan
 // that adds songs one by one rebuilds the rooms once.
-import { lib, trackOf, settings, libraryTracks } from '../state';
+import { lib, trackOf, settings, libraryTracks, toast } from '../state';
 import { coverUrl, D, type Settings } from '../bridge';
 import { player, playback, seekFile, playIds, toggle, next, prev } from '../playback/player';
 import { setSettings } from '../actions/settings';
 import { engine, audioContext } from '../playback/stage';
 import { accentClock, fontStack, ensureFont, subLines } from '../../engine';
 import { ts } from './i18n';
+import { online, sourceName, sourcesOn, stationSongs, stations } from '../online';
 import { fromLibrary, rhythmAt, beatsIn, type SpaceLibrary, type SpaceRhythm, type SpaceBeat } from './data';
 
 export interface NowLine {
@@ -72,10 +73,33 @@ export interface SpaceBind {
   /** the scene's colour: from the playing song's cover (its ambient palette), or the fixed colour the settings name;
    *  null while neither (the wheat house colours) */
   tint(): [number, number, number] | null;
+  /** the online sources turned on (their stands at the great window, their cards on the studio's desk): id, name,
+   *  whether connected */
+  sources(): SpaceSource[];
+  /** called when the sources turned on, or their accounts, change */
+  onSources(f: (s: SpaceSource[]) => void): () => void;
+  /** the radio's next station after `from` (null: back to the queue as it was; the first station from null), playing
+   *  it; answers the station's name, or null when none could be tuned */
+  tune(from: string | null): Promise<{ source: string; name: string } | null>;
   /** the space's own settings */
   prefs(): SpacePrefs;
   onPrefs(f: (p: SpacePrefs) => void): () => void;
 }
+/** An online source, as the scene shows it. */
+export interface SpaceSource {
+  id: string;
+  name: string;
+  connected: boolean;
+  /** the account's name, when connected */
+  who: string;
+}
+const sourcesNow = (): SpaceSource[] =>
+  sourcesOn(online.get().sources).map((x) => ({
+    id: x.id,
+    name: sourceName(x.id),
+    connected: x.status === 'connected',
+    who: x.status === 'connected' ? x.account?.name || '' : '',
+  }));
 /** The space's settings in the scene's terms. */
 export interface SpacePrefs {
   capSubs: boolean;
@@ -145,10 +169,17 @@ export function createBind(): SpaceBind {
   function build() {
     const s = lib.get();
     // (the library's songs: its own and the online songs added to it)
-    return fromLibrary(libraryTracks(s), s.favorites, s.playlists, {
-      favorites: ts('favorites'),
-      songs: (n) => ts('songs', { n }),
-    });
+    return fromLibrary(
+      libraryTracks(s),
+      s.favorites,
+      s.playlists,
+      {
+        favorites: ts('favorites'),
+        songs: (n) => ts('songs', { n }),
+        from: (source, n) => ts('fromSource', { name: sourceName(source), n }),
+      },
+      (id) => !!trackOf(id),
+    );
   }
   // (the library store also carries scan and analysis progress: only a change of tracks, favourites or playlists counts)
   let seen = [libraryTracks(lib.get()), lib.get().favorites, lib.get().playlists];
@@ -266,6 +297,32 @@ export function createBind(): SpaceBind {
       }
       const a = player.get().session?.ambient;
       return a ? ((a.cols[0] || a.base) as [number, number, number]) : null;
+    },
+    sources: sourcesNow,
+    onSources(f) {
+      let last = JSON.stringify(sourcesNow());
+      return online.subscribe(() => {
+        const now = sourcesNow(),
+          k = JSON.stringify(now);
+        if (k !== last) {
+          last = k;
+          f(now);
+        }
+      });
+    },
+    async tune(from) {
+      // (the stations in turn: each source connected, its liked songs; past the last, round again)
+      const list = stations();
+      if (!list.length) {
+        toast(ts('radio.none'), 4200);
+        return null;
+      }
+      const at = from ? list.findIndex((x) => x.id === from) : -1;
+      const next = list[(at + 1) % list.length];
+      const ids = await stationSongs(next.id);
+      if (!ids) return null;
+      await playIds(ids, 0).catch(() => {});
+      return { source: next.id, name: sourceName(next.id) };
     },
     prefs: () => prefsOf(settings.get()),
     onPrefs(f) {

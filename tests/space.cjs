@@ -92,6 +92,51 @@ function standIns() {
     onWake: off,
   };
   window.cadenzaLib = new Proxy(lib, { get: (t, k) => t[k] || (async () => null) });
+  // two online sources turned on (4.0.0-alpha.36): one connected, with two playlists (its liked songs among them), and
+  // one not connected. Made-up songs; nothing is fetched.
+  const caps = { signIn: 'qr', search: true, playlists: true, lyrics: true, tiers: ['standard'] };
+  const sources = [
+    {
+      id: 'netease',
+      on: true,
+      caps,
+      status: 'connected',
+      kept: true,
+      account: { name: '測試用戶', avatar: '', member: false },
+    },
+    { id: 'qq', on: true, caps, status: 'signed-out', kept: true, account: null },
+  ];
+  const olSongs = (n, p) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: 'o' + p + i,
+      source: 'netease',
+      title: '線上歌 ' + p + (i + 1),
+      artist: '某位歌手',
+      album: '',
+      cover: '',
+      duration: 200,
+      state: i === 2 ? 'locked' : 'ok',
+    }));
+  const yes = (value) => async () => ({ ok: true, value });
+  window.cadenzaOnline = {
+    state: yes(sources),
+    catalogue: yes([]),
+    pin: yes(undefined),
+    playlists: yes([
+      { id: 'L1', name: '我喜歡的音樂', cover: '', count: 5, liked: true, mine: true },
+      { id: 'L2', name: '通勤', cover: '', count: 3, liked: false, mine: true },
+    ]),
+    playlist: async (s, l) => ({ ok: true, value: { songs: olSongs(l === 'L1' ? 5 : 3, l), total: 3, next: null } }),
+    search: yes({ songs: olSongs(4, 's'), more: false }),
+    fetch: async () => ({ ok: false, why: 'service' }),
+    cancel: yes(undefined),
+    signIn: yes(false),
+    cancelSignIn: yes(undefined),
+    onChanged: off,
+    onSignIn: off,
+    onProgress: off,
+    onLyrics: off,
+  };
 }
 
 /** A made-up song for the scene (no player, no audio): four lines, the second with a harmony, with captions. */
@@ -329,6 +374,88 @@ const SONG = `(() => {
       r[0] && r[1] === 'lists' && !r[2] && r[3] === 'lists',
       JSON.stringify(r),
     );
+  }
+
+  // the online sources (4.0.0-alpha.36): a record stand for each before the great window, a card for each on the studio's
+  // desk; either opens the source where you stand (its playlists, a playlist's songs, the library's menus; connecting
+  // one not connected); the radio tunes to a connected source's station
+  {
+    const ids = await p.evaluate(() => __cad.sources());
+    ok('online: a stand for each source turned on', JSON.stringify(ids) === '["netease","qq"]', JSON.stringify(ids));
+    const closeOnline = async () => {
+      await p.click('[data-test="space-online"] header button');
+      await p.waitForSelector('[data-test="space-online"]', { state: 'detached', timeout: 5000 }).catch(() => {});
+    };
+    await p.evaluate(() => {
+      __cad.go('gallery');
+      __cad.sourceStand('source', 'netease');
+    });
+    await wait(1400);
+    await shot('online-stand');
+    await p.mouse.click(640, 360);
+    await wait(900);
+    ok(
+      'online: its stand opens the source where you stand',
+      !!(await p.$('[data-test="space-online"]')),
+      errors.slice(-2).join(' | '),
+    );
+    const lists = await p
+      .waitForFunction(() => document.querySelectorAll('[data-test="space-online-lists"] li').length > 1, null, {
+        timeout: 8000,
+      })
+      .then(() => p.$$eval('[data-test="space-online-lists"] li b', (b) => b.map((x) => x.textContent)))
+      .catch(() => []);
+    ok("online: the account's playlists", lists.includes('通勤'), JSON.stringify(lists));
+    await shot('online-panel');
+    if (lists.length) {
+      await p.click('[data-test="space-online-lists"] li button:has-text("通勤")');
+      const n = await p
+        .waitForFunction(() => document.querySelectorAll('[data-test="space-online-songs"] li').length > 0, null, {
+          timeout: 8000,
+        })
+        .then(() => p.$$eval('[data-test="space-online-songs"] li', (l) => l.length))
+        .catch(() => 0);
+      ok('online: a playlist opens into its songs (one the account may not play, dimmed)', n === 3, String(n));
+      await shot('online-list');
+      await p.click('[data-test="space-online-songs"] li button', { button: 'right' });
+      await wait(300);
+      const menu = await p.$$eval('[role="menu"] [role="menuitem"]', (b) => b.map((x) => x.textContent.trim()));
+      ok(
+        "online: a song has the library's menu",
+        menu.some((t) => t.includes('加入播放佇列')),
+        JSON.stringify(menu),
+      );
+      await p.mouse.click(1200, 120);
+      await wait(300);
+    }
+    if (await p.$('[data-test="space-online"]')) await closeOnline();
+    await p.evaluate(() => {
+      __cad.go('gallery');
+      __cad.sourceStand('source', 'qq');
+    });
+    await wait(1000);
+    await p.mouse.click(640, 360);
+    await wait(900);
+    ok('online: a source not connected offers to connect', !!(await p.$('[data-test="space-connect"]')));
+    await shot('online-connect');
+    if (await p.$('[data-test="space-online"]')) await closeOnline();
+    await p.evaluate(() => {
+      __cad.go('settings');
+      __cad.sourceStand('card', 'netease');
+    });
+    await wait(1400);
+    await shot('online-desk');
+    await p.mouse.click(640, 360);
+    await wait(900);
+    const deskTitle = await p.$eval('[data-test="space-online"] header b', (b) => b.textContent).catch(() => '');
+    ok('online: its card on the studio desk opens it too', deskTitle === '網易雲音樂', deskTitle);
+    if (await p.$('[data-test="space-online"]')) await closeOnline();
+    await p.evaluate(() => __cad.tune());
+    const tuned = await p
+      .waitForFunction(() => __cad.station() === 'netease', null, { timeout: 5000 })
+      .then(() => true)
+      .catch(() => false);
+    ok("radio: tuned to the connected source's station", tuned);
   }
 
   // the listening room's sound field: six sculptures, one for each part of the song

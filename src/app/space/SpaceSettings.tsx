@@ -14,7 +14,7 @@ import type { SettingKey } from '../settings/schema';
 import { ts } from './i18n';
 import s from './SpaceSettings.module.css';
 
-export type SpaceSection = 'guide' | 'light' | 'audio' | 'lyrics' | 'look' | 'library' | 'data';
+export type SpaceSection = 'guide' | 'light' | 'audio' | 'lyrics' | 'look' | 'library' | 'online' | 'data';
 
 const Group = ({ id, title, children }: { id: SpaceSection; title: string; children: ReactNode }) => (
   <section className={s.group} data-section={id}>
@@ -164,6 +164,12 @@ export function SpaceSettings({
             'gfx',
             'spaceScale',
           )}
+        </Group>
+        {/* (the online sources: turned on here as on the classic page; each is connected at its card on the studio's desk
+            or its stand at the great window — 4.0.0-alpha.36) */}
+        <Group id="online" title={tx('s.ol.group')}>
+          <p className={s.note}>{tx('s.ol.group.d')}</p>
+          {fields('srcNetease', 'srcQq', 'srcKugou', 'srcBodian', 'onlineTier', 'onlineCache')}
         </Group>
         <Group id="audio" title={ts('g.audio')}>
           {fields('audioOut', 'volBalance', 'spaceAmbient', 'spaceAmbientVol')}

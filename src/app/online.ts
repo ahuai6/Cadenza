@@ -109,6 +109,66 @@ export const search = (source: string, q: string, page: number) => answer(Online
 export const playlists = (source: string): Promise<OnlineList[]> => answer(Online?.playlists(source));
 export const playlist = (source: string, list: string, offset: number) =>
   answer(Online?.playlist(source, list, offset));
+let searchRun = 0;
+/**
+ * Search a source, as either interface asks: the found songs go into the store (`online.found`), a later search wins
+ * over one still under way, and `page` past 0 adds the next page to what was found.
+ */
+export async function searchOnline(source: string, q: string, page: number) {
+  const run = ++searchRun;
+  const f = online.get().found;
+  const query = q.trim();
+  if (!query) {
+    online.set({ found: { source, q, songs: [], more: false, busy: false, why: null } });
+    return;
+  }
+  online.set({ found: { ...f, source, q, busy: true, why: null, ...(page ? {} : { songs: [], more: false }) } });
+  try {
+    const r = await search(source, query, page);
+    if (run !== searchRun) return;
+    const before = page ? online.get().found.songs : [];
+    online.set({ found: { source, q, songs: [...before, ...r.songs], more: r.more, busy: false, why: null } });
+  } catch (e) {
+    if (run === searchRun)
+      online.set({ found: { ...online.get().found, busy: false, why: e instanceof OnlineError ? e.why : 'service' } });
+  }
+}
+
+/* ---------- the radio's stations (the space, docs/records/ONLINE.md section 7) ---------- */
+/** the songs a station plays at a time (the first page of its list) */
+const STATION_SONGS = 200;
+/** The stations the radio can be tuned to: each source connected, playing the account's liked songs. */
+export const stations = () => sourcesOn(online.get().sources).filter((s) => s.status === 'connected');
+/**
+ * A source's station: its liked songs, in a shuffled order, for the radio to play in place of the queue (the player is
+ * the caller's: space/bind.ts). Null when there is nothing to play (said in a toast).
+ */
+export async function stationSongs(source: string): Promise<string[] | null> {
+  const name = sourceName(source);
+  try {
+    const liked = (await playlists(source)).find((p) => p.liked);
+    if (!liked) throw new OnlineError('service');
+    const songs = (await playlist(source, String(liked.id), 0)).songs.slice(0, STATION_SONGS);
+    const ids = songs
+      .map(asTrack)
+      .filter((t) => !t.protected)
+      .map((t) => t.id);
+    if (!ids.length) {
+      toast(tx('sp.radio.empty', { name }), 4200);
+      return null;
+    }
+    // (a station plays its songs in no set order: shuffled once as it is tuned)
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    return ids;
+  } catch (e) {
+    toast(whyText(e instanceof OnlineError ? e.why : 'service'), 4200);
+    return null;
+  }
+}
+
 export const signIn = (source: string) => {
   online.set({ signIn: { source, phase: 'code' } });
   return answer(Online?.signIn(source)).catch((e: OnlineError) => {

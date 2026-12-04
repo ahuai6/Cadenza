@@ -20,7 +20,8 @@ const DATA = [
 const DATA_LINES: [string, RegExp][] = [
   ['src/app/space/SpaceShell.tsx', /^\['(serif|notosans|sansmed)',/],
   ['src/app/views/workshop/Workshop.tsx', /^<pre>\{'\[/],
-  ['src/app/space/data.ts', /^labels = \{ favorites:/],
+  // (typed since 4.0.0-alpha.36, when a followed playlist's label was added: the same fallback words)
+  ['src/app/space/data.ts', /^labels(: Labels)? = \{ favorites:/],
   // (4.0.0-alpha.23: the pinyin boundaries the letter rail files Chinese titles by — collation data, never shown)
   ['src/app/ui/initials.ts', /^const BOUNDS = Array\.from\('/],
 ];

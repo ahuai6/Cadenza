@@ -89,10 +89,10 @@ export const SCHEMA = {
   // the library, the system
   scanOnLaunch: toggle(true, { group: 'library', label: 's.set.scanOnLaunch' }),
   // online sources (electron/online.cjs): each one off until the listener turns it on
-  srcNetease: toggle(false, { group: 'online' }),
-  srcQq: toggle(false, { group: 'online' }),
-  srcKugou: toggle(false, { group: 'online' }),
-  srcBodian: toggle(false, { group: 'online' }),
+  srcNetease: toggle(false, { group: 'online', label: 's.ol.netease', help: 's.ol.netease.d' }),
+  srcQq: toggle(false, { group: 'online', label: 's.ol.qq', help: 's.ol.qq.d' }),
+  srcKugou: toggle(false, { group: 'online', label: 's.ol.kugou', help: 's.ol.kugou.d' }),
+  srcBodian: toggle(false, { group: 'online', label: 's.ol.bodian', help: 's.ol.bodian.d' }),
   onlineTier: choice(['standard', 'exhigh', 'lossless', 'hires'], 'lossless', {
     group: 'online',
     label: 's.ol.tier',

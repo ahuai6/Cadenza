@@ -30,8 +30,8 @@ export interface SpaceUi {
   openSettings(section?: string): void;
   closeSettings(): void;
   /** the settings button: opens them, or closes them when they are open */ toggleSettings(): void;
-  /** open what was clicked (an album, a playlist, a song) where you stand, or close it */ show(
-    d: { kind: 'album' | 'playlist' | 'song'; key: string } | null,
+  /** open what was clicked (an album, a playlist, a song, an online source) where you stand, or close it */ show(
+    d: { kind: 'album' | 'playlist' | 'song' | 'source'; key: string } | null,
   ): void;
   /** the graphics context was lost (a driver reset, memory): the shell builds the scene again */ lost(): void;
   /** what can be done with what the reticle is on, as a menu at (x, y) (the pointer is let out for it) */ menu(
@@ -2648,6 +2648,95 @@ export function createWorld(
     stations.push({ key, grp, sc, title });
   });
 
+  /* ---------- the online sources (docs/records/ONLINE.md section 7, 4.0.0-alpha.36): a record stand for each source
+     turned on, in a row before the great window to the south (far records, the window's view); and a card for each on
+     a small desk in the studio. Either opens the source where you stand (SpaceOnline.tsx): connecting it, its account,
+     a search, its playlists. Built again when the sources or their accounts change. ---------- */
+  let SOURCES = bind.sources();
+  const sourceParts = [],
+    /** where each stand and card stands (`source:id`, `card:id`): an opened source closes when you walk away from it */
+    sourceAt = new Map();
+  /** how far apart the stands are, round the window (radians), and how far in from the outer wall (metres) */
+  const STAND_GAP = 0.07,
+    STAND_IN = 1.25;
+  const SLEEVES = [MAT.clay, MAT.olive, MAT.mist, MAT.kraft, MAT.taupe];
+  const sourceSub = (s) => (s.connected ? s.who || ts('src.connected') : ts('src.connect'));
+  function buildSources() {
+    shadowDirty = true;
+    sourceParts.forEach((g) => {
+      const picks = [];
+      g.traverse((o) => o.isMesh && picks.push(o));
+      unpick(picks);
+      freeGroup(g);
+    });
+    sourceParts.length = 0;
+    sourceAt.clear();
+    const pickable = (g, key, kind) =>
+      g.traverse((o) => {
+        if (o.isMesh && !noLine.includes(o)) {
+          o.userData = { kind, key };
+          pickables.push(o);
+        }
+      });
+    // the stands: a low crate of record sleeves each, turned to the atrium, its name over it
+    SOURCES.forEach((src, k) => {
+      const th = Math.PI + (k - (SOURCES.length - 1) / 2) * STAND_GAP,
+        p = PL.at(th, PL.RING.r1 - STAND_IN),
+        g = new THREE.Group();
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = Math.atan2(CROSS.c.x - p.x, CROSS.c.z - p.z);
+      world.add(g);
+      mesh(rbox(0.86, 0.5, 0.52, 0.04), MAT.ivory, g).position.y = 0.25;
+      for (let i = 0; i < 5; i++) {
+        const sl = mesh(box(0.74, 0.62, 0.02), SLEEVES[(i + k) % SLEEVES.length], g);
+        sl.position.set(0, 0.52, -0.16 + i * 0.08);
+        sl.rotation.x = -0.18 + i * 0.03;
+      }
+      own(label(g, labelTex(src.name, sourceSub(src)), 1.2, 0.33, 0, 1.25, 0), true);
+      blob(p.x, p.z, 1.1, 0.8);
+      pickable(g, src.id, 'source');
+      sourceAt.set('source:' + src.id, new V3(p.x, 1, p.z));
+      sourceParts.push(g);
+    });
+    // the desk in the studio, by its right wall, the cards standing in a rack on it
+    if (!SOURCES.length) return;
+    const mid = PL.ROOM_IN + PL.ROOMS.settings.d / 2,
+      d = inRoom('settings', mid - 1.6, 4.1),
+      desk = new THREE.Group();
+    desk.position.set(d.x, 0, d.z);
+    desk.rotation.y = PL.ROOMS.settings.th + Math.PI / 2;
+    world.add(desk);
+    mesh(rbox(1.5, 0.05, 0.7, 0.02), MAT.kraft, desk).position.y = 0.76;
+    for (const [x, z] of [
+      [-0.68, -0.28],
+      [0.68, -0.28],
+      [-0.68, 0.28],
+      [0.68, 0.28],
+    ])
+      mesh(box(0.05, 0.74, 0.05), MAT.ink, desk).position.set(x, 0.37, z);
+    blob(d.x, d.z, 1.7, 0.9);
+    sourceParts.push(desk);
+    const n = SOURCES.length;
+    SOURCES.forEach((src, k) => {
+      const c = new THREE.Group();
+      c.position.set((k - (n - 1) / 2) * Math.min(0.34, 1.3 / n), 0.79, 0.05);
+      c.rotation.x = -0.22;
+      desk.add(c);
+      mesh(box(0.28, 0.4, 0.012), src.connected ? MAT.ivory : MAT.oat, c).position.y = 0.2;
+      mesh(box(0.28, 0.06, 0.014), SLEEVES[k % SLEEVES.length], c).position.y = 0.36;
+      own(label(c, labelTex(src.name, sourceSub(src), 384), 0.26, 0.1, 0, 0.2, 0.008), true);
+      pickable(c, src.id, 'card');
+      desk.updateMatrixWorld(true);
+      sourceAt.set('card:' + src.id, c.getWorldPosition(new V3()));
+    });
+  }
+  buildSources();
+  /** the source a stand or a card is for, opened where you stand */
+  function openSource(key, kind) {
+    chosenSong = -1;
+    show({ kind: 'source', key }, sourceAt.get(kind + ':' + key));
+  }
+
   /* ---------- the sanctuary: a clay arch, the cover on it, the words in ink on paper ---------- */
   const altarArt = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), flat('#fff', { map: covers.get(null, 'none') }));
   const lyricMeshes = [];
@@ -3432,6 +3521,7 @@ export function createWorld(
       else if (h.kind === 'setting') openLedger(h.key);
       else if (h.kind === 'sofa') sit(h.i);
       else if (h.kind === 'radio') radioTake();
+      else if (h.kind === 'source' || h.kind === 'card') openSource(h.key, h.kind);
     }
   });
   // what can be done with the thing at (x, y), as a menu there: the library's own commands (an album, a song, a playlist)
@@ -3542,18 +3632,29 @@ export function createWorld(
   }
   // (where there is more than one page, the tip says which, and how to turn it)
   const withPage = (sub, pg, n) => (n > 1 ? `${sub ? sub + ' · ' : ''}${ts('tip.page', { p: pg + 1, n })}` : sub);
+  const sourceTip = (key) => {
+    const src = SOURCES.find((s) => s.id === key);
+    return src ? [src.name, src.connected ? ts('tip.source') : ts('src.connect')] : ['', ''];
+  };
   const tipText = (h) =>
     h.kind === 'radio'
-      ? [ts('radio'), ts(radio.held ? 'radio.drop' : 'radio.take')]
-      : h.kind === 'sofa'
-        ? [ts('tip.sit'), ts('tip.sitSub')]
-        : h.kind === 'song'
-          ? [SONGS[h.i]?.title || '', SONGS[h.i]?.artist || '']
-          : h.kind === 'album'
-            ? [ALBUMS[h.i]?.title || '', withPage(ALBUMS[h.i]?.artist || '', navePg, navePages(LIB))]
-            : h.kind === 'playlist'
-              ? [PLAYLISTS[h.i]?.name || '', withPage(PLAYLISTS[h.i]?.note || '', listPg, listPages())]
-              : [SECTIONS.find((s) => s[0] === h.key)[1], ts('tip.settings')];
+      ? [
+          station ? ts('radio.on', { name: station.name }) : ts('radio'),
+          [ts(radio.held ? 'radio.drop' : 'radio.take'), SOURCES.some((s) => s.connected) && ts('radio.tune')]
+            .filter(Boolean)
+            .join(' · '),
+        ]
+      : h.kind === 'source' || h.kind === 'card'
+        ? sourceTip(h.key)
+        : h.kind === 'sofa'
+          ? [ts('tip.sit'), ts('tip.sitSub')]
+          : h.kind === 'song'
+            ? [SONGS[h.i]?.title || '', SONGS[h.i]?.artist || '']
+            : h.kind === 'album'
+              ? [ALBUMS[h.i]?.title || '', withPage(ALBUMS[h.i]?.artist || '', navePg, navePages(LIB))]
+              : h.kind === 'playlist'
+                ? [PLAYLISTS[h.i]?.name || '', withPage(PLAYLISTS[h.i]?.note || '', listPg, listPages())]
+                : [SECTIONS.find((s) => s[0] === h.key)[1], ts('tip.settings')];
   canvas.addEventListener('pointermove', (e) => {
     if (looking || locked) {
       // pointer lock sometimes reports one huge jump (on lock, unlock or focus): drop those, they are what 'reset' the view
@@ -3664,6 +3765,10 @@ export function createWorld(
     }
     if (e.code === 'KeyG' && radio.held) {
       radioTake(false);
+      return;
+    }
+    if (e.code === 'KeyT' && !e.repeat && (radio.held || hoverKind() === 'radio')) {
+      tuneRadio();
       return;
     }
     if ((e.code === 'PageUp' || e.code === 'PageDown') && room === 'gallery') {
@@ -3974,6 +4079,22 @@ export function createWorld(
     }
     R.led.visible = !!R.src.lit;
   }
+  // the radio's stations (bind.tune): each online source connected, its liked songs shuffled, in place of the queue;
+  // the station tuned shows in the radio's tip
+  let station = null,
+    tuning = false;
+  function tuneRadio() {
+    if (tuning) return;
+    tuning = true;
+    bind
+      .tune(station ? station.source : null)
+      .then((r) => {
+        if (r) station = r;
+      })
+      .finally(() => (tuning = false));
+  }
+  /** what the reticle is on now (for a key that acts on it) */
+  const hoverKind = () => pickAt(innerWidth / 2, innerHeight / 2)?.kind;
   function radioTake(on = !radio.held) {
     const R = radio;
     if (on === R.held) return;
@@ -4628,6 +4749,24 @@ export function createWorld(
       tierVel = 0;
       wheelRest = 0;
     },
+    // (an online source's stand at the great window, or its card on the studio's desk: stood `d` metres before it, on
+    // the room's side, the view on it)
+    sourceStand: (kind, key, d = 2.2) => {
+      const at = sourceAt.get(kind + ':' + key);
+      if (!at) return false;
+      const from = kind === 'card' ? PL.centre('settings') : PL.A,
+        u = new V2(from.x - at.x, from.z - at.z).normalize(),
+        x = at.x + u.x * d,
+        z = at.z + u.y * d;
+      me.pos.set(x, EYE, z);
+      me.yaw = Math.atan2(-(at.x - x), -(at.z - z));
+      me.pitch = Math.atan2((kind === 'card' ? 1.0 : 0.55) - EYE, d);
+      walk.halt();
+      return true;
+    },
+    sources: () => SOURCES.map((s) => s.id),
+    station: () => station && station.source,
+    tune: () => tuneRadio(),
     stand: (x, z, yaw, pitch = 0) => {
       me.pos.set(x, EYE, z);
       me.yaw = yaw;
@@ -4791,6 +4930,10 @@ export function createWorld(
     apply();
   });
   // a changed library rebuilds the rooms that show it (gathered by bind.ts)
+  const offSources = bind.onSources((s) => {
+    SOURCES = s;
+    buildSources();
+  });
   const offLibrary = bind.onLibrary((l) => {
     LIB = l;
     SONGS = l.songs;
@@ -4822,6 +4965,7 @@ export function createWorld(
       ac.abort();
       offLibrary();
       offPrefs();
+      offSources();
       covers.dispose();
       thumbs.dispose();
       hiCovers.dispose();

@@ -37,6 +37,13 @@ export interface SpaceLibrary {
 
 /** The nave holds sixteen albums at a time (eight bays a side). */
 export const NAVE_SLOTS = 16;
+/** the words the rooms' labels use (the space's dictionary gives them: bind.ts); `from`: a playlist followed from an
+ *  online source, its source and its count */
+interface Labels {
+  favorites: string;
+  songs(n: number): string;
+  from?(source: string, n: number): string;
+}
 /** The north chapel has seven walls for playlists. */
 export const LIST_SLOTS = 7;
 
@@ -47,9 +54,12 @@ export function fromLibrary(
   tracks: Track[],
   favorites: string[],
   playlists: Playlist[],
-  labels = { favorites: '我的最愛', songs: (n: number) => `${n} 首` },
+  labels: Labels = { favorites: '我的最愛', songs: (n: number) => `${n} 首` },
+  /** a song a list may hold besides the library's own (an online song: listed or kept) */
+  known: (id: string) => boolean = () => false,
 ): SpaceLibrary {
   const live = new Set(tracks.map((t) => t.id));
+  const shown = (id: string) => live.has(id) || known(id);
   const songs: SpaceSong[] = tracks
     .map((t) => {
       const title = t.title || t.file.split(/[\\/]/).pop() || '';
@@ -80,11 +90,17 @@ export function fromLibrary(
       ids: g.tracks.map((t) => t.id),
     }));
   const lists: SpacePlaylist[] = [];
-  const fav = favorites.filter((id) => live.has(id));
+  const fav = favorites.filter(shown);
   if (fav.length) lists.push({ id: 'favorites', name: labels.favorites, note: labels.songs(fav.length), ids: fav });
-  for (const p of playlists) {
-    const ids = p.tracks.filter((id) => live.has(id));
-    lists.push({ id: p.id, name: p.name, note: labels.songs(ids.length), ids });
+  // (the listener's own playlists, then those followed from an online source, each marked with it — 4.0.0-alpha.36)
+  for (const p of [...playlists.filter((x) => !x.link), ...playlists.filter((x) => x.link)]) {
+    const ids = p.tracks.filter(shown);
+    lists.push({
+      id: p.id,
+      name: p.name,
+      note: p.link && labels.from ? labels.from(p.link.source, ids.length) : labels.songs(ids.length),
+      ids,
+    });
   }
   const sig = [
     songs.map((s) => s.id + s.title + s.cover).join('|'),

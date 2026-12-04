@@ -245,6 +245,24 @@
   border-radius: var(--r-2);
   overflow: hidden;
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.7);
+  /* (an online source's card: its account's picture, or the account mark centred) */
+  display: grid;
+  place-items: center;
+}
+.dcover > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* a line of explanation in a card (an online source: what to do before anything is there) */
+.note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  opacity: 0.8;
+}
+li[data-protected] {
+  opacity: 0.55;
 }
 .eye {
   font-size: 11px;

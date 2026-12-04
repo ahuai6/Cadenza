@@ -1,0 +1,334 @@
+// An online source, opened where you stand in the space (its stand at the great window, or its card on the studio's
+// desk): connecting it, its account, a search and its playlists — the same logic as the classic online page (online.ts),
+// in the space's own card. Songs and playlists have the library's menus (the command registry).
+import { useEffect, useRef, useState } from 'react';
+import { tx } from '../../i18n';
+import type { OnlineList, OnlineSong, OnlineWhy } from '../bridge';
+import { useStore, fmtTime, openMenu, lib, toast } from '../state';
+import { Icon } from '../ui/icons';
+import { player, playIds } from '../playback/player';
+import { menuFor } from '../commands';
+import { connectSource } from '../ui/OnlineSignIn';
+import { online, sourceName, whyText, asTrack, playlists, playlist, searchOnline, OnlineError } from '../online';
+import { useOutsideClose } from '../ui/outside';
+import { ts } from './i18n';
+import s from './SpacePanels.module.css';
+
+const why = (e: unknown): OnlineWhy => (e instanceof OnlineError ? e.why : 'service');
+
+export function SpaceOnline({ source, closing, onClose }: { source: string; closing: boolean; onClose: () => void }) {
+  const src = useStore(online, (x) => x.sources.find((y) => y.id === source));
+  const [shelf, setShelf] = useState<'search' | 'lists'>('lists');
+  const [list, setList] = useState<OnlineList | null>(null);
+  useEffect(() => {
+    setList(null);
+  }, [source]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (list) setList(null);
+      else onClose();
+    };
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [onClose, list]);
+  useOutsideClose(true, onClose, '[data-test="space-online"]');
+  const name = sourceName(source),
+    connected = src?.status === 'connected';
+  const member =
+    src?.account?.member === true ? tx('s.ol.member') : src?.account?.member === false ? tx('s.ol.notMember') : '';
+  return (
+    <section
+      className={`hud card ${s.panel} ${s.detail}`}
+      data-mosaic=""
+      aria-label={name}
+      data-test="space-online"
+      data-ledger=""
+      data-presence=""
+      data-closing={closing || undefined}
+      inert={closing}
+    >
+      <header className={s.dhead}>
+        <span className={s.dcover}>
+          {src?.account?.avatar ? <img src={src.account.avatar} alt="" /> : <Icon n="user" size={22} />}
+        </span>
+        <div>
+          <small className={s.eye}>{tx('s.online')}</small>
+          <b className={s.dtitle}>{list ? list.name : name}</b>
+          <small>
+            {list
+              ? [name, tx('s.tracks', { n: list.count })].join(' · ')
+              : connected
+                ? [src?.account?.name, member].filter(Boolean).join(' · ')
+                : tx('s.ol.status.' + (src?.status || 'signed-out'))}
+          </small>
+        </div>
+        <button type="button" className={s.x} onClick={onClose} aria-label={ts('close')}>
+          ✕
+        </button>
+      </header>
+      {!src?.on ? (
+        <p className={s.note}>{ts('ol.off', { name })}</p>
+      ) : !connected ? (
+        <>
+          <p className={s.note}>{tx('s.ol.connectFirst.d', { name })}</p>
+          <div className={s.actions}>
+            <button type="button" className={s.solid} onClick={() => connectSource(source)} data-test="space-connect">
+              <Icon n="user" size={15} />
+              {tx(src.status === 'expired' ? 's.ol.reconnect' : 's.ol.connect')}
+            </button>
+          </div>
+        </>
+      ) : list ? (
+        <ListSongs source={source} list={list} back={() => setList(null)} />
+      ) : (
+        <>
+          <div className={s.actions} role="tablist">
+            {(['lists', 'search'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                className={shelf === k ? s.solid : s.ghost}
+                aria-selected={shelf === k}
+                onClick={() => setShelf(k)}
+              >
+                <Icon n={k === 'search' ? 'search' : 'lyrics'} size={15} />
+                {tx(k === 'search' ? 's.ol.search' : 's.ol.lists')}
+              </button>
+            ))}
+          </div>
+          {shelf === 'search' ? <Search source={source} /> : <Lists source={source} open={setList} />}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** a search of the source: typed into, sent when typing rests; the songs found, in pages */
+function Search({ source }: { source: string }) {
+  const found = useStore(online, (x) => x.found);
+  const [q, setQ] = useState(found.source === source ? found.q : '');
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const mine = found.source === source && !!found.q.trim();
+  return (
+    <>
+      <form
+        className={s.newRow}
+        onSubmit={(e) => {
+          e.preventDefault();
+          clearTimeout(timer.current);
+          void searchOnline(source, q, 0);
+        }}
+      >
+        <input
+          className={s.input}
+          type="search"
+          autoFocus
+          data-test="space-online-search"
+          placeholder={tx('s.ol.search.ph', { name: sourceName(source) })}
+          value={q}
+          onChange={(e) => {
+            const v = e.target.value;
+            setQ(v);
+            clearTimeout(timer.current);
+            // (sent once typing rests, as on the classic page)
+            timer.current = window.setTimeout(() => void searchOnline(source, v, 0), 450);
+          }}
+        />
+      </form>
+      {!mine ? (
+        <p className={s.note}>{tx('s.ol.search.d')}</p>
+      ) : (
+        <>
+          <Songs songs={found.songs} />
+          <Foot
+            busy={found.busy}
+            why={found.why}
+            more={found.more}
+            none={!found.busy && !found.why && !found.songs.length ? tx('s.ol.search.none') : ''}
+            load={() => void searchOnline(source, found.q, Math.ceil(found.songs.length / 30))}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+/** the account's playlists: each opens into its songs; its menu keeps it in the library (followed, or copied) */
+function Lists({ source, open }: { source: string; open(l: OnlineList): void }) {
+  const [lists, setLists] = useState<OnlineList[] | null>(null);
+  const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: true, why: null });
+  // (the store's own list read, the followed ones picked from it here: a new array from the selector each time would
+  // never settle)
+  const followed = useStore(lib, (x) => x.playlists)
+    .filter((p) => p.link?.source === source)
+    .map((p) => p.link!.list);
+  const load = () => {
+    setState({ busy: true, why: null });
+    playlists(source).then(
+      (v) => {
+        setLists(v);
+        setState({ busy: false, why: null });
+      },
+      (e) => setState({ busy: false, why: why(e) }),
+    );
+  };
+  useEffect(load, [source]);
+  return (
+    <>
+      {lists && lists.length > 0 && (
+        <ol className={s.list} data-test="space-online-lists">
+          {lists.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                className={s.row}
+                onClick={() => open(p)}
+                onContextMenu={(e) =>
+                  openMenu(e, menuFor({ kind: 'remoteList', source, list: String(p.id), name: p.name }))
+                }
+              >
+                <span className={s.num}>
+                  <Icon n={followed.includes(String(p.id)) ? 'refresh' : 'lyrics'} size={13} />
+                </span>
+                <span className={s.text}>
+                  <b>{p.name}</b>
+                  <small>{tx('s.tracks', { n: p.count })}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className={s.rm}
+                aria-label={tx('s.more')}
+                title={tx('s.more')}
+                onClick={(e) => openMenu(e, menuFor({ kind: 'remoteList', source, list: String(p.id), name: p.name }))}
+              >
+                <Icon n="more" size={14} />
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <Foot
+        busy={state.busy && !lists}
+        why={state.why}
+        more={false}
+        none={lists && !lists.length && !state.busy ? tx('s.ol.lists.none') : ''}
+        load={load}
+      />
+    </>
+  );
+}
+
+/** a playlist's songs, in pages */
+function ListSongs({ source, list, back }: { source: string; list: OnlineList; back(): void }) {
+  const [page, setPage] = useState<{ songs: OnlineSong[]; next: number | null } | null>(null);
+  const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: true, why: null });
+  const at = useRef(0);
+  const load = (offset: number) => {
+    const run = ++at.current;
+    setState({ busy: true, why: null });
+    playlist(source, String(list.id), offset).then(
+      (r) => {
+        if (run !== at.current) return;
+        setPage((p) => ({ songs: offset && p ? [...p.songs, ...r.songs] : r.songs, next: r.next }));
+        setState({ busy: false, why: null });
+      },
+      (e) => run === at.current && setState({ busy: false, why: why(e) }),
+    );
+  };
+  useEffect(() => load(0), [source, list.id]);
+  return (
+    <>
+      <div className={s.actions}>
+        <button type="button" className={s.ghost} onClick={back}>
+          <Icon n="chevronLeft" size={15} />
+          {tx('s.ol.lists')}
+        </button>
+        <button
+          type="button"
+          className={s.ghost}
+          onClick={(e) => openMenu(e, menuFor({ kind: 'remoteList', source, list: String(list.id), name: list.name }))}
+        >
+          <Icon n="more" size={15} />
+          {tx('s.more')}
+        </button>
+      </div>
+      {page && <Songs songs={page.songs} />}
+      <Foot busy={state.busy} why={state.why} more={page?.next != null} none="" load={() => load(page?.next ?? 0)} />
+    </>
+  );
+}
+
+/** songs of a source as rows: a press plays from there on through the list (one the account may not play says why) */
+function Songs({ songs }: { songs: OnlineSong[] }) {
+  // (made again when one of them is fetched and kept)
+  useStore(lib, (x) => x.online);
+  const curId = useStore(player, (x) => x.id);
+  const tracks = songs.map(asTrack);
+  const ids = tracks.filter((t) => !t.protected).map((t) => t.id);
+  return (
+    <ol className={s.list} data-test="space-online-songs">
+      {tracks.map((t, i) => (
+        <li key={t.id + ':' + i} data-cur={t.id === curId} data-protected={t.protected || undefined}>
+          <button
+            type="button"
+            className={s.row}
+            onClick={() => {
+              if (t.protected) return toast(whyText(t.remote === 'gone' ? 'gone' : 'locked'), 4200);
+              void playIds(ids, ids.indexOf(t.id)).catch(() => {});
+            }}
+            onContextMenu={(e) => openMenu(e, menuFor({ kind: 'track', track: t, list: tracks }))}
+            aria-label={tx('s.play') + ' ' + t.title}
+            title={t.protected ? whyText(t.remote === 'gone' ? 'gone' : 'locked') : undefined}
+          >
+            <span className={s.num}>
+              {t.id === curId ? <Icon n="play" size={12} /> : t.protected ? <Icon n="lock" size={12} /> : i + 1}
+            </span>
+            <span className={s.text}>
+              <b>{t.title}</b>
+              <small>{t.artist}</small>
+            </span>
+            <span className={s.dur}>{fmtTime(t.duration)}</span>
+          </button>
+          <button
+            type="button"
+            className={s.rm}
+            aria-label={tx('s.more')}
+            title={tx('s.more')}
+            onClick={(e) => openMenu(e, menuFor({ kind: 'track', track: t, list: tracks }))}
+          >
+            <Icon n="more" size={14} />
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** the foot of a list that comes in pages: loading, why it failed (and again), nothing found, or more */
+function Foot(p: { busy: boolean; why: OnlineWhy | null; more: boolean; none: string; load(): void }) {
+  if (p.busy) return <p className={s.note}>{tx('s.ol.loading')}</p>;
+  if (p.why)
+    return (
+      <div className={s.actions}>
+        <span className={s.note}>{whyText(p.why)}</span>
+        <button type="button" className={s.ghost} onClick={p.load}>
+          <Icon n="refresh" size={15} />
+          {tx('s.ol.retry')}
+        </button>
+      </div>
+    );
+  if (p.none) return <p className={s.note}>{p.none}</p>;
+  if (p.more)
+    return (
+      <div className={s.actions}>
+        <button type="button" className={s.ghost} onClick={p.load}>
+          {tx('s.ol.more')}
+        </button>
+      </div>
+    );
+  return null;
+}

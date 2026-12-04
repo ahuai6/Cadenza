@@ -15,7 +15,8 @@ import s from './SpacePanels.module.css';
 
 /** `from`: for a song, the list it was picked from (the atrium's wall: every song, in its order) — playing it plays on
  *  through that list, as a song picked in the classic library's list does */
-export type Detail = { kind: 'album' | 'playlist' | 'song'; key: string; from?: string[] } | null;
+/** `source`: an online source (its stand at the great window, its card on the studio's desk): SpaceOnline.tsx */
+export type Detail = { kind: 'album' | 'playlist' | 'song' | 'source'; key: string; from?: string[] } | null;
 
 export function SpaceDetail({ detail, closing, onClose }: { detail: Detail; closing: boolean; onClose: () => void }) {
   const idx = useIndex(),
@@ -42,7 +43,7 @@ export function SpaceDetail({ detail, closing, onClose }: { detail: Detail; clos
   // (a press anywhere else closes it: the scene, the top bar)
   useOutsideClose(!!detail, onClose, '[data-test="space-detail"]');
   const view = useMemo(() => {
-    if (!detail) return null;
+    if (!detail || detail.kind === 'source') return null;
     if (detail.kind === 'album') {
       const a = idx.albums.find((g) => g.key === detail.key);
       if (!a) return null;

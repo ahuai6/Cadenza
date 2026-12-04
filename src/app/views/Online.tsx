@@ -6,7 +6,17 @@ import { tx } from '../../i18n';
 import type { OnlineList, OnlineSong, OnlineWhy } from '../bridge';
 import { lib, openMenu, useStore } from '../state';
 import { menuFor } from '../commands';
-import { online, sourcesOn, sourceName, whyText, asTrack, search, playlists, playlist, OnlineError } from '../online';
+import {
+  online,
+  sourcesOn,
+  sourceName,
+  whyText,
+  asTrack,
+  playlists,
+  playlist,
+  searchOnline as runSearch,
+  OnlineError,
+} from '../online';
 import { Icon } from '../ui/icons';
 import { Button, Cover, Empty, Seg, Turn } from '../ui/kit';
 import { connectSource } from '../ui/OnlineSignIn';
@@ -94,25 +104,6 @@ function SourcePage({ src }: { src: ReturnType<typeof sourcesOn>[number] }) {
 /* ---------- search ---------- */
 /** how long typing rests before the search is sent */
 const TYPE_REST_MS = 450;
-let searchRun = 0;
-async function runSearch(source: string, q: string, page: number) {
-  const run = ++searchRun;
-  const f = online.get().found;
-  const query = q.trim();
-  if (!query) {
-    online.set({ found: { source, q, songs: [], more: false, busy: false, why: null } });
-    return;
-  }
-  online.set({ found: { ...f, source, q, busy: true, why: null, ...(page ? {} : { songs: [], more: false }) } });
-  try {
-    const r = await search(source, query, page);
-    if (run !== searchRun) return;
-    const before = page ? online.get().found.songs : [];
-    online.set({ found: { source, q, songs: [...before, ...r.songs], more: r.more, busy: false, why: null } });
-  } catch (e) {
-    if (run === searchRun) online.set({ found: { ...online.get().found, busy: false, why: why(e) } });
-  }
-}
 function SearchBox({ source }: { source: string }) {
   const found = useStore(online, (x) => x.found);
   const [q, setQ] = useState(found.source === source ? found.q : '');

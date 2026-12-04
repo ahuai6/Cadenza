@@ -12,6 +12,7 @@ import { hudHtml } from './hud';
 import { SpaceSettings } from './SpaceSettings';
 import { PlayerExtras, SpacePanel, WinButtons, type Panel } from './SpacePanels';
 import { SpaceDetail, type Detail } from './SpaceDetail';
+import { SpaceOnline } from './SpaceOnline';
 import { ContextMenu, Toast, usePresence } from '../ui/kit';
 import { menuFor, setHost } from '../commands';
 import { ModalHost, askConfirm, askText, editMeta } from '../ui/dialogs';
@@ -165,7 +166,17 @@ export function SpaceShell() {
           setPanel(p);
         }}
       />
-      {detailPresence.shown && lastDetail.current && (
+      {detailPresence.shown && lastDetail.current?.kind === 'source' && (
+        <SpaceOnline
+          source={(detail || lastDetail.current).key}
+          closing={detailPresence.closing}
+          onClose={() => {
+            setDetail(null);
+            world.current?.closed();
+          }}
+        />
+      )}
+      {detailPresence.shown && lastDetail.current && lastDetail.current.kind !== 'source' && (
         <SpaceDetail
           detail={detail || lastDetail.current}
           closing={detailPresence.closing}
