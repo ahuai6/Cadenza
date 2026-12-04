@@ -77,7 +77,7 @@ function autoLyrics({ root, search, enabled, onFound }) {
   function asked(id) {
     try {
       const meta = JSON.parse(fs.readFileSync(path.join(dir(id), 'match.json'), 'utf8'));
-      return meta.found || Date.now() - (meta.at || 0) < RETRY_MS;
+      return meta.found || meta.cleared || Date.now() - (meta.at || 0) < RETRY_MS;
     } catch {
       return false;
     }
@@ -123,7 +123,26 @@ function autoLyrics({ root, search, enabled, onFound }) {
   }
   /** Let a song's go (it left the library). */
   const drop = (id) => fsp.rm(dir(id), { recursive: true, force: true }).catch(() => {});
-  return { kept, request, drop, idle: () => Promise.all(running.values()) };
+  /** Let every song's found lyrics go, as the listener asked: noted as let go, so none are looked for again. Gives the
+   *  songs whose lyrics went. */
+  async function clearAll() {
+    await Promise.all(running.values());
+    const ids = await fsp.readdir(root()).catch(() => []);
+    const cleared = [];
+    for (const id of ids) {
+      if (!kept(id)) continue;
+      const home = dir(id);
+      for (const name of await fsp.readdir(home).catch(() => []))
+        if (name !== 'match.json') await fsp.rm(path.join(home, name), { force: true });
+      await fsp.writeFile(
+        path.join(home, 'match.json'),
+        JSON.stringify({ found: false, cleared: true, at: Date.now() }),
+      );
+      cleared.push(id);
+    }
+    return cleared;
+  }
+  return { kept, request, drop, clearAll, idle: () => Promise.all(running.values()) };
 }
 
 module.exports = { autoLyrics, bestMatch };

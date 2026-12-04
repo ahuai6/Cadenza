@@ -31,6 +31,8 @@ const empty = () => ({
   derived: {},
   // (a song of the library and the same recording on an online source, by the library song: 4.0.0-alpha.34)
   twins: {},
+  // (what a song missed, looked up by itself: electron/auto-tags.cjs, 4.0.0 phase 7)
+  filled: {},
 });
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 

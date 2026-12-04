@@ -64,6 +64,7 @@ contextBridge.exposeInMainWorld('cadenzaLib', {
   selectLyrics: (id, source) => L('lib:selectLyrics', id, source),
   mutateLyrics: (id, request) => L('lib:mutateLyrics', id, request),
   exportLyrics: (id, text) => L('lib:exportLyrics', id, text),
+  clearFilled: (ids) => L('lib:clearFilled', ids),
   writeLyrics: (id, t, target) => L('lib:writeLyrics', id, t, target),
   importLyricsFile: () => L('lib:importLyricsFile'),
   cancelLyricSearch: () => L('lib:cancelLyricSearch'),

@@ -52,6 +52,9 @@ export interface Track {
   last: number;
   edited: boolean;
   coverSet: boolean;
+  /** the fields shown from what was looked up for the song by itself (electron/auto-tags.cjs), and where */
+  filled?: ('album' | 'albumArtist' | 'year' | 'genre' | 'track' | 'disc' | 'coverKey')[];
+  filledFrom?: string;
   /** marked as an instrumental: its own line instead of lyrics, the record theme by default */ instrumental?: boolean;
   /** how loud it is (BS.1770), once measured: the volume balance's input */ loudness?: {
     lufs: number;
@@ -246,6 +249,8 @@ export interface LibApi {
   ): Promise<{ ok: boolean; target?: 'tag' | 'lrc' | 'ttml'; why?: string }>;
   /** a copy saved where the listener picks ('bound': an online song's, made its own lyrics as well) */
   exportLyrics(id: string, text: string): Promise<boolean | 'bound'>;
+  /** let go what was looked up for these songs (their tags and covers), or for every song with the lyrics found too */
+  clearFilled(ids?: TrackId[]): Promise<boolean>;
   writeLyrics(
     id: string,
     t: string,

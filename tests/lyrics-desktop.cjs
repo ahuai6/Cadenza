@@ -215,6 +215,30 @@ async function quiet(win) {
     }),
   );
   process.env.CADENZA_TEST_AUTO_LYRICS = answers;
+  // (what the same song misses — its album, year, genre, number and cover — looked up by itself: made up too)
+  const tagAnswers = path.join(scratch, 'auto-tags.json');
+  fs.writeFileSync(
+    tagAnswers,
+    JSON.stringify({
+      自动之歌: {
+        source: 'MusicBrainz',
+        album: '自动专辑',
+        albumArtist: '测试歌手',
+        year: 2020,
+        genre: ['Pop'],
+        track: 2,
+        disc: 1,
+        picture: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      },
+    }),
+  );
+  process.env.CADENZA_TEST_AUTO_TAGS = tagAnswers;
+  const foundBytes = () =>
+    require('node:crypto')
+      .createHash('sha256')
+      .update(fs.readFileSync(path.join(music, 'found.flac')))
+      .digest('hex');
+  const foundBefore = foundBytes();
   const mp3 = path.join(music, 'plain.mp3');
   synth(mp3, 'libmp3lame');
   require('../electron/tag-lyrics.cjs').write(mp3, 'id3', 'id3:new', enhanced);
@@ -535,6 +559,29 @@ async function quiet(win) {
         ['found.flac'],
       );
       console.log('Pass lyrics found by themselves: kept in the profile, played with their translation');
+
+      // what it missed filled in the library record, never in the file; let go when the listener clears it, and not
+      // filled again
+      const shown = () => win.evaluate((id) => window.__cadenza.lib.get().tracks.find((t) => t.id === id), song.id);
+      await win.waitForFunction(
+        (id) => window.__cadenza.lib.get().tracks.find((t) => t.id === id)?.album === '自动专辑',
+        song.id,
+        { timeout: 90000 },
+      );
+      const filled = await shown();
+      assert.deepEqual(
+        { year: filled.year, genre: filled.genre, track: filled.track, cover: !!filled.cover, from: filled.filledFrom },
+        { year: 2020, genre: ['Pop'], track: 2, cover: true, from: 'MusicBrainz' },
+      );
+      assert.ok(filled.filled.includes('album') && filled.filled.includes('coverKey'));
+      assert.equal(filled.tags.album, '', 'the file says nothing of it');
+      assert.equal(foundBytes(), foundBefore, 'the file is as it was');
+      assert.equal(await win.evaluate((id) => window.cadenzaLib.clearFilled([id]), song.id), true);
+      await win.waitForFunction((id) => !window.__cadenza.lib.get().tracks.find((t) => t.id === id)?.album, song.id);
+      await win.waitForTimeout(2500);
+      const cleared = await shown();
+      assert.deepEqual([cleared.album, cleared.cover, cleared.filled], ['', null, undefined]);
+      console.log('Pass what a song missed filled in Cadenza only, and let go when cleared');
     }
 
     for (const name of ['plain.mp3', 'plain.ogg', 'plain.opus']) {

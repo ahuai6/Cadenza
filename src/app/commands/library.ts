@@ -151,6 +151,19 @@ define({
     toast(tx('s.reanalyzed', { name: t.track.title }));
   },
 });
+// (what was looked up for a song by itself — its cover, album, year… — let go: 4.0.0 phase 7)
+const filledOf = (ids: string[]) => lib.get().tracks.filter((t) => ids.includes(t.id) && t.filled?.length);
+define({
+  id: 'track.clearFilled',
+  on: 'track',
+  section: 'make',
+  icon: 'close',
+  label: () => tx('s.filled.clear'),
+  when: (t) => !!t.track.filled?.length,
+  run: async (t) => {
+    if (await Lib?.clearFilled([t.track.id]).catch(() => false)) toast(tx('s.filled.cleared'));
+  },
+});
 define({
   id: 'track.instrumental',
   editing: true,
@@ -191,6 +204,17 @@ define({
 });
 
 /* ---------- several songs as one: an album, an artist, a genre ---------- */
+define({
+  id: 'tracks.clearFilled',
+  on: 'tracks',
+  section: 'make',
+  icon: 'close',
+  label: () => tx('s.filled.clear'),
+  when: (t) => filledOf(t.ids).length > 0,
+  run: async (t) => {
+    if (await Lib?.clearFilled(filledOf(t.ids).map((x) => x.id)).catch(() => false)) toast(tx('s.filled.cleared'));
+  },
+});
 define({
   id: 'tracks.play',
   on: 'tracks',

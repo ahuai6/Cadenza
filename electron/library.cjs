@@ -93,6 +93,8 @@ let want = 0; // the rhythm SDK version the page asks for (it tells us with each
 let preferences = {};
 /** lyrics found for songs by themselves (electron/auto-lyrics.cjs), made once the page's requests are taken */
 let autoFound = null;
+/** what library songs miss, looked up by themselves (electron/auto-tags.cjs), likewise */
+let autoFill = null;
 const activeTrack = (id) => (Object.hasOwn(db.tracks, id) && !db.tracks[id].detached ? db.tracks[id] : null);
 
 async function load() {
@@ -106,6 +108,13 @@ async function load() {
   // (the online songs added to the library, listed with its own: 4.0.0-alpha.28)
   if (!Array.isArray(db.added)) db.added = [];
   if (!db.twins || typeof db.twins !== 'object' || Array.isArray(db.twins)) db.twins = {};
+  // (what songs missed, looked up by themselves: 4.0.0 phase 7; a song's let go with it)
+  if (!db.filled || typeof db.filled !== 'object' || Array.isArray(db.filled)) db.filled = {};
+  for (const id of Object.keys(db.filled))
+    if (!Object.hasOwn(db.tracks, id)) {
+      delete db.filled[id];
+      store.mark('filled', id);
+    }
   // (online songs kept before their lyrics had a home of their own, 4.0.0-alpha.26: named now, as a new fetch would)
   let named = false;
   for (const t of Object.values(db.tracks)) {
@@ -204,25 +213,42 @@ function changed(wake = false) {
     );
 }
 
+const hasValue = (value) => (Array.isArray(value) ? value.length > 0 : !!value);
+/** A song's own value of a field: the listener's edit, else the file's tag. */
+const ownValue = (t, o, name) => (Object.hasOwn(o, name) ? o[name] : t[name]);
+/** What a song shows from what was looked up for it (auto-tags.cjs): only fields neither the listener nor the file
+ *  fills, and its cover only where it has none of its own. */
+function filledView(t, o) {
+  const record = db.filled?.[t.id];
+  if (!record?.found) return { values: {}, names: [] };
+  const values = {};
+  for (const [name, value] of Object.entries(record.values || {}))
+    if (!hasValue(ownValue(t, o, name)) && hasValue(value)) values[name] = value;
+  if (record.coverKey && !o.coverKey && !t.coverKey) values.coverKey = record.coverKey;
+  return { values, names: Object.keys(values), source: record.source || '' };
+}
+
 // what the page sees: tracks with the user's edits applied, no paths beyond the file name
 function trackView(t) {
   const o = db.overrides[t.id] || {};
+  const filled = filledView(t, o),
+    f = filled.values;
   return {
     id: t.id,
     file: path.basename(t.path),
     folder: path.basename(path.dirname(t.path)),
     title: o.title || t.title || path.parse(t.path).name,
     artist: o.artist || t.artist || '',
-    album: o.album || t.album || '',
-    albumArtist: o.albumArtist || t.albumArtist || '',
-    genre: o.genre || t.genre || [],
-    year: o.year || t.year || null,
+    album: o.album || t.album || f.album || '',
+    albumArtist: o.albumArtist || t.albumArtist || f.albumArtist || '',
+    genre: o.genre || (t.genre?.length ? t.genre : f.genre) || [],
+    year: o.year || t.year || f.year || null,
     date: t.date || '',
     copyright: t.copyright || '',
     isrc: t.isrc || [],
     upc: t.upc || '',
-    track: o.track || t.track || null,
-    disc: o.disc || t.disc || null,
+    track: o.track || t.track || f.track || null,
+    disc: o.disc || t.disc || f.disc || null,
     duration: t.duration || 0,
     codec: t.codec || '',
     bitrate: t.bitrate || 0,
@@ -244,7 +270,7 @@ function trackView(t) {
     ext: path.extname(t.path).slice(1).toLowerCase(),
     composer: t.composer || '',
     lyricist: t.lyricist || '',
-    cover: o.coverKey || t.coverKey || null,
+    cover: o.coverKey || t.coverKey || f.coverKey || null,
     lrc: !!t.lrc,
     embedded: !!t.embedded,
     ttml: !!(t.ttml || t.ttmlFile),
@@ -270,6 +296,8 @@ function trackView(t) {
     last: t.last || 0,
     edited: Object.keys(o).some((k) => k !== 'coverKey' && k !== 'instrumental'),
     coverSet: !!o.coverKey,
+    // (the fields shown from what was looked up for it, and where it was found: 4.0.0 phase 7)
+    ...(filled.names.length ? { filled: filled.names, filledFrom: filled.source } : {}),
     instrumental: !!o.instrumental,
     loudness: loudnessOf(t),
     // what the file itself says, for the edit form's placeholders and per-field reset
@@ -849,6 +877,7 @@ async function scan(retryFailed = false, scopes) {
       scanStatus.phase = 'idle';
       sendProgress();
       runIdentityIndex();
+      fillLibrary();
     } while (rescan);
   } finally {
     scanning = false;
@@ -2441,7 +2470,31 @@ function register(ipcMain, getWin, canEdit) {
       t.last = Date.now();
       touch(id);
       changed();
+      autoFill?.first(id);
     }
+  });
+  // (what was looked up for songs, let go: these songs, or every one with the lyrics found too — kept as let go, so
+  // nothing is filled again until a song's own tags change)
+  ipcMain.handle('lib:clearFilled', async (event, ids) => {
+    if (event.sender !== getWin()?.webContents) return false;
+    const all = !Array.isArray(ids);
+    for (const id of all ? Object.keys(db.filled) : ids.filter((id) => typeof id === 'string')) {
+      const record = db.filled[id];
+      if (!record?.found) continue;
+      db.filled[id] = { key: record.key, at: Date.now(), found: false, cleared: true };
+      store.mark('filled', id);
+      toPage.tracks.add(id);
+    }
+    if (all)
+      for (const id of await autoFound.clearAll()) {
+        const track = activeTrack(id);
+        if (!track) continue;
+        track.lyricsRevision = (track.lyricsRevision || 0) + 1;
+        touch(id);
+        send('lib:lyricsFound', { id });
+      }
+    changed();
+    return true;
   });
   ipcMain.handle('lib:analysis', (_e, id, version) => getAnalysis(id, version));
   ipcMain.handle('lib:analysisToken', (_e, id) => analysisToken(id));
@@ -2580,6 +2633,22 @@ function register(ipcMain, getWin, canEdit) {
       send('lib:lyricsFound', { id });
     },
   });
+  // (what library songs miss, looked up the same way: an isolated profile asks no service unless a test hands it the
+  // answers, CADENZA_TEST_AUTO_TAGS — a JSON file of fills by title, a `picture` as base64)
+  const testTags = process.env.CADENZA_TEST_AUTO_TAGS;
+  const tagLookup = testTags
+    ? async (q) => {
+        const found = JSON.parse(await fsp.readFile(testTags, 'utf8'))[q.title];
+        return found ? { ...found, picture: found.picture ? Buffer.from(found.picture, 'base64') : null } : null;
+      }
+    : require('./tag-service.cjs').tagService((...args) => fetch(...args));
+  autoFill = require('./auto-tags.cjs').autoTags({
+    lookup: tagLookup,
+    enabled: () => preferences.autoFill !== false && (!isolated || !!testTags),
+    song: fillQuery,
+    record: (id) => db.filled[id] || null,
+    keep: keepFill,
+  });
   let lyricRequest;
   ipcMain.handle('lib:cancelLyricSearch', (event) => {
     if (event.sender === getWin()?.webContents && event.senderFrame === event.sender.mainFrame) lyricRequest?.abort();
@@ -2623,6 +2692,36 @@ function register(ipcMain, getWin, canEdit) {
   });
 }
 
+/** What a library song is asked by when it misses something (auto-tags.cjs), or null: not one to ask about. */
+function fillQuery(id) {
+  const t = activeTrack(id);
+  if (!t || t.origin || t.protected) return null;
+  const o = db.overrides[id] || {};
+  const title = ownValue(t, o, 'title'),
+    artist = ownValue(t, o, 'artist');
+  if (!title || !artist || !t.duration) return null;
+  const want = { cover: !o.coverKey && !t.coverKey };
+  for (const name of require('./auto-tags.cjs').FIELDS) want[name] = !hasValue(ownValue(t, o, name));
+  if (!Object.values(want).some(Boolean)) return null;
+  return { title, artist, album: ownValue(t, o, 'album') || '', duration: t.duration, want };
+}
+/** Keep what was looked up for a song (its picture stored as covers are). */
+async function keepFill(id, record, picture) {
+  const coverKey = picture ? await storeCover(picture).catch(() => null) : null;
+  if (!activeTrack(id)) return;
+  db.filled[id] = coverKey ? { ...record, coverKey } : record;
+  store.mark('filled', id);
+  toPage.tracks.add(id);
+  changed();
+}
+/** Every library song, to have what it misses looked up in the background. */
+const fillLibrary = () =>
+  autoFill?.queue(
+    Object.values(db.tracks)
+      .filter((t) => !t.origin && !t.detached && !t.protected)
+      .map((t) => t.id),
+  );
+
 async function start(ipcMain, getWin, settings, canEdit) {
   preferences = settings;
   await load();
@@ -2632,7 +2731,7 @@ async function start(ipcMain, getWin, settings, canEdit) {
   watchAll();
   setTimeout(() => {
     const work = settings.scanOnLaunch !== false && db.folders.length ? scan() : indexExisting();
-    void work.catch((error) => console.error('[library index]', error));
+    void work.then(fillLibrary).catch((error) => console.error('[library index]', error));
   }, 600);
 }
 // the file behind a playable track (for the Hi-Fi output, which reads files itself); never a protected one
@@ -2954,6 +3053,7 @@ async function close() {
   closeAnalysis();
   closePlayback();
   stopping = true;
+  autoFill?.stop();
   clearTimeout(identityTimer);
   clearTimeout(watchTm);
   clearTimeout(changeTm);

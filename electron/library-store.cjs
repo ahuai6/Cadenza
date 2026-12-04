@@ -13,8 +13,9 @@ const fs = require('node:fs/promises');
 const { isDeepStrictEqual } = require('node:util');
 const { openLibrary, replace } = require('./library-storage.cjs');
 
-// (`twins`: a song of the library and the same recording on an online source, 4.0.0-alpha.34)
-const MAPS = ['tracks', 'overrides', 'fieldOrigins', 'derived', 'twins'];
+// (`twins`: a song of the library and the same recording on an online source, 4.0.0-alpha.34; `filled`: what a song
+// missed, looked up by itself — electron/auto-tags.cjs, 4.0.0 phase 7)
+const MAPS = ['tracks', 'overrides', 'fieldOrigins', 'derived', 'twins', 'filled'];
 // (`added`: the online songs the listener added to the library, 4.0.0-alpha.28)
 const LISTS = ['folders', 'favorites', 'playlists', 'added'];
 /** a journal smaller than this is never compacted on size alone (bytes) */

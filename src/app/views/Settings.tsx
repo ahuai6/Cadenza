@@ -6,7 +6,7 @@ import { tx, LANGS, currentLang, words, type Lang } from '../../i18n';
 import { UI_FONTS, applyUiFont } from '../uifont';
 import { D, Lib, Online, type OnlineCache, type Settings } from '../bridge';
 import { player } from '../playback/projection';
-import { settings, lib, useStore, remember, keep } from '../state';
+import { settings, lib, useStore, remember, keep, toast } from '../state';
 import { Icon } from '../ui/icons';
 import { Button, Seg, Toggle, Note, Dropdown, splitNote, usePresence, option } from '../ui/kit';
 import { hifi, refresh as hifiRefresh } from '../playback/hifi';
@@ -306,6 +306,11 @@ function OnlineGroup() {
         );
       })}
       <SettingField k="autoFill" />
+      <div className={s.btns}>
+        <Button size="sm" data-test="clear-filled" onClick={() => void clearFilled()}>
+          {tx('s.filled.clearAll')}
+        </Button>
+      </div>
       {sources.some((x) => x.on) && (
         <>
           <SettingField k="onlineTier" />
@@ -315,6 +320,12 @@ function OnlineGroup() {
       )}
     </Group>
   );
+}
+/** everything looked up by itself let go (lyrics, covers, tags), once the listener says so */
+async function clearFilled() {
+  if (!(await askConfirm(tx('s.filled.clearAll'), tx('s.filled.clearAllAsk'), tx('s.filled.clearAllYes'), true)))
+    return;
+  if (await Lib?.clearFilled().catch(() => false)) toast(tx('s.filled.cleared'));
 }
 /** what the online songs take on this computer, and emptying it (the songs kept offline, and the one playing, stay) */
 function OnlineCacheRow() {

@@ -227,11 +227,14 @@ const FIELDS: [keyof Track['tags'], string, number][] = [
   ['disc', 's.f.disc', 0],
 ];
 const asText = (v: unknown) => (Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v));
+/** a field shown from what was looked up for the song by itself: not the listener's own, so not in the draft */
+const isFilled = (t: Track, k: string) => !!t.filled?.includes(k as NonNullable<Track['filled']>[number]);
 function EditTab({ t }: { t: Track }) {
   const [f, setF, clearDraft] = useEditingDraft(
     'meta:' + t.id,
-    () => Object.fromEntries(FIELDS.map(([k]) => [k, asText(t[k])])) as Record<string, string>,
+    () => Object.fromEntries(FIELDS.map(([k]) => [k, isFilled(t, k) ? '' : asText(t[k])])) as Record<string, string>,
   );
+  const filledTags = FIELDS.some(([k]) => isFilled(t, k));
   const [busy, setBusy] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -257,13 +260,14 @@ function EditTab({ t }: { t: Track }) {
               type={k === 'year' || k === 'track' || k === 'disc' ? 'number' : 'text'}
               min="0"
               value={f[k]}
-              placeholder={asText(t.tags && t.tags[k])}
+              placeholder={asText(isFilled(t, k) ? t[k] : t.tags && t.tags[k])}
               onChange={(e) => setF({ ...f, [k]: e.target.value })}
             />
           </label>
         ))}
       </div>
       <p className={s.help}>{tx('s.meta.editHelp')}</p>
+      {filledTags && <p className={s.help}>{tx('s.filled.tagsNote', { source: t.filledFrom || '' })}</p>}
       <footer className={s.foot}>
         {t.edited && (
           <Button
@@ -315,6 +319,7 @@ function CoverTab({ t }: { t: Track }) {
   }
   return (
     <>
+      {isFilled(t, 'coverKey') && <p className={s.help}>{tx('s.filled.coverNote', { source: t.filledFrom || '' })}</p>}
       {error && (
         <p role="alert" className={s.help}>
           {tx('edit.saveFailed')}
