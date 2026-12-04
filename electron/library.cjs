@@ -2562,6 +2562,11 @@ function onlineOrigin(id) {
   const t = db.tracks[id];
   return t?.origin ? { ...t.origin, title: t.title, artist: t.artist, album: t.album, duration: t.duration } : null;
 }
+/** where a kept online song's file is (its platform lyrics are beside it); null for any other song */
+function onlinePath(id) {
+  const t = db.tracks[id];
+  return t?.origin ? t.path : null;
+}
 /** whether a kept online song lacks a cover that shows (none, or what was stored is not a picture) */
 async function needsCover(id) {
   const t = activeTrack(id);
@@ -2763,6 +2768,7 @@ module.exports = {
   onlineKept,
   onlineView,
   onlineOrigin,
+  onlinePath,
   needsCover,
   onlineCover,
   useOnline,

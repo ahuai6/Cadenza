@@ -488,6 +488,8 @@ export interface OnlineApi {
   onChanged(f: (s: OnlineSource[]) => void): Off;
   onSignIn(f: (s: OnlineSignIn) => void): Off;
   onProgress(f: (p: { id: TrackId; done: number; total: number }) => void): Off;
+  /** a kept song's platform lyrics were fetched again (its source's lyrics got better since it was kept) */
+  onLyrics(f: (p: { id: TrackId }) => void): Off;
 }
 
 /* ---------- files ---------- */

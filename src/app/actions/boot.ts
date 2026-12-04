@@ -2,7 +2,7 @@
 // the library and its live updates, the last song (paused), the background analysis; the keys; moving between pages.
 // And the hooks the desktop tests read (window.__cadenza): a new interface keeps them by keeping this module.
 import { detectLang, setLang as setI18n, LANGS, words, tx, type Lang } from '../../i18n';
-import { D, Lib, Infer } from '../bridge';
+import { D, Lib, Infer, Online } from '../bridge';
 import { ui, lib, settings, remember, keep, toast, patchLibrary, type Page } from '../state';
 import * as playerApi from '../playback/player';
 import * as songData from '../playback/song-data';
@@ -76,6 +76,8 @@ export function boot(ready: () => void): () => void {
     l.onAnalysis((a) => lib.set({ analysis: a })),
     d.onWin((win) => ui.set({ win })),
     bindOnline(),
+    // (a song playing whose source's lyrics were fetched again: read them again, as a switch of lyrics is)
+    ...(Online ? [Online.onLyrics(({ id }) => void lyricEdit.resetLyricPreview(id))] : []),
   ];
   return () => {
     offs.forEach((f) => f());

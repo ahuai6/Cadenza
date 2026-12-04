@@ -27,6 +27,7 @@ import { ts } from './i18n';
 
 import { useOutsideClose } from '../ui/outside';
 import { EditModeButton } from '../ui/EditModeButton';
+import { Volume } from '../ui/Volume';
 import { useEditing } from '../editing';
 import s from './SpacePanels.module.css';
 
@@ -78,6 +79,8 @@ export function PlayerExtras({
         setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length]),
       )}
       {!!D?.deskFeed && btn('lyrics', tx('s.desk'), deskOn, () => void setSettings({ deskLyrics: !deskOn }))}
+      {/* the app's music volume, the same one the classic player sets (4.0.0-alpha.33) */}
+      <Volume className={s.vol} fixedClassName={s.volFixed} size={16} />
       {/* Hi-Fi passthrough in one press, where this machine has it (the same setting as Settings → Audio → Output) */}
       {hifiOk && (
         <button

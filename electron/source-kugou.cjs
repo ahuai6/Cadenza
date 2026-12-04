@@ -4,13 +4,16 @@
 // their signatures are the ones KuGou's own clients make (from the open-source KuGouMusicApi v1.6.0 by MakcRe, MIT,
 // which Folia's KuGou module uses). Like Folia it speaks as KuGou's concept client (酷狗概念版), whose membership is the
 // one the account earns itself; the day of listening membership that client hands out for today is taken for the
-// account when it has none (as Folia does, 4.0.0-alpha.31). A request KuGou answers with "this request needs
-// verification" registers the device with KuGou's risk service (the client's own registration, with the library's
-// default description of a phone) and is asked once more, as Folia does (4.0.0-alpha.32). Not followed: making up a
-// person's behaviour to pass KuGou's verification (a KuGou that still asks is told to the listener, to verify in its
-// own app), and the rewards that are earned by watching an advertisement (reporting one watched, or upgrading the
-// day's membership with one), since no advertisement is watched here. These are unofficial interfaces:
-// the platform may change or refuse them at any time, and the interface says so.
+// account when it has none (as Folia does, 4.0.0-alpha.31). As Folia does (4.0.0-alpha.33), the device is registered
+// with KuGou's risk service before anything is asked (the client's own registration, with the library's default
+// description of a phone), and again when KuGou answers "this request needs verification"; the sign-in's membership
+// credential is renewed and used for the members' address route; a song's address is asked down the same chain
+// (members' route, each tier with and without its album, the collection page's context, the old mobile route). A
+// KuGou that still asks to verify is answered by the listener: KuGou's own verification (Tencent's slider or a text
+// message) in a window, with KuGou's own script recording what the listener does there (verifyInfo, verifySubmit).
+// Not followed: making up a person's behaviour for that verification (upstream util/generate_simulate.js), and the
+// rewards that are earned by watching an advertisement, since no advertisement is watched here. These are unofficial
+// interfaces: the platform may change or refuse them at any time, and the interface says so.
 //
 // The adapter knows nothing of the library, the cache or the window: it turns a session (the token the sign-in gave)
 // and a question into plain records, and every failure into a SourceError the interface can name.
@@ -22,6 +25,10 @@ const { krcLanes } = require('./lyric-service.cjs');
 const HOSTS = {
   gateway: 'https://gateway.kugou.com',
   risk: 'https://userservice.kugou.com',
+  tracker: 'http://tracker.kugou.com',
+  token: 'http://login.user.kugou.com',
+  verify: 'https://verifyservice.kugou.com',
+  mobile: 'https://m.kugou.com',
   login: 'https://login-user.kugou.com',
   vip: 'https://kugouvip.kugou.com',
   lyrics: 'https://lyrics.kugou.com',
@@ -30,8 +37,6 @@ const HOSTS = {
 // are its own: util/helper.js and util/crypto.js where the platform is 'lite')
 const APPID = 3116;
 const CLIENTVER = 11440;
-// (the QR sign-in is the standard client's: upstream login_qr_key and login_qr_check name its appid in any platform)
-const QR_APPID = 1005;
 const SRCAPPID = 2919;
 const UA = 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi';
 const ANDROID_SALT = 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA';
@@ -48,6 +53,34 @@ const TIERS = ['standard', 'exhigh', 'lossless', 'hires'];
 const QUALITY = { standard: '128', exhigh: '320', lossless: 'flac', hires: 'high' };
 /** the hash each tier's file has in a search hit (the song's own hash otherwise) */
 const HASH_FIELD = { standard: 'FileHash', exhigh: 'HQFileHash', lossless: 'SQFileHash', hires: 'ResFileHash' };
+/** the renewal of a sign-in (upstream module/login_token.js, the concept client's keys) */
+const RENEW = {
+  key: 'c24f74ca2820225badc01946dba4fdf7',
+  iv: 'adc01946dba4fdf7',
+  t1Key: '5e4ef500e9597fe004bd09a46d8add98',
+  t1Iv: '04bd09a46d8add98',
+  t2Key: 'fd14b35e3f81af3817a20ae7adae7020',
+  t2Iv: '17a20ae7adae7020',
+  t2Salt: '0f607264fc6318a92b9e13c65db7cd3c',
+};
+/** the members' address route answers every quality at once, in this order (upstream module/song_url_new.js) */
+const PRIV_QUALITIES = [
+  '128',
+  '320',
+  'flac',
+  'high',
+  'multitrack',
+  'viper_atmos',
+  'viper_tape',
+  'viper_clear',
+  'super',
+];
+/** the collection page's context, which gives some saved songs a whole track the default refuses (Folia) */
+const COLLECTION_PAGE = '356753938';
+/** KuGou's own encrypted containers: never played */
+const ENCRYPTED = /\.(kgm|kgma|vpr|mflac|mgg)(?:$|[?#])/i;
+/** a whole track is never this small (Folia's KUGOU_PREVIEW_MAX_BYTES) */
+const PREVIEW_MAX_BYTES = 200 * 1024;
 /** KuGou's mark of a song only a membership plays (the list and search records' `privilege`) */
 const MEMBERS_ONLY = 10;
 /** KuGou's answer that a request needs verification (Folia's isDeviceVerificationRequired) */
@@ -111,11 +144,11 @@ function signWeb(params) {
   return md5(WEB_SALT + s + WEB_SALT);
 }
 /** raw RSA of the JSON, zero-filled on the right to the key's length, as hex (upstream cryptoRSAEncrypt) */
-function rsaRaw(value) {
+function rsaRaw(value, key = PUBLIC_KEY) {
   const bytes = Buffer.from(JSON.stringify(value), 'utf8');
   const block = Buffer.alloc(128);
   bytes.copy(block);
-  return crypto.publicEncrypt({ key: PUBLIC_KEY, padding: crypto.constants.RSA_NO_PADDING }, block).toString('hex');
+  return crypto.publicEncrypt({ key, padding: crypto.constants.RSA_NO_PADDING }, block).toString('hex');
 }
 /** the registration's body cipher: AES-128-CBC, key and IV the two halves of md5(a six-letter key) as text (upstream
  *  util/crypto.js playlistAesEncrypt) */
@@ -132,6 +165,31 @@ function registrationOpen(bytes, key) {
   const { key: k, iv } = aesOf(key);
   const d = crypto.createDecipheriv('aes-128-cbc', k, iv);
   return JSON.parse(Buffer.concat([d.update(bytes), d.final()]).toString('utf8'));
+}
+/** AES-256-CBC as the library's cryptoAesEncrypt with a given key and IV (text, used as bytes), as hex */
+function aesHex(value, key, iv) {
+  const c = crypto.createCipheriv('aes-256-cbc', Buffer.from(key, 'latin1'), Buffer.from(iv, 'latin1'));
+  return Buffer.concat([
+    c.update(typeof value === 'string' ? value : JSON.stringify(value), 'utf8'),
+    c.final(),
+  ]).toString('hex');
+}
+/** the library's cryptoAesEncrypt with a fresh key: md5 of a 16-letter key, its last 16 letters the IV */
+function aesFresh(value) {
+  const temp = randomString(16).toLowerCase();
+  const key = md5(temp);
+  return { key: temp, str: aesHex(value, key, key.slice(16)) };
+}
+/** the library's cryptoAesDecrypt with such a key: JSON where it is, else the text */
+function aesOpen(hex, temp) {
+  const key = md5(temp);
+  const d = crypto.createDecipheriv('aes-256-cbc', Buffer.from(key, 'latin1'), Buffer.from(key.slice(16), 'latin1'));
+  const text = Buffer.concat([d.update(Buffer.from(hex, 'hex')), d.final()]).toString('utf8');
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
 }
 const randomString = (n) => {
   const chars = '1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -169,12 +227,16 @@ function bareTitle(title, artist) {
 
 function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUBLIC_KEY } = {}) {
   const hosts = { ...HOSTS, ...given };
+  const seal = (value) => rsaRaw(value, publicKey);
   let coolUntil = 0;
   const known = new Map();
   /** what each account's membership is known to be (true, false; absent: not known) */
   const members = new Map();
   /** the days a listening membership was asked for, per account (once a day at most) */
   const asked = new Set();
+  /** the devices being registered (one registration at a time each), and the renewals asked this run */
+  const registering = new WeakMap();
+  const renewed = new Set();
   const remember = (s) => {
     known.delete(s.id);
     known.set(s.id, s);
@@ -192,6 +254,9 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
     if (now() < coolUntil) throw new SourceError('cooldown');
     const d = session.device,
       c = session.cookies || {};
+    // (a device KuGou has not registered is registered before it asks anything, as Folia's bridge does: a device id
+    // KuGou never gave is what its risk service asks to verify)
+    if (!d.registered && !registered) await ensureRegistered(session, signal);
     const clienttime = Math.floor(now() / 1000);
     const all = {
       dfid: d.dfid,
@@ -242,10 +307,13 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
       Number(json?.error_code ?? json?.errcode) === NEEDS_VERIFY ||
       /本次请求需要验证/.test(json?.error_msg ?? json?.msg ?? '')
     ) {
-      console.warn('[kugou] verification asked', path, ssa || json?.error_code || json?.errcode);
+      console.warn('[kugou] verification asked', path, ssa ? 'ssa' : json?.error_code || json?.errcode);
       if (!registered && (await registerDevice(session, signal)))
         return call(session, { host, path, method, params, body, router, sign, type }, signal, true);
-      throw new SourceError('verify');
+      // (the event KuGou's verification is asked about: the listener answers it, see verifyInfo)
+      throw Object.assign(new SourceError('verify'), {
+        eventid: ssa || String(json?.data?.eventid || json?.eventid || ''),
+      });
     }
     // (KuGou's codes are not documented by the library: a refusal that speaks of the sign-in is taken for one that
     // has run out, any other is the service failing)
@@ -253,6 +321,18 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
     const said = String(json?.error_msg ?? json?.errmsg ?? json?.msg ?? '');
     if (code && /token|登录|登陆|login/i.test(said)) throw new SourceError('signed-out');
     return json;
+  }
+  function ensureRegistered(session, signal) {
+    const d = session.device;
+    if (!registering.has(d))
+      registering.set(
+        d,
+        registerDevice(session, signal).finally(() => {
+          // (a registration that failed is tried again by the next request, after this one)
+          if (!d.registered) registering.delete(d);
+        }),
+      );
+    return registering.get(d);
   }
   /**
    * Register this device with KuGou's risk service (upstream module/register_dev.js): the description sealed with a
@@ -302,6 +382,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
       const dfid = String(answer?.data?.dfid || '');
       if (Number(answer?.status) !== 1 || !dfid) return false;
       d.dfid = dfid;
+      d.registered = true;
       return true;
     } catch (error) {
       if (error?.code === 'canceled') throw error;
@@ -413,14 +494,169 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
     }
   }
 
+  /** the tracker's address answer for one tier (upstream module/song_url.js, the concept client's page ids) */
+  function trackerUrl(session, s, { t, hash, album, page }, signal) {
+    const c = session.cookies;
+    return call(
+      session,
+      {
+        path: '/v5/url',
+        params: {
+          album_id: album ? Number(s.albumId || 0) : 0,
+          area_code: 1,
+          hash,
+          ssa_flag: 'is_fromtrack',
+          version: 11430,
+          page_id: 967177915,
+          quality: QUALITY[t],
+          album_audio_id: album ? Number(s.albumAudioId || 0) : 0,
+          behavior: 'play',
+          pid: 411,
+          cmd: 26,
+          pidversion: 3001,
+          IsFreePart: 0,
+          ppage_id: page || '356753938,823673182,967485191',
+          cdnBackup: 1,
+          module: '',
+          clientver: 11430,
+          key: md5(hash + KEY_SALT + APPID + session.device.mid + (c.userid || 0)),
+        },
+        router: 'trackercdn.kugou.com',
+      },
+      signal,
+    );
+  }
+  /**
+   * The members' route (upstream module/song_url_new.js, KuGou's /v6/priv_url): every quality's address at once, in
+   * PRIV_QUALITIES' order. Null when KuGou did not take the credential (`priv_status` not above 0) or answers a preview
+   * (any `fail_process`, as Folia reads it).
+   */
+  async function membersRoute(session, s, signal) {
+    const c = session.cookies;
+    const hash = (s.hashes?.standard || s.id).toLowerCase();
+    const json = await call(
+      session,
+      {
+        host: hosts.tracker,
+        path: '/v6/priv_url',
+        method: 'POST',
+        body: {
+          area_code: '1',
+          behavior: 'play',
+          qualities: PRIV_QUALITIES,
+          resource: {
+            album_audio_id: s.albumAudioId,
+            collect_list_id: '3',
+            collect_time: now(),
+            hash,
+            id: 0,
+            page_id: 1,
+            type: 'audio',
+          },
+          token: c.token,
+          tracker_param: {
+            all_m: 1,
+            auth: '',
+            is_free_part: 0,
+            key: md5(hash + KEY_SALT + APPID + session.device.mid + (c.userid || 0)),
+            module_id: 0,
+            need_climax: 1,
+            need_xcdn: 1,
+            open_time: '',
+            pid: '411',
+            pidversion: '3001',
+            priv_vip_type: '6',
+            viptoken: c.vip_token,
+          },
+          userid: String(c.userid || 0),
+          vip: Number(c.vip_type || 0),
+        },
+      },
+      signal,
+    );
+    const data = json?.data;
+    const payload = Array.isArray(data) ? data[0] : data;
+    if (!payload || Number(payload.priv_status) <= 0) return null;
+    const fail = payload.fail_process;
+    if (Array.isArray(fail) ? fail.length : fail) return null;
+    const raw = payload.url ?? payload.play_url;
+    const urls = (Array.isArray(raw) ? raw : [raw]).map((u) =>
+      typeof u === 'string' ? u.split(/,\s*(?=https?:\/\/)/i)[0].trim() : '',
+    );
+    return urls.some(Boolean) ? { urls } : null;
+  }
+  /**
+   * Renew the sign-in (upstream module/login_token.js, the concept client's form): the token sealed with the client's
+   * key, the device described in `t2`, the answer's secured part opened with a fresh key. It brings a new token, `t1`
+   * and the membership credential (`vip_token`, `vip_type`), which go into the session (saved with it).
+   */
+  async function renewSignIn(session, signal) {
+    const c = session.cookies,
+      d = session.device;
+    if (!c.token || !c.userid) return;
+    const at = now();
+    const fresh = aesFresh({});
+    const json = await call(
+      session,
+      {
+        host: hosts.token,
+        path: '/v5/login_by_token',
+        method: 'POST',
+        body: {
+          dfid: d.dfid || '-',
+          p3: aesHex({ clienttime: Math.floor(at / 1000), token: c.token }, RENEW.key, RENEW.iv),
+          plat: 1,
+          t1: aesHex(c.t1 ? `${c.t1}|${at}` : `|${at}`, RENEW.t1Key, RENEW.t1Iv),
+          t2: aesHex(
+            `${d.guid}|${RENEW.t2Salt}|${d.mac || '02:00:00:00:00:00'}|${d.dev || ''}|${at}`,
+            RENEW.t2Key,
+            RENEW.t2Iv,
+          ),
+          t3: 'MCwwLDAsMCwwLDAsMCwwLDA=',
+          pk: seal({ clienttime_ms: at, key: fresh.key }),
+          params: fresh.str,
+          userid: c.userid,
+          clienttime_ms: at,
+          dev: d.dev || '',
+        },
+      },
+      signal,
+    );
+    if (Number(json?.status) !== 1 || !json?.data) return;
+    let data = json.data;
+    if (data.secu_params) {
+      const opened = aesOpen(String(data.secu_params), fresh.key);
+      data = typeof opened === 'object' && opened ? { ...data, ...opened } : { ...data, token: opened };
+    }
+    if (data.userid && String(data.userid) !== String(c.userid)) return;
+    const present = (v) => (v != null && !['', 'undefined', 'null'].includes(String(v)) ? String(v) : '');
+    if (present(data.token)) c.token = present(data.token);
+    if (present(data.t1)) c.t1 = present(data.t1);
+    if (present(data.vip_token)) c.vip_token = present(data.vip_token);
+    else delete c.vip_token;
+    const vipType = present(data.vip_type);
+    if (vipType && vipType !== '0') c.vip_type = vipType;
+    else delete c.vip_type;
+    renewed.add(c.token);
+  }
+
   return {
     id: 'kugou',
     caps: { signIn: 'qr', search: true, playlists: true, lyrics: true, tiers: TIERS },
-    /** a fresh device: an id KuGou's clients make up once (mid: md5 of it read as a number) and a device fingerprint
-     *  of the shape the client's own fallback makes (no registration with the risk service) */
+    /** a fresh device as Folia's bridge makes one (createDeviceCookies): an id made up once (mid: md5 of it read as
+     *  a number), a hardware code and a MAC address; its `dfid` is the one KuGou's registration gives (none yet: '-') */
     newDevice: () => {
-      const guid = md5(crypto.randomUUID());
-      return { guid, mid: BigInt('0x' + md5(guid)).toString(), dfid: randomString(24) };
+      const guid = crypto.randomUUID().replace(/-/g, '').toUpperCase();
+      return {
+        guid,
+        mid: BigInt('0x' + md5(guid)).toString(),
+        dfid: '-',
+        dev: crypto.randomBytes(3).toString('hex').toUpperCase().slice(0, 5),
+        mac: Array.from(crypto.randomBytes(6), (b) => b.toString(16).padStart(2, '0'))
+          .join(':')
+          .toUpperCase(),
+        registered: false,
+      };
     },
     restorable: (session) => !!session?.cookies?.token && /^\d+$/.test(String(session.cookies.userid || '')),
     thumb: (url) => (url ? url.replace(/\/stdmusic\/\d+\//, '/stdmusic/240/') : ''),
@@ -437,7 +673,9 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
             appid: 1001,
             type: 1,
             plat: 4,
-            qrcode_txt: `https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=${QR_APPID}&`,
+            // (the concept client's appid: upstream's util exports it as `appid` where the platform is 'lite' — the
+            // standard client's was used before 4.0.0-alpha.33, a sign-in of another client than the requests after it)
+            qrcode_txt: `https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=${APPID}&`,
             srcappid: SRCAPPID,
           },
           sign: 'web',
@@ -454,7 +692,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
         {
           host: hosts.login,
           path: '/v2/get_userinfo_qrcode',
-          params: { plat: 4, appid: QR_APPID, srcappid: SRCAPPID, qrcode: key },
+          params: { plat: 4, appid: APPID, srcappid: SRCAPPID, qrcode: key },
           sign: 'web',
         },
         signal,
@@ -473,12 +711,23 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
             // (the sign-in's own word on who it is: a fallback should the profile not answer)
             nickname: String(d.nickname || ''),
             pic: String(d.pic || ''),
+            // (the membership credential, where the sign-in carries one: the members' address route asks with it)
+            ...(d.vip_token ? { vip_token: String(d.vip_token), vip_type: String(d.vip_type ?? '') } : {}),
           },
         };
       throw new SourceError('service', 'qr ' + status);
     },
     async account(session, signal) {
       const c = session.cookies;
+      // (the sign-in renewed once a run, as Folia's bridge does before the members' route: it brings the membership
+      // credential; a renewal KuGou refuses leaves the sign-in as it was)
+      if (!renewed.has(c.token)) {
+        renewed.add(c.token);
+        await renewSignIn(session, signal).catch((error) => {
+          if (error?.code === 'canceled') throw error;
+          console.warn('[kugou] sign-in renewal', error?.code || error?.message);
+        });
+      }
       const t = Math.floor(now() / 1000);
       let profile = {};
       try {
@@ -492,7 +741,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
               body: {
                 visit_time: t,
                 usertype: 1,
-                p: rsaRaw({ token: c.token, clienttime: t }).toUpperCase(),
+                p: seal({ token: c.token, clienttime: t }).toUpperCase(),
                 userid: Number(c.userid),
               },
               router: 'usercenter.kugou.com',
@@ -633,64 +882,175 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
       const s = known.get(id) || meta || { id, hashes: { standard: id }, albumId: '', albumAudioId: '' };
       const c = session.cookies;
       const top = Math.max(0, TIERS.indexOf(TIERS.includes(tier) ? tier : 'exhigh'));
-      let last = null;
-      for (const t of TIERS.slice(0, top + 1).reverse()) {
-        const hash = (s.hashes?.[t] || (t === 'standard' ? s.id : '')).toLowerCase();
+      const wanted = TIERS.slice(0, top + 1).reverse();
+      const hashOf = (t) => (s.hashes?.[t] || (t === 'standard' ? s.id : '')).toLowerCase();
+      /** an answer's length in seconds, and whether it is a part of the song where the whole was asked for */
+      const partOf = (seconds) => expected > 0 && seconds > 0 && seconds < Math.min(expected * 0.9, expected - 5);
+      let preview = false,
+        answered = false;
+
+      // 1. the members' route, with the sign-in's membership credential (Folia: song_url_new first)
+      if (c.vip_token) {
+        const got = await membersRoute(session, s, signal).catch((error) => {
+          if (error?.code === 'signed-out' || error?.code === 'canceled' || error?.code === 'verify') throw error;
+          console.warn('[kugou] members route', error?.code || error?.message);
+          return null;
+        });
+        if (got) {
+          const at = Math.min(TIERS.indexOf(wanted[0]), got.urls.length - 1);
+          for (let i = got.urls.length > 1 ? at : 0; i >= 0; i--) {
+            const url = got.urls[i];
+            if (!url || ENCRYPTED.test(url)) continue;
+            const t = got.urls.length > 1 ? TIERS[i] : wanted[wanted.length - 1];
+            return {
+              url,
+              tier: t,
+              format: /\.flac(?:$|[?#])/i.test(url) ? 'flac' : 'mp3',
+              size: 0,
+              md5: '',
+              length: expected || 0,
+            };
+          }
+        }
+      }
+      // 2. each tier, best first; with the song's album, then by its hash alone (a search's album can be another
+      // recording's); 3. the collection page's context for the standard tier
+      const asks = [];
+      for (const t of wanted) {
+        const hash = hashOf(t);
         if (!hash) continue;
-        const json = await call(
-          session,
-          {
-            path: '/v5/url',
-            params: {
-              album_id: Number(s.albumId || 0),
-              area_code: 1,
-              hash,
-              ssa_flag: 'is_fromtrack',
-              version: 11430,
-              page_id: 967177915,
-              quality: QUALITY[t],
-              album_audio_id: Number(s.albumAudioId || 0),
-              behavior: 'play',
-              pid: 411,
-              cmd: 26,
-              pidversion: 3001,
-              IsFreePart: 0,
-              ppage_id: '356753938,823673182,967485191',
-              cdnBackup: 1,
-              module: '',
-              clientver: 11430,
-              key: md5(hash + KEY_SALT + APPID + session.device.mid + (c.userid || 0)),
-            },
-            router: 'trackercdn.kugou.com',
-          },
-          signal,
-        );
-        last = json;
+        asks.push({ t, hash, album: true });
+        if (s.albumId || s.albumAudioId) asks.push({ t, hash, album: false });
+      }
+      if (hashOf('standard'))
+        asks.push({ t: 'standard', hash: hashOf('standard'), album: true, page: COLLECTION_PAGE });
+      for (const ask of asks) {
+        const json = await trackerUrl(session, s, ask, signal);
+        answered = true;
         const urls = [
           ...(Array.isArray(json?.url) ? json.url : [json?.url]),
           ...(Array.isArray(json?.backupUrl) ? json.backupUrl : []),
         ];
-        const url = urls.find((u) => typeof u === 'string' && /^https?:\/\//.test(u));
+        const url = urls.find((u) => typeof u === 'string' && /^https?:\/\//.test(u) && !ENCRYPTED.test(u));
         if (Number(json?.status) !== 1 || !url) continue;
-        // (a part of the song where the whole was asked for: a preview)
         const length = Number(json.timeLength || 0);
         const seconds = length > 10000 ? length / 1000 : length;
-        if (expected > 0 && seconds > 0 && seconds < Math.min(expected * 0.9, expected - 5))
-          throw new SourceError('preview');
+        const size = Number(json.fileSize || 0);
+        // (a part of the song where the whole was asked for, or a file too small for a song: a preview, not played;
+        // a lower tier may still be the whole song)
+        if (partOf(seconds) || (size > 0 && size < PREVIEW_MAX_BYTES) || json.fail_process === 'buy') {
+          preview = true;
+          continue;
+        }
         return {
           url,
-          tier: t,
-          format: String(json.extName || (QUALITY[t] === 'flac' || t === 'hires' ? 'flac' : 'mp3')).toLowerCase(),
-          size: Number(json.fileSize || 0),
+          tier: ask.t,
+          format: String(
+            json.extName || (QUALITY[ask.t] === 'flac' || ask.t === 'hires' ? 'flac' : 'mp3'),
+          ).toLowerCase(),
+          size,
           md5: '',
           length: seconds || expected || 0,
         };
       }
-      // (no address at any tier: a song that needs a membership or a purchase this account lacks, or one KuGou no
-      // longer offers)
-      throw new SourceError(
-        Number(last?.status) === 2 || Number(last?.status) === 3 ? 'locked' : last ? 'locked' : 'gone',
+      // 4. the old mobile route, the last (Folia: it still gives some hashes the current route marks unavailable); its
+      // answer is checked for a preview by its length too
+      if (hashOf('standard')) {
+        const legacy = await send(
+          fetch,
+          `${hosts.mobile}/app/i/getSongInfo.php?${new URLSearchParams({ cmd: 'playInfo', hash: hashOf('standard') })}`,
+          {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36',
+            },
+          },
+          signal,
+        )
+          .then((r) => r.json())
+          .catch((error) => {
+            if (error?.code === 'canceled') throw error;
+            return null;
+          });
+        const url = [legacy?.url, legacy?.backup_url, legacy?.data?.url]
+          .flat()
+          .find((u) => typeof u === 'string' && /^https?:\/\//.test(u) && !ENCRYPTED.test(u));
+        const seconds = Number(legacy?.timeLength || 0);
+        if (url && !partOf(seconds))
+          return {
+            url,
+            tier: 'standard',
+            format: 'mp3',
+            size: Number(legacy?.fileSize || 0),
+            md5: '',
+            length: seconds || expected || 0,
+          };
+        if (url) preview = true;
+      }
+      // (no whole song at any tier: one only a membership or a purchase plays, or one KuGou no longer offers)
+      throw new SourceError(preview ? 'preview' : answered ? 'locked' : 'gone');
+    },
+    /** What KuGou's verification asks for an event (upstream module/get_verify_info.js): `{ vtype, txappid, url }`. */
+    async verifyInfo(session, eventid, signal) {
+      const json = await call(
+        session,
+        {
+          path: '/verifyservice/v3/get_verify_info',
+          method: 'POST',
+          body: {
+            eventid,
+            userid: Number(session.cookies.userid || 0),
+            platid: 2,
+            rtype: 1,
+            wasm: 1,
+            i: '',
+            sid: '',
+            edt: '',
+          },
+        },
+        signal,
+        true,
       );
+      const d = json?.data || {};
+      return { vtype: Number(d.v_type) || 0, txappid: String(d.txappid || ''), url: String(d.url || '') };
+    },
+    /** The ids KuGou's own verification script reads (its cookies `KuGoo`, `kg_mid`, `kg_dfid`). */
+    verifyIds: (session) => ({
+      userid: String(session.cookies?.userid || '0'),
+      mid: String(session.device?.mid || '0'),
+      dfid: String(session.device?.dfid || '-'),
+    }),
+    /**
+     * Hand KuGou what the listener did in its verification (upstream module/verify_user_info.js): the slider's ticket
+     * or the text message's code, and what KuGou's own script recorded of the listener there (`sid`, `edt`). Whether
+     * KuGou took it.
+     */
+    async verifySubmit(session, eventid, { vtype, verifycode, sid, edt }, signal) {
+      let body = {
+        eventid,
+        userid: Number(session.cookies.userid || 0),
+        platid: 2,
+        v_type: vtype,
+        wasm: 1,
+        i: '',
+        sid: sid || '',
+        edt: edt || '',
+      };
+      if (vtype === 23) {
+        const sealed = aesFresh({});
+        body = { ...body, verifycode, pk: seal({ key: sealed.key }), params: sealed.str };
+      } else {
+        const sealed = aesFresh({ code: verifycode });
+        body = { ...body, code: verifycode, pk: seal({ key: sealed.key }), params: sealed.str };
+      }
+      const json = await call(
+        session,
+        { host: hosts.verify, path: '/v4/verify_user_info', method: 'POST', params: { clientver: 11510 }, body },
+        signal,
+        true,
+      );
+      const ok = Number(json?.status) === 1 || Number(json?.error_code ?? -1) === 0;
+      if (!ok) console.warn('[kugou] verification refused', json?.status, json?.error_code);
+      return ok;
     },
     /** The platform's word-timed lyrics of a song (KRC), found by its hash. */
     async lyrics(session, id, signal) {
@@ -742,4 +1102,14 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
   };
 }
 
-module.exports = { createKugou, TIERS, signAndroid, signWeb, rsaRaw, registrationSeal, registrationOpen };
+module.exports = {
+  createKugou,
+  TIERS,
+  signAndroid,
+  signWeb,
+  rsaRaw,
+  registrationSeal,
+  registrationOpen,
+  aesHex,
+  aesOpen,
+};

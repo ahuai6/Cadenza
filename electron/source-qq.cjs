@@ -191,6 +191,8 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
   return {
     id: 'qq',
     caps: { signIn: 'qr', search: true, playlists: true, lyrics: true, tiers: TIERS },
+    /** which way of getting lyrics a song kept earlier had them from: 2 since QQ's clients' route (4.0.0-alpha.32) */
+    lyricsVersion: 2,
     /** a fresh device for a new sign-in: the ids the Android client makes up once and keeps */
     newDevice: () => ({
       udid: crypto.randomBytes(16).toString('hex'),

@@ -77,6 +77,8 @@ const vault = credentialVault(path.join(aiRoot, 'credentials'), safeStorage);
 const chatgpt = chatgptAuth(vault, (url) => shell.openExternal(url));
 const translation = aiLyrics(aiRoot, vault, chatgpt, (...args) => fetch(...args));
 const { onlineHost, reason: onlineReason } = require('./online.cjs');
+// (the online sources' warnings kept in a file too, to be read after a failure: <userData>/logs/online.log)
+require('./online-log.cjs').keepOnlineNotes(path.join(app.getPath('userData'), 'logs'));
 // (a test points the sources at its own stand-in services; an installed app never reads these)
 const onlineTest =
   !app.isPackaged &&
@@ -110,6 +112,16 @@ const online = onlineHost({
   },
   fetch: (...args) => fetch(...args),
   test: onlineTest,
+  // (KuGou's verification, answered by the listener in a window over the main one)
+  verifier: ({ info, ids }) =>
+    require('./kugou-verify.cjs').verifyByListener({
+      BrowserWindow,
+      parent: win,
+      info,
+      ids,
+      lang: settings.lang || app.getLocale(),
+      dark: nativeTheme.shouldUseDarkColors,
+    }),
 });
 // (the library's lists may hold online songs not fetched yet: it asks the catalogue)
 library.useOnline(online);

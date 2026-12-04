@@ -13,7 +13,7 @@
 // The adapter knows nothing of the library, the cache or the window: it turns a session (the account's ticket and its
 // guard key) and a question into plain records, and every failure into a SourceError the interface can name.
 const crypto = require('node:crypto');
-const { SourceError, send, jsonOf } = require('./source-common.cjs');
+const { SourceError, send } = require('./source-common.cjs');
 
 const HOSTS = {
   douyin: 'https://open.douyin.com',
@@ -93,6 +93,14 @@ const KNOWN_MAX = 5000;
 /** a ticket this close to its end is renewed first */
 const RENEW_MS = 3600000;
 
+/**
+ * JSON whose long numbers stay as written (4.0.0-alpha.33): Qishui's ids are 64-bit, which a JavaScript number cannot
+ * hold — read as numbers, every id came out rounded, and every song was asked for by an id it does not have. A number
+ * of 16 digits or more is taken as its text.
+ */
+function parseExact(text) {
+  return JSON.parse(text.replace(/([:,[]\s*)(-?\d{16,})(?=\s*[,\]}])/g, '$1"$2"'));
+}
 /** a device id the car client makes up once (19 digits) */
 const newDeviceId = () =>
   ((crypto.randomBytes(8).readBigUInt64BE() % 9000000000000000000n) + 1000000000000000000n).toString();
@@ -250,7 +258,12 @@ function createQishui({ fetch, hosts: given = {}, now = Date.now } = {}) {
     if (response.status === 429) throw new SourceError('cooldown');
     if (response.status === 401 || response.status === 403) throw new SourceError('service', 'http ' + response.status);
     if (!response.ok) throw new SourceError('network', 'http ' + response.status);
-    const data = await jsonOf(response, signal);
+    let data;
+    try {
+      data = parseExact(await response.text());
+    } catch {
+      throw new SourceError(signal?.aborted ? 'canceled' : 'service', 'body ' + response.status);
+    }
     const code = Number(data?.err_no ?? data?.data?.error_code ?? 0);
     if (code)
       throw Object.assign(new SourceError(SIGNED_OUT.has(code) ? 'signed-out' : 'service', 'code ' + code), {
@@ -380,10 +393,15 @@ function createQishui({ fetch, hosts: given = {}, now = Date.now } = {}) {
       { media_list: [{ id, type: 'track' }], card_context: {} },
       signal,
     );
-    const media = (Array.isArray(data.media_list) ? data.media_list : []).find(
-      (m) => String(m.media_id || m.track_entity?.base_info?.id) === id,
-    );
-    if (!media?.track_entity) throw new SourceError('gone');
+    const list = Array.isArray(data.media_list) ? data.media_list : [];
+    // (by either id the item carries; one item for the one asked is that one)
+    const media =
+      list.find((m) => String(m.media_id ?? '') === id || String(m.track_entity?.base_info?.id ?? '') === id) ||
+      (list.length === 1 ? list[0] : null);
+    if (!media?.track_entity) {
+      console.warn('[qishui] track not given', { items: list.length, keys: Object.keys(data || {}).slice(0, 12) });
+      throw new SourceError('gone');
+    }
     return media.track_entity;
   }
 
@@ -579,7 +597,14 @@ function createQishui({ fetch, hosts: given = {}, now = Date.now } = {}) {
       if (!/^\d{1,30}$/.test(String(id))) throw new SourceError('gone');
       const t = await track(session, String(id), signal);
       const info = t.player_info?.full?.video_model_info;
-      if (!info) throw new SourceError(t.player_info?.preview ? 'locked' : 'gone');
+      if (!info) {
+        // (what the track came with, for the log: its parts' names only, never an address)
+        console.warn('[qishui] no whole audio', {
+          parts: Object.keys(t || {}).slice(0, 12),
+          player: Object.keys(t.player_info || {}),
+        });
+        throw new SourceError(t.player_info?.preview ? 'locked' : 'gone');
+      }
       const candidates = [];
       if (info.video_model) {
         let model;

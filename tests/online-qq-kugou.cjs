@@ -18,6 +18,7 @@ const {
   signWeb,
   registrationSeal,
   registrationOpen,
+  aesHex,
 } = require('../electron/source-kugou.cjs');
 const { encodeKrc } = require('../electron/krc.cjs');
 const { qrcEncrypt } = require('../electron/qq-lyrics.cjs');
@@ -114,6 +115,7 @@ function fakeQq(over = {}) {
       const body = JSON.parse(init.body);
       if (body.request?.method === 'GetPlayLyricInfo') {
         seen.playLyric = body;
+        seen.playLyricCount = (seen.playLyricCount || 0) + 1;
         if (!st.playLyric) return json({ code: 0, request: { code: 1000 } });
         return json({ code: 0, request: { code: 0, data: st.playLyric } });
       }
@@ -441,12 +443,88 @@ test('QQ: the online host shows its code as a picture and keeps the sign-in for 
   assert.equal((await make().summary()).find((s) => s.id === 'qq').account.member, false);
 });
 
+test("QQ: a song kept with the web route's lyrics has them fetched again from the clients' route when played", async (t) => {
+  const fsp = require('node:fs/promises');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cz-qqly-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const fake = fakeQq();
+  fake.st.playLyric = { lyric: qrcEncrypt('[1000,500]新(1000,500)'), trans: qrcEncrypt('[00:01.00]new'), roma: '' };
+  const file = path.join(dir, 'kept.mp3');
+  await fsp.writeFile(file, 'audio');
+  // (as alpha.32 and earlier kept it: the web route's lines, no note of the way)
+  await fsp.writeFile(path.join(dir, 'kept.lrc'), '[00:01.00]旧');
+  const data = new Map();
+  const vault = {
+    save: async (s, v) => data.set(s.provider, structuredClone(v)),
+    read: async (s) => structuredClone(data.get(s.provider)),
+    remove: async (s) => data.delete(s.provider),
+  };
+  const src = createQq({ fetch: fake.fetch, hosts: qqHosts });
+  await vault.save(
+    { provider: 'qq' },
+    { session: qqSession(src), account: { id: '123456', name: '听众', avatar: '', member: true } },
+  );
+  const sent = [];
+  const kept = { id: 'K', origin: { source: 'qq', song: 'MID0' } };
+  const host = onlineHost({
+    vault,
+    library: {
+      onlineFiles: () => [],
+      onlineKept: async () => true,
+      onlineView: async () => kept,
+      onlinePath: () => file,
+      onlineOrigin: () => ({ source: 'qq', song: 'MID0', title: '歌0', artist: '', album: '', duration: 200 }),
+      listedIds: () => [],
+    },
+    cacheRoot: path.join(dir, 'cache'),
+    catalogueFile: path.join(dir, 'catalogue.json'),
+    queueFile: path.join(dir, 'queue.json'),
+    settings: () => ({ srcQq: true, onlineTier: 'lossless', onlineCache: '5' }),
+    send: (channel, value) => sent.push([channel, value]),
+    fetch: fake.fetch,
+    test: { qq: QQ },
+  });
+  const id = 'a'.repeat(32);
+  assert.equal(await host.fetchSong(id, 't'), kept);
+  for (let i = 0; i < 100 && !sent.some(([c]) => c === 'online:lyrics'); i++)
+    await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(sent.find(([c]) => c === 'online:lyrics')[1], { id });
+  assert.equal(await fsp.readFile(path.join(dir, 'kept.yrc'), 'utf8'), '\ufeff[1000,500](1000,500,0)新');
+  assert.deepEqual(JSON.parse(await fsp.readFile(file + '.platform-lyrics.json', 'utf8')), {
+    source: 'qq',
+    version: 2,
+  });
+  // (once noted, not fetched again)
+  const asked = fake.seen.playLyricCount;
+  sent.length = 0;
+  await host.fetchSong(id, 't2');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(
+    sent.some(([c]) => c === 'online:lyrics'),
+    false,
+  );
+  assert.equal(fake.seen.playLyricCount, asked);
+});
+
 /* ---------------------------------------------------------------- KuGou ------------------------------------------------- */
 
 const KG = 'http://kugou.test';
+// (the stand-in KuGou holds the private half of the key the client seals with)
+const KG_KEYS = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 });
+/** what the client sealed with raw RSA (the JSON zero-filled on the right) */
+const openRaw = (hex) =>
+  JSON.parse(
+    crypto
+      .privateDecrypt({ key: KG_KEYS.privateKey, padding: crypto.constants.RSA_NO_PADDING }, Buffer.from(hex, 'hex'))
+      .toString('utf8')
+      .replace(/\0+$/, ''),
+  );
 function fakeKugou(over = {}) {
   const seen = [];
   const st = {
+    keys: KG_KEYS,
+    registrations: 0,
+    renew: { token: 'TOKEN2', t1: 'T1', vip_token: 'VT', vip_type: 6 },
     qr: [1, 2, 4],
     vip: () => ({ is_vip: 0, busi_vip: [{ is_vip: 1 }] }),
     claims: [],
@@ -472,12 +550,34 @@ function fakeKugou(over = {}) {
         ),
       );
       st.registered = { device: registrationOpen(Buffer.from(init.body, 'base64'), aes), uid, token, q };
+      st.registrations++;
       return new Response(
-        Buffer.from(registrationSeal({ status: 1, data: { dfid: 'REGISTEREDDFID' } }, aes), 'base64'),
+        Buffer.from(registrationSeal({ status: 1, data: { dfid: 'DFID' + st.registrations } }, aes), 'base64'),
       );
     }
-    if (st.askVerify && u.pathname === '/v5/url' && q.dfid !== 'REGISTEREDDFID')
+    // (KuGou asks to verify the first registered device once: a new registration answers it)
+    if (st.askVerify && u.pathname === '/v5/url' && q.dfid === 'DFID1')
       return json({ status: 0, error_code: 20028, error_msg: '本次请求需要验证' });
+    if (u.pathname === '/v5/login_by_token') {
+      const body = JSON.parse(init.body);
+      st.renewal = body;
+      const { key } = openRaw(body.pk);
+      const k = md5(key);
+      return json({ status: 1, data: { userid: 4242, secu_params: aesHex(st.renew, k, k.slice(16)) } });
+    }
+    if (u.pathname === '/v6/priv_url') {
+      st.privAsked = JSON.parse(init.body);
+      return json(st.priv || { status: 1, data: [{ priv_status: 0 }] });
+    }
+    if (u.pathname === '/app/i/getSongInfo.php') return json(st.legacy || {});
+    if (u.pathname === '/verifyservice/v3/get_verify_info') {
+      st.verifyAsked = JSON.parse(init.body);
+      return json({ status: 1, data: { v_type: 23, txappid: 'TXAPP', sessionid: 'S' } });
+    }
+    if (u.pathname === '/v4/verify_user_info') {
+      st.verifySent = { q, body: JSON.parse(init.body) };
+      return json({ status: 1, error_code: 0 });
+    }
     if (u.pathname === '/v2/qrcode') return json({ status: 1, data: { qrcode: 'QRKEY' } });
     if (u.pathname === '/v2/get_userinfo_qrcode') {
       const s = st.qr.shift() ?? 4;
@@ -492,7 +592,7 @@ function fakeKugou(over = {}) {
     if (u.pathname === '/youth/v1/recharge/receive_vip_listen_song') {
       st.claims.push({ q, type: init.headers['Content-Type'], body: init.body });
       if (st.grant) st.vip = () => ({ is_vip: 0, busi_vip: [{ is_vip: 1, vip_end_time: '2999-01-01 00:00:00' }] });
-      return json(st.grant ? { status: 1, error_code: 0 } : { status: 0, error_code: 20028 });
+      return json(st.grant ? { status: 1, error_code: 0 } : { status: 0, error_code: 30002 });
     }
     if (u.pathname === '/v3/search/song')
       return json({
@@ -566,7 +666,19 @@ function fakeKugou(over = {}) {
   };
   return { fetch, seen, st };
 }
-const kgHosts = { gateway: KG, login: KG, vip: KG, lyrics: KG };
+const kgHosts = {
+  gateway: KG,
+  login: KG,
+  vip: KG,
+  lyrics: KG,
+  risk: KG,
+  tracker: KG,
+  token: KG,
+  verify: KG,
+  mobile: KG,
+};
+const kugouOf = (fake, extra = {}) =>
+  createKugou({ fetch: fake.fetch, hosts: kgHosts, publicKey: KG_KEYS.publicKey, ...extra });
 
 test('KuGou: signatures, QR sign-in and the account', async () => {
   // (the Android client's: params by name, then the body, salted; the web client's: `k=v` strings sorted)
@@ -580,23 +692,34 @@ test('KuGou: signatures, QR sign-in and the account', async () => {
     md5('NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt' + 'a=1b=2' + 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt'),
   );
   const fake = fakeKugou();
-  const src = createKugou({ fetch: fake.fetch, hosts: kgHosts });
+  const src = kugouOf(fake);
   const device = src.newDevice();
+  // (as Folia's bridge makes one: an upper-case id, its md5 as the mid, a hardware code and a MAC, no dfid yet)
+  assert.match(device.guid, /^[0-9A-F]{32}$/);
   assert.equal(device.mid, BigInt('0x' + md5(device.guid)).toString());
-  assert.equal(device.dfid.length, 24);
+  assert.deepEqual([device.dfid, device.registered], ['-', false]);
+  assert.match(device.dev, /^[0-9A-F]{5}$/);
+  assert.match(device.mac, /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/);
   const session = { device, cookies: {} };
   const code = await src.qrStart(session);
   assert.deepEqual(code, { key: 'QRKEY', url: 'https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=QRKEY' });
-  const first = fake.seen[0];
+  // (the device registered before anything is asked — 4.0.0-alpha.33, as Folia's bridge does)
+  assert.equal(fake.seen[0].path, '/risk/v2/r_register_dev');
+  assert.deepEqual([device.dfid, device.registered], ['DFID1', true]);
+  const first = fake.seen[1];
   const { signature, ...rest } = first.q;
   assert.equal(signature, signWeb(rest));
   assert.equal(first.q.appid, '1001');
+  assert.equal(first.q.dfid, 'DFID1');
+  // (the concept client's appid in the code and in the poll — 4.0.0-alpha.33)
+  assert.match(first.q.qrcode_txt, /appid=3116&/);
   assert.deepEqual(await src.qrPoll(session, 'QRKEY'), { state: 'waiting' });
   assert.deepEqual(await src.qrPoll(session, 'QRKEY'), { state: 'scanned' });
   const done = await src.qrPoll(session, 'QRKEY');
   assert.equal(done.state, 'done');
   assert.equal(done.cookies.token, 'TOKEN');
   assert.equal(done.cookies.userid, '4242');
+  assert.equal(fake.seen.find((x) => x.path === '/v2/get_userinfo_qrcode').q.appid, '3116');
   session.cookies = done.cookies;
   assert.deepEqual(await src.account(session), {
     id: '4242',
@@ -612,16 +735,31 @@ test('KuGou: signatures, QR sign-in and the account', async () => {
     info.q.signature,
     signAndroid(Object.fromEntries(Object.entries(info.q).filter(([k]) => k !== 'signature')), info.init.body),
   );
-  assert.equal(info.q.token, 'TOKEN');
+  // (the sign-in renewed first: a new token, t1 and the membership credential, opened with the fresh key)
+  assert.deepEqual(
+    [session.cookies.token, session.cookies.t1, session.cookies.vip_token, session.cookies.vip_type],
+    ['TOKEN2', 'T1', 'VT', '6'],
+  );
+  const renewal = fake.st.renewal;
+  assert.equal(renewal.dev, device.dev);
+  assert.equal(renewal.dfid, 'DFID1');
+  assert.equal(
+    renewal.p3,
+    aesHex(
+      { clienttime: Math.floor(renewal.clienttime_ms / 1000), token: 'TOKEN' },
+      'c24f74ca2820225badc01946dba4fdf7',
+      'adc01946dba4fdf7',
+    ),
+  );
+  assert.equal(info.q.token, 'TOKEN2');
   assert.equal(info.q.appid, '3116');
   // (a member already: no day asked for)
   assert.equal(fake.st.claims.length, 0);
 });
 
 test('KuGou: a request needing verification registers the device and is asked once more', async () => {
-  const keys = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 });
-  const fake = fakeKugou({ askVerify: true, keys });
-  const src = createKugou({ fetch: fake.fetch, hosts: { ...kgHosts, risk: KG }, publicKey: keys.publicKey });
+  const fake = fakeKugou({ askVerify: true });
+  const src = kugouOf(fake);
   const session = { device: src.newDevice(), cookies: { token: 'TOKEN', userid: '4242' } };
   await src.search(session, '晴天', 0);
   const lease = await src.lease(session, 'AAAA', 'exhigh', 269);
@@ -631,22 +769,182 @@ test('KuGou: a request needing verification registers the device and is asked on
   assert.equal(reg.device.imei, session.device.guid);
   assert.equal(reg.device.brand, 'Redmi');
   assert.deepEqual([reg.uid, reg.token, reg.q.part, reg.q.platid, reg.q.dfid], [4242, 'TOKEN', '1', '1', '-']);
-  assert.equal(session.device.dfid, 'REGISTEREDDFID');
+  assert.equal(session.device.dfid, 'DFID2');
   const asks = fake.seen.filter((x) => x.path === '/v5/url');
   assert.deepEqual(
-    asks.map((a) => a.q.dfid === 'REGISTEREDDFID'),
-    [false, true],
+    asks.map((a) => a.q.dfid),
+    ['DFID1', 'DFID2'],
   );
-  // (asked still after a registration: told to the listener)
+  // (asked still after a registration: the listener answers KuGou's own verification, by the event it named)
   fake.st.verify = true;
-  await assert.rejects(src.lease(session, 'AAAA', 'exhigh', 269), { code: 'verify' });
+  const refused = await src.lease(session, 'AAAA', 'exhigh', 269).catch((e) => e);
+  assert.deepEqual([refused.code, refused.eventid], ['verify', '30001']);
+  assert.deepEqual(await src.verifyInfo(session, '30001'), { vtype: 23, txappid: 'TXAPP', url: '' });
+  assert.deepEqual(fake.st.verifyAsked, {
+    eventid: '30001',
+    userid: 4242,
+    platid: 2,
+    rtype: 1,
+    wasm: 1,
+    i: '',
+    sid: '',
+    edt: '',
+  });
+  assert.deepEqual(src.verifyIds(session), { userid: '4242', mid: session.device.mid, dfid: 'DFID3' });
+  const verifycode = 'KGCodeTX|' + JSON.stringify({ ticket: 'TK', randstr: 'RS', txappid: 'TXAPP' });
+  assert.equal(await src.verifySubmit(session, '30001', { vtype: 23, verifycode, sid: 'SID', edt: 'EDT' }), true);
+  const sent = fake.st.verifySent;
+  assert.equal(sent.q.clientver, '11510');
+  assert.deepEqual(
+    [sent.body.eventid, sent.body.v_type, sent.body.verifycode, sent.body.sid, sent.body.edt],
+    ['30001', 23, verifycode, 'SID', 'EDT'],
+  );
+  assert.equal(typeof openRaw(sent.body.pk).key, 'string');
+  assert.match(sent.body.params, /^[0-9a-f]+$/);
+});
+
+test('KuGou: the online host has the listener answer a verification and asks again', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cz-kg-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const fake = fakeKugou();
+  // (search asked to verify until the listener's answer is in)
+  const inner = fake.fetch;
+  let answered = false;
+  fake.fetch = async (url, init) => {
+    if (!answered && new URL(url).pathname === '/v3/search/song')
+      return json({ status: 0 }, { headers: { 'ssa-code': 'EVT1' } });
+    const r = await inner(url, init);
+    if (new URL(url).pathname === '/v4/verify_user_info') answered = true;
+    return r;
+  };
+  const data = new Map();
+  const vault = {
+    save: async (s, v) => data.set(s.provider, structuredClone(v)),
+    read: async (s) => structuredClone(data.get(s.provider)),
+    remove: async (s) => data.delete(s.provider),
+  };
+  const shown = [];
+  const host = onlineHost({
+    vault,
+    library: { onlineFiles: () => [], onlineKept: async () => false, onlineOrigin: () => null, listedIds: () => [] },
+    cacheRoot: path.join(dir, 'cache'),
+    catalogueFile: path.join(dir, 'catalogue.json'),
+    queueFile: path.join(dir, 'queue.json'),
+    settings: () => ({ srcKugou: true, onlineTier: 'lossless', onlineCache: '5' }),
+    send: () => {},
+    fetch: fake.fetch,
+    test: { kugou: KG, kugouKey: KG_KEYS.publicKey },
+    verifier: async (v) => {
+      shown.push(v);
+      return { verifycode: 'KGCodeTX|{"ticket":"TK"}', sid: 'SID', edt: 'EDT' };
+    },
+  });
+  const src = createKugou({ fetch: fake.fetch, hosts: kgHosts, publicKey: KG_KEYS.publicKey });
+  const device = src.newDevice();
+  await vault.save(
+    { provider: 'kugou' },
+    {
+      session: { device: { ...device, dfid: 'DFIDX', registered: true }, cookies: { token: 'TOKEN', userid: '4242' } },
+      account: { id: '4242', name: '酷狗听众', avatar: '', member: true },
+    },
+  );
+  const r = await host.search('kugou', '晴天', 0);
+  assert.equal(r.songs.length, 2);
+  assert.equal(shown.length, 1);
+  assert.deepEqual(shown[0].info, { vtype: 23, txappid: 'TXAPP', url: '' });
+  assert.equal(shown[0].ids.userid, '4242');
+  assert.equal(fake.st.verifySent.body.eventid, 'EVT1');
+  assert.equal(fake.st.verifySent.body.sid, 'SID');
+});
+
+test("KuGou: the verification window serves KuGou's own script and takes only its own page's answer", async () => {
+  const { verifyByListener } = require('../electron/kugou-verify.cjs');
+  // (a stand-in window: it loads the page as a browser would, then answers as the page does once the listener is done)
+  let page = null;
+  class Window {
+    constructor() {
+      this.handlers = {};
+      this.webContents = { setWindowOpenHandler() {}, on() {} };
+    }
+    setMenu() {}
+    on(name, fn) {
+      this.handlers[name] = fn;
+    }
+    isDestroyed() {
+      return false;
+    }
+    close() {}
+    async loadURL(url) {
+      page = { url, html: await (await fetch(url)).text() };
+      const wasm = await fetch(new URL('/verifycode_bg.wasm', url));
+      page.wasm = [wasm.headers.get('content-type'), (await wasm.arrayBuffer()).byteLength];
+      const key = /"key":"([0-9a-f]{32})"/.exec(page.html)[1];
+      // (an answer without the page's key is not taken)
+      await fetch(new URL('/done?k=wrong', url), { method: 'POST', body: '{"verifycode":"X"}' });
+      await fetch(new URL('/done?k=' + key, url), {
+        method: 'POST',
+        body: JSON.stringify({ verifycode: 'KGCodeTX|{}', sid: 'S', edt: 'E' }),
+      });
+    }
+  }
+  const answer = await verifyByListener({
+    BrowserWindow: Window,
+    info: { vtype: 23, txappid: 'TX' },
+    ids: { userid: '4242', mid: '1', dfid: 'D' },
+    lang: 'en',
+  });
+  assert.deepEqual(answer, { verifycode: 'KGCodeTX|{}', sid: 'S', edt: 'E' });
+  assert.match(page.url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+  assert.deepEqual(page.wasm[0], 'application/wasm');
+  assert.ok(page.wasm[1] > 100000);
+  assert.match(page.html, /KuGou Music asks you to verify/);
+  assert.match(page.html, /KugooID=/);
+});
+
+test('KuGou: the members route with the membership credential, the collection page, the old mobile route', async () => {
+  const fake = fakeKugou({
+    url: {},
+    priv: {
+      status: 1,
+      data: [
+        {
+          priv_status: 1,
+          url: ['https://kg.test/128.mp3', 'https://kg.test/320.mp3', 'https://kg.test/sq.kgm', ''],
+        },
+      ],
+    },
+  });
+  const src = kugouOf(fake);
+  const session = {
+    device: src.newDevice(),
+    cookies: { token: 'TOKEN', userid: '4242', vip_token: 'VT', vip_type: '6' },
+  };
+  await src.search(session, '晴天', 0);
+  // (lossless asked: KuGou's own encrypted file passed over, the 320 taken)
+  const lease = await src.lease(session, 'AAAA', 'lossless', 269);
+  assert.deepEqual([lease.url, lease.tier], ['https://kg.test/320.mp3', 'exhigh']);
+  const priv = fake.st.privAsked;
+  assert.deepEqual([priv.tracker_param.viptoken, priv.resource.hash, priv.userid], ['VT', 'aaaa', '4242']);
+  assert.equal(
+    priv.tracker_param.key,
+    md5('aaaa' + '185672dd44712f60bb1736df5a377e82' + 3116 + session.device.mid + '4242'),
+  );
+  // (the credential not taken: the tracker down the tiers, then the collection page's context, then the old route)
+  fake.st.priv = { status: 1, data: [{ priv_status: 0, url: ['https://kg.test/p.mp3'] }] };
+  fake.st.legacy = { url: 'https://kg.test/legacy.mp3', timeLength: 269 };
+  const old = await src.lease(session, 'AAAA', 'lossless', 269);
+  assert.deepEqual([old.url, old.tier], ['https://kg.test/legacy.mp3', 'standard']);
+  const pages = fake.seen.filter((x) => x.path === '/v5/url').map((x) => x.q.ppage_id);
+  assert.equal(pages.at(-1), '356753938');
+  fake.st.legacy = { url: 'https://kg.test/part.mp3', timeLength: 60 };
+  await assert.rejects(src.lease(session, 'AAAA', 'lossless', 269), { code: 'preview' });
 });
 
 test('KuGou: an account without a membership takes the day of listening membership, once a day', async () => {
   const expired = () => ({ is_vip: 0, busi_vip: [{ is_vip: 1, vip_end_time: '2020-01-01 00:00:00' }] });
   const fake = fakeKugou({ vip: expired });
   let clock = Date.UTC(2026, 11, 4, 17, 0); // 01:00 on the 5th in China
-  const src = createKugou({ fetch: fake.fetch, hosts: kgHosts, now: () => clock });
+  const src = kugouOf(fake, { now: () => clock });
   const session = { device: src.newDevice(), cookies: { token: 'TOKEN', userid: '4242' } };
   assert.equal((await src.account(session)).member, true);
   assert.equal(fake.st.claims.length, 1);
@@ -683,7 +981,7 @@ test('KuGou: an account without a membership takes the day of listening membersh
 
 test('KuGou: search, playlists, paging, addresses down the tiers, previews, verification, lyrics', async () => {
   const fake = fakeKugou();
-  const src = createKugou({ fetch: fake.fetch, hosts: kgHosts });
+  const src = kugouOf(fake);
   const session = { device: src.newDevice(), cookies: { token: 'TOKEN', userid: '4242' } };
   const r = await src.search(session, '晴天', 0);
   assert.equal(r.more, true);
@@ -718,22 +1016,24 @@ test('KuGou: search, playlists, paging, addresses down the tiers, previews, veri
   assert.deepEqual([first.title, first.artist, first.duration], ['歌0', '某人', 180]);
   assert.deepEqual([second.title, second.artist], ['歌1', '某人']);
 
-  // (lossless asked: the flac is refused for this account, the 320 comes; the key is the client's)
+  // (lossless asked: the flac is refused for this account, with its album and by its hash alone; the 320 comes; the
+  // key is the client's)
   const lease = await src.lease(session, 'AAAA', 'lossless', 269);
   assert.equal(lease.tier, 'exhigh');
   assert.equal(lease.url, 'https://kg.test/a.mp3');
   const asks = fake.seen.filter((x) => x.path === '/v5/url');
   assert.deepEqual(
-    asks.map((a) => [a.q.quality, a.q.hash]),
+    asks.map((a) => [a.q.quality, a.q.hash, a.q.album_id]),
     [
-      ['flac', 'cccc'],
-      ['320', 'bbbb'],
+      ['flac', 'cccc', '960399'],
+      ['flac', 'cccc', '0'],
+      ['320', 'bbbb', '960399'],
     ],
   );
-  assert.equal(asks[1].q.key, md5('bbbb' + '185672dd44712f60bb1736df5a377e82' + 3116 + session.device.mid + '4242'));
-  assert.deepEqual([asks[1].q.page_id, asks[1].q.pid], ['967177915', '411']);
-  assert.equal(asks[1].q.IsFreePart, '0');
-  assert.equal(asks[1].init.headers['x-router'], 'trackercdn.kugou.com');
+  assert.equal(asks[2].q.key, md5('bbbb' + '185672dd44712f60bb1736df5a377e82' + 3116 + session.device.mid + '4242'));
+  assert.deepEqual([asks[2].q.page_id, asks[2].q.pid], ['967177915', '411']);
+  assert.equal(asks[2].q.IsFreePart, '0');
+  assert.equal(asks[2].init.headers['x-router'], 'trackercdn.kugou.com');
 
   fake.st.url[320] = { status: 1, url: ['https://kg.test/part.mp3'], timeLength: 60 };
   await assert.rejects(src.lease(session, 'AAAA', 'exhigh', 269), { code: 'preview' });

@@ -44,7 +44,13 @@ function fakeQishui(over = {}) {
     const body =
       init.body && !String(init.headers?.['content-type']).includes('form') ? JSON.parse(init.body) : init.body;
     seen.push({ path: u.pathname, q: Object.fromEntries(u.searchParams), headers: init.headers || {}, body });
-    const ok = (data) => json({ data });
+    // (as the platform may write them: 64-bit ids as bare numbers — 4.0.0-alpha.33)
+    const ok = (data) =>
+      st.numericIds
+        ? new Response(JSON.stringify({ data }).replace(/"(\d{19})"/g, '$1'), {
+            headers: { 'content-type': 'application/json' },
+          })
+        : json({ data });
     switch (u.pathname) {
       case '/oauth/get_qrcode/':
         return json({ data: { token: 'QRT', qrcode: Buffer.from('png').toString('base64') } });
@@ -236,4 +242,22 @@ test('Qishui: search, playlists, paging, unencrypted audio only, lyrics, the cli
     transliteration: '',
   });
   assert.equal(krcToLrc('[61000,500]<0,500,0>x'), '[01:01.00]x');
+});
+
+test('Qishui: 64-bit ids written as bare numbers are kept exact, and their songs play', async () => {
+  const fake = fakeQishui({ numericIds: true });
+  const src = createQishui({ fetch: fake.fetch, hosts });
+  const session = {
+    device: src.newDevice(),
+    cookies: { ticket: 'T', guardKey: 'K', guardCert: 'C', guardTsSign: 'S', userId: 'U1' },
+  };
+  const r = await src.search(session, '歌', 0);
+  assert.deepEqual(
+    r.songs.map((s) => s.id),
+    ['7000000000000000000', '7000000000000000001'],
+  );
+  const lease = await src.lease(session, r.songs[1].id, 'standard', 200);
+  assert.equal(lease.url, 'https://v3-dy-o.zjcdn.com/plain.m4a');
+  const asked = fake.seen.filter((x) => x.path.endsWith('/media/mget/')).at(-1);
+  assert.equal(asked.body.media_list[0].id, '7000000000000000001');
 });

@@ -121,6 +121,7 @@ contextBridge.exposeInMainWorld('cadenzaOnline', {
   onChanged: on('online:changed'),
   onSignIn: on('online:signIn'),
   onProgress: on('online:progress'),
+  onLyrics: on('online:lyrics'),
 });
 
 const ai = (action, input) => ipcRenderer.invoke('lyrics-ai:' + action, input);

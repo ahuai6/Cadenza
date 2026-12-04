@@ -196,6 +196,29 @@
   opacity: 0.4;
   cursor: default;
 }
+/* the music volume on the player card, beside its buttons (4.0.0-alpha.33): as tall as they are */
+.vol,
+.volFixed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 8px;
+  color: inherit;
+}
+.vol > svg,
+.volFixed > svg {
+  flex: none;
+  opacity: 0.85;
+}
+.vol input {
+  width: 84px;
+}
+.volFixed {
+  font-size: 11px;
+  font-weight: 650;
+  opacity: 0.8;
+}
 /* an album, a playlist or a song opened where you stand */
 .detail {
   top: calc(80px + env(safe-area-inset-top, 0px));

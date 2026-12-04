@@ -281,7 +281,13 @@ test('host: signing in, lists, and fetching a song into the cache', async (t) =>
   await until(() => library.arrived.has(one.id));
   assert.ok(Math.abs(library.arrived.get(one.id).duration - 180) < 1);
   const files = (await readdir(path.dirname(kept.file))).sort();
-  assert.deepEqual(files, [one.id + '.lrc', one.id + '.mp3', one.id + '.mp3.translation.lrc']);
+  // (with the note of which way the lyrics were got — 4.0.0-alpha.33)
+  assert.deepEqual(files, [
+    one.id + '.lrc',
+    one.id + '.mp3',
+    one.id + '.mp3.platform-lyrics.json',
+    one.id + '.mp3.translation.lrc',
+  ]);
   assert.equal(await readFile(path.join(path.dirname(kept.file), one.id + '.lrc'), 'utf8'), '﻿[00:01.00]一行');
   assert.ok(sent.some(([c, d]) => c === 'online:progress' && d.id === one.id));
   // a kept song is not fetched again

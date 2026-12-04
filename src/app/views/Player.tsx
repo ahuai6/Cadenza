@@ -5,7 +5,7 @@ import { tx } from '../../i18n';
 import { D, Lib } from '../bridge';
 import { ui, lib, settings, useStore, useIndex, fmtTime, trackOf, songOf } from '../state';
 import { Icon } from '../ui/icons';
-import { Button, IconButton, Seg, Cover, Swap, kit, usePresence } from '../ui/kit';
+import { Button, IconButton, Seg, Cover, Swap, usePresence } from '../ui/kit';
 import { LiveEq } from '../ui/LiveEq';
 import { useReorder } from '../ui/reorder';
 import { engine } from '../playback/stage';
@@ -15,7 +15,6 @@ import {
   next,
   prev,
   setMode,
-  setVolume,
   seekBy,
   seekFile,
   playback,
@@ -28,6 +27,7 @@ import {
   type Mode,
 } from '../playback/player';
 import { hifi, describe, refresh as hifiRefresh } from '../playback/hifi';
+import { Volume as SharedVolume } from '../ui/Volume';
 import { setSettings } from '../actions/settings';
 import { refs, openNp, npProgress } from '../layers';
 import { Marquee } from '../ui/Marquee';
@@ -183,35 +183,8 @@ export function ModeButton() {
     />
   );
 }
-export function Volume() {
-  const v = useStore(player, (x) => x.volume),
-    route = useStore(player, (x) => x.route),
-    fixedVol = useStore(settings, (x) => x.fixedVolume);
-  // bit-perfect output: the volume belongs to the DAC or the amplifier
-  if (route === 'hifi' && fixedVol !== false)
-    return (
-      <span className={s.volFixed} title={tx('s.volFixed')}>
-        <Icon n="volume" size={17} />
-        DAC
-      </span>
-    );
-  return (
-    <label className={s.vol} title={tx('s.volume')}>
-      <Icon n={v > 0 ? 'volume' : 'mute'} size={17} />
-      <input
-        type="range"
-        className={kit.range}
-        min="0"
-        max="1"
-        step="0.01"
-        value={v}
-        style={{ ['--p' as string]: `${v * 100}%` }}
-        onChange={(e) => setVolume(+e.target.value)}
-        aria-label={tx('s.volume')}
-      />
-    </label>
-  );
-}
+/** the shared volume (ui/Volume.tsx) in the classic player's look */
+const Volume = () => <SharedVolume className={s.vol} fixedClassName={s.volFixed} />;
 /** Hi-Fi passthrough on or off in one press (the same setting as Settings → Audio → Output). Only where it exists. */
 export function HifiSwitch({ className = '', hidden }: { className?: string; hidden?: boolean }) {
   const h = useStore(hifi),

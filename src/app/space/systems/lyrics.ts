@@ -94,6 +94,10 @@ export interface Flying {
   hurry: number;
   /** the tilt toward the visitor's eyes it had as it let go: eased back upright as it falls, never at once */
   pitch: number;
+  /** which side of the view it keeps to (1 right, -1 left), and how far in toward the visitor its place is drawn now
+   *  (a share of its distance, eased: never a jump) */
+  side: number;
+  reach: number;
 }
 
 /** character height in metres */
@@ -102,8 +106,23 @@ const CH = 0.72;
  *  and to face them (per second: about 0.2 s and 0.13 s to close most of the way) */
 const FOLLOW_RATE = 5,
   FACE_RATE = 7.5;
-/** a line's place is drawn in toward the visitor no further than this share of its distance, to keep it in the room */
-const MIN_REACH = 0.25;
+/** a line's place is drawn in toward the visitor no further than this share of its distance, to keep it in the room;
+ *  how quickly it is drawn in (a wall coming) and let out again (per second) */
+const MIN_REACH = 0.25,
+  REACH_IN = 6,
+  REACH_OUT = 1.6;
+/** where a line keeps to: a little to the left or right of the view (radians off the view's middle, from the visitor),
+ *  a little farther off (metres), and turned this much further from facing the visitor square, its outer end toward
+ *  them: read at a slant, receding toward the middle of the view as a wall beside a path does (4.0.0-alpha.33, the
+ *  listener's wish). (A line off to one side that faces the visitor is already turned from the screen by about its
+ *  angle off the middle; turned the other way by as much, it lay flat to the screen and showed no slant at all.) */
+const SIDE_ANGLE = 0.34,
+  NEAR = 5,
+  FAR = 7.2,
+  SLANT = 0.22;
+/** how far a line's middle keeps from the view's middle (NDC), and how near the view's edge any of it may come */
+const SIDE_NDC = 0.42,
+  EDGE_NDC = 0.96;
 /** a falling line eases back upright from its tilt in this long (s) */
 const UPRIGHT_S = 0.3;
 /** a row's height, and a harmony's size against the line's */
@@ -115,8 +134,8 @@ const GPX = 192;
 const GLYPHS_KEPT = 360;
 /** seconds before the next line that the one in the air begins to leave */
 const LEAVE_EARLY = 0.6;
-/** how much of the view's width a line may take: tried widest first */
-const SHARES = [0.94, 0.76, 0.58];
+/** how much of the view's width a line may take, beside the middle: tried widest first */
+const SHARES = [0.56, 0.46, 0.36];
 /** lines in the air, and falling, at most */
 const MAX_AIR = 4,
   MAX_FALLING = 8;
@@ -142,6 +161,8 @@ export class AirLyrics {
   private band: { yTop: number; yBot: number } | null = null;
   private lastIdx = -1;
   private lastPos: THREE.Vector3 | null = null;
+  /** the side of the view the last line took (the next takes the other) */
+  private side = 1;
   private faceNow: { stack: string; w: number };
   private faceFor = '';
   private gone = false;
@@ -519,7 +540,7 @@ export class AirLyrics {
 
   /** Where to put a line: in front of the visitor, near the middle of the view, at eye level, never under the HUD, never over another line, never through
    *  anything. `strict`: only a place that passes every test (null if none); else the best there is. */
-  private place(width: number, height: number, strict: boolean): THREE.Vector3 | null {
+  private place(width: number, height: number, strict: boolean, side: number): THREE.Vector3 | null {
     const camera = this.o.camera;
     camera.updateMatrixWorld(true); // (the view as it is right now, never as it was last frame)
     const cam = camera.getWorldPosition(new THREE.Vector3()),
@@ -530,46 +551,49 @@ export class AirLyrics {
     // then had to be followed down to its place — 4.0.0-alpha.30.1; the following carries it along as they walk)
     const band = this.o.freeBand(),
       mid = (band.yTop + band.yBot) / 2;
-    const cands: { p: THREE.Vector3; yaw: number; score: number; side: THREE.Vector3 }[] = [];
+    const cands: { p: THREE.Vector3; yaw: number; score: number; half: THREE.Vector3 }[] = [];
     for (let k = 0; k < 72; k++) {
-      const a = yaw + Math.max(-0.9, Math.min(0.9, gauss() * 0.24)),
+      // (to the side it keeps to: the view turns to the left as the angle grows)
+      const a = yaw - side * Math.max(0.12, Math.min(0.7, SIDE_ANGLE + gauss() * 0.1)),
         el = Math.max(-0.3, Math.min(0.5, pitch * 0.6 + gauss() * 0.07)),
-        d = 4 + Math.random() * 2.4;
+        d = NEAR + Math.random() * (FAR - NEAR);
       const dir = new THREE.Vector3(-Math.sin(a) * Math.cos(el), Math.sin(el), -Math.cos(a) * Math.cos(el)),
         p = cam.clone().addScaledVector(dir, d);
       p.y = Math.max(0.35 + height / 2, Math.min(6, p.y));
       if (p.distanceTo(cam) < 2.2) continue; // (never in your face)
-      const side = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)).multiplyScalar(width / 2 + 0.3);
-      if (!this.o.inside(p.clone().add(side)) || !this.o.inside(p.clone().sub(side)) || !this.o.inside(p)) continue;
-      const toCam = Math.atan2(cam.x - p.x, cam.z - p.z),
-        rect = this.screenRect(p, toCam, width, height);
+      // (turned as it will stand: its two ends are where its own row runs, slanted)
+      const toCam = Math.atan2(cam.x - p.x, cam.z - p.z) + slantOf(side),
+        half = new THREE.Vector3(Math.cos(toCam), 0, -Math.sin(toCam)).multiplyScalar(width / 2 + 0.3);
+      if (!this.o.inside(p.clone().add(half)) || !this.o.inside(p.clone().sub(half)) || !this.o.inside(p)) continue;
+      const rect = this.screenRect(p, toCam, width, height);
       if (this._q.copy(p).project(camera).z > 1) continue;
-      const fits = rect[0] > -0.96 && rect[1] < 0.96 && rect[2] > band.yBot && rect[3] < band.yTop,
+      const fits = rect[0] > -EDGE_NDC && rect[1] < EDGE_NDC && rect[2] > band.yBot && rect[3] < band.yTop,
         free = !this.lines.some((l) => !l.falling && overlaps(rect, this.screenRect(l.pos, l.yaw, l.width, l.height)));
       if (strict && (!fits || !free)) continue;
       const cx = (rect[0] + rect[1]) / 2,
         cy = (rect[2] + rect[3]) / 2;
       let score =
-        -Math.abs(cx) * 2.2 -
+        -Math.abs(cx - side * SIDE_NDC) * 2.2 -
         Math.abs(cy - mid) * 1.6 -
         Math.abs(p.y - cam.y) * 0.3 -
         (fits ? 0 : 20) -
         (free ? 0 : 30);
       if (this.lastPos && p.distanceTo(this.lastPos) < 0.6) score -= 5;
-      cands.push({ p, yaw: toCam, score, side });
+      cands.push({ p, yaw: toCam, score, half });
     }
     cands.sort((a, b) => b.score - a.score);
     // (the costly tests — rays through the room — only for the best few)
     for (const c of cands.slice(0, 24)) {
       const ok =
         this.seen(cam, c.p) &&
-        this.seen(cam, c.p.clone().add(c.side)) &&
-        this.seen(cam, c.p.clone().sub(c.side)) &&
+        this.seen(cam, c.p.clone().add(c.half)) &&
+        this.seen(cam, c.p.clone().sub(c.half)) &&
         this.clearAt(c.p, c.yaw, width, height);
       if (ok) return c.p;
     }
     if (strict) return null;
-    return cands[0]?.p || cam.clone().add(new THREE.Vector3(-Math.sin(yaw), 0.1, -Math.cos(yaw)).multiplyScalar(4));
+    const a = yaw - side * SIDE_ANGLE;
+    return cands[0]?.p || cam.clone().add(new THREE.Vector3(-Math.sin(a), 0.1, -Math.cos(a)).multiplyScalar(NEAR));
   }
 
   /** A line appears: as wide as the room allows (one long row where it fits), narrower and taller where it does not. */
@@ -585,14 +609,20 @@ export class AirLyrics {
       width = Math.max(...rows.map((r) => this.widthOf(r)), ...hrows.map((r) => this.widthOf(r) * HS));
       height = rows.length * ROW + hrows.length * ROW * HS + (hrows.length ? CH * 0.12 : 0);
     };
-    for (const share of SHARES) {
-      size(share);
-      pos = this.place(width, height, true);
-      if (pos) break;
-    }
+    // (each line to the other side from the last; the other side where its own has no room)
+    let side = (this.side = -this.side);
+    find: for (const share of SHARES)
+      for (const s of [side, -side]) {
+        size(share);
+        pos = this.place(width, height, true, s);
+        if (pos) {
+          side = s;
+          break find;
+        }
+      }
     if (!pos) {
       size(SHARES[SHARES.length - 1]);
-      pos = this.place(width, height, false)!;
+      pos = this.place(width, height, false, side)!;
     }
     const g = new THREE.Group(),
       cam = this.o.camera.position;
@@ -601,7 +631,7 @@ export class AirLyrics {
     g.rotation.order = 'YXZ';
     g.rotation.set(
       -Math.atan2(cam.y - pos.y, Math.hypot(cam.x - pos.x, cam.z - pos.z)),
-      Math.atan2(cam.x - pos.x, cam.z - pos.z),
+      Math.atan2(cam.x - pos.x, cam.z - pos.z) + slantOf(side),
       0,
     );
     this.o.scene.add(g);
@@ -645,6 +675,8 @@ export class AirLyrics {
       off: this.toView(pos.clone().sub(cam)),
       hurry: 0,
       pitch: 0,
+      side,
+      reach: 1,
     });
     this.lastPos = pos;
     this.lastIdx = idx;
@@ -717,18 +749,26 @@ export class AirLyrics {
     if (this._q.copy(l.pos).project(this.o.camera).z < 1) {
       if (r[3] > band.yTop) l.off.y -= Math.min(r[3] - band.yTop, 0.5) * perNdc * Math.min(1, dt * 6);
       else if (r[2] < band.yBot) l.off.y += Math.min(band.yBot - r[2], 0.5) * perNdc * Math.min(1, dt * 6);
+      // (all of it in view: a line past the view's edge eases its place in toward the middle, a little each frame)
+      const over = r[1] > EDGE_NDC ? r[1] - EDGE_NDC : r[0] < -EDGE_NDC ? r[0] + EDGE_NDC : 0;
+      if (over) l.off.applyAxisAngle(UP, Math.max(-0.3, Math.min(0.3, over)) * Math.min(1, dt * 4));
     }
-    // where it keeps to, this frame: its place round the visitor — drawn in toward them, a step at a time, where that
-    // place is in a wall or outside (the visitor by a wall, or gone on into a smaller room)
+    // where it keeps to, this frame: its place round the visitor — drawn in toward them where that place is in a wall
+    // or outside (the visitor by a wall, or gone on into a smaller room). How far in is eased, never stepped: a line
+    // drawn in by whole steps as a wall came and went jumped back and forth (4.0.0-alpha.33)
     const r1full = Math.hypot(l.off.x, l.off.z),
       a1 = Math.atan2(l.off.x, -l.off.z);
-    let r1 = r1full;
-    for (let s = 1; s >= MIN_REACH; s -= 0.15) {
-      r1 = r1full * s;
-      this._b.set(Math.sin(a1) * r1, l.off.y, -Math.cos(a1) * r1);
+    let want = MIN_REACH;
+    for (let s = 1; s >= MIN_REACH; s -= 0.05) {
+      this._b.set(Math.sin(a1) * r1full * s, l.off.y, -Math.cos(a1) * r1full * s);
       this.fromView(this._b).add(cam);
-      if (this.o.inside(this._b)) break;
+      if (this.o.inside(this._b)) {
+        want = s;
+        break;
+      }
     }
+    l.reach += (want - l.reach) * (1 - Math.exp(-dt * (want < l.reach ? REACH_IN : REACH_OUT)));
+    const r1 = r1full * l.reach;
     // where it is now, seen from the visitor's view; eased toward that place by its angle round them, its distance and
     // its height apart, so a turn carries it round on a circle (a doorway's wall crossed on the way is no matter: it is
     // drawn over the room)
@@ -741,7 +781,7 @@ export class AirLyrics {
     this.fromView(cur).add(cam);
     cur.y = Math.max(0.35 + l.height / 2, Math.min(6, cur.y));
     l.pos.copy(cur);
-    const yaw = Math.atan2(cam.x - l.pos.x, cam.z - l.pos.z),
+    const yaw = Math.atan2(cam.x - l.pos.x, cam.z - l.pos.z) + slantOf(l.side),
       pitch = -Math.atan2(cam.y - l.pos.y, Math.hypot(cam.x - l.pos.x, cam.z - l.pos.z));
     l.yaw += wrap(yaw - l.yaw) * kTurn;
     l.g.rotation.set(l.g.rotation.x + (pitch - l.g.rotation.x) * kTurn, l.yaw, 0);
@@ -858,6 +898,9 @@ export class AirLyrics {
   }
 }
 
+/** how a line on this side is turned from facing the visitor square: its outer end toward them (about half a right
+ *  angle from the screen in all, with its angle off the middle) */
+const slantOf = (side: number) => -side * SLANT;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const UP = new THREE.Vector3(0, 1, 0);

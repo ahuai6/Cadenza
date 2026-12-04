@@ -40,6 +40,8 @@ const MAX_BYTES = 800 * 1024 * 1024;
 /** the largest cover picture taken */
 const MAX_COVER = 6 * 1024 * 1024;
 const PROGRESS_MS = 250;
+/** beside a song's platform lyrics: which source and which way of getting them they came from */
+const PLATFORM_LYRICS = '.platform-lyrics.json';
 const FORMATS = { mp3: '.mp3', flac: '.flac', m4a: '.m4a', aac: '.aac', ogg: '.ogg' };
 /** the formats played while they arrive (the native decoder reads them; it waits for missing pieces) */
 const STREAMED = new Set(['.mp3', '.flac']);
@@ -77,6 +79,7 @@ function onlineHost({
   fetch,
   test,
   qrPollMs = QR_POLL_MS,
+  verifier = null,
 }) {
   const sources = {
     netease: createNetease({
@@ -95,7 +98,15 @@ function onlineHost({
     kugou: createKugou({
       fetch,
       ...(test?.kugou
-        ? { hosts: { gateway: test.kugou, login: test.kugou, vip: test.kugou, lyrics: test.kugou } }
+        ? {
+            hosts: Object.fromEntries(
+              ['gateway', 'login', 'vip', 'lyrics', 'risk', 'tracker', 'token', 'verify', 'mobile'].map((k) => [
+                k,
+                test.kugou,
+              ]),
+            ),
+            ...(test.kugouKey ? { publicKey: test.kugouKey } : {}),
+          }
         : {}),
     }),
     bodian: createBodian(test?.bodian ? { hosts: { api: test.bodian, lyric: test.bodian } } : {}),
@@ -181,7 +192,14 @@ function onlineHost({
     const device = JSON.stringify(st.session?.device ?? null);
     try {
       await refreshAccount(id, src, st);
-      return await work(src, st);
+      try {
+        return await work(src, st);
+      } catch (error) {
+        // (a source asking the listener to verify: they answer it in a window, and what was asked is asked again)
+        if (error?.code !== 'verify' || !error.eventid || !src.verifyInfo || !verifier) throw error;
+        await verified(id, src, st, error);
+        return await work(src, st);
+      }
     } catch (error) {
       if (error?.code === 'signed-out' && st.status === 'connected') {
         st.status = 'expired';
@@ -192,6 +210,27 @@ function onlineHost({
       if (st.session && st.account && JSON.stringify(st.session.device) !== device)
         await vault.save(scope(id), { session: st.session, account: st.account }).catch(() => {});
     }
+  }
+
+  /**
+   * The listener answers a source's verification (4.0.0-alpha.33, KuGou): what the source asks for, shown in a window
+   * (`verifier`, electron/kugou-verify.cjs), handed back to the source. One at a time per source: requests that hit it
+   * meanwhile wait for the same one. A verification not done throws the original refusal.
+   */
+  const verifying = new Map();
+  function verified(id, src, st, error) {
+    if (!verifying.has(id))
+      verifying.set(
+        id,
+        (async () => {
+          const info = await src.verifyInfo(st.session, error.eventid);
+          const answer = await verifier({ source: id, info, ids: src.verifyIds?.(st.session) ?? {} });
+          if (!answer) throw error;
+          if (answer.official) return;
+          if (!(await src.verifySubmit(st.session, error.eventid, { vtype: info.vtype, ...answer }))) throw error;
+        })().finally(() => verifying.delete(id)),
+      );
+    return verifying.get(id);
   }
 
   /**
@@ -460,6 +499,7 @@ function onlineHost({
     if (kept) {
       const listed = known.get(key) || catalogue.get(key);
       if (listed) void repairCover(key, listed.source, listed.meta.cover);
+      void renewLyrics(key, kept);
       return kept;
     }
     await readCatalogue();
@@ -534,7 +574,9 @@ function onlineHost({
     const names = [
       file,
       mapPath(file),
-      ...(all ? [base + '.lrc', base + '.yrc', base + '.krc', ...LYRIC_SUFFIXES.map((s) => file + s)] : []),
+      ...(all
+        ? [base + '.lrc', base + '.yrc', base + '.krc', file + PLATFORM_LYRICS, ...LYRIC_SUFFIXES.map((s) => file + s)]
+        : []),
     ];
     for (const name of names) await fsp.rm(name, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
   }
@@ -744,6 +786,31 @@ function onlineHost({
     return cacheUsage();
   }
   /** the platform's lyrics, as the files beside the song the library reads */
+  /**
+   * A kept song's platform lyrics fetched again when its source gets them a better way than when it was kept (the
+   * adapter's `lyricsVersion`; QQ's clients' route, 4.0.0-alpha.33): once a run, while it plays; the page reads them
+   * again. What the listener chose or wrote is not touched (their own lyrics are kept elsewhere).
+   */
+  const lyricsRenewed = new Set();
+  async function renewLyrics(key, kept) {
+    const file = library.onlinePath?.(key);
+    if (lyricsRenewed.has(key) || !file || kept.origin?.gone || kept.origin?.arriving) return;
+    const entry = entryOf(key);
+    const want = Number(sources[entry?.source]?.lyricsVersion || 1);
+    if (!entry || want <= 1 || !on(entry.source)) return;
+    lyricsRenewed.add(key);
+    const had = await fsp
+      .readFile(file + PLATFORM_LYRICS, 'utf8')
+      .then((t) => Number(JSON.parse(t).version) || 1)
+      .catch(() => 1);
+    if (had >= want) return;
+    try {
+      await writeLyrics(entry, file, AbortSignal.timeout(30000));
+      send('online:lyrics', { id: key });
+    } catch {
+      lyricsRenewed.delete(key);
+    }
+  }
   async function writeLyrics(entry, file, signal) {
     const lyr = await withSession(entry.source, (src, st) =>
       src.caps.lyrics ? src.lyrics(st.session, entry.song, signal) : null,
@@ -757,6 +824,11 @@ function onlineHost({
       put(base + '.krc', lyr.krc),
       put(file + '.translation.lrc', lyr.translation),
       put(file + '.transliteration.lrc', lyr.transliteration),
+      // (which way they were got by, so a better one later fetches them again: renewLyrics)
+      fsp.writeFile(
+        file + PLATFORM_LYRICS,
+        JSON.stringify({ source: entry.source, version: Number(sources[entry.source]?.lyricsVersion || 1) }),
+      ),
     ]);
   }
   async function save(url, file, size, signal, progress) {
