@@ -1,6 +1,6 @@
 // Dragging rows into a new order: a row follows the pointer once it has moved a few pixels (so clicks and double-clicks
 // still work), the rows it passes make room, the scroller scrolls at its edges, and the new order shows at once
-// (onReorder saves it behind).
+// (onReorder saves it behind). `handle`: a drag starts only on this part of a row (the grip), not anywhere on it.
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPE } from 'react';
 import { viewTop } from './rows-window';
 
@@ -20,7 +20,7 @@ interface Drag {
 export function useReorder<T>(
   items: T[],
   onReorder: ((list: T[]) => void) | null | undefined,
-  { scroller = '[data-scroll]', ignore = 'button' } = {},
+  { scroller = '[data-scroll]', ignore = 'button', handle = '' } = {},
 ) {
   const [local, setLocal] = useState<T[] | null>(null),
     box = useRef<HTMLDivElement>(null),
@@ -87,7 +87,9 @@ export function useReorder<T>(
     });
   };
   const down = (e: RPE<HTMLElement>, i: number) => {
-    if (!onReorder || e.button !== 0 || (e.target as HTMLElement).closest(ignore) || !box.current) return;
+    const target = e.target as HTMLElement;
+    if (!onReorder || e.button !== 0 || target.closest(ignore) || (handle && !target.closest(handle)) || !box.current)
+      return;
     const page = box.current.closest(scroller) as HTMLElement | null;
     drag.current = {
       i,

@@ -298,11 +298,14 @@ let beforeSettings: Page = 'library';
  *  some saturation, a lightness the theme's ink would have. */
 function useSongTint() {
   const ambient = useStore(player, (x) => x.session?.ambient);
+  // (between two songs there is no picture for a moment: the colour stays as it was and then eases straight to the
+  // next song's, rather than back to the ink and out again — 4.0.0-alpha.35; it goes only when no song is chosen)
+  const between = useStore(player, (x) => !!x.id && !x.session);
   useLayoutEffect(() => {
     const root = document.documentElement,
       c = ambient ? ambient.cols[0] || ambient.base : null;
     if (!c) {
-      root.style.removeProperty('--song-tint');
+      if (!between) root.style.removeProperty('--song-tint');
       return;
     }
     const [r, g, b] = c.map((v) => v / 255),
@@ -317,7 +320,7 @@ function useSongTint() {
     // with the theme in Shell.module.css, so a change of the system's theme needs nothing from here)
     const sat = s0 < 0.08 ? s0 : Math.max(0.42, Math.min(0.78, s0));
     root.style.setProperty('--song-tint', `hsl(${Math.round(h * 60)} ${Math.round(sat * 100)}% var(--song-l))`);
-  }, [ambient]);
+  }, [ambient, between]);
 }
 
 function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {

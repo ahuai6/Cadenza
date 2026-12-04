@@ -172,7 +172,9 @@
   position: relative;
   transition: background var(--t-fast) var(--ease);
 }
-.tracks[data-reorder='true'] .row {
+/* (a row is dragged by its grip: the whole height of its first column, 4.0.0-alpha.35) */
+.tracks[data-reorder='true'] .grip {
+  align-self: stretch;
   cursor: grab;
 }
 .row:hover,

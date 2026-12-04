@@ -82,12 +82,14 @@
     --rule-c var(--t-slow) var(--ease);
 }
 /* and the rule along its foot, one line through the whole bar: the song's colour at the left, fading into the paper's
-   line and out at the page's edge (the bar's thread; without a song, the line alone) */
+   line and out at the page's edge (the bar's thread; without a song, the line alone). 2 px and fainter, the listener's
+   wish (4.0.0-alpha.35): a broader, lighter thread rather than a sharp hairline */
 .tbGround::after {
   content: '';
   position: absolute;
   inset: auto 0 0;
-  height: 1px;
+  height: 2px;
+  opacity: 0.55;
   background: linear-gradient(
     90deg,
     var(--rule-c),

@@ -2,7 +2,7 @@
 import { tx } from '../../i18n';
 import { Lib, Online, type Track } from '../bridge';
 import { asKept } from '../online';
-import { lib, toast, inLibrary } from '../state';
+import { lib, toast, inLibrary, ui } from '../state';
 import { enqueue, forgetPrepared, playIds, playNext } from '../playback/player';
 import { setInstrumental } from '../playback/song-data';
 import { define } from './registry';
@@ -298,5 +298,9 @@ define({
   danger: true,
   label: () => tx('s.delete'),
   when: (t) => t.id !== 'favorites',
-  run: (t) => Lib?.playlist('delete', t.id),
+  run: (t) => {
+    // (from its own page: the page goes back to the playlists)
+    if (ui.get().detail?.key === t.id) ui.set({ detail: null });
+    return Lib?.playlist('delete', t.id);
+  },
 });

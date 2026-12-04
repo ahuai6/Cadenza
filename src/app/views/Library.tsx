@@ -25,7 +25,7 @@ import { useReorder } from '../ui/reorder';
 import { useRowsWindow, viewTop } from '../ui/rows-window';
 import { initialOf, railOrder } from '../ui/initials';
 import { LetterRail } from '../ui/LetterRail';
-import { menuFor, run } from '../commands';
+import { menuFor } from '../commands';
 import { askText } from './Modals';
 import { AlbumLine } from './AlbumLine';
 import { PlaylistCover } from '../ui/PlaylistCover';
@@ -317,50 +317,65 @@ const SORTS: [string, string][] = [
 // (made once: a collator compares thousands of titles far faster than localeCompare, which builds one per call)
 const byText = new Intl.Collator(undefined, { numeric: true });
 const byName = new Intl.Collator();
+/** a playlist's orders: its own (the one dragged into), or one of the songs' */
+const PL_SORTS: [string, string][] = [['own', 's.sort.own'], ...SORTS];
 /** What a sort by letter files a song under (the rail beside the list shows these letters). */
 const LETTERED: Record<string, (t: Track) => string> = {
   title: (t) => initialOf(t.title),
   artist: (t) => (t.artist ? initialOf(t.artist) : '#'),
 };
+/** Songs in an order (`sort`, one of SORTS): by letter first where the order is by name, so each letter's songs are
+ *  together — Chinese titles among the Latin ones of their pinyin's letter, as the rail files them — then as the
+ *  language sorts them. Ties never reshuffle the list. */
+function sortSongs(list: Track[], sort: string) {
+  const lettered = LETTERED[sort];
+  const letter = (a: Track, b: Track) => (lettered ? railOrder(lettered(a)) - railOrder(lettered(b)) : 0);
+  const cmp = (
+    {
+      added: (a: Track, b: Track) => b.added - a.added,
+      title: (a: Track, b: Track) => letter(a, b) || byText.compare(a.title, b.title),
+      artist: (a: Track, b: Track) =>
+        letter(a, b) || byName.compare(a.artist || '\uffff', b.artist || '\uffff') || byName.compare(a.album, b.album),
+      plays: (a: Track, b: Track) => b.plays - a.plays || b.last - a.last,
+    } as Record<string, (a: Track, b: Track) => number>
+  )[sort];
+  const byTitle = (a: Track, b: Track) => byText.compare(a.title, b.title) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return list.slice().sort((a, b) => cmp(a, b) || byTitle(a, b));
+}
+/** A list's order to choose, beside its count: a label and its menu. */
+function SortPick({ value, options, choose }: { value: string; options: [string, string][]; choose(v: string): void }) {
+  return (
+    <label className={s.sel}>
+      <span className="kicker">{tx('s.sort')}</span>
+      <Dropdown label={tx('s.sort')} value={value} onChange={choose} options={options.map(([v, k]) => [v, tx(k)])} />
+    </label>
+  );
+}
 function Songs({ tracks, search, kicker }: { tracks: Track[]; search: string; kicker: string }) {
   // (by title unless another was chosen: the letter rail is beside it — 4.0.0-alpha.23)
   const [sort, setSort] = useState(() => remember('sort', 'title'));
   const lettered = LETTERED[sort];
-  const list = useMemo(() => {
-    const f = tracks.filter((t) => match(search, t.title, t.artist, t.album, (t.genre || []).join(' ')));
-    // (by letter first, so each letter's songs are together — Chinese titles among the Latin ones of their pinyin's
-    // letter, as the rail files them — then as the language sorts them)
-    const letter = (a: Track, b: Track) => (lettered ? railOrder(lettered(a)) - railOrder(lettered(b)) : 0);
-    const cmp = (
-      {
-        added: (a: Track, b: Track) => b.added - a.added,
-        title: (a: Track, b: Track) => letter(a, b) || byText.compare(a.title, b.title),
-        artist: (a: Track, b: Track) =>
-          letter(a, b) || byName.compare(a.artist || '￿', b.artist || '￿') || byName.compare(a.album, b.album),
-        plays: (a: Track, b: Track) => b.plays - a.plays || b.last - a.last,
-      } as Record<string, (a: Track, b: Track) => number>
-    )[sort];
-    const byTitle = (a: Track, b: Track) =>
-      byText.compare(a.title, b.title) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); // ties never reshuffle the list
-    return f.sort((a, b) => cmp(a, b) || byTitle(a, b));
-  }, [tracks, search, sort, lettered]);
+  const list = useMemo(
+    () =>
+      sortSongs(
+        tracks.filter((t) => match(search, t.title, t.artist, t.album, (t.genre || []).join(' '))),
+        sort,
+      ),
+    [tracks, search, sort],
+  );
   return (
     <>
       <ShelfHead kicker={kicker} title={tx('s.songs')} actions={<PlayButtons ids={list.map((t) => t.id)} />} />
       <div className={s.tools}>
         <span className={s.count}>{tx('s.tracks', { n: list.length })}</span>
-        <label className={s.sel}>
-          <span className="kicker">{tx('s.sort')}</span>
-          <Dropdown
-            label={tx('s.sort')}
-            value={sort}
-            onChange={(v) => {
-              setSort(v);
-              keep('sort', v);
-            }}
-            options={SORTS.map(([v, k]) => [v, tx(k)])}
-          />
-        </label>
+        <SortPick
+          value={sort}
+          options={SORTS}
+          choose={(v) => {
+            setSort(v);
+            keep('sort', v);
+          }}
+        />
       </div>
       {list.length ? (
         <TrackList tracks={list} lettered={lettered} />
@@ -503,7 +518,7 @@ const TrackRow = memo(function TrackRow({
       }}
       onContextMenu={(e) => actions.menu(e, t)}
     >
-      <span className={s.grip} aria-hidden="true">
+      <span className={s.grip} aria-hidden="true" data-grip={reorder || undefined}>
         {reorder ? (
           <Icon n="grip" size={15} />
         ) : isCur ? (
@@ -605,7 +620,10 @@ export const TrackList = memo(function TrackList({
     playing = useStore(player, (x) => x.playing),
     favs = useStore(lib, (x) => x.favorites);
   const fav = useMemo(() => new Set(favs), [favs]);
-  const { shown, down, listProps } = useReorder(tracks, onReorder && ((list) => onReorder(list.map((t) => t.id))));
+  // (a row is dragged by its grip only: pressed anywhere else it is selected, played, its text read — 4.0.0-alpha.35)
+  const { shown, down, listProps } = useReorder(tracks, onReorder && ((list) => onReorder(list.map((t) => t.id))), {
+    handle: '[data-grip]',
+  });
   // (a list being reordered keeps every row drawn: the drag moves the rows it passes)
   const win = useRowsWindow(shown.length, !onReorder, listProps.ref);
   const [entering, setEntering] = useState(true);
@@ -907,6 +925,8 @@ function Detail({
   search: string;
 }) {
   const pls = useStore(lib, (x) => x.playlists);
+  // (an order chosen for a playlist is kept with the page's conveniences; choosing one draws the page again)
+  const [, chose] = useState(0);
   let title = '',
     sub = '',
     year = '',
@@ -938,7 +958,11 @@ function Detail({
     if (detail.kind === 'genre') mosaic = g.tracks.map((t) => t.cover);
   }
   const pl = detail.kind === 'playlist' ? pls.find((x) => x.id === detail.key) : undefined;
-  const shown = tracks.filter((t) => match(search, t.title, t.artist, t.album)),
+  // (a playlist in its own order unless another was chosen for it; dragged into a new order only in its own)
+  const plSort = pl ? remember('plSort:' + pl.id, 'own') : 'own';
+  const own = !pl || plSort === 'own';
+  const found = tracks.filter((t) => match(search, t.title, t.artist, t.album));
+  const shown = own ? found : sortSongs(found, plSort),
     dur = tracks.reduce((a, t) => a + (t.duration || 0), 0);
   return (
     <div className={s.detail}>
@@ -983,38 +1007,36 @@ function Detail({
           {sub && <p className={s.by}>{sub}</p>}
           <div className={s.ops}>
             <PlayButtons ids={tracks.map((t) => t.id)} album={detail.kind === 'album'} />
-            {detail.kind === 'playlist' && (
-              <>
-                <Button
-                  kind="ghost"
-                  size="sm"
-                  onClick={() => run('playlist.rename', { kind: 'playlist', id: detail.key, name: title, ids: [] })}
-                >
-                  {tx('s.rename')}
-                </Button>
-                <Button
-                  kind="ghost"
-                  size="sm"
-                  onClick={() => run('playlist.cover', { kind: 'playlist', id: detail.key, name: title, ids: [] })}
-                >
-                  {tx('s.plCover')}
-                </Button>
-                <Button
-                  kind="danger"
-                  size="sm"
-                  onClick={() => {
-                    run('playlist.delete', { kind: 'playlist', id: detail.key, name: title, ids: [] });
-                    ui.set({ detail: null });
-                  }}
-                >
-                  {tx('s.delete')}
-                </Button>
-              </>
+            {/* (its other actions — rename, cover, sync, delete — in its menu behind one button, as on its card: a row
+                of buttons for each was busy, 4.0.0-alpha.35) */}
+            {pl && (
+              <IconButton
+                n="more"
+                label={tx('s.more')}
+                data-test="playlist-more"
+                onClick={(e) =>
+                  openMenu(e, menuFor({ kind: 'playlist', id: pl.id, name: pl.name, ids: tracks.map((t) => t.id) }))
+                }
+              />
             )}
           </div>
-          {detail.kind === 'playlist' && tracks.length > 1 && <small className="muted">{tx('s.dragHint')}</small>}
+          {detail.kind === 'playlist' && own && tracks.length > 1 && (
+            <small className="muted">{tx('s.dragHint')}</small>
+          )}
         </div>
       </header>
+      {pl && tracks.length > 1 && (
+        <div className={s.tools}>
+          <SortPick
+            value={plSort}
+            options={PL_SORTS}
+            choose={(v) => {
+              keep('plSort:' + pl.id, v);
+              chose((n) => n + 1);
+            }}
+          />
+        </div>
+      )}
       {/* (an album: its tracks three quarters, its facts the last quarter — the grid of the page head above) */}
       <div className={detail.kind === 'album' ? s.detailBody : undefined}>
         {shown.length ? (
@@ -1022,7 +1044,7 @@ function Detail({
             tracks={shown}
             numbered={numbered}
             playlist={detail.kind === 'playlist' ? detail.key : undefined}
-            onReorder={detail.kind === 'playlist' && !search ? (ids) => Lib!.playlist('order', detail.key, ids) : null}
+            onReorder={pl && own && !search ? (ids) => Lib!.playlist('order', detail.key, ids) : null}
           />
         ) : (
           <Empty title={tx(detail.kind === 'playlist' ? 's.empty.pl' : 's.empty.results')} icon="lyrics" />

@@ -264,6 +264,8 @@ function applySettings() {
     tray.destroy();
     tray = null;
   }
+  // (the menu's words follow the language chosen)
+  setTrayMenu();
 }
 const bgColor = () => (nativeTheme.shouldUseDarkColors ? '#101014' : '#f5f4f7');
 const asset = (f) => path.join(__dirname, 'assets', f);
@@ -277,15 +279,74 @@ function makeTray() {
       : nativeImage.createFromBuffer(fs.readFileSync(asset('tray.png')), { scaleFactor: 2 }),
   );
   tray.setToolTip('Cadenza');
+  setTrayMenu();
+  tray.on('click', showWin);
+}
+/** the tray menu's words, in the app's language (the page's dictionary is not shipped with the main process) */
+const TRAY_WORDS = {
+  'zh-Hant': {
+    show: '打開 Cadenza',
+    play: '播放',
+    pause: '暫停',
+    prev: '上一首',
+    next: '下一首',
+    quit: '結束 Cadenza',
+  },
+  'zh-Hans': {
+    show: '打开 Cadenza',
+    play: '播放',
+    pause: '暂停',
+    prev: '上一首',
+    next: '下一首',
+    quit: '退出 Cadenza',
+  },
+  en: { show: 'Open Cadenza', play: 'Play', pause: 'Pause', prev: 'Previous', next: 'Next', quit: 'Quit Cadenza' },
+  ja: {
+    show: 'Cadenza を開く',
+    play: '再生',
+    pause: '一時停止',
+    prev: '前の曲',
+    next: '次の曲',
+    quit: 'Cadenza を終了',
+  },
+  ko: { show: 'Cadenza 열기', play: '재생', pause: '일시정지', prev: '이전 곡', next: '다음 곡', quit: 'Cadenza 종료' },
+  es: {
+    show: 'Abrir Cadenza',
+    play: 'Reproducir',
+    pause: 'Pausa',
+    prev: 'Anterior',
+    next: 'Siguiente',
+    quit: 'Salir de Cadenza',
+  },
+};
+function trayWords() {
+  const lang = settings.lang || app.getLocale();
+  if (TRAY_WORDS[lang]) return TRAY_WORDS[lang];
+  if (/^zh-(TW|HK|MO|Hant)/i.test(lang)) return TRAY_WORDS['zh-Hant'];
+  return TRAY_WORDS[lang.slice(0, 2)] || (lang.startsWith('zh') ? TRAY_WORDS['zh-Hans'] : TRAY_WORDS.en);
+}
+/** The tray's menu: the window, play or pause (as the song is), previous, next, quit — each its word and a drawn icon in
+ *  the menu's own ink (no emoji or text glyphs, 4.0.0-alpha.35). Made again when playing, the theme or the language
+ *  changes. */
+function setTrayMenu() {
+  if (!tray) return;
+  const w = trayWords();
+  const send = (op) => () => win && win.webContents.send('media', op);
+  const ink = nativeTheme.shouldUseDarkColors ? 'light' : 'dark';
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Cadenza', click: showWin },
-      { type: 'separator' },
-      { label: '▶ / ❚❚', click: () => win && win.webContents.send('media', 'toggle') },
-      { label: '⏭', click: () => win && win.webContents.send('media', 'next') },
+      { label: w.show, click: showWin },
       { type: 'separator' },
       {
-        role: 'quit',
+        label: thumbPlaying ? w.pause : w.play,
+        icon: thumbIcon(thumbPlaying ? 'pause' : 'play', ink),
+        click: send('toggle'),
+      },
+      { label: w.prev, icon: thumbIcon('prev', ink), click: send('prev') },
+      { label: w.next, icon: thumbIcon('next', ink), click: send('next') },
+      { type: 'separator' },
+      {
+        label: w.quit,
         click: () => {
           quitting = true;
           app.quit();
@@ -293,7 +354,6 @@ function makeTray() {
       },
     ]),
   );
-  tray.on('click', showWin);
 }
 function showWin() {
   if (!win) return createWindow();
@@ -406,11 +466,12 @@ Menu.setApplicationMenu(
 /* ---------- window buttons and settings ---------- */
 // the taskbar preview's buttons (Windows): previous, play / pause, next. Their pictures are drawn here, in the colour the
 // taskbar's own icons take — dark on a light taskbar, white on a dark one (white alone vanished on the light preview) —
-// with smooth edges (each pixel's cover worked out from 4 × 4 samples).
-function thumbIcon(kind) {
+// with smooth edges (each pixel's cover worked out from 4 × 4 samples). `ink`: 'dark' or 'light' for another place (the
+// tray's menu, in the app's theme); without it, the taskbar's.
+function thumbIcon(kind, ink) {
   const N = 32,
     S = 4,
-    dark = !nativeTheme.shouldUseDarkColorsForSystemIntegratedUI,
+    dark = ink ? ink === 'dark' : !nativeTheme.shouldUseDarkColorsForSystemIntegratedUI,
     rgb = dark ? [0x22, 0x1d, 0x33] : [0xff, 0xff, 0xff];
   // (the shapes, in 32-pixel units)
   const inRect = (x, y, x0, y0, x1, y1) => x >= x0 && x < x1 && y >= y0 && y < y1;
@@ -460,11 +521,15 @@ function setThumbar() {
   }
 }
 // (the taskbar turning light or dark: its buttons drawn again in the colour that reads on it)
-nativeTheme.on('updated', () => setThumbar());
+nativeTheme.on('updated', () => {
+  setThumbar();
+  setTrayMenu();
+});
 ipcMain.handle('win:playing', (_e, on) => {
   if (!!on !== thumbPlaying) {
     thumbPlaying = !!on;
     setThumbar();
+    setTrayMenu();
   }
 });
 // the small window: kept on top of every other window in a corner of the screen, so the app stays in the foreground

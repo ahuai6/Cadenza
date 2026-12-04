@@ -1767,25 +1767,65 @@ const ok = (name, pass, detail) => {
     const rows = await win.$$('[role=list] [role=listitem]');
     const a = await rows[0].boundingBox(),
       c = await rows[2].boundingBox();
-    await win.mouse.move(a.x + 400, a.y + a.height / 2);
-    await win.mouse.down();
-    for (let k = 1; k <= 12; k++) {
-      await win.mouse.move(a.x + 400, a.y + a.height / 2 + ((c.y - a.y) * k) / 12);
-      await W(30);
-    }
-    await W(150);
-    await shot('drag');
-    await win.mouse.up();
-    await W(700);
-    const order = await C(
-      (pid) => window.cadenzaLib.get().then((v) => v.playlists.find((p) => p.id === pid).tracks),
-      pid,
-    );
+    const order = () =>
+      C((pid) => window.cadenzaLib.get().then((v) => v.playlists.find((p) => p.id === pid).tracks), pid);
+    const names = (o) => JSON.stringify(o.map((x) => Object.keys(ids).find((k) => ids[k] === x)));
+    // a press at `x` on the first row, moved down to the third
+    const dragFrom = async (x, name) => {
+      await win.mouse.move(a.x + x, a.y + a.height / 2);
+      await win.mouse.down();
+      for (let k = 1; k <= 12; k++) {
+        await win.mouse.move(a.x + x, a.y + a.height / 2 + ((c.y - a.y) * k) / 12);
+        await W(30);
+      }
+      await W(150);
+      if (name) await shot(name);
+      await win.mouse.up();
+      await W(700);
+    };
+    // (dragged by its grip only, 4.0.0-alpha.35: pressed in the middle of the row, it stays where it is)
+    const before = await order();
+    await dragFrom(400);
+    const still = await order();
+    ok('playlist: a row pressed away from its grip is not dragged', names(still) === names(before), names(still));
+    await dragFrom(12, 'drag');
+    const moved = await order();
     ok(
-      'playlist: a dragged row lands in its new place',
-      order[2] === ids['晨光'] && order[0] === ids['Night Drive'],
-      JSON.stringify(order.map((x) => Object.keys(ids).find((k) => ids[k] === x))),
+      'playlist: a row dragged by its grip lands in its new place',
+      moved[2] === ids['晨光'] && moved[0] === ids['Night Drive'],
+      names(moved),
     );
+    // another order chosen (by title: by letter first, 晨 under C): shown in it, kept as it was, and not dragged (4.0.0-alpha.35)
+    await win.getByRole('combobox', { name: '排序' }).click();
+    await W(300);
+    await win.getByRole('option', { name: '標題' }).click();
+    await W(600);
+    const titles = await win.$$eval('[role=list] [role=listitem] b', (bs) => bs.map((b) => b.textContent));
+    const reorderable = await win.locator('[role=list][data-reorder=true]').count();
+    ok(
+      'playlist: sorted by title, in that order, not to be dragged, its own order kept',
+      JSON.stringify(titles) === JSON.stringify(['晨光', 'Night Drive', '無詞的歌']) &&
+        reorderable === 0 &&
+        names(await order()) === names(moved),
+      JSON.stringify({ titles, reorderable }),
+    );
+    await shot('playlist-sorted');
+    await win.getByRole('combobox', { name: '排序' }).click();
+    await W(300);
+    await win.getByRole('option', { name: '歌單順序' }).click();
+    await W(400);
+    // its other actions in one menu (4.0.0-alpha.35)
+    await win.locator('[data-test=playlist-more]').click();
+    await W(300);
+    const items = await win.$$eval('[role=menuitem]', (m) => m.map((x) => x.textContent.trim()));
+    ok(
+      'playlist: rename, cover and delete in its "more" menu',
+      ['重新命名', '刪除'].every((k) => items.some((x) => x.includes(k))) && items.some((x) => /封面/.test(x)),
+      JSON.stringify(items),
+    );
+    await shot('playlist-more');
+    await win.keyboard.press('Escape');
+    await W(300);
     await C((pid) => window.cadenzaLib.playlist('delete', pid), pid);
     await C(() => window.__cadenza.ui.set({ detail: null }));
     await W(300);
