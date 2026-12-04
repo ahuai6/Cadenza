@@ -336,7 +336,7 @@ const SUITES = [
     id: 'profile-packaged',
     cmd: 'node --test tests/profile-packaged.cjs',
     lane: 'manual',
-    what: 'the portable build and the installer payload on one profile (CADENZA_PROFILE_PORTABLE, _INSTALLER_PAYLOAD)',
+    what: 'the installer payload on a fresh profile: reset, keep, --reset-data (CADENZA_PROFILE_INSTALLER_PAYLOAD)',
   },
   {
     id: 'frame-probe',

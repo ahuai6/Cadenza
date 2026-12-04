@@ -1,4 +1,4 @@
-# Builds the Windows installer and the portable app on a Windows runner and publishes them as the release of the version
+# Builds the Windows installer on a Windows runner and publishes it as the release of the version
 # in package.json (once: a version that already has a release is skipped).
 name: release
 on:
@@ -44,4 +44,4 @@ jobs:
           awk -v h="## Cadenza $v" '$0 == h { on = 1; next } on && /^## Cadenza / { exit } on' docs/RELEASE.md | sed -e '/^---$/d' > notes.md
           test -s notes.md || echo "Cadenza $v" > notes.md
           gh release create "v$v" --target "$GITHUB_SHA" --title "Cadenza $v" --notes-file notes.md \
-            "release/Cadenza-Setup-$v.exe" "release/Cadenza-Setup-$v.exe.blockmap" "release/Cadenza-$v-portable.exe"
+            "release/Cadenza-Setup-$v.exe" "release/Cadenza-Setup-$v.exe.blockmap"

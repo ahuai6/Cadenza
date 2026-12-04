@@ -5,7 +5,7 @@
 //
 // (4.0.0 phase 7: the listener no longer chooses how the rhythm is read — the native networks on the best device, falling
 // back to the CPU and, without the models, to the page's WebGPU kernels; and no longer asked to download the models: the
-// installer and the portable build carry them, `npm run fetch:models` puts them in a development checkout.)
+// installer carries them, `npm run fetch:models` puts them in a development checkout.)
 const { app, utilityProcess } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');

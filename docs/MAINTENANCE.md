@@ -45,7 +45,7 @@ Vercel 的实际标识用 `npx skills add vercel-labs/agent-skills --list` 查�
 
 先在用户的 Windows 本机构建并启动改好的版本，验证受影响的操作，再把本机可打开的版本交给用户体验。常规桌面开发首次检出或依赖变更后运行 `npm ci`，然后用 `npm run electron` 构建并启动。涉及原生音频或安装流程时，提供能覆盖对应功能的本机构建。用户确认本地版本后，再推送或手动触发 GitHub 构建。
 
-需要 GitHub 预览包时，在本机验收后推送临时分支，在 Actions 中打开 `preview`，手动选择该分支运行。安装包和便携版在该次执行的 Artifacts 中下载。
+需要 GitHub 预览包时，在本机验收后推送临时分支，在 Actions 中打开 `preview`，手动选择该分支运行。安装包在该次执行的 Artifacts 中下载。
 
 ## 发布
 
@@ -54,7 +54,7 @@ Vercel 的实际标识用 `npx skills add vercel-labs/agent-skills --list` 查�
 1. 版本号改 `package.json` 与 `package-lock.json`（两处的 `version`）。
 2. `docs/RELEASE.md` 最上面加一段 `## Cadenza x.y.z`：写给用户看，改了什么、为什么，不写实现细节。发布页的说明就是这一段（工作流只取这个版本自己的那一段）。
 3. `npm run check -- --full` 全部通过，再按 `docs/TESTING.md` 跑涉及硬件的手动套件，完成本机验收。
-4. 提交并推送 `main`（`git push origin main`）。`release` 工作流在 Windows 上跑类型检查和单元测试，构建桌面端、下载模型、编译 Rust 播放核心并打包，然后创建 `vX.Y.Z` 发布（安装包、blockmap、便携版）。同一个版本已有发布时会跳过构建与发布。
+4. 提交并推送 `main`（`git push origin main`）。`release` 工作流在 Windows 上跑类型检查和单元测试，构建桌面端、下载模型、编译 Rust 播放核心并打包，然后创建 `vX.Y.Z` 发布（安装包与 blockmap；4.0.0 起不再发布便携版）。同一个版本已有发布时会跳过构建与发布。
 5. 等工作流完成，把发布页链接汇报给用户。
 
 查状态（这个环境的 GitHub GraphQL 被挡，一律用 REST）：
@@ -77,7 +77,7 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 ## 依赖
 
 - 采用通过验证的稳定版本，精确锁定（`package.json` 不用 `^`，`Cargo.toml` 用 `=`）。升级单独提交并检查行为、兼容性及性能。能保护已支持设备和格式的适配代码需说明原因、验证方法和退役条件。`@types/node` 跟 Electron 内置的 Node 主版本。
-- 神经网络模型不进 git：`scripts/models.mjs` 依 `src/rhythm/neural/models.json` 的 SHA-256 下载并校验到 `models/`，再依 `electron/native-models.json` 把本机加速的两个 ONNX 模型（约 356 MB）下载并校验到 `models/native`。两者都随安装包与便携版附带（`package.json` 的 `extraResources`），所以 4.0.0 起安装包比之前大约 356 MB；`dist:win` 与发布工作流在打包前都会运行这个脚本。
+- 神经网络模型不进 git：`scripts/models.mjs` 依 `src/rhythm/neural/models.json` 的 SHA-256 下载并校验到 `models/`，再依 `electron/native-models.json` 把本机加速的两个 ONNX 模型（约 356 MB）下载并校验到 `models/native`。两者都随安装包附带（`package.json` 的 `extraResources`），所以 4.0.0 起安装包比之前大约 356 MB；`dist:win` 与发布工作流在打包前都会运行这个脚本。
 - G8 的设置诊断分别展示 Beat This! 和 HTDemucs 的完整性及推理错误。升级仍使用同一内容缓存。GPU 帧捕获、曲库吞吐与导出问题使用隔离资料复核，记录应用构建、设备、实际后端和素材授权。 [G8 验证记录](records/G8.md)
 - 字体全部 SIL OFL 1.1，`npm run build:app` 时由 `scripts/fonts.mjs` 复制进 `dist-app/fonts`；收录表用 `npm run fonts:coverage` 重烤，菜单预览图用 `npm run fonts:previews`。
 - 设置纲要改了要跑 `npm run gen:settings`（单元测试会检查默认值档是否过期）。
@@ -88,7 +88,7 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 
 - `electron/profile-build.json` 记录发行阶段、数据代次和持久化结构版本。自 `4.0.0-alpha.5` 起，4.0.0 开发版只在数据代次变化时清空已知受管数据，程序版本变化保留资料，试用者可以带着曲库换装下一个本地构建。持久化内容一旦变化就必须递增数据代次（结构版本变化而代次不变会直接报错）。曲库索引等内部格式另有各自的迁移，旧构建遇到未知的索引版本会报错并保留原件。旧构建能原样读取、只是不认识的新增存储也按内部迁移处理，不递增代次：`alpha.7` 起曲库索引在 `db.json` 之外多了 `db.journal`（正常关闭时合并回 `db.json`），创作数据从页面的 localStorage 搬到 `library/kept/`（旧副本保留）。退回更早的构建时，曲库完整可用，但在 `alpha.7` 之后改过的外观、我的风格、工坊项目、收听选择和队列不会出现在旧构建里。`alpha.4` 及更早的开发版仍按旧规则在版本变化时清空。正式版将阶段从 `development` 改为 `stable`，即使显示版本号与候选版相同，也会执行一次正式断代。
 - 中断事务恢复也检查外部模型目录的配置路径与实际路径。若与待清理的原位置或事务隔离目录重叠，保留事务和文件，报告冲突并等待修正配置。
-- 安装、便携及本地构建都使用同一个 Cadenza 应用数据根和旧版使用的单实例锁。先取得锁，再处理 `.cadenza-data/pending.json`。重置把已知受管项移入同卷的暂存目录，清理完成后才发布当前代次并打开应用服务。占用、链接、Windows 重解析点或中断时显示错误并停止，解决问题后重新启动会继续未完成的事务。
+- 安装版与本地构建都使用同一个 Cadenza 应用数据根和旧版使用的单实例锁。先取得锁，再处理 `.cadenza-data/pending.json`。重置把已知受管项移入同卷的暂存目录，清理完成后才发布当前代次并打开应用服务。占用、链接、Windows 重解析点或中断时显示错误并停止，解决问题后重新启动会继续未完成的事务。
 - 清理范围为已知的设置、曲库、应用内曲目资料、模型缓存和 Chromium 存储等。启动不会访问曲库索引指向的音乐目录来执行清理。根目录中未认领的项目、外部音乐、歌词、MV、导出和独立前代应用目录保留。发现冲突的外部模型目录或受管目录内的媒体文件时先停止。旧 Lyric Motion 自动导入已关闭。
 - 4.0.1 起，从已完成正式断代的资料继续升级。程序版本变化保留设置、库和有效缓存。变更数据结构时登记明确且可重试的逐级迁移。存在旧资料且从未完成正式断代的用户必须先运行 4.0.0 正式版。全新安装可直接初始化。已初始化的正式资料拒绝被旧 4.0.0 开发版覆盖。
 - `CADENZA_USER_DATA` 仅用于系统临时目录内的隔离测试资料，仍执行相同版本策略，并跳过开机启动和全局快捷键等系统集成。手动「清除所有数据」继续通过 `--reset-data` 走同一个安全流程。

@@ -1,5 +1,5 @@
-# Manually builds a locally verified branch on a Windows runner. The run keeps the installer and portable app as
-# downloadable artifacts without publishing a release.
+# Manually builds a locally verified branch on a Windows runner. The run keeps the installer as a
+# downloadable artifact without publishing a release.
 name: preview
 on:
   workflow_dispatch:
@@ -23,11 +23,6 @@ jobs:
           mkdir -p native/cadenza-audio/target/x86_64-pc-windows-gnu/release
           cp native/cadenza-audio/target/release/cadenza-audio.exe native/cadenza-audio/target/x86_64-pc-windows-gnu/release/
           npx electron-builder --win --x64 --publish never
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Cadenza-preview-portable
-          path: release/*-portable.exe
-          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: Cadenza-preview-setup

@@ -90,7 +90,7 @@
 | --- | --- | --- |
 | `hifi-wasapi` | 真实默认 Windows 端点的共享与独占（低电平合成信号，不改系统设置） | `node tests/hifi-wasapi.cjs --real [--alac]` |
 | `library-stress` | 一万首合成歌：扫描、扫描后 30 秒、重开；主进程停顿与内存（`CADENZA_STRESS_ASSERT=1` 断言预算） | `node tests/library-stress.cjs` |
-| `profile-packaged` | 便携包与安装包解出的程序共用一个资料目录 | `CADENZA_PROFILE_PORTABLE`、`CADENZA_PROFILE_INSTALLER_PAYLOAD` 指向打包产物后 `node --test tests/profile-packaged.cjs` |
+| `profile-packaged` | 安装包解出的程序在全新资料目录上：旧资料重置、数据保留、`--reset-data` | `CADENZA_PROFILE_INSTALLER_PAYLOAD` 指向解出的 `Cadenza.exe` 后 `node --test tests/profile-packaged.cjs` |
 | `frame-probe` | 本机 GPU 上一帧的时间花在哪里（见下文「帧时探针」） | `node tests/frame-probe.cjs [选项]` |
 | `folia-compare` | Folia 风格与 Folia 自己逐格对照（见下文「Folia 对照」） | `node tests/folia-compare.cjs <checkout> <输出> …` |
 | `folia-bg-compare` | Folia 背景与 Folia 自己对照 | `node tests/folia-bg-compare.cjs <checkout> <输出>` |

@@ -1,4 +1,6 @@
-// Launch the portable executable and an extracted installer payload against the same isolated Windows profile.
+// Launch an extracted installer payload against an isolated Windows profile: an older profile reset on the first start,
+// the listener's data kept across starts, --reset-data clearing what the app keeps and nothing else. (4.0.0 phase 7: the
+// portable build is no longer made; this once also opened it on the same profile.)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -7,7 +9,6 @@ const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 const { chromium } = require('playwright');
 
-const portable = process.env.CADENZA_PROFILE_PORTABLE;
 const payload = process.env.CADENZA_PROFILE_INSTALLER_PAYLOAD;
 const scratch = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'cadenza-g1-packaged-'));
 const profile = path.join(scratch, 'profile');
@@ -67,21 +68,28 @@ async function open(exe, args = []) {
   }
 }
 
-test('both Windows package forms share the same reset and keep decisions', { timeout: 240_000 }, async () => {
-  assert.ok(portable && payload, 'Set the two executable paths for the isolated package test');
-  const settings = path.join(profile, 'settings.json');
-  const cache = path.join(profile, 'library', 'rhythm', 'abc.json.gz');
-  const output = path.join(profile, 'user-export.mp4');
-  fs.writeFileSync(output, 'external export');
-  fs.writeFileSync(settings, JSON.stringify({ theme: 'dark', userSentinel: 'legacy' }));
-  assert.equal((await open(portable)).version, '4.0.0-alpha.1');
-  assert.equal(fs.existsSync(settings), false);
-  fs.writeFileSync(settings, JSON.stringify({ theme: 'light', closeToTray: false }));
-  fs.mkdirSync(path.dirname(cache), { recursive: true });
-  fs.writeFileSync(cache, 'cache sentinel');
-  assert.equal((await open(payload)).theme, 'light');
-  assert.equal(fs.readFileSync(cache, 'utf8'), 'cache sentinel');
-  assert.equal((await open(payload, ['--reset-data'])).playlists, 0);
-  assert.equal(fs.existsSync(cache), false);
-  assert.equal(fs.readFileSync(output, 'utf8'), 'external export');
-});
+test(
+  'the installed app resets an older profile, keeps its data, and resets on request',
+  { timeout: 240_000 },
+  async () => {
+    assert.ok(
+      payload,
+      'Set CADENZA_PROFILE_INSTALLER_PAYLOAD to the extracted Cadenza.exe for the isolated package test',
+    );
+    const settings = path.join(profile, 'settings.json');
+    const cache = path.join(profile, 'library', 'rhythm', 'abc.json.gz');
+    const output = path.join(profile, 'user-export.mp4');
+    fs.writeFileSync(output, 'external export');
+    fs.writeFileSync(settings, JSON.stringify({ theme: 'dark', userSentinel: 'legacy' }));
+    assert.equal((await open(payload)).version, require('../package.json').version);
+    assert.equal(fs.existsSync(settings), false);
+    fs.writeFileSync(settings, JSON.stringify({ theme: 'light', closeToTray: false }));
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    fs.writeFileSync(cache, 'cache sentinel');
+    assert.equal((await open(payload)).theme, 'light');
+    assert.equal(fs.readFileSync(cache, 'utf8'), 'cache sentinel');
+    assert.equal((await open(payload, ['--reset-data'])).playlists, 0);
+    assert.equal(fs.existsSync(cache), false);
+    assert.equal(fs.readFileSync(output, 'utf8'), 'external export');
+  },
+);
