@@ -3,7 +3,7 @@
 // sign-in itself runs in the main process (electron/online.cjs); this only shows where it stands.
 import { useEffect, useMemo } from 'react';
 import qrcode from 'qrcode-generator';
-import { tx } from '../../i18n';
+import { tx, has } from '../../i18n';
 import { toast, useStore } from '../state';
 import { online, signIn, cancelSignIn, sourceName, whyText } from '../online';
 import { Button } from './kit';
@@ -29,7 +29,8 @@ function SignInDialog({ m }: { m: { source: string } }) {
   useEffect(() => {
     if (phase === 'done') closeDialog(true);
   }, [phase]);
-  const url = state?.source === m.source ? state.url : undefined;
+  const url = state?.source === m.source ? state.url : undefined,
+    image = state?.source === m.source ? state.image : undefined;
   return (
     <>
       <DialogHead title={tx('s.ol.qr.title', { name })} />
@@ -38,7 +39,13 @@ function SignInDialog({ m }: { m: { source: string } }) {
           className={s.code}
           data-dim={phase === 'expired' || phase === 'failed' || phase === 'scanned' || undefined}
         >
-          {url ? <QrCode text={url} /> : <span className={s.wait}>{tx('s.ol.qr.wait')}</span>}
+          {image ? (
+            <img className={s.qr} src={image} alt={tx('s.ol.qr.title', { name })} />
+          ) : url ? (
+            <QrCode text={url} />
+          ) : (
+            <span className={s.wait}>{tx('s.ol.qr.wait')}</span>
+          )}
         </div>
         <p className={d.help}>
           {phase === 'scanned'
@@ -47,7 +54,8 @@ function SignInDialog({ m }: { m: { source: string } }) {
               ? tx('s.ol.qr.expired')
               : phase === 'failed'
                 ? whyText(state?.why || 'service')
-                : tx('s.ol.qr.d', { name })}
+                : // (a source whose code another app scans says which: QQ's is scanned with the phone's QQ)
+                  tx(has('s.ol.' + m.source + '.qr') ? 's.ol.' + m.source + '.qr' : 's.ol.qr.d', { name })}
         </p>
       </div>
       <footer className={d.foot}>

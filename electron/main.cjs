@@ -77,10 +77,19 @@ const vault = credentialVault(path.join(aiRoot, 'credentials'), safeStorage);
 const chatgpt = chatgptAuth(vault, (url) => shell.openExternal(url));
 const translation = aiLyrics(aiRoot, vault, chatgpt, (...args) => fetch(...args));
 const { onlineHost, reason: onlineReason } = require('./online.cjs');
-// (a test points the NetEase source at its own stand-in service; an installed app never reads these)
+// (a test points the sources at its own stand-in services; an installed app never reads these)
 const onlineTest =
-  !app.isPackaged && process.env.CADENZA_TEST_NETEASE
-    ? { netease: process.env.CADENZA_TEST_NETEASE, neteaseKey: fs.readFileSync(process.env.CADENZA_TEST_NETEASE_KEY) }
+  !app.isPackaged && (process.env.CADENZA_TEST_NETEASE || process.env.CADENZA_TEST_QQ || process.env.CADENZA_TEST_KUGOU)
+    ? {
+        ...(process.env.CADENZA_TEST_NETEASE
+          ? {
+              netease: process.env.CADENZA_TEST_NETEASE,
+              neteaseKey: fs.readFileSync(process.env.CADENZA_TEST_NETEASE_KEY),
+            }
+          : {}),
+        qq: process.env.CADENZA_TEST_QQ,
+        kugou: process.env.CADENZA_TEST_KUGOU,
+      }
     : null;
 const online = onlineHost({
   vault,

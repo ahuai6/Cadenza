@@ -63,6 +63,13 @@ const SUITES = [
     what: 'online sources against a stand-in NetEase: encodings, QR sign-in, paging, tiers, previews, downloads, expiry',
   },
   {
+    id: 'online-qq-kugou',
+    cmd: 'node --test tests/online-qq-kugou.cjs',
+    lane: 'logic',
+    on: ['electron/online', 'electron/source-', 'electron/krc'],
+    what: 'QQ Music and KuGou against stand-ins: QR sign-in, accounts, search, playlists, tiers, previews, verification, lyrics',
+  },
+  {
     id: 'online-stream',
     cmd: 'node tests/online-stream.cjs',
     lane: 'logic',

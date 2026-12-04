@@ -24,6 +24,11 @@
   height: 100%;
   display: block;
 }
+/* (a code the source drew: its pixels kept square) */
+img.qr {
+  image-rendering: pixelated;
+  background: #fff;
+}
 .wait {
   color: var(--fg-3);
   font-size: 13px;

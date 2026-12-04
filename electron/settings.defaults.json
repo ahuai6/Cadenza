@@ -13,6 +13,8 @@
   "deskBounds": "",
   "scanOnLaunch": true,
   "srcNetease": false,
+  "srcQq": false,
+  "srcKugou": false,
   "onlineTier": "lossless",
   "onlineCache": "5",
   "openAtLogin": false,

@@ -14,7 +14,10 @@ const fsp = fs.promises;
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { createNetease, SourceError } = require('./source-netease.cjs');
+const { createNetease } = require('./source-netease.cjs');
+const { createQq } = require('./source-qq.cjs');
+const { createKugou } = require('./source-kugou.cjs');
+const { SourceError } = require('./source-common.cjs');
 const { replace } = require('./library-storage.cjs');
 const { openStream, headerReady, mapPath } = require('./online-stream.cjs');
 
@@ -46,7 +49,7 @@ const STREAMS = 2;
 const LYRIC_SUFFIXES = ['.translation.lrc', '.transliteration.lrc'];
 
 /** setting key that turns each source on */
-const SWITCH = { netease: 'srcNetease' };
+const SWITCH = { netease: 'srcNetease', qq: 'srcQq', kugou: 'srcKugou' };
 
 /** The id a song of a source has in the app (the library's id shape: 32 hex digits), the same every time. */
 const songKey = (source, song) =>
@@ -75,6 +78,16 @@ function onlineHost({
             hosts: { web: test.netease, eapi: test.netease, api: test.netease, xeapi: test.netease },
             publicKey: test.neteaseKey,
           }
+        : {}),
+    }),
+    qq: createQq({
+      fetch,
+      ...(test?.qq ? { hosts: { ptlogin: test.qq, graph: test.qq, musicu: test.qq, lyric: test.qq } } : {}),
+    }),
+    kugou: createKugou({
+      fetch,
+      ...(test?.kugou
+        ? { hosts: { gateway: test.kugou, login: test.kugou, vip: test.kugou, lyrics: test.kugou } }
         : {}),
     }),
   };
@@ -107,7 +120,7 @@ function onlineHost({
         states.set(id, st);
         try {
           const saved = await vault.read(scope(id));
-          if (saved?.session?.cookies?.MUSIC_U && saved.account?.id) {
+          if (saved?.session && sources[id].restorable(saved.session) && saved.account?.id) {
             st.session = saved.session;
             st.account = saved.account;
             st.status = 'connected';
@@ -174,7 +187,7 @@ function onlineHost({
       if (signIns.get(id) === controller) send('online:signIn', { source: id, phase, ...extra });
     };
     const code = await src.qrStart(session, signal);
-    tell('code', { url: code.url });
+    tell('code', { url: code.url, image: code.image });
     void (async () => {
       const until = Date.now() + QR_GIVE_UP_MS;
       let last = '';
@@ -437,6 +450,7 @@ function onlineHost({
         library.onlineOrigin(key)?.tier || settings().onlineTier,
         entry.meta.duration,
         signal,
+        entry.meta,
       ),
     );
   /** Let go of what the cache holds of a song: its file (and the map of one arriving); `all`: its source's lyrics too. */
@@ -445,7 +459,7 @@ function onlineHost({
     const names = [
       file,
       mapPath(file),
-      ...(all ? [base + '.lrc', base + '.yrc', ...LYRIC_SUFFIXES.map((s) => file + s)] : []),
+      ...(all ? [base + '.lrc', base + '.yrc', base + '.krc', ...LYRIC_SUFFIXES.map((s) => file + s)] : []),
     ];
     for (const name of names) await fsp.rm(name, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
   }
@@ -663,6 +677,7 @@ function onlineHost({
     await Promise.all([
       put(base + '.lrc', lyr.lrc),
       put(base + '.yrc', lyr.yrc),
+      put(base + '.krc', lyr.krc),
       put(file + '.translation.lrc', lyr.translation),
       put(file + '.transliteration.lrc', lyr.transliteration),
     ]);
@@ -773,6 +788,7 @@ const delay = (ms, signal) =>
   });
 /** a failure as one of the reasons the page can name */
 const REASONS = new Set([
+  'verify',
   'signed-out',
   'cooldown',
   'locked',

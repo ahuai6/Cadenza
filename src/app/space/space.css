@@ -270,6 +270,11 @@
 .space-root .hp[aria-pressed='true'] {
   background: var(--surface-2);
 }
+/* (a word, not an icon: a block of the element grey with the buttons' corner, as the classic bar's word buttons are —
+   not a pill, 4.0.0-alpha.30) */
+.space-root .player .hp {
+  border-radius: var(--r-2);
+}
 .space-root :is(.btn:not(.solid):not([aria-pressed='false']), .results button):hover {
   background: var(--hover);
 }

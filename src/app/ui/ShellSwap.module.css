@@ -1,0 +1,14 @@
+/* the two interfaces' places (main.tsx): the one shown lays out as if the place were not there; the one being left is
+   held over it, untouchable, and fades off once the new one is drawn (actions/shell.ts) */
+.slot {
+  display: contents;
+}
+.leaving {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  transition: opacity var(--t-enter) var(--ease);
+}
+.leaving[data-lifting] {
+  opacity: 0;
+}

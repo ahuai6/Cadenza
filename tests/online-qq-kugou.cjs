@@ -1,0 +1,545 @@
+// QQ Music and KuGou as online sources (electron/source-qq.cjs, source-kugou.cjs) against stand-in services answered
+// in-process: QQ's QR sign-in through to QQ Music's credential, the account and its membership, search (a refused
+// signed-in search asked again as the light client), playlists with the liked songs, addresses within the account's
+// tiers, previews and songs it may not play refused, a credential the platform no longer takes, being asked to wait,
+// and the lyrics; KuGou's request signatures, QR sign-in, the account, search, playlists (saved albums left out),
+// addresses down the tiers with their key, previews by length, a verification asked for, and the word-timed lyrics with
+// their translation. No real service is reached.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { mkdtemp, rm } = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const { createQq, hash33, ptuiArgs } = require('../electron/source-qq.cjs');
+const { createKugou, signAndroid, signWeb } = require('../electron/source-kugou.cjs');
+const { encodeKrc } = require('../electron/krc.cjs');
+const { onlineHost } = require('../electron/online.cjs');
+
+const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
+const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(60, 7)]);
+const json = (body, init = {}) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    ...init,
+    headers: { 'content-type': 'application/json', ...init.headers },
+  });
+const withCookies = (status, cookies, headers = {}, body = null) =>
+  new Response(body, { status, headers: [...Object.entries(headers), ...cookies.map((c) => ['set-cookie', c])] });
+
+/* ---------------------------------------------------------------- QQ Music ---------------------------------------------- */
+
+const QQ = 'http://qq.test';
+/** A stand-in QQ: the ptlogin QR, QQ Connect, and QQ Music's musicu routes. */
+function fakeQq(over = {}) {
+  const seen = { musicu: [], polls: 0, authorize: null, qqlogin: null };
+  const st = {
+    pollCodes: ['66', '67', '0'],
+    member: true,
+    files: { size_128mp3: 3e6, size_320mp3: 8e6, size_flac: 30e6 },
+    vkey: (names) => names.map((n) => ({ filename: n, purl: n.startsWith('F000') ? '' : n + '?vkey=ok' })),
+    codes: {},
+    ...over,
+  };
+  const songs = (n, from = 0) =>
+    Array.from({ length: n }, (_, i) => ({
+      mid: 'MID' + (from + i),
+      id: 1000 + from + i,
+      title: '歌' + (from + i),
+      name: '歌' + (from + i),
+      singer: [
+        { mid: 'S1', name: '歌手甲' },
+        { mid: 'S2', name: '歌手乙' },
+      ],
+      album: { mid: 'ALB' + (from + i), name: '专辑' },
+      interval: 200,
+      file: { media_mid: 'MEDIA' + (from + i), ...st.files },
+    }));
+  const fetch = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.pathname === '/ssl/ptqrshow')
+      return withCookies(
+        200,
+        ['qrsig=SIGabc123; Domain=ptlogin2.qq.com; Path=/'],
+        { 'content-type': 'image/png' },
+        PNG,
+      );
+    if (u.pathname === '/ssl/ptqrlogin') {
+      seen.polls++;
+      seen.ptqrtoken = u.searchParams.get('ptqrtoken');
+      seen.pollCookie = init.headers?.Cookie;
+      const code = st.pollCodes.shift() ?? '0';
+      const sig = 'https://ssl.ptlogin2.graph.qq.com/check_sig?pttype=1&uin=1&service=ptqrlogin';
+      return new Response(`ptuiCB('${code}','0','${code === '0' ? sig : ''}','0','登录成功', '用户')`);
+    }
+    if (u.hostname === 'ssl.ptlogin2.graph.qq.com')
+      return withCookies(
+        302,
+        [
+          'p_uin=o001; Domain=graph.qq.com',
+          'p_skey=SKEYxyz; Domain=graph.qq.com',
+          'pt_oauth_token=TOK; Domain=graph.qq.com',
+        ],
+        { location: 'https://graph.qq.com/oauth2.0/login_jump' },
+      );
+    if (u.hostname === 'graph.qq.com' && u.pathname === '/oauth2.0/login_jump') return new Response('ok');
+    if (u.pathname === '/oauth2.0/authorize') {
+      const form = new URLSearchParams(init.body);
+      seen.authorize = { form, cookie: init.headers.Cookie };
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: `https://y.qq.com/portal/wx_redirect.html?code=${'AB12'.repeat(8)}&state=${form.get('state')}`,
+        },
+      });
+    }
+    if (u.pathname === '/cgi-bin/musicu.fcg') {
+      const body = JSON.parse(init.body);
+      if (body.req) {
+        seen.qqlogin = body;
+        return json({
+          code: 0,
+          req: {
+            code: 0,
+            data: {
+              loginType: 2,
+              musicid: 123456,
+              musickey: 'Q_H_L_KEY',
+              encryptUin: 'ENC',
+              musickeyCreateTime: 1,
+              keyExpiresIn: 2,
+            },
+          },
+        });
+      }
+      const { module, method, param } = body.req_0;
+      seen.musicu.push({ module, method, param, comm: body.comm, headers: init.headers });
+      const forced = st.codes[method];
+      if (forced !== undefined) return json({ code: 0, req_0: { code: forced } });
+      const ok = (data) => json({ code: 0, req_0: { code: 0, data } });
+      if (method === 'GetLoginUserInfo') return ok({ info: { nick: '听众', logo: 'https://thirdqq.qlogo.cn/a.jpg' } });
+      if (method === 'SRFVipQuery_V2') return ok({ infoMap: { 123456: { HugeVip: 0, iVipFlag: st.member ? 1 : 0 } } });
+      if (method === 'DoSearchForQQMusicLite') {
+        if (param.search_type === 0 && st.refuseSignedSearch) return json({ code: 0, req_0: { code: 2001 } });
+        return ok({ body: { item_song: songs(3) }, meta: { nextpage: param.page_num < 2 ? 2 : -1 } });
+      }
+      if (method === 'GetPlaylistByUin')
+        return ok({
+          v_playlist: [
+            { tid: 0, dirId: 201, dirName: '我喜欢', songNum: 150 },
+            { tid: 777, dirId: 3, dirName: '自己的歌单', songNum: 2, bigpicUrl: 'https://qpic.y.qq.com/a.jpg' },
+          ],
+        });
+      if (method === 'CgiGetPlaylistFavInfo')
+        return ok({ v_list: [{ tid: 888, dirName: '收藏的歌单', songNum: 9 }], hasmore: 0 });
+      if (method === 'CgiGetDiss') {
+        const total = param.dirid === 201 ? 150 : 2;
+        const n = Math.max(0, Math.min(param.song_num, total - param.song_begin));
+        return ok({
+          songlist: songs(n, param.song_begin),
+          total_song_num: total,
+          hasmore: param.song_begin + n < total ? 1 : 0,
+        });
+      }
+      if (method === 'get_song_detail_yqq') return ok({ track_info: songs(1, 900)[0] });
+      if (method === 'UrlGetVkey') return ok({ sip: ['https://stream.test/'], midurlinfo: st.vkey(param.filename) });
+      throw new Error('unexpected musicu ' + method);
+    }
+    if (u.pathname === '/lyric/fcgi-bin/fcg_query_lyric_new.fcg')
+      return json({
+        code: 0,
+        lyric: Buffer.from('[00:01.00]第一句').toString('base64'),
+        trans: '[00:01.00]the first line',
+      });
+    throw new Error('unexpected ' + url);
+  };
+  return { fetch, seen, st };
+}
+const qqHosts = { ptlogin: QQ, graph: QQ, musicu: QQ, lyric: QQ };
+const qqSession = (src) => ({
+  device: src.newDevice(),
+  cookies: { musicid: '123456', str_musicid: '123456', musickey: 'Q_H_L_KEY', loginType: 2, encryptUin: 'ENC' },
+});
+
+test('QQ: the QR sign-in through QQ Connect to QQ Music, the account and its membership', async () => {
+  const fake = fakeQq();
+  const src = createQq({ fetch: fake.fetch, hosts: qqHosts });
+  const session = { device: src.newDevice(), cookies: {} };
+  const code = await src.qrStart(session);
+  assert.equal(code.key, 'SIGabc123');
+  assert.match(code.image, /^data:image\/png;base64,/);
+  assert.deepEqual(await src.qrPoll(session, code.key), { state: 'waiting' });
+  assert.equal(fake.seen.ptqrtoken, String(hash33('SIGabc123', 0)));
+  assert.equal(fake.seen.pollCookie, 'qrsig=SIGabc123');
+  assert.deepEqual(await src.qrPoll(session, code.key), { state: 'scanned' });
+  const done = await src.qrPoll(session, code.key);
+  assert.equal(done.state, 'done');
+  assert.equal(done.cookies.musicid, '123456');
+  assert.equal(done.cookies.musickey, 'Q_H_L_KEY');
+  assert.equal(done.cookies.encryptUin, 'ENC');
+  // (QQ Connect: the graph cookies and the g_tk of p_skey; QQ Music's login with the code that came back)
+  assert.equal(fake.seen.authorize.cookie, 'p_uin=o001; p_skey=SKEYxyz; pt_oauth_token=TOK');
+  assert.equal(fake.seen.authorize.form.get('g_tk'), String(hash33('SKEYxyz', 5381)));
+  assert.equal(fake.seen.authorize.form.get('client_id'), '100497308');
+  assert.equal(fake.seen.qqlogin.req.param.code, 'AB12'.repeat(8));
+  assert.ok(src.restorable({ cookies: done.cookies }));
+  assert.ok(!src.restorable({ cookies: {} }));
+
+  session.cookies = done.cookies;
+  const account = await src.account(session);
+  assert.deepEqual(account, { id: '123456', name: '听众', avatar: 'https://thirdqq.qlogo.cn/a.jpg', member: true });
+  const call = fake.seen.musicu.at(-1);
+  assert.equal(call.comm.qq, '123456');
+  assert.equal(call.comm.authst, 'Q_H_L_KEY');
+  assert.equal(call.comm.tmeLoginType, 2);
+  assert.match(call.headers.Cookie, /qqmusic_key=Q_H_L_KEY/);
+  assert.deepEqual(ptuiArgs("ptuiCB('65','0','','0','二维码已失效', '')").slice(0, 1), ['65']);
+});
+
+test('QQ: search, a refused signed-in search asked anonymously, playlists with the liked songs, paging', async () => {
+  const fake = fakeQq({ refuseSignedSearch: true });
+  const src = createQq({ fetch: fake.fetch, hosts: qqHosts });
+  const session = qqSession(src);
+  const r = await src.search(session, '晴天', 0);
+  assert.equal(r.songs.length, 3);
+  assert.equal(r.more, true);
+  assert.deepEqual(
+    { ...r.songs[0], sizes: undefined },
+    {
+      id: 'MID0',
+      title: '歌0',
+      artist: '歌手甲 / 歌手乙',
+      album: '专辑',
+      cover: 'https://y.gtimg.cn/music/photo_new/T002R800x800M000ALB0.jpg',
+      duration: 200,
+      state: 'ok',
+      media: 'MEDIA0',
+      sizes: undefined,
+    },
+  );
+  const tries = fake.seen.musicu.filter((m) => m.method === 'DoSearchForQQMusicLite');
+  assert.deepEqual(
+    tries.map((m) => [m.param.search_type, m.comm.tmeAppID]),
+    [
+      [0, 'qqmusic'],
+      [7, 'qqmusiclight'],
+    ],
+  );
+  assert.equal(src.thumb(r.songs[0].cover), 'https://y.gtimg.cn/music/photo_new/T002R300x300M000ALB0.jpg');
+
+  const lists = await src.playlists(session, '123456');
+  assert.deepEqual(
+    lists.map((l) => [l.id, l.name, l.count, l.mine, l.liked]),
+    [
+      ['liked', '我喜欢', 150, true, true],
+      ['777', '自己的歌单', 2, true, false],
+      ['888', '收藏的歌单', 9, false, false],
+    ],
+  );
+  const ids = await src.playlistIds(session, 'liked');
+  assert.equal(ids.length, 150);
+  const diss = fake.seen.musicu.filter((m) => m.method === 'CgiGetDiss');
+  assert.deepEqual(
+    diss.map((m) => [m.param.disstid, m.param.dirid, m.param.song_begin, m.param.enc_host_uin]),
+    [
+      [0, 201, 0, 'ENC'],
+      [0, 201, 100, 'ENC'],
+    ],
+  );
+  const details = await src.details(session, ids.slice(0, 2));
+  assert.deepEqual(
+    details.map((s) => s.title),
+    ['歌0', '歌1'],
+  );
+  // (a song not seen in a list is asked for)
+  const [other] = await src.details(session, ['MID900']);
+  assert.equal(other.title, '歌900');
+});
+
+test('QQ: addresses within the account, previews and songs it may not play refused, credential and waiting', async () => {
+  const fake = fakeQq();
+  const src = createQq({ fetch: fake.fetch, hosts: qqHosts });
+  const session = qqSession(src);
+  await src.search(session, 'x', 0);
+  // (lossless asked: no flac address for this account, the 320 file comes; the files asked are named as the client does)
+  const lease = await src.lease(session, 'MID0', 'lossless', 200);
+  assert.deepEqual(lease, {
+    url: 'https://stream.test/M800MID0MEDIA0.mp3?vkey=ok',
+    tier: 'exhigh',
+    format: 'mp3',
+    size: 8e6,
+    md5: '',
+    length: 200,
+  });
+  const vkey = fake.seen.musicu.find((m) => m.method === 'UrlGetVkey');
+  assert.deepEqual(vkey.param.filename, ['F000MID0MEDIA0.flac', 'M800MID0MEDIA0.mp3', 'M500MID0MEDIA0.mp3']);
+  assert.equal(vkey.param.uin, '123456');
+  assert.ok(!vkey.param.filename.some((n) => n.startsWith('RS02')));
+  // (standard asked: only the 128 file)
+  assert.equal((await src.lease(session, 'MID0', 'standard', 200)).tier, 'standard');
+
+  fake.st.vkey = (names) => names.map((n) => ({ filename: n, purl: '' }));
+  await assert.rejects(src.lease(session, 'MID1', 'lossless', 200), { code: 'locked' });
+  fake.st.vkey = (names) => names.map((n) => ({ filename: n, purl: 'RS02MEDIA1.mp3?vkey=try' }));
+  await assert.rejects(src.lease(session, 'MID1', 'lossless', 200), { code: 'preview' });
+
+  fake.st.codes.UrlGetVkey = 1000;
+  await assert.rejects(src.lease(session, 'MID1', 'lossless', 200), { code: 'signed-out' });
+  fake.st.codes.UrlGetVkey = 104604;
+  await assert.rejects(src.lease(session, 'MID1', 'lossless', 200), { code: 'cooldown' });
+  // (and nothing is asked while it waits)
+  const before = fake.seen.musicu.length;
+  await assert.rejects(src.search(session, 'x', 0), { code: 'cooldown' });
+  assert.equal(fake.seen.musicu.length, before);
+
+  const lyr = await createQq({ fetch: fake.fetch, hosts: qqHosts }).lyrics(session, 'MID0');
+  assert.deepEqual(lyr, {
+    lrc: '[00:01.00]第一句',
+    yrc: '',
+    translation: '[00:01.00]the first line',
+    transliteration: '',
+  });
+});
+
+test('QQ: the online host shows its code as a picture and keeps the sign-in for the next start', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'cz-qq-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const fake = fakeQq({ pollCodes: ['0'] });
+  const data = new Map();
+  const vault = {
+    save: async (s, v) => data.set(s.provider, structuredClone(v)),
+    read: async (s) => structuredClone(data.get(s.provider)),
+    remove: async (s) => data.delete(s.provider),
+  };
+  const sent = [];
+  const make = () =>
+    onlineHost({
+      vault,
+      library: { onlineFiles: () => [], onlineKept: async () => false, onlineOrigin: () => null },
+      cacheRoot: path.join(dir, 'cache'),
+      catalogueFile: path.join(dir, 'catalogue.json'),
+      queueFile: path.join(dir, 'queue.json'),
+      settings: () => ({ srcQq: true, onlineTier: 'lossless', onlineCache: '5' }),
+      send: (channel, value) => sent.push([channel, value]),
+      fetch: fake.fetch,
+      test: { qq: QQ },
+      qrPollMs: 5,
+    });
+  const host = make();
+  await host.signIn('qq');
+  const code = sent.find(([c, v]) => c === 'online:signIn' && v.phase === 'code')[1];
+  assert.match(code.image, /^data:image\/png/);
+  for (let i = 0; i < 200 && !sent.some(([c, v]) => c === 'online:signIn' && v.phase === 'done'); i++)
+    await new Promise((r) => setTimeout(r, 10));
+  const state = (await make().summary()).find((s) => s.id === 'qq');
+  assert.equal(state.status, 'connected');
+  assert.equal(state.account.name, '听众');
+});
+
+/* ---------------------------------------------------------------- KuGou ------------------------------------------------- */
+
+const KG = 'http://kugou.test';
+function fakeKugou(over = {}) {
+  const seen = [];
+  const st = {
+    qr: [1, 2, 4],
+    // tier → the answer of /v5/url
+    url: {
+      flac: { status: 2 },
+      320: { status: 1, url: ['https://kg.test/a.mp3'], fileSize: 8e6, timeLength: 269, extName: 'mp3' },
+    },
+    ...over,
+  };
+  const fetch = async (url, init = {}) => {
+    const u = new URL(url);
+    const q = Object.fromEntries(u.searchParams);
+    seen.push({ path: u.pathname, q, init });
+    if (st.verify && u.pathname === '/v5/url') return json({ status: 0 }, { headers: { 'ssa-code': '30001' } });
+    if (u.pathname === '/v2/qrcode') return json({ status: 1, data: { qrcode: 'QRKEY' } });
+    if (u.pathname === '/v2/get_userinfo_qrcode') {
+      const s = st.qr.shift() ?? 4;
+      return json({
+        status: 1,
+        data: { status: s, ...(s === 4 ? { token: 'TOKEN', userid: 4242, nickname: '酷狗听众' } : {}) },
+      });
+    }
+    if (u.pathname === '/v3/get_my_info')
+      return json({ status: 1, data: { nickname: '酷狗听众', pic: 'https://imge.kugou.com/a.jpg' } });
+    if (u.pathname === '/v1/get_union_vip') return json({ status: 1, data: { is_vip: 0, busi_vip: [{ is_vip: 1 }] } });
+    if (u.pathname === '/v3/search/song')
+      return json({
+        status: 1,
+        data: {
+          total: 45,
+          lists: [
+            {
+              SongName: '晴天',
+              SingerName: '周杰伦',
+              AlbumName: '叶惠美',
+              AlbumID: 960399,
+              MixSongID: 32218352,
+              FileHash: 'aaaa',
+              HQFileHash: 'bbbb',
+              SQFileHash: 'cccc',
+              ResFileHash: '',
+              Duration: 269,
+              Image: 'http://imge.kugou.com/stdmusic/{size}/20200101/x.jpg',
+            },
+          ],
+        },
+      });
+    if (u.pathname === '/v7/get_all_list')
+      return json({
+        status: 1,
+        data: {
+          info: [
+            { listid: 1, name: '默认收藏', global_collection_id: 'collection_3_4242_1_0', count: 3, type: 0, pic: '' },
+            { listid: 2, name: '我喜欢', global_collection_id: 'collection_3_4242_2_0', count: 120, type: 0 },
+            { listid: 9, name: '一张专辑', source: 2, musiclib_id: 5, global_collection_id: 'album_x' },
+            { listid: 7, name: '别人的歌单', global_collection_id: 'collection_3_99_7_0', count: 4, type: 1 },
+          ],
+        },
+      });
+    if (u.pathname === '/pubsongs/v2/get_other_list_file_nofilt') {
+      const begin = Number(q.begin_idx);
+      const n = Math.max(0, Math.min(Number(q.pagesize), 120 - begin));
+      return json({
+        status: 1,
+        data: {
+          count: 120,
+          songs: Array.from({ length: n }, (_, i) => ({
+            hash: 'H' + (begin + i),
+            name: '某人 - 歌' + (begin + i),
+            timelen: 180000,
+          })),
+        },
+      });
+    }
+    if (u.pathname === '/v5/url') return json(st.url[q.quality] || { status: 2 });
+    if (u.pathname === '/search') return json({ status: 200, candidates: [{ id: '77', accesskey: 'AK' }] });
+    if (u.pathname === '/download') {
+      const lang = Buffer.from(JSON.stringify({ content: [{ type: 1, lyricContent: [['你好世界']] }] })).toString(
+        'base64',
+      );
+      const krc = `[language:${lang}]\n[1000,2000]<0,1000,0>Hello<1000,1000,0> world`;
+      return json({ status: 200, content: encodeKrc(krc).toString('base64') });
+    }
+    throw new Error('unexpected ' + url);
+  };
+  return { fetch, seen, st };
+}
+const kgHosts = { gateway: KG, login: KG, vip: KG, lyrics: KG };
+
+test('KuGou: signatures, QR sign-in and the account', async () => {
+  // (the Android client's: params by name, then the body, salted; the web client's: `k=v` strings sorted)
+  assert.equal(
+    signAndroid({ b: 2, a: 1 }, '{"x":1}'),
+    md5('OIlwieks28dk2k092lksi2UIkp' + 'a=1b=2' + '{"x":1}' + 'OIlwieks28dk2k092lksi2UIkp'),
+  );
+  assert.equal(
+    signWeb({ b: 2, a: 1 }),
+    md5('NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt' + 'a=1b=2' + 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt'),
+  );
+  const fake = fakeKugou();
+  const src = createKugou({ fetch: fake.fetch, hosts: kgHosts });
+  const device = src.newDevice();
+  assert.equal(device.mid, BigInt('0x' + md5(device.guid)).toString());
+  assert.equal(device.dfid.length, 24);
+  const session = { device, cookies: {} };
+  const code = await src.qrStart(session);
+  assert.deepEqual(code, { key: 'QRKEY', url: 'https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=QRKEY' });
+  const first = fake.seen[0];
+  const { signature, ...rest } = first.q;
+  assert.equal(signature, signWeb(rest));
+  assert.equal(first.q.appid, '1001');
+  assert.deepEqual(await src.qrPoll(session, 'QRKEY'), { state: 'waiting' });
+  assert.deepEqual(await src.qrPoll(session, 'QRKEY'), { state: 'scanned' });
+  const done = await src.qrPoll(session, 'QRKEY');
+  assert.equal(done.state, 'done');
+  assert.equal(done.cookies.token, 'TOKEN');
+  assert.equal(done.cookies.userid, '4242');
+  session.cookies = done.cookies;
+  assert.deepEqual(await src.account(session), {
+    id: '4242',
+    name: '酷狗听众',
+    avatar: 'https://imge.kugou.com/a.jpg',
+    member: true,
+  });
+  const info = fake.seen.find((s) => s.path === '/v3/get_my_info');
+  const body = JSON.parse(info.init.body);
+  assert.match(body.p, /^[0-9A-F]{256}$/);
+  assert.equal(info.init.headers['x-router'], 'usercenter.kugou.com');
+  assert.equal(
+    info.q.signature,
+    signAndroid(Object.fromEntries(Object.entries(info.q).filter(([k]) => k !== 'signature')), info.init.body),
+  );
+  assert.equal(info.q.token, 'TOKEN');
+});
+
+test('KuGou: search, playlists, paging, addresses down the tiers, previews, verification, lyrics', async () => {
+  const fake = fakeKugou();
+  const src = createKugou({ fetch: fake.fetch, hosts: kgHosts });
+  const session = { device: src.newDevice(), cookies: { token: 'TOKEN', userid: '4242' } };
+  const r = await src.search(session, '晴天', 0);
+  assert.equal(r.more, true);
+  const s = r.songs[0];
+  assert.deepEqual(
+    [s.id, s.title, s.artist, s.album, s.duration, s.cover, s.albumId, s.albumAudioId],
+    [
+      'AAAA',
+      '晴天',
+      '周杰伦',
+      '叶惠美',
+      269,
+      'https://imge.kugou.com/stdmusic/800/20200101/x.jpg',
+      '960399',
+      '32218352',
+    ],
+  );
+  assert.deepEqual(s.hashes, { standard: 'AAAA', exhigh: 'BBBB', lossless: 'CCCC', hires: '' });
+
+  const lists = await src.playlists(session, '4242');
+  assert.deepEqual(
+    lists.map((l) => [l.id, l.name, l.liked, l.mine]),
+    [
+      ['collection_3_4242_2_0', '我喜欢', true, true],
+      ['collection_3_4242_1_0', '默认收藏', false, true],
+      ['collection_3_99_7_0', '别人的歌单', false, false],
+    ],
+  );
+  const ids = await src.playlistIds(session, 'collection_3_4242_2_0');
+  assert.equal(ids.length, 120);
+  const [first] = await src.details(session, ids.slice(0, 1));
+  assert.deepEqual([first.title, first.artist, first.duration], ['歌0', '某人', 180]);
+
+  // (lossless asked: the flac is refused for this account, the 320 comes; the key is the client's)
+  const lease = await src.lease(session, 'AAAA', 'lossless', 269);
+  assert.equal(lease.tier, 'exhigh');
+  assert.equal(lease.url, 'https://kg.test/a.mp3');
+  const asks = fake.seen.filter((x) => x.path === '/v5/url');
+  assert.deepEqual(
+    asks.map((a) => [a.q.quality, a.q.hash]),
+    [
+      ['flac', 'cccc'],
+      ['320', 'bbbb'],
+    ],
+  );
+  assert.equal(asks[1].q.key, md5('bbbb' + '57ae12eb6890223e355ccfcb74edf70d' + 1005 + session.device.mid + '4242'));
+  assert.equal(asks[1].q.IsFreePart, '0');
+  assert.equal(asks[1].init.headers['x-router'], 'trackercdn.kugou.com');
+
+  fake.st.url[320] = { status: 1, url: ['https://kg.test/part.mp3'], timeLength: 60 };
+  await assert.rejects(src.lease(session, 'AAAA', 'exhigh', 269), { code: 'preview' });
+  fake.st.url = {};
+  await assert.rejects(src.lease(session, 'AAAA', 'lossless', 269), { code: 'locked' });
+  fake.st.verify = true;
+  await assert.rejects(src.lease(session, 'AAAA', 'lossless', 269), { code: 'verify' });
+
+  const lyr = await src.lyrics(session, 'AAAA');
+  assert.match(lyr.krc, /^\[language:/);
+  assert.match(lyr.krc, /<0,1000,0>Hello/);
+  assert.match(lyr.translation, /你好世界/);
+  const search = fake.seen.find((x) => x.path === '/search');
+  assert.equal(search.q.hash, 'AAAA');
+  assert.equal(search.q.duration, '269000');
+});

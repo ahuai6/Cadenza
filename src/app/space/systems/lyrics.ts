@@ -94,10 +94,20 @@ export interface Flying {
   off: THREE.Vector3;
   /** when it was hurried away (too many falling at once): it fades fast instead of vanishing (ms; 0: not) */
   hurry: number;
+  /** the tilt toward the visitor's eyes it had as it let go: eased back upright as it falls, never at once */
+  pitch: number;
 }
 
 /** character height in metres */
 const CH = 0.72;
+/** how quickly a line in the air goes after its place round the visitor (its distance and height), and turns round them
+ *  and to face them (per second: about 0.2 s and 0.13 s to close most of the way) */
+const FOLLOW_RATE = 5,
+  FACE_RATE = 7.5;
+/** a line's place is drawn in toward the visitor no further than this share of its distance, to keep it in the room */
+const MIN_REACH = 0.25;
+/** a falling line eases back upright from its tilt in this long (s) */
+const UPRIGHT_S = 0.3;
 /** a row's height, and a harmony's size against the line's */
 const ROW = CH * 1.16,
   HS = 0.56;
@@ -637,6 +647,7 @@ export class AirLyrics {
       times: L.kar && L.times.length ? L.times : null,
       off: this.toView(pos.clone().sub(cam)),
       hurry: 0,
+      pitch: 0,
     });
     this.lastPos = pos;
     this.lastIdx = idx;
@@ -692,11 +703,15 @@ export class AirLyrics {
     return v.applyAxisAngle(UP, this.viewYaw());
   }
 
-  /** The line after the visitor: it keeps where it was from them — where they walk, and to whichever side they turn —
-   *  eased round them on an arc (never through them); never into a wall; out from under the HUD; facing them. */
+  /** The line after the visitor: it keeps where it was from them — where they walk, into whichever room, and to
+   *  whichever side they turn — eased round them on an arc (never through them); its place drawn in toward them where
+   *  it would be in a wall; out from under the HUD; facing them.
+   *  (4.0.0-alpha.30: every step had to be inside a room, so a step through a doorway's wall was refused and the line
+   *  stayed behind in the room left; and it eased at 2.2 a second, slow to follow a turn) */
   private follow(l: Flying, dt: number) {
     const cam = this.o.camera.position,
-      k = 1 - Math.exp(-dt * 2.2);
+      k = 1 - Math.exp(-dt * FOLLOW_RATE),
+      kTurn = 1 - Math.exp(-dt * FACE_RATE);
     // (out from under the HUD: what of it is above the free band, or below it, is taken back in, a little each frame)
     const band = (this.band ??= this.o.freeBand()),
       r = this.screenRect(l.pos, l.yaw, l.width, l.height),
@@ -706,25 +721,33 @@ export class AirLyrics {
       if (r[3] > band.yTop) l.off.y -= Math.min(r[3] - band.yTop, 0.5) * perNdc * Math.min(1, dt * 6);
       else if (r[2] < band.yBot) l.off.y += Math.min(band.yBot - r[2], 0.5) * perNdc * Math.min(1, dt * 6);
     }
-    // where it is now, seen from the visitor's view; eased toward where it keeps to by its angle round them, its
-    // distance and its height apart, so a turn carries it round on a circle
+    // where it keeps to, this frame: its place round the visitor — drawn in toward them, a step at a time, where that
+    // place is in a wall or outside (the visitor by a wall, or gone on into a smaller room)
+    const r1full = Math.hypot(l.off.x, l.off.z),
+      a1 = Math.atan2(l.off.x, -l.off.z);
+    let r1 = r1full;
+    for (let s = 1; s >= MIN_REACH; s -= 0.15) {
+      r1 = r1full * s;
+      this._b.set(Math.sin(a1) * r1, l.off.y, -Math.cos(a1) * r1);
+      this.fromView(this._b).add(cam);
+      if (this.o.inside(this._b)) break;
+    }
+    // where it is now, seen from the visitor's view; eased toward that place by its angle round them, its distance and
+    // its height apart, so a turn carries it round on a circle (a doorway's wall crossed on the way is no matter: it is
+    // drawn over the room)
     const cur = this.toView(this._a.copy(l.pos).sub(cam)),
       a0 = Math.atan2(cur.x, -cur.z),
-      a1 = Math.atan2(l.off.x, -l.off.z),
       r0 = Math.hypot(cur.x, cur.z),
-      r1 = Math.hypot(l.off.x, l.off.z),
-      a = a0 + wrap(a1 - a0) * k,
+      a = a0 + wrap(a1 - a0) * kTurn,
       rr = r0 + (r1 - r0) * k;
     cur.set(Math.sin(a) * rr, cur.y + (l.off.y - cur.y) * k, -Math.cos(a) * rr);
     this.fromView(cur).add(cam);
     cur.y = Math.max(0.35 + l.height / 2, Math.min(6, cur.y));
-    if (this.o.inside(cur)) l.pos.copy(cur);
-    // (held where it is — a wall between —: where it keeps to is pulled to here a little, so it does not strain forever)
-    else l.off.lerp(this.toView(this._b.copy(l.pos).sub(cam)), k);
+    l.pos.copy(cur);
     const yaw = Math.atan2(cam.x - l.pos.x, cam.z - l.pos.z),
       pitch = -Math.atan2(cam.y - l.pos.y, Math.hypot(cam.x - l.pos.x, cam.z - l.pos.z));
-    l.yaw += wrap(yaw - l.yaw) * k;
-    l.g.rotation.set(l.g.rotation.x + (pitch - l.g.rotation.x) * k, l.yaw, 0);
+    l.yaw += wrap(yaw - l.yaw) * kTurn;
+    l.g.rotation.set(l.g.rotation.x + (pitch - l.g.rotation.x) * kTurn, l.yaw, 0);
   }
 
   /** A line lets go. Where each glyph will come to rest is found now — one look straight down under its pivot, its
@@ -735,7 +758,9 @@ export class AirLyrics {
     line.falling = true;
     line.fallT = performance.now();
     line.g.position.copy(line.pos);
-    line.g.rotation.x = 0; // (upright again: its glyphs tip over and land flat)
+    // (where its glyphs land is found upright; it is shown easing upright from the tilt it had — drop())
+    line.pitch = line.g.rotation.x;
+    line.g.rotation.x = 0;
     for (const gl of line.glyphs) {
       gl.card.renderOrder = ORDER_FALLING;
       gl.card.position.y = CH / 2;
@@ -771,6 +796,8 @@ export class AirLyrics {
       gl.rv = (Math.random() < 0.5 ? -1 : 1) * (1.6 + Math.random() * 2.2);
       gl.landed = 0;
     });
+    // (shown at the tilt it had until drop() eases it upright: no frame upright at once)
+    line.g.rotation.x = line.pitch;
   }
 
   /** A falling line, one frame on: each glyph bleaches, tips over on its bottom edge, drops, bounces, lies flat and
@@ -779,6 +806,11 @@ export class AirLyrics {
     const ft = (now - l.fallT) / 1000,
       still = this.o.reduced(),
       hurried = l.hurry ? 1 - (now - l.hurry) / 350 : 1;
+    if (l.pitch) {
+      const e = clamp01(ft / UPRIGHT_S);
+      l.g.rotation.x = l.pitch * (1 - e * e * (3 - 2 * e));
+      if (e >= 1) l.pitch = 0;
+    }
     if (hurried <= 0) return true;
     let done = true;
     for (const gl of l.glyphs) {

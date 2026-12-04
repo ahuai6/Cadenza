@@ -206,7 +206,7 @@ export function SpaceDetail({ detail, closing, onClose }: { detail: Detail; clos
         <ol className={s.list}>
           {view.tracks.map((t, i) => (
             <li key={t.id + ':' + i} data-cur={t.id === curId}>
-              <button type="button" className={s.row} onClick={() => play(i)} title={tx('s.play')}>
+              <button type="button" className={s.row} onClick={() => play(i)} aria-label={tx('s.play') + ' ' + t.title}>
                 <span className={s.num}>{t.id === curId ? <Icon n="play" size={12} /> : i + 1}</span>
                 <span className={s.text}>
                   <b>{t.title}</b>

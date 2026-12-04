@@ -12,9 +12,9 @@ import { D, Lib } from './bridge';
 import { loadKept } from './kept';
 import { pointerFocusRelease } from './focus';
 import { installTips } from './ui/tips';
-import { shell, startIn } from './actions/shell';
+import { shell, startIn, type ShellName } from './actions/shell';
 import { useStore } from './state';
-import { ShellCover } from './ui/ShellCover';
+import sw from './ui/ShellSwap.module.css';
 
 pointerFocusRelease();
 
@@ -22,10 +22,27 @@ pointerFocusRelease();
 const Shell = lazy(() => import('./views/Shell').then((m) => ({ default: m.Shell })));
 const SpaceShell = lazy(() => import('./space/SpaceShell').then((m) => ({ default: m.SpaceShell })));
 
-/** The desktop app: started once (the settings, the library, the last song, the analysis), then one interface at a time. */
+/** One interface's place: shown when it is the one up, or held over the new one while it is being left. Each has its
+ *  own Suspense, so fetching one's code never takes the other off the screen. */
+function Slot({ name, children }: { name: ShellName; children: React.ReactNode }) {
+  const { now, leaving, lifting } = useStore(shell);
+  const away = leaving === name;
+  return (
+    <div
+      className={away ? sw.leaving : sw.slot}
+      data-shell-leaving={away || undefined}
+      data-lifting={(away && lifting) || undefined}
+      inert={away || undefined}
+    >
+      <Suspense fallback={null}>{(now === name || away) && children}</Suspense>
+    </div>
+  );
+}
+
+/** The desktop app: started once (the settings, the library, the last song, the analysis), then one interface at a time
+ *  (two for a moment while it moves between them). */
 function Desktop() {
   const [ready, setReady] = useState(false);
-  const now = useStore(shell, (x) => x.now);
   useEffect(() => {
     let off: (() => void) | null = null,
       gone = false;
@@ -37,10 +54,15 @@ function Desktop() {
       off?.();
     };
   }, []);
+  if (!ready) return null;
   return (
     <>
-      {ready && <Suspense fallback={null}>{now === 'space' ? <SpaceShell /> : <Shell />}</Suspense>}
-      <ShellCover />
+      <Slot name="classic">
+        <Shell />
+      </Slot>
+      <Slot name="space">
+        <SpaceShell />
+      </Slot>
     </>
   );
 }

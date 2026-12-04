@@ -90,6 +90,8 @@ export const SCHEMA = {
   scanOnLaunch: toggle(true, { group: 'library', label: 's.set.scanOnLaunch' }),
   // online sources (electron/online.cjs): each one off until the listener turns it on
   srcNetease: toggle(false, { group: 'online' }),
+  srcQq: toggle(false, { group: 'online' }),
+  srcKugou: toggle(false, { group: 'online' }),
   onlineTier: choice(['standard', 'exhigh', 'lossless', 'hires'], 'lossless', {
     group: 'online',
     label: 's.ol.tier',

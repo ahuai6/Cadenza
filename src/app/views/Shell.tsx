@@ -73,7 +73,7 @@ export function Shell() {
   }, [anyOnline, onlineKnown]);
   // the keys (the app itself was started by main.tsx: actions/boot.ts)
   useEffect(bindKeys, []);
-  // (drawn: the cover of a move from the space lifts off — two frames, so the first one is on the screen)
+  // (drawn: the space, if this is a move from it, fades off — two frames, so the first one is on the screen)
   useEffect(() => {
     let raf = requestAnimationFrame(() => (raf = requestAnimationFrame(shellShown)));
     return () => cancelAnimationFrame(raf);

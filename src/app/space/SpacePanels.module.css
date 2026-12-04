@@ -120,6 +120,12 @@
 .list li[data-cur='true'] {
   background: var(--hover);
 }
+/* (a song is chosen as a whole, its buttons with it, as the classic list's rows are — 4.0.0-alpha.30: only the part
+   that plays it lit, short of the buttons) */
+.list li:hover,
+.list li:focus-within {
+  background: var(--surface-2);
+}
 .row {
   flex: 1;
   min-width: 0;
@@ -133,9 +139,6 @@
   text-align: left;
   cursor: pointer;
   border-radius: var(--r-2);
-}
-.row:hover {
-  background: var(--hover);
 }
 .cover {
   width: 38px;

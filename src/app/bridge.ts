@@ -403,6 +403,7 @@ export const pcmUrl = (id: string, revision: string, at: number) =>
 /* ---------- online sources (electron/online.cjs) ---------- */
 /** why a request to a source failed */
 export type OnlineWhy =
+  | 'verify'
   | 'signed-out'
   | 'cooldown'
   | 'locked'
@@ -445,6 +446,8 @@ export interface OnlineSignIn {
   source: string;
   phase: 'code' | 'waiting' | 'scanned' | 'expired' | 'done' | 'failed';
   url?: string;
+  /** the code as a picture, where the source's sign-in service draws it itself (QQ) */
+  image?: string;
   why?: OnlineWhy;
 }
 export interface OnlineCache {

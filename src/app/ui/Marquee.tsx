@@ -13,9 +13,14 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
     if (!b || !i) return;
     // (not laid out — a page not shown, display: none — measures nothing: what was measured stands. Measured then as
     // all overflow, the text was set scrolling and set back the moment the page showed, a flash every time it opened)
+    // (measured against the box's content, its padding left out: running, the box takes 14 px each side for the faded
+    // edges, and a text a little longer than its place — half a character — measured as fitting once it ran, stopped,
+    // and was never set running at all, 4.0.0-alpha.30. Layout widths, which a sheet's scale while it slides leaves be)
     const f = () => {
       if (!b.getClientRects().length) return;
-      setD(Math.max(0, Math.ceil(i.scrollWidth - b.clientWidth)));
+      const st = getComputedStyle(b),
+        room = b.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+      setD(Math.max(0, Math.ceil(i.offsetWidth - room)));
     };
     f();
     const ro = new ResizeObserver(f);
@@ -23,7 +28,7 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
     ro.observe(i);
     return () => ro.disconnect();
   }, [children]);
-  const run = d > 1;
+  const run = d > 0;
   // (the time: the distance at about 28 px a second, and the pauses)
   return (
     <span

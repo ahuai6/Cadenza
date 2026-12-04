@@ -207,8 +207,9 @@ export function bindOnline(): () => void {
     Online.onSignIn((s) => {
       const now = online.get().signIn;
       // (a sign-in closed in the meantime stays closed)
-      // (the code's address comes once, with the code: what follows keeps showing it)
-      if (now && now.source === s.source) online.set({ signIn: { ...s, url: s.url ?? now.url } });
+      // (the code's address or picture comes once, with the code: what follows keeps showing it)
+      if (now && now.source === s.source)
+        online.set({ signIn: { ...s, url: s.url ?? now.url, image: s.image ?? now.image } });
     }),
     Online.onProgress((p) => {
       if (!(p.total > 0)) return;

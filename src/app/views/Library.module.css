@@ -106,6 +106,9 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: var(--s-3);
+  /* (the rail's right edge where the grey base's is above: the base and the list stand a padding's width out from the
+     page's column, 4.0.0-alpha.30) */
+  margin-inline-end: calc(-1 * var(--s-2));
 }
 .tracks {
   display: grid;

@@ -3,7 +3,7 @@
 // The scene reads the library and the song playing through bind.ts, and plays through it; the settings page is React,
 // opened by the scene (the gear, the , key, the south chapel's sculptures).
 import { useEffect, useRef, useState } from 'react';
-import { shellShown, switchShell } from '../actions/shell';
+import { shell, shellShown, switchShell } from '../actions/shell';
 import { bindEditingKey } from '../editing';
 import { ensureFont } from '../../engine';
 import { createWorld } from './world';
@@ -114,7 +114,9 @@ export function SpaceShell() {
         // a lost graphics context: a fresh canvas and scene a moment later (the HUD remounts with it)
         lost: () => setTimeout(() => setGen((g) => g + 1), 600),
       });
-      // (built: the cover of a move from the classic pages lifts — over the space's own loading veil, two frames on)
+      // (built, as part of a move from the classic pages: they fade straight off the rooms — the space's own loading veil,
+      // which they hid, is not shown — two frames on, the first one drawn)
+      if (shell.get().leaving) document.getElementById('loading')?.setAttribute('hidden', '');
       requestAnimationFrame(() => requestAnimationFrame(shellShown));
     });
     return () => {

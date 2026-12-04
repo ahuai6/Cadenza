@@ -2090,19 +2090,15 @@ const ok = (name, pass, detail) => {
     let heap0 = 0;
     for (let i = 0; i < 4; i++) {
       await win.locator('[data-test=enter-space]').click();
-      await win.waitForFunction(
-        () => !!window.__cad && document.querySelector('[data-test=shell-cover]')?.dataset.cover === 'none',
-        null,
-        { timeout: 20000 },
-      );
+      await win.waitForFunction(() => !!window.__cad && !document.querySelector('[data-shell-leaving]'), null, {
+        timeout: 20000,
+      });
       await W(1200);
       const inSpace = await C(now);
       if (i === 0) await shot('space-entered');
       await win.locator('#leave').click();
       await win.waitForFunction(
-        () =>
-          !!document.querySelector('[data-test=titlebar]') &&
-          document.querySelector('[data-test=shell-cover]')?.dataset.cover === 'none',
+        () => !!document.querySelector('[data-test=titlebar]') && !document.querySelector('[data-shell-leaving]'),
         null,
         { timeout: 10000 },
       );

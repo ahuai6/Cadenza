@@ -75,6 +75,7 @@ function platformLyricFiles(t) {
   const base = t.path.slice(0, -path.extname(t.path).length);
   return [
     ['yrc', base + '.yrc'],
+    ['krc', base + '.krc'],
     ['lrc', base + '.lrc'],
     ['translation', t.path + '.translation.lrc'],
     ['transliteration', t.path + '.transliteration.lrc'],

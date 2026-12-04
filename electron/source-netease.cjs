@@ -10,13 +10,7 @@
 const crypto = require('node:crypto');
 const { weapi, eapi, xeapi, xeapiSign, openXeapiKey, readXeapiAnswer } = require('./netease-crypto.cjs');
 
-class SourceError extends Error {
-  /** code: signed-out | cooldown | locked | preview | gone | network | service | canceled */
-  constructor(code, detail) {
-    super(code + (detail ? ': ' + detail : ''));
-    this.code = code;
-  }
-}
+const { SourceError } = require('./source-common.cjs');
 
 const HOSTS = {
   web: 'https://music.163.com',
@@ -257,6 +251,8 @@ function createNetease({ fetch, hosts: given = {}, publicKey, now = Date.now } =
     /** what this source can do: the interface shows only these */
     caps: { signIn: 'qr', search: true, playlists: true, lyrics: true, tiers: TIERS },
     newDevice,
+    /** whether a saved session can be used again */
+    restorable: (session) => !!session?.cookies?.MUSIC_U,
     /** a picture's small copy, for lists (the platform's image service scales on request) */
     thumb: (url) => (url ? url + (url.includes('?') ? '&' : '?') + 'param=300y300' : ''),
     /** a picture as a song's cover: scaled to a size a cover is shown at (an album's original can be many megabytes,
