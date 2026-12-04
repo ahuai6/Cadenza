@@ -1,8 +1,9 @@
 // The cathedral's own render passes, after the scene is drawn: ink (outlines), the beams of light, the dream (exposure,
-// haze, vignette) and the glass behind the HUD. Each takes what it needs when it is made — the scene, the camera, where
+// haze, vignette), the bloom and the glass behind the HUD. Each takes what it needs when it is made — the scene, the camera, where
 // the depth comes from — and knows nothing else of the world.
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 /** a full-screen triangle's vertex shader */
 const FSV = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
@@ -99,6 +100,22 @@ export class InkPass extends Pass {
     this.q = new FullScreenQuad(this.mat);
   }
   private idMat: (m: SurfaceMaterial) => THREE.ShaderMaterial;
+  /** Issue the programs of the outline's own materials, as `render` would draw them (programsAhead). */
+  prepare(r: THREE.WebGLRenderer) {
+    const swapped: [THREE.Mesh, THREE.Material][] = [];
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !Array.isArray(m.material)) {
+        swapped.push([m, m.material]);
+        m.material = this.idMat(m.material as SurfaceMaterial);
+      }
+    });
+    const was = r.getRenderTarget();
+    r.setRenderTarget(this.rt);
+    r.compile(this.scene, this.camera);
+    r.setRenderTarget(was);
+    for (const [m, material] of swapped) m.material = material;
+  }
   override setSize(w: number, h: number) {
     this.rt.setSize(w, h);
     this.mat.uniforms.px.value.set(1 / w, 1 / h);
@@ -396,4 +413,99 @@ export class GlassPass extends Pass {
     r.setRenderTarget(this.renderToScreen ? null : write);
     this.q.render(r);
   }
+}
+
+/** the widest of the bloom's blurs (three.js's UnrealBloomPass blurs its five levels 3, 5, 7, 9 and 11 texels wide) */
+const BLOOM_RADIUS = 11;
+/** The bloom with one blur program for all its levels: each level's width a uniform, the weights past it zero. Three.js
+ *  builds one program per width, five programs compiled at the scene's first frame (4.0.0 phase 7: the first entry waits
+ *  on every program the scene needs). The picture is the same: a zero weight adds nothing. */
+export class OneBlurBloomPass extends UnrealBloomPass {
+  override getSeperableBlurMaterial(kernelRadius = BLOOM_RADIUS): THREE.ShaderMaterial {
+    const weights = Array.from({ length: BLOOM_RADIUS }, (_, i) =>
+      i < kernelRadius ? (0.39894 * Math.exp((-0.5 * i * i) / (kernelRadius * kernelRadius))) / kernelRadius : 0,
+    );
+    return new THREE.ShaderMaterial({
+      defines: { KERNEL_RADIUS: BLOOM_RADIUS },
+      uniforms: {
+        colorTexture: { value: null },
+        invSize: { value: new THREE.Vector2(0.5, 0.5) },
+        direction: { value: new THREE.Vector2(0.5, 0.5) },
+        gaussianCoefficients: { value: weights },
+        radius: { value: kernelRadius },
+      },
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `#include <common>
+        varying vec2 vUv;
+        uniform sampler2D colorTexture;
+        uniform vec2 invSize;
+        uniform vec2 direction;
+        uniform float gaussianCoefficients[KERNEL_RADIUS];
+        uniform int radius;
+        void main() {
+          float weightSum = gaussianCoefficients[0];
+          vec3 diffuseSum = texture2D(colorTexture, vUv).rgb * weightSum;
+          for (int i = 1; i < KERNEL_RADIUS; i++) {
+            if (i >= radius) break;
+            float w = gaussianCoefficients[i];
+            vec2 uvOffset = direction * invSize * float(i);
+            diffuseSum += (texture2D(colorTexture, vUv + uvOffset).rgb + texture2D(colorTexture, vUv - uvOffset).rgb) * w;
+            weightSum += 2.0 * w;
+          }
+          gl_FragColor = vec4(diffuseSum / weightSum, 1.0);
+        }`,
+    });
+  }
+}
+
+/** the longest the first frame waits for its programs to be built (ms): past it, it draws and waits on the rest */
+const PROGRAMS_WAIT_MS = 4000;
+/**
+ * Build, in the background, every program the first frame of a scene drawn through `composer` will use, and settle once
+ * they are linked: the scene's materials and the outline's (drawn into the composer's and the outline's targets), and
+ * each pass's own (into its own target, or the screen for the last). A program's parameters follow the target it draws
+ * into (its output colour space), so each is built for its own: built for another, the first frame would build it again.
+ * The GPU process links them while the page goes on (KHR_parallel_shader_compile); without the extension the wait is a
+ * short one and the first frame waits on the rest. (4.0.0 phase 7: the space's first entry waited on every link in turn
+ * at its first frame.)
+ */
+export async function programsAhead(
+  r: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  composer: { readBuffer: THREE.WebGLRenderTarget; passes: Pass[] },
+  ink: InkPass,
+  alive: () => boolean,
+) {
+  // (each kind issued in a task of its own, the page let go in between: issuing a scene's programs is itself work)
+  const yieldNow = () => new Promise((resolve) => setTimeout(resolve, 0));
+  await yieldNow();
+  if (!alive()) return;
+  const was = r.getRenderTarget();
+  r.setRenderTarget(composer.readBuffer);
+  r.compile(scene, camera);
+  r.setRenderTarget(was);
+  await yieldNow();
+  if (!alive()) return;
+  ink.prepare(r);
+  await yieldNow();
+  if (!alive()) return;
+  // (each pass's materials, found among its own fields: one list of them, or one alone)
+  const quad = new THREE.PlaneGeometry(2, 2),
+    flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  for (const pass of composer.passes) {
+    const held = new THREE.Scene();
+    for (const value of Object.values(pass))
+      for (const m of Array.isArray(value) ? value : [value])
+        if (m instanceof THREE.Material) held.add(new THREE.Mesh(quad, m));
+    if (!held.children.length) continue;
+    r.setRenderTarget(pass.renderToScreen ? null : composer.readBuffer);
+    r.compile(held, flat);
+  }
+  r.setRenderTarget(was);
+  quad.dispose();
+  const linked = () =>
+    (r.info.programs as unknown as { isReady(): boolean }[] | null)?.every((program) => program.isReady()) ?? true;
+  const until = performance.now() + PROGRAMS_WAIT_MS;
+  while (alive() && !linked() && performance.now() < until) await new Promise((resolve) => setTimeout(resolve, 10));
 }

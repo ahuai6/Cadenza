@@ -8,10 +8,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
-import { InkPass, ShaftsPass, DreamPass, GlassPass } from './render/passes';
+import { InkPass, ShaftsPass, DreamPass, GlassPass, OneBlurBloomPass, programsAhead } from './render/passes';
 import { RoomAudio } from './systems/audio';
 import { AirLyrics } from './systems/lyrics';
 import { smooth } from './rigs/rig';
@@ -59,6 +58,8 @@ export function createWorld(
   bind: SpaceBind,
   ui: SpaceUi,
 ): {
+  /** settles once the first frame is drawn */
+  drawn: Promise<void>;
   dispose(): void;
   takePointer(): void;
   closed(): void;
@@ -161,8 +162,8 @@ export function createWorld(
   });
   renderer.toneMapping = THREE.NoToneMapping;
   // (a compile error is looked for only while developing, as three.js advises: each program's log is a question the page
-  // waits on. The first entry's wait is mostly the scene's 66 programs being built at its first frame — about 1.2 s cold,
-  // 0.4 s warm, with 3 songs or 5000; measured 4.0.0-alpha.37, see docs/records/ROADMAP-4.0.md)
+  // waits on. The scene's programs are built in the background before its first frame — render/passes.ts programsAhead —
+  // and the first frame used to wait on every link in turn; see docs/records/ROADMAP-4.0.md, section 3)
   renderer.debug.checkShaderErrors = !!import.meta.env.DEV;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -211,8 +212,12 @@ export function createWorld(
     SC = { value: Array.from({ length: SC_MAX }, () => new THREE.Vector4(0, -100, 0, 0)) },
     SC_N = { value: 0 },
     SC_COL = { value: NIGHT ? new THREE.Color(0.62, 0.5, 0.36) : new THREE.Color(0.5, 0.38, 0.24) };
+  // (where the wash starts and ends and how far it goes, as uniforms: one program for every washed wall — 4.0.0 phase 7,
+  // when each choice was written into its shader and built a program of its own)
   const skyWash = (m, y0 = 1, y1 = 18, k = 0.55) => {
+    const wash = { value: new THREE.Vector3(y0, y1, k) };
     m.onBeforeCompile = (sh) => {
+      sh.uniforms.uWash = wash;
       sh.uniforms.uSc = SC;
       sh.uniforms.uScN = SC_N;
       sh.uniforms.uScCol = SC_COL;
@@ -240,12 +245,12 @@ export function createWorld(
         )
         .replace(
           '#include <color_fragment>',
-          `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uWashTop, smoothstep(${y0.toFixed(1)}, ${y1.toFixed(1)}, vWY) * ${k.toFixed(2)});`,
+          `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uWashTop, smoothstep(uWash.x, uWash.y, vWY) * uWash.z);`,
         )
-        .replace('#include <common>', '#include <common>\nuniform vec3 uWashTop;');
+        .replace('#include <common>', '#include <common>\nuniform vec3 uWashTop; uniform vec3 uWash;');
       sh.uniforms.uWashTop = WASH_TOP;
     };
-    m.customProgramCacheKey = () => 'wash' + y0 + y1 + k;
+    m.customProgramCacheKey = () => 'wash';
     return m;
   };
   // a baked surface: no lighting at all, only a vertical gradient chosen by hand
@@ -257,11 +262,13 @@ export function createWorld(
   };
   function baked(lo, hi, y0, y1, o) {
     const m = flat(lo, o),
-      top = { value: new THREE.Color(hi) };
+      top = { value: new THREE.Color(hi) },
+      span = { value: new THREE.Vector2(y0, y1) };
     m.userData.top = top;
     BAKED.push(m);
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uTop = top;
+      sh.uniforms.uSpan = span;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying float vWY;')
         .replace(
@@ -269,13 +276,14 @@ export function createWorld(
           '#include <project_vertex>\nvWY = (modelMatrix * vec4(transformed, 1.)).y;',
         );
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vWY; uniform vec3 uTop;')
+        .replace('#include <common>', '#include <common>\nvarying float vWY; uniform vec3 uTop; uniform vec2 uSpan;')
         .replace(
           '#include <color_fragment>',
-          `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uTop, smoothstep(${y0.toFixed(1)}, ${y1.toFixed(1)}, vWY));`,
+          `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uTop, smoothstep(uSpan.x, uSpan.y, vWY));`,
         );
     };
-    m.customProgramCacheKey = () => 'baked' + lo + hi + y0 + y1;
+    // (its colours and heights are uniforms: one program for every baked surface)
+    m.customProgramCacheKey = () => 'baked';
     return m;
   }
   const MAT = {
@@ -580,17 +588,20 @@ export function createWorld(
   const extrude = (shape, depth) => new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 20 });
   // one rule for everything lying on something else: pull it toward the eye by a fixed fraction of its distance.
   // (with a logarithmic depth buffer, polygon offset does nothing, so the bias goes into the written depth itself)
+  // (the bias a uniform, as the ink's is: one program per kind of surface however many biases there are — 4.0.0 phase 7,
+  // when each bias was written into its shader and built a program of its own)
   const biasDepth = (m, k) => {
     const prev = m.onBeforeCompile,
-      key = m.customProgramCacheKey.bind(m);
+      key = m.customProgramCacheKey.bind(m),
+      bias = { value: k * 2e-5 };
     m.onBeforeCompile = (sh, r) => {
       prev && prev.call(m, sh, r);
-      sh.fragmentShader = sh.fragmentShader.replace(
-        '#include <logdepthbuf_fragment>',
-        `#include <logdepthbuf_fragment>\n  gl_FragDepth -= ${(k * 2e-5).toFixed(6)};`,
-      );
+      sh.uniforms.uDepthBias = bias;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uDepthBias;')
+        .replace('#include <logdepthbuf_fragment>', '#include <logdepthbuf_fragment>\n  gl_FragDepth -= uDepthBias;');
     };
-    m.customProgramCacheKey = () => key() + '|bias' + k;
+    m.customProgramCacheKey = () => key() + '|bias';
     m.userData.bias = k;
     return m;
   };
@@ -1329,12 +1340,16 @@ export function createWorld(
     g.position.y = y;
     return g;
   }
+  // (a rug's layers each a little above the one under it, as well as biased toward the eye: by the bias alone, layers in
+  // one plane fought along the edges of a circle's fan of triangles at some distances and angles — wedges of the ring
+  // under it showing through; seen 4.0.0 phase 7. RUG_LIFT is in metres, far below what the eye can tell)
+  const RUG_LIFT = 0.002;
   function rugRound(x, z, rings) {
     const g = new THREE.Group();
     rings.forEach(([r, m], k) => {
       const d = mesh(new THREE.CircleGeometry(r, 64), decal(m, k + 1), g, false);
       d.rotation.x = -Math.PI / 2;
-      d.position.y = 0.003;
+      d.position.y = 0.003 + k * RUG_LIFT;
     });
     put(g, x, z);
     return g;
@@ -1360,7 +1375,7 @@ export function createWorld(
     a.position.y = 0.003;
     const b = mesh(rr(w - 0.5, d - 0.5), decal(base, 2), g, false);
     b.rotation.x = -Math.PI / 2;
-    b.position.y = 0.003;
+    b.position.y = 0.003 + RUG_LIFT;
     put(g, x, z, ry);
     return g;
   }
@@ -3239,7 +3254,7 @@ export function createWorld(
   composer.addPass(shafts);
   const dream = new DreamPass(camera, () => ink.rt.depthTexture, lightInView, C.wheat);
   composer.addPass(dream);
-  const glow = new UnrealBloomPass(new V2(4, 4), 0.32, 0.7, 1.1);
+  const glow = new OneBlurBloomPass(new V2(4, 4), 0.32, 0.7, 1.1);
   composer.addPass(glow);
   composer.addPass(new OutputPass());
   const fxaa = new ShaderPass(FXAAShader);
@@ -4604,6 +4619,8 @@ export function createWorld(
     },
     tint: () => [tintAmt, tintNow.getHexString(), MAT.paper.color.getHexString(), JSON.stringify(bind.tint())],
     scene: () => scene,
+    // (the programs built so far, by what they were built for: the count is the first entry's wait)
+    programs: () => (renderer.info.programs || []).map((p) => p.name + ' ' + p.cacheKey),
     lights: () => {
       if (!LIGHTS) lightsBuild();
       return LIGHTS.map((L) => [L.room, +L.p.x.toFixed(1), +L.p.y.toFixed(1), +L.p.z.toFixed(1), +L.size.toFixed(1)]);
@@ -4923,7 +4940,10 @@ export function createWorld(
     for (const o of culled) o.visible = true;
     culled.length = 0;
   };
-  const start = () => {
+  // (settles once the first frame is drawn: the classic pages stand over the rooms until then)
+  let firstDrawn = null;
+  const drawn = new Promise((resolve) => (firstDrawn = resolve));
+  const start = async () => {
     renderer.info.autoReset = false; // (counted over the whole frame, every pass)
     apply();
     buildBeams();
@@ -4932,17 +4952,24 @@ export function createWorld(
     resize();
     layoutBowl();
     setPlace(room, false);
+    // (every program the first frame draws with, built in the background first: render/passes.ts programsAhead)
+    await programsAhead(renderer, scene, camera, composer, ink, () => alive).catch(() => {});
+    if (!alive) return;
     $('loading').style.opacity = 0;
     setTimeout(() => ($('loading').hidden = true), 800);
     // (drawn on even when the browser stops giving frames while the window is shown — a screen recorder over it)
-    loop = frameLoop(frame);
+    loop = frameLoop((now) => {
+      frame(now);
+      firstDrawn?.();
+      firstDrawn = null;
+    });
   };
   stations.forEach((s) => {
     const sec = SECTIONS.find((x) => x[0] === s.key);
     s.title.material.map = titleTex(sec[1], sec[2]);
     s.title.material.needsUpdate = true;
   });
-  start();
+  void start();
   const offPrefs = bind.onPrefs((p) => {
     S = p;
     apply();
@@ -4968,6 +4995,8 @@ export function createWorld(
   });
 
   return {
+    /** settles once the first frame is drawn */
+    drawn,
     pause: (on) => {
       paused = on;
     },

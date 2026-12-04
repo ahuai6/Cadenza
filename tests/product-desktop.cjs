@@ -176,9 +176,9 @@ async function run(ui) {
       await ready(true);
       // The edit button is the only non-close command in the lyrics panel's header.
       await panel.locator('header button').first().click();
-      // (4.0.0-alpha.20: the draft is under 编辑与高级, below the lyrics to choose from)
-      const advanced = panel.getByRole('button', { name: /^(编辑歌词|編輯歌詞|Edit lyrics)/ }).first();
-      if ((await advanced.getAttribute('aria-expanded')) !== 'true') await advanced.click();
+      // (the draft is on the panel's own page, 编辑, beside the lyrics to choose from: 4.0.0 phase 7; it was a fold
+      // below them from 4.0.0-alpha.20)
+      await panel.getByRole('radio', { name: /^(编辑|編輯|Edit)$/ }).click();
       // (a draft opens line by line since 4.0.0-alpha.18; the text is its second way, and is kept once chosen)
       await panel.getByRole('radio', { name: /^(文本|文字|Text)$/ }).click();
       const draft = panel.locator('textarea');

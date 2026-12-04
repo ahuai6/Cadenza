@@ -116,9 +116,12 @@ export function SpaceShell() {
         lost: () => setTimeout(() => setGen((g) => g + 1), 600),
       });
       // (built, as part of a move from the classic pages: they fade straight off the rooms — the space's own loading veil,
-      // which they hid, is not shown — two frames on, the first one drawn)
+      // which they hid, is not shown — once its first frame is drawn, its programs built in the background meanwhile)
       if (shell.get().leaving) document.getElementById('loading')?.setAttribute('hidden', '');
-      requestAnimationFrame(() => requestAnimationFrame(shellShown));
+      const built = world.current;
+      void built.drawn.then(() => {
+        if (world.current === built) requestAnimationFrame(shellShown);
+      });
     });
     return () => {
       gone = true;
