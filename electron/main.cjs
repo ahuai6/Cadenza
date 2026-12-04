@@ -481,11 +481,6 @@ ipcMain.handle('win:op', (_e, op) => {
   else if (op === 'full') win.setFullScreen(!win.isFullScreen());
   return { max: win.isMaximized(), full: win.isFullScreen(), mini: !!miniFrom };
 });
-// the interface mode (classic or space) is chosen at start: changing it restarts the app
-ipcMain.handle('app:relaunch', () => {
-  app.relaunch();
-  app.exit(0);
-});
 ipcMain.handle('lib:resetAll', () => {
   app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== '--reset-data'), '--reset-data'] });
   app.quit();

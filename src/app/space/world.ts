@@ -4831,6 +4831,8 @@ export function createWorld(
       air.dispose();
       composer.dispose?.();
       renderer.dispose();
+      // (the space left for good: its graphics context goes now, not when the collector finds the canvas)
+      renderer.forceContextLoss();
       delete window.__cad;
     },
   };

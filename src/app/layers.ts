@@ -295,7 +295,47 @@ const after = async (ms: number, my: number) => {
   }
   return true;
 };
-/** Fade the middle out, change what is underneath, give it two frames to draw, and fade the middle back in. */
+/* A still of the picture, laid over it while what is drawn changes underneath (the playing page's backdrop ↔ the
+   effect lyrics): the old picture crosses into the new one instead of both going through the page's dark ground
+   (4.0.0-alpha.29: the whole middle, the picture included, faded out and back in — almost a black screen between). */
+const still = document.createElement('canvas');
+still.setAttribute('aria-hidden', 'true');
+still.dataset.test = 'stage-still';
+Object.assign(still.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
+/** Take the still: the stage as it shows now, the letterbox around the picture included. */
+function holdStill() {
+  const host = refs.stage,
+    src = engine.canvas;
+  if (!host || !src.width || !src.height || !src.offsetWidth) return false;
+  const k = src.width / src.offsetWidth,
+    w = Math.round(host.clientWidth * k),
+    h = Math.round(host.clientHeight * k),
+    g = (still.width !== w || still.height !== h ? ((still.width = w), (still.height = h)) : 0, still.getContext('2d'));
+  if (!g) return false;
+  g.fillStyle = getComputedStyle(host).backgroundColor;
+  g.clearRect(0, 0, w, h);
+  g.fillRect(0, 0, w, h);
+  g.drawImage(src, src.offsetLeft * k, src.offsetTop * k, src.offsetWidth * k, src.offsetHeight * k);
+  still.style.transition = 'none';
+  still.style.opacity = '1';
+  host.append(still);
+  return true;
+}
+/** Let the still go: it fades off the new picture, then leaves the stage (its pixels freed). */
+function dropStill(ms: number) {
+  if (!still.isConnected) return;
+  still.style.transition = `opacity ${ms}ms var(--ease)`;
+  still.style.opacity = '0';
+  const gone = () => {
+    if (still.style.opacity !== '0') return;
+    still.remove();
+    still.width = still.height = 0;
+  };
+  if (ms) setTimeout(gone, ms + 48);
+  else gone();
+}
+/** Fade the page's words and controls out, hold a still of the picture, change what is underneath, give it two frames
+ *  to draw, then cross the still into the new picture as the words and controls come back. */
 async function midSwap(swap: () => void, my: number) {
   const panel = refs.panel;
   if (!panel || !duration('--t-enter')) {
@@ -305,12 +345,17 @@ async function midSwap(swap: () => void, my: number) {
   }
   panel.dataset.mid = 'out';
   if (!(await after(duration('--t-menu'), my))) return false;
+  holdStill();
   swap();
   await frame();
   await frame();
   document.documentElement.dataset.fxbar = document.documentElement.dataset.fxmode;
-  if (my !== tok) return false;
+  if (my !== tok) {
+    dropStill(0);
+    return false;
+  }
   panel.dataset.mid = 'in';
+  dropStill(duration('--t-swap'));
   const done = await after(duration('--t-swap'), my);
   if (done) delete panel.dataset.mid;
   return done;
@@ -360,6 +405,7 @@ async function go(target: 'none' | 'np' | 'fx') {
   const my = ++tok;
   // (a request that interrupts a swap of the middle brings the middle back at once: nothing stays faded out)
   if (refs.panel?.dataset.mid) delete refs.panel.dataset.mid;
+  dropStill(0);
   if (target === 'none') {
     if (engine.view === 'effect') {
       if (!(await midSwap(toNp, my))) return;

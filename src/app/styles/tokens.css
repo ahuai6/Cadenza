@@ -31,7 +31,9 @@
   --dock-block: clamp(16px, 3vh, 36px);
   --dock-gap: clamp(9px, 1.7vh, 18px);
   --dock-heading: var(--hit);
-  --spread-art-top: calc(var(--dock-block) + var(--dock-heading) + var(--dock-gap));
+  /* (the playing page's cover lies where the player bar's does, so the page opens out of the bar in one move: the bar's
+     first row starts at the title bar's foot — 4.0.0-alpha.29 — and the cover under its heading row) */
+  --spread-art-top: calc(var(--dock-heading) + var(--dock-gap));
   --spread-info-room: 224px; /* title, format and actions below the cover */
   --spread-bg: #0b0b0b;
   --spread-fg: #f2f2f2;
@@ -62,6 +64,7 @@
   --r-2: 9px;
   --r-3: 14px;
   --r-4: 18px;
+  --r-5: 22px; /* a large block of the page: the shelf's grey base */
   --r-pill: 999px;
   --r-win: 8px; /* a Windows window's corner: the playing page's corners while it is not maximised or full screen */
   --corner: round;

@@ -1,0 +1,22 @@
+.cover {
+  position: fixed;
+  inset: 0;
+  /* over everything either interface draws, its menus and dialogs included */
+  z-index: 1000;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-enter) var(--ease);
+}
+.cover[data-cover='shown'] {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: var(--t-exit);
+}
+.cover[data-cover='lifting'] {
+  pointer-events: auto;
+}
+.cover[data-cover='none'] {
+  visibility: hidden;
+  transition: none;
+}

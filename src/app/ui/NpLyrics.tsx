@@ -114,6 +114,10 @@ export function NpLyrics({
     gap: 0,
     /** where the dots were put as they came in (they stay there): for which wait, and the list's scroll then */
     dotsAt: null as null | { wait: number; y: number; manual: number },
+    /** the scroll as the dots follow it: on the same spring as the lines, so a wheel carries them along softly with the
+     *  lines instead of at once (4.0.0-alpha.29) */
+    dm: 0,
+    dv: 0,
     /** the music's level as the glow reads it: eased, so the glow swells and fades with the music, never flickers */
     lvl: 0.5,
     lvlAt: 0,
@@ -165,12 +169,12 @@ export function NpLyrics({
       return;
     }
     if (!S.dotsAt || S.dotsAt.wait !== S.wait)
-      S.dotsAt = { wait: S.wait, y: S.tops[S.wait] + w.next - 3 - S.gap * 0.5, manual: S.manual };
+      S.dotsAt = { wait: S.wait, y: S.tops[S.wait] + w.next - 3 - S.gap * 0.5, manual: S.dm };
     el.dataset.on = 'true';
     // (placed by `translate`, not `transform`: the dots grow and shrink by `scale`, which applies outside `transform` —
     // a place in `transform` was scaled with them, and the dots slid down as they came in and up as they went,
     // 4.0.0-alpha.18; `translate` applies outside `scale`, so they grow and shrink where they are)
-    el.style.translate = `0 ${(S.dotsAt.y + S.manual - S.dotsAt.manual).toFixed(2)}px`;
+    el.style.translate = `0 ${(S.dotsAt.y + S.dm - S.dotsAt.manual).toFixed(2)}px`;
   };
   const step = (now: number) => {
     const S = st.current,
@@ -192,6 +196,16 @@ export function NpLyrics({
         w.v = 0;
       }
       w.el.style.transform = `translate3d(0,${w.y.toFixed(2)}px,0)`;
+    }
+    for (let k = 0; k < 2; k++) {
+      const h = dt / 2;
+      S.dv += (K * (S.manual - S.dm) - C * S.dv) * h;
+      S.dm += S.dv * h;
+    }
+    if (Math.abs(S.manual - S.dm) > 0.12 || Math.abs(S.dv) > 0.3) moving = true;
+    else {
+      S.dm = S.manual;
+      S.dv = 0;
     }
     placeDots();
     S.raf = moving ? requestAnimationFrame(step) : 0;
@@ -226,7 +240,11 @@ export function NpLyrics({
       }
     });
     if (!jump) kick();
-    else placeDots();
+    else {
+      S.dm = S.manual;
+      S.dv = 0;
+      placeDots();
+    }
   };
   // (one state of light per line: a line timed only as a whole has a single fill and glow on the line itself, which its
   // words, their characters and its harmonies all inherit — none carries one of its own, so no row or character can

@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { tx, LANGS, currentLang, type Lang } from '../../i18n';
 import { settings, lib, useStore } from '../state';
-import { Lib, D, type Settings } from '../bridge';
+import { Lib, type Settings } from '../bridge';
 import { setSettings, setLang } from '../actions/settings';
 import { readAllRhythmsAgain, clearStoredData, resetEverything } from '../actions/data';
 import { Button, Dropdown, splitNote } from '../ui/kit';
@@ -179,12 +179,7 @@ export function SpaceSettings({
           {fields('fxCapSubs', 'fxCapReads', 'spaceLyric', 'deskLyrics', 'deskLock', 'deskSize')}
         </Group>
         <Group id="look" title={ts('g.look')}>
-          {fields('theme', 'ui')}
-          <div>
-            <Button size="sm" icon="refresh" onClick={() => D?.relaunch()}>
-              {tx('s.set.uiMode.restart')}
-            </Button>
-          </div>
+          {fields('theme')}
           <Field label={tx('s.set.lang')}>
             <Dropdown
               value={currentLang()}

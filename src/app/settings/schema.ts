@@ -63,13 +63,9 @@ const sp = (g: 'move' | 'scene' | 'picture' | 'sound' | 'lyrics', name: string, 
 const text = (dflt: string, m: Meta) => ({ kind: 'text' as const, default: dflt, ...m });
 
 export const SCHEMA = {
-  // the interface
-  ui: choice(['classic', 'space'], 'classic', {
-    group: 'look',
-    label: 's.set.uiMode.pick',
-    help: 's.set.uiMode.help',
-    optionLabel: (o) => ['s.set.uiMode.' + o],
-  }),
+  // the interface the app starts in: the one last used (actions/shell.ts writes it; moved between from the title bar,
+  // never chosen on a settings page)
+  ui: choice(['classic', 'space'], 'classic', { group: 'look' }),
   theme: choice(['system', 'light', 'dark'], 'system', {
     group: 'look',
     label: 's.set.theme',

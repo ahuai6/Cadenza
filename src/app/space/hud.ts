@@ -1,12 +1,17 @@
 // The HUD over the cathedral: the places, search, the room's sign, the focus card, the reticle and its tip, the player
 // card, and the settings button. Plain markup (the scene drives it by id); its words in the interface's language.
 import { ts, tip } from './i18n';
+import { tx } from '../../i18n';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const room = (k: string, on = false) =>
   `<button id="go-${k}" aria-pressed="${on}">${esc(ts('room.' + k))}<small>${esc(ts('room.' + k + '.sub'))}</small></button>`;
 const gear =
   '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+
+// (back to the classic pages: a way out of a room — lucide's log-out)
+const leave =
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>';
 
 export const hudHtml = () => `
 <canvas id="world" aria-label="${esc(ts('canvas'))}"></canvas>
@@ -30,6 +35,7 @@ export const hudHtml = () => `
       <kbd>/</kbd>
       <ul class="results card" id="results" data-mosaic data-presence hidden></ul>
     </div>
+    <button class="cfg" id="leave" aria-label="${esc(tx('s.space.leave'))}" title="${esc(tx('s.space.leave'))}">${leave}</button>
     <span class="winbtns" id="win-btns"></span>
     <button class="cfg" id="cfg" aria-label="${esc(ts('settings'))}" title="${esc(ts('settings'))} ( , )">${gear}</button>
   </div>

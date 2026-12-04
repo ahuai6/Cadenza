@@ -9,7 +9,7 @@ import { online, sourcesOn, sourceName, whyText, asTrack, search, playlists, pla
 import { Icon } from '../ui/icons';
 import { Button, Cover, Empty, Turn } from '../ui/kit';
 import { connectSource } from '../ui/OnlineSignIn';
-import { ShelfPills, ShelfHead, PlayButtons, TrackList } from './Library';
+import { ShelfBase, ShelfPills, ShelfHead, PlayButtons, TrackList } from './Library';
 import L from './Library.module.css';
 import s from './Online.module.css';
 
@@ -42,7 +42,7 @@ export function OnlineView() {
         {view.list ? (
           <ListSongs source={src.id} list={view.list} kicker={kicker} />
         ) : (
-          <>
+          <ShelfBase>
             <ShelfPills
               label={tx('s.online')}
               items={SHELVES}
@@ -58,7 +58,7 @@ export function OnlineView() {
                 <Lists source={src.id} kicker={kicker} />
               )}
             </Turn>
-          </>
+          </ShelfBase>
         )}
       </Turn>
     </div>

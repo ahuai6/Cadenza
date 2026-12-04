@@ -669,6 +669,7 @@ const ok = (name, pass, detail) => {
           seen.push({
             mid: document.querySelector('[data-test=np-panel]').dataset.mid || '',
             stage: +getComputedStyle(stage).opacity,
+            still: !!document.querySelector('[data-test=stage-still]'),
             card: +getComputedStyle(card).opacity,
             cardY: Math.round(card.getBoundingClientRect().top),
             bar: +getComputedStyle(bar).opacity,
@@ -679,6 +680,7 @@ const ok = (name, pass, detail) => {
             res({
               out: seen.some((x) => x.mid === 'out'),
               low: Math.min(...seen.map((x) => x.stage)),
+              still: seen.some((x) => x.still),
               cardMin: Math.min(...seen.map((x) => x.card)),
               cardMoved: new Set(seen.map((x) => x.cardY)).size,
               barMin: Math.min(...seen.map((x) => x.bar)),
@@ -689,10 +691,15 @@ const ok = (name, pass, detail) => {
       }),
   );
   await shot('fx-opening');
+  // (4.0.0-alpha.29: the picture no longer fades with the words — that went through the page's dark ground, almost a
+  // black screen; a still of it is laid over the change and crosses into the new picture: the stage stays at its
+  // strength, a still is seen, and none is left at the end)
   ok(
-    'into the effect lyrics: only the middle fades out and back; the player bar and the top bar stay',
+    'into the effect lyrics: only the words and controls fade out and back, the picture crossing through a still; the player bar and the top bar stay',
     ho.out &&
-      ho.low < 0.2 &&
+      ho.low > 0.75 &&
+      ho.still &&
+      !ho.last.still &&
       ho.cardMin > 0.99 &&
       ho.cardMoved === 1 &&
       ho.barMin > 0.99 &&
@@ -2056,6 +2063,74 @@ const ok = (name, pass, detail) => {
     f0 === '全螢幕' && f1 === '結束全螢幕' && f2 === '全螢幕',
     JSON.stringify([f0, f1, f2]),
   );
+
+  {
+    // 4.0.0-alpha.29: the space is entered from the title bar and left again without a restart. The song plays on
+    // through each move, the space's scene is gone once it is left (its canvas, its hooks), the heap after the later
+    // round trips stays where the first one left it, and the app remembers the interface last used.
+    await C((id) => window.__cadenza.api.playIds([id], 0), ids['晨光']);
+    await W(1500);
+    const cdp = await win.context().newCDPSession(win);
+    const heap = async () => {
+      await cdp.send('HeapProfiler.collectGarbage');
+      await W(400);
+      await cdp.send('HeapProfiler.collectGarbage');
+      // (the exact figure: performance.memory is rounded into coarse buckets without a launch flag)
+      return (await cdp.send('Runtime.getHeapUsage')).usedSize;
+    };
+    const now = () => ({
+      playing: window.__cadenza.player.get().playing,
+      t: window.__cadenza.engine.time,
+      classic: !!document.querySelector('[data-test=titlebar]'),
+      space: !!document.querySelector('[data-test=space]'),
+      scene: !!window.__cad || !!document.getElementById('world'),
+    });
+    const t0 = await C(() => window.__cadenza.engine.time);
+    const trips = [];
+    let heap0 = 0;
+    for (let i = 0; i < 4; i++) {
+      await win.locator('[data-test=enter-space]').click();
+      await win.waitForFunction(
+        () => !!window.__cad && document.querySelector('[data-test=shell-cover]')?.dataset.cover === 'none',
+        null,
+        { timeout: 20000 },
+      );
+      await W(1200);
+      const inSpace = await C(now);
+      if (i === 0) await shot('space-entered');
+      await win.locator('#leave').click();
+      await win.waitForFunction(
+        () =>
+          !!document.querySelector('[data-test=titlebar]') &&
+          document.querySelector('[data-test=shell-cover]')?.dataset.cover === 'none',
+        null,
+        { timeout: 10000 },
+      );
+      await W(600);
+      const back = await C(now);
+      trips.push({ inSpace, back });
+      if (i === 0) heap0 = await heap();
+    }
+    const heap1 = await heap();
+    await W(800);
+    const saved = JSON.parse(fs.readFileSync(path.join(prof, 'settings.json'), 'utf8')).ui;
+    let last = t0;
+    const flowing = trips.every(({ inSpace, back }) => {
+      const on = inSpace.playing && back.playing && inSpace.t > last && back.t > inSpace.t;
+      last = back.t;
+      return on;
+    });
+    ok(
+      'space: entered from the title bar and left again, the song playing on, the scene freed each time',
+      flowing &&
+        trips.every(
+          ({ inSpace, back }) => inSpace.space && !inSpace.classic && back.classic && !back.space && !back.scene,
+        ) &&
+        heap1 - heap0 < 6e6 &&
+        saved === 'classic',
+      JSON.stringify({ trips: trips.slice(0, 2), heapGrowthMB: +((heap1 - heap0) / 1e6).toFixed(2), saved }),
+    );
+  }
 
   ok('no page errors', !errs.length, errs.slice(0, 5).join(' | '));
   await app.close();

@@ -147,7 +147,6 @@ export interface DesktopApi {
   onMedia(f: (op: 'toggle' | 'next' | 'prev') => void): Off;
   settings(): Promise<Settings>;
   setSettings(p: Partial<Settings>): Promise<Settings>;
-  /** restart the app (the interface mode takes effect at start) */ relaunch(): Promise<void>;
   /** the settings as the main process has them, when they change from elsewhere (the desktop lyrics' own buttons) */
   onSettings?(f: (s: Settings) => void): Off;
   /** the lyrics on the desktop (electron/desk.cjs): fed by the main window, read by their own */

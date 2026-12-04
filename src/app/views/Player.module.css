@@ -149,7 +149,9 @@
   position: fixed;
   z-index: var(--z-dock);
   inset: var(--dock-inset) var(--dock-inset) var(--dock-inset) auto;
-  padding-top: calc(var(--tb-h) - var(--dock-inset));
+  /* (its first row starts where the page does, at the title bar's foot: the content's own margin is taken back from
+     here — under the window's buttons it began a margin lower, and the top of the bar stood empty, 4.0.0-alpha.29) */
+  padding-top: max(0px, calc(var(--tb-h) - var(--dock-inset) - var(--dock-block)));
   width: var(--dock-w);
   border-radius: var(--r-3);
   background: var(--dock-ground);

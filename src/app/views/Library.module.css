@@ -2,10 +2,29 @@
 .libWrap {
   container-type: inline-size;
 }
-/* the inner margin of a shelf's grey base (its pills and its head) */
-.shelves,
+/* the inner margin of a shelf's grey base (its pills and its head): the pills, the title and the search all stand
+   this far in from the block's edge (4.0.0-alpha.29: the first pill no longer hangs out towards the edge) */
+.base,
 .head {
-  --base-pad: 20px;
+  --base-pad: 24px;
+}
+/* the shelf's grey base: one block under the pills and the head, drawn by ShelfBase so it stays while a shelf turns;
+   its height follows the head shown (measured: --shelves-h, --head-h). Its edges are where the list's are below. */
+.base {
+  position: relative;
+  isolation: isolate;
+}
+.baseBlock {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  inset-inline: calc(-1 * var(--s-2));
+  height: calc(var(--shelves-h, 0px) + var(--head-h, 0px));
+  border-radius: var(--r-5);
+  background: var(--block);
+}
+.baseBlock[data-placed] {
+  transition: height var(--t-enter) var(--ease);
 }
 .head {
   display: flex;
@@ -14,16 +33,15 @@
   gap: 24px;
   flex-wrap: wrap;
   margin-bottom: 24px;
-  /* the lower half of the shelf's grey base (the pills, .shelves, are its upper half): the same block as the list's
-     below, its edges where the list's are (4.0.0-alpha.28) */
-  padding: 22px var(--base-pad) var(--base-pad);
+  /* (close under the pills: the title belongs to the shelf chosen just above it) */
+  padding: var(--s-3) var(--base-pad) var(--base-pad);
   margin-inline: calc(-1 * var(--s-2));
-  border-radius: 0 0 var(--r-3) var(--r-3);
-  background: var(--block);
 }
+/* a head with no pills above it (an online playlist): a base of its own */
 .head[data-alone] {
   padding-top: var(--base-pad);
-  border-radius: var(--r-3);
+  border-radius: var(--r-5);
+  background: var(--block);
 }
 .headText {
   display: grid;
@@ -97,10 +115,10 @@
   border-radius: var(--r-3);
   background: var(--block);
 }
-/* Where the window's edge cuts the list, the cut is rounded too, as the list's own ends are: a pair of corners in the
+/* Where the window's foot cuts the list, the cut is rounded too, as the list's own end is: a pair of corners in the
    page's ground, held to the edge (sticky) while the list runs past it, and resting on the list's own end once it is in
-   view, where they fall on its own rounding (4.0.0-alpha.28). The title bar lies over the top of the scroll. */
-.cutTop,
+   view, where they fall on its own rounding (4.0.0-alpha.28). Under the title bar the list runs on square: the bar
+   lies over it, it is not cut there (4.0.0-alpha.29). */
 .cutBottom {
   position: sticky;
   z-index: 3;
@@ -110,16 +128,11 @@
   margin-block: -1px;
   pointer-events: none;
 }
-/* (each rests on the list's padding, its corners drawn out at the list's edge: held a padding's width inside the cut,
+/* (it rests on the list's padding, its corners drawn out at the list's edge: held a padding's width inside the cut,
    so the corners fall on the cut itself) */
-.cutTop {
-  top: calc(var(--tb-h, 0px) + var(--s-2));
-}
 .cutBottom {
   bottom: var(--s-2);
 }
-.cutTop::before,
-.cutTop::after,
 .cutBottom::before,
 .cutBottom::after {
   content: '';
@@ -129,27 +142,15 @@
   /* (from the list's padding out to its own edge) */
   --edge: calc(-1 * var(--s-2));
 }
-.cutTop::before,
-.cutTop::after {
-  top: calc(1px - var(--s-2));
-}
 .cutBottom::before,
 .cutBottom::after {
   bottom: calc(1px - var(--s-2));
 }
-.cutTop::before,
 .cutBottom::before {
   left: var(--edge);
 }
-.cutTop::after,
 .cutBottom::after {
   right: var(--edge);
-}
-.cutTop::before {
-  background: radial-gradient(circle var(--r-3) at 100% 100%, transparent calc(100% - 0.6px), var(--bg) 100%);
-}
-.cutTop::after {
-  background: radial-gradient(circle var(--r-3) at 0 100%, transparent calc(100% - 0.6px), var(--bg) 100%);
 }
 .cutBottom::before {
   background: radial-gradient(circle var(--r-3) at 100% 0, transparent calc(100% - 0.6px), var(--bg) 100%);
@@ -175,6 +176,11 @@
 .row:focus-within,
 .row[data-cur='true'] {
   background: var(--surface-2);
+}
+/* (the focus ring reaches past the row's edge: over the next row — the playing one's grey covered it) */
+.row:focus-visible,
+.row:has(:focus-visible) {
+  z-index: 1;
 }
 .row[data-drag='true'] {
   z-index: 2;
@@ -533,11 +539,9 @@
   flex-wrap: wrap;
   /* (as tall with a search box as without: a shelf without one no longer moved the page up — 4.0.0-alpha.28) */
   min-height: 40px;
-  /* the upper half of the shelf's grey base, joined to its head below (.head) */
+  /* (on the shelf's grey base: ShelfBase draws it) */
   margin: 0 calc(-1 * var(--s-2));
   padding: var(--base-pad) var(--base-pad) 0;
-  border-radius: var(--r-3) var(--r-3) 0 0;
-  background: var(--block);
   box-sizing: content-box;
 }
 .pills {
@@ -547,8 +551,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  /* (the first shelf's word on the page's left edge, with the chapter's title and the list: its padding hangs out) */
-  margin-inline-start: calc(-1 * var(--pill-pad));
 }
 /* the chosen shelf: a block of the element grey under it (docs/DESIGN.md, 大块分割), one block that slides to the
    shelf chosen */

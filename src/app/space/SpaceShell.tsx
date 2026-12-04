@@ -3,7 +3,7 @@
 // The scene reads the library and the song playing through bind.ts, and plays through it; the settings page is React,
 // opened by the scene (the gear, the , key, the south chapel's sculptures).
 import { useEffect, useRef, useState } from 'react';
-import { boot } from '../actions/boot';
+import { shellShown, switchShell } from '../actions/shell';
 import { bindEditingKey } from '../editing';
 import { ensureFont } from '../../engine';
 import { createWorld } from './world';
@@ -32,7 +32,6 @@ const FACES: [string, string][] = [
 
 export function SpaceShell() {
   const root = useRef<HTMLDivElement>(null),
-    [ready, setReady] = useState(false),
     [cfg, setCfg] = useState<{ open: boolean; section?: string }>({ open: false }),
     [gen, setGen] = useState(0),
     [panel, setPanel] = useState<Panel>(null),
@@ -63,7 +62,6 @@ export function SpaceShell() {
       delete document.documentElement.dataset.shell;
     };
   }, []);
-  useEffect(() => boot(() => setReady(true)), []);
   useEffect(bindEditingKey, []);
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)'),
@@ -76,11 +74,13 @@ export function SpaceShell() {
     };
   }, []);
   useEffect(() => {
-    if (!ready || !root.current) return;
+    if (!root.current) return;
     let gone = false;
     Promise.all(FACES.map(([k, t]) => ensureFont(k, t).catch(() => {}))).then(() => {
       if (gone) return;
       setExtra(document.getElementById('p-extra'));
+      // the way back to the classic pages (the scene knows nothing of it)
+      document.getElementById('leave')?.addEventListener('click', () => switchShell('classic'));
       setWinHost(document.getElementById('win-btns'));
       world.current = createWorld(createBind(), {
         openSettings: (section) => {
@@ -114,13 +114,15 @@ export function SpaceShell() {
         // a lost graphics context: a fresh canvas and scene a moment later (the HUD remounts with it)
         lost: () => setTimeout(() => setGen((g) => g + 1), 600),
       });
+      // (built: the cover of a move from the classic pages lifts — over the space's own loading veil, two frames on)
+      requestAnimationFrame(() => requestAnimationFrame(shellShown));
     });
     return () => {
       gone = true;
       world.current?.dispose();
       world.current = null;
     };
-  }, [ready, lang, gen, night]);
+  }, [lang, gen, night]);
   // (a menu closed: the view held again, if it was let out for the menu)
   const menuOpen = useStore(ui, (x) => !!x.menu),
     modalOpen = useStore(ui, (x) => !!x.modal);
@@ -132,7 +134,7 @@ export function SpaceShell() {
   useEffect(() => {
     document.getElementById('mini')?.setAttribute('aria-pressed', String(mini));
     world.current?.pause(mini || away);
-  }, [mini, away, gen, lang, ready]);
+  }, [mini, away, gen, lang]);
   const close = () => {
     setCfg({ open: false });
     world.current?.takePointer();
@@ -143,31 +145,25 @@ export function SpaceShell() {
       data-test="space"
     >
       {/* a language change rebuilds the HUD and the scene's labels */}
-      {ready && (
-        <div
-          key={lang + ':' + gen + ':' + night}
-          ref={root}
-          className={s.hud}
-          dangerouslySetInnerHTML={{ __html: hudHtml() }}
-        />
-      )}
-      {ready && cfgPresence.shown && (
-        <SpaceSettings section={cfg.section} closing={cfgPresence.closing} onClose={close} />
-      )}
-      {ready && (
-        <PlayerExtras
-          host={extra}
-          panel={panel}
-          setPanel={(p) => {
-            if (p) {
-              setCfg({ open: false });
-              setDetail(null);
-            }
-            setPanel(p);
-          }}
-        />
-      )}
-      {ready && detailPresence.shown && lastDetail.current && (
+      <div
+        key={lang + ':' + gen + ':' + night}
+        ref={root}
+        className={s.hud}
+        dangerouslySetInnerHTML={{ __html: hudHtml() }}
+      />
+      {cfgPresence.shown && <SpaceSettings section={cfg.section} closing={cfgPresence.closing} onClose={close} />}
+      <PlayerExtras
+        host={extra}
+        panel={panel}
+        setPanel={(p) => {
+          if (p) {
+            setCfg({ open: false });
+            setDetail(null);
+          }
+          setPanel(p);
+        }}
+      />
+      {detailPresence.shown && lastDetail.current && (
         <SpaceDetail
           detail={detail || lastDetail.current}
           closing={detailPresence.closing}
@@ -177,20 +173,18 @@ export function SpaceShell() {
           }}
         />
       )}
-      {ready && <ContextMenu />}
-      {ready && <ModalHost />}
-      {ready && <Toast />}
-      {ready && <WinButtons host={winHost} />}
-      {ready && mini && <MiniLyrics />}
-      {ready && (
-        <SpacePanel
-          panel={cfg.open ? null : panel}
-          onClose={() => {
-            setPanel(null);
-            world.current?.takePointer();
-          }}
-        />
-      )}
+      <ContextMenu />
+      <ModalHost />
+      <Toast />
+      <WinButtons host={winHost} />
+      {mini && <MiniLyrics />}
+      <SpacePanel
+        panel={cfg.open ? null : panel}
+        onClose={() => {
+          setPanel(null);
+          world.current?.takePointer();
+        }}
+      />
     </div>
   );
 }

@@ -22,7 +22,6 @@ contextBridge.exposeInMainWorld('cadenzaDesktop', {
   settings: () => L('settings:get'),
   setSettings: (patch) => L('settings:set', patch),
   setEditing: (on) => L('editing:set', on),
-  relaunch: () => L('app:relaunch'),
   playing: (on) => L('win:playing', on),
   onSettings: on('settings:pushed'),
   // the lyrics on the desktop (electron/desk.cjs): fed by the main window, read by their own

@@ -1,5 +1,5 @@
 // The library and the listening dock share a book. The dock opens into the full lyric spread without moving the page.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { tx, lang as langStore } from '../../i18n';
 import { D } from '../bridge';
 import { ui, lib, settings, useStore, keep, type Page } from '../state';
@@ -11,7 +11,8 @@ import mark from '../brand/mark.svg';
 import { LibraryView } from './Library';
 import { PosterWall } from './Wall';
 import { SettingsView } from './Settings';
-import { boot, bindKeys, go } from '../actions/boot';
+import { bindKeys, go } from '../actions/boot';
+import { shellShown, switchShell } from '../actions/shell';
 import { online } from '../online';
 import { OnlineView } from './Online';
 import { ListeningDock, PlayerCard, QueuePanel } from './Player';
@@ -56,7 +57,6 @@ export function Shell() {
   const hasTrack = useStore(player, (x) => !!x.id),
     songId = useStore(player, (x) => x.shownId || x.id);
   const lng = useStore(langStore, (x) => x.lang);
-  const [ready, setReady] = useState(false);
   const sheet = useRef<HTMLElement>(null);
   const editing = useEditing();
   useTheme();
@@ -71,9 +71,13 @@ export function Shell() {
   useEffect(() => {
     if (onlineKnown && !anyOnline && ui.get().page === 'online') go('library');
   }, [anyOnline, onlineKnown]);
-  // start (the settings, the library, the last song, the analysis) and the keys: actions/boot.ts
-  useEffect(() => boot(() => setReady(true)), []);
+  // the keys (the app itself was started by main.tsx: actions/boot.ts)
   useEffect(bindKeys, []);
+  // (drawn: the cover of a move from the space lifts off — two frames, so the first one is on the screen)
+  useEffect(() => {
+    let raf = requestAnimationFrame(() => (raf = requestAnimationFrame(shellShown)));
+    return () => cancelAnimationFrame(raf);
+  }, []);
   // (what this interface can do for the library's commands: ask a name, open the tag editor, the export, the workshop)
   useEffect(
     () => setHost({ ask: askText, editTags: editMeta, exportVideo: exportTrack, toWorkshop: sendToWorkshop }),
@@ -113,7 +117,6 @@ export function Shell() {
     };
   }, [full, layer]);
 
-  if (!ready) return <div className={s.boot} />;
   const top = modal ? 'modal' : menu ? 'menu' : layer;
   return (
     // a language change rebuilds the interface (every label is read again)
@@ -361,6 +364,15 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
               {tx(label)}
             </button>
           ))}
+          {/* the other interface: the rooms to walk through, entered without a restart (actions/shell.ts) */}
+          <button
+            type="button"
+            data-test="enter-space"
+            title={`${tx('s.space')}\n${tx('s.space.d')}`}
+            onClick={() => switchShell('space')}
+          >
+            {tx('s.space')}
+          </button>
         </nav>
         <div className={s.tbEnd}>
           <BackgroundActivity className={s.busy} />

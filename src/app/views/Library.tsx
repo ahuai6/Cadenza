@@ -66,7 +66,7 @@ export function LibraryView() {
         {detail ? (
           <Detail detail={detail} idx={idx} search={search} />
         ) : (
-          <>
+          <ShelfBase>
             <Shelves section={section} />
             {/* (the songs' and the favourites' heads carry their play buttons, on the right: they draw their own) */}
             {/* (a shelf's head turns with it: the title never changes before the shelf does) */}
@@ -100,9 +100,57 @@ export function LibraryView() {
                 <CardGrid items={idx.genres.filter((a) => match(search, a.name))} kind="genre" />
               )}
             </Turn>
-          </>
+          </ShelfBase>
         )}
       </Turn>
+    </div>
+  );
+}
+/** A page's shelves and the shelf shown under them, on one grey base: the pills and the shelf's head (its title, its
+ *  facts, its play buttons) on one block. The block is drawn here, not by the head, so it stays while a shelf turns —
+ *  the head's words fade out and the next ones in, and the block only grows or shrinks to the new head (4.0.0-alpha.29;
+ *  the head drew the block's lower half and it went with the words). */
+export function ShelfBase({ children }: { children: React.ReactNode }) {
+  const box = useRef<HTMLDivElement>(null),
+    [placed, setPlaced] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let head: Element | null = null;
+    // (the head shown: the arriving one once a turn has swapped them, the leaving one until then)
+    const measure = () => {
+      const shelves = el.querySelector<HTMLElement>(':scope > .' + s.shelves);
+      el.style.setProperty('--shelves-h', (shelves?.offsetHeight ?? 0) + 'px');
+      el.style.setProperty('--head-h', ((head as HTMLElement | null)?.offsetHeight ?? 0) + 'px');
+    };
+    const ro = new ResizeObserver(measure);
+    const find = () => {
+      const next = el.querySelector('[data-turn=in] [data-shelf-head]') ?? el.querySelector('[data-shelf-head]');
+      if (next !== head) {
+        if (head) ro.unobserve(head);
+        head = next;
+        if (head) ro.observe(head);
+      }
+      measure();
+    };
+    // (a turn swaps the child of its box; the list's own rows changing never reach this)
+    const mo = new MutationObserver(find);
+    const turnBox = el.querySelector(':scope > .' + s.shelves + ' ~ *');
+    if (turnBox) mo.observe(turnBox, { childList: true });
+    // (the pills' row grows when it wraps at a narrow width)
+    const shelves = el.querySelector(':scope > .' + s.shelves);
+    if (shelves) ro.observe(shelves);
+    find();
+    setPlaced(true);
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, []);
+  return (
+    <div ref={box} className={s.base}>
+      <i className={s.baseBlock} data-placed={placed || undefined} aria-hidden="true" />
+      {children}
     </div>
   );
 }
@@ -240,7 +288,7 @@ export function ShelfHead({
   alone?: boolean;
 }) {
   return (
-    <header className={s.head} data-alone={alone || undefined}>
+    <header className={s.head} data-alone={alone || undefined} data-shelf-head="">
       <div className={s.headText}>
         <h1 className="display">{title}</h1>
         <p className={s.headFacts}>{kicker}</p>
@@ -635,7 +683,6 @@ export const TrackList = memo(function TrackList({
       style={windowed ? { paddingTop: win.padTop, paddingBottom: win.padBottom } : undefined}
       {...listProps}
     >
-      <i className={s.cutTop} aria-hidden="true" />
       {rows}
       <i className={s.cutBottom} aria-hidden="true" />
     </div>

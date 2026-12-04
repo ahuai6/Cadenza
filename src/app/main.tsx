@@ -1,17 +1,49 @@
 import './lyric-words';
 import './lyric-editor-words';
 // Two ways in: the desktop app (the music library, the player and the workshop) or the web build (the workshop alone,
-// its project kept in this browser). The desktop app has two interfaces, chosen at start by the `ui` setting: the
-// classic pages or the space. The desktop lyrics have an isolated entry route.
+// its project kept in this browser). The desktop app has two interfaces on one logic: the classic pages and the space,
+// moved between without a restart (actions/shell.ts); it starts in the one last used (the `ui` setting). The desktop
+// lyrics have an isolated entry route.
 import './styles/base.css';
 import './words';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { D, Lib } from './bridge';
 import { loadKept } from './kept';
 import { pointerFocusRelease } from './focus';
 import { installTips } from './ui/tips';
+import { shell, startIn } from './actions/shell';
+import { useStore } from './state';
+import { ShellCover } from './ui/ShellCover';
 
 pointerFocusRelease();
+
+// (each interface's code is fetched the first time it is shown: the classic pages never load the space's scene)
+const Shell = lazy(() => import('./views/Shell').then((m) => ({ default: m.Shell })));
+const SpaceShell = lazy(() => import('./space/SpaceShell').then((m) => ({ default: m.SpaceShell })));
+
+/** The desktop app: started once (the settings, the library, the last song, the analysis), then one interface at a time. */
+function Desktop() {
+  const [ready, setReady] = useState(false);
+  const now = useStore(shell, (x) => x.now);
+  useEffect(() => {
+    let off: (() => void) | null = null,
+      gone = false;
+    import('./actions/boot').then(({ boot }) => {
+      if (!gone) off = boot(() => setReady(true));
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, []);
+  return (
+    <>
+      {ready && <Suspense fallback={null}>{now === 'space' ? <SpaceShell /> : <Shell />}</Suspense>}
+      <ShellCover />
+    </>
+  );
+}
 
 const root = createRoot(document.getElementById('root')!);
 (async () => {
@@ -23,19 +55,14 @@ const root = createRoot(document.getElementById('root')!);
   }
   // (the interface's own tooltips, in place of the system's, for every interface but the desktop lyrics)
   installTips();
-  const mode = D && Lib ? (await D.settings().catch(() => null))?.ui : null;
-  // (what the listener made and chose, read before any part of the interface that shows it starts)
-  await loadKept();
-  if (mode === 'space') {
-    const { SpaceShell } = await import('./space/SpaceShell');
-    root.render(<SpaceShell />);
+  if (Lib) {
+    startIn((await D?.settings().catch(() => null))?.ui === 'space' ? 'space' : 'classic');
+    // (what the listener made and chose, read before any part of the interface that shows it starts)
+    await loadKept();
+    root.render(<Desktop />);
     return;
   }
-  if (Lib) {
-    const { Shell } = await import('./views/Shell');
-    root.render(<Shell />);
-  } else {
-    const { WebApp } = await import('./views/workshop/WebApp');
-    root.render(<WebApp />);
-  }
+  await loadKept();
+  const { WebApp } = await import('./views/workshop/WebApp');
+  root.render(<WebApp />);
 })();

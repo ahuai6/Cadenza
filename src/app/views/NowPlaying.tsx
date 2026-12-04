@@ -30,7 +30,7 @@ export function Stage() {
   return (
     <div
       data-test="stage"
-      data-mid-part=""
+      data-stage=""
       data-sheet-fade=""
       className={s.stage}
       ref={el}

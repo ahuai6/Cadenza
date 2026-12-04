@@ -135,15 +135,6 @@ export function SettingsView() {
           <SettingField k="scanOnLaunch" />
         </Group>
         <OnlineGroup />
-        <Group title={tx('s.set.uiMode')}>
-          <SettingField k="ui" />
-          <Note>{tx('s.set.uiMode.help')}</Note>
-          <div>
-            <Button size="sm" icon="refresh" onClick={() => D?.relaunch()}>
-              {tx('s.set.uiMode.restart')}
-            </Button>
-          </div>
-        </Group>
         <Group title={tx('s.set.system2')}>
           {st.platform !== 'linux' && <SettingField k="openAtLogin" />}
           <SettingField k="closeToTray" />

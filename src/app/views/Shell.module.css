@@ -1,6 +1,5 @@
 /* A continuous paper header and a scrollable chapter beside the listening dock. */
-.shell,
-.boot {
+.shell {
   position: fixed;
   inset: 0;
   background: var(--bg);
@@ -555,14 +554,20 @@
     opacity var(--t-out) var(--ease),
     visibility 0s var(--t-out);
 }
-/* between the playing page and the effect lyrics only the middle changes (layers.ts, midSwap): the picture, the page's
-   cover and lyrics, the effect view fade out and back in; the top bar and the player bar stay */
+/* between the playing page and the effect lyrics only the middle changes (layers.ts, midSwap): the page's cover and
+   lyrics and the effect view's controls fade out and back in; the picture stays, a still of it crossing into the new
+   one (4.0.0-alpha.29: the picture faded too, and the swap passed through the page's dark ground); the top bar and the
+   player bar stay */
 .npPanel [data-mid-part] {
   transition: opacity var(--t-swap) var(--ease);
 }
 .npPanel[data-mid='out'] [data-mid-part] {
   opacity: 0 !important;
   transition-duration: var(--t-menu);
+}
+/* (the picture's strength differs between the two — a touch dimmer under the page's words: crossed, not jumped) */
+.npPanel[data-mid] [data-stage] {
+  transition: opacity var(--t-swap) var(--ease);
 }
 .npBarEnd {
   display: flex;
