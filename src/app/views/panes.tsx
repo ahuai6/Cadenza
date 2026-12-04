@@ -991,15 +991,19 @@ export function EndPane({ s: ss, edit }: PaneProps) {
           onCommit={(v) => edit((x) => x.setSong({ [k]: v }))}
         />
       ))}
-      <Slider
-        label={tx('end.len')}
-        min={2}
-        max={8}
-        step={0.5}
-        value={ss.endLen}
-        format={(v) => (+v).toFixed(1) + ' s'}
-        onCommit={(v) => edit((x) => x.setTiming({ endLen: v }))}
-      />
+      {/* (the director's ending comes within the song's own music — 4.0.0 phase 7 — so its length is the music's that is
+          left; a length of its own only for a world of its own, or words without audio) */}
+      {(layoutOf(ss.style) === 'own' || !ss.spec.audio) && (
+        <Slider
+          label={tx('end.len')}
+          min={2}
+          max={8}
+          step={0.5}
+          value={ss.endLen}
+          format={(v) => (+v).toFixed(1) + ' s'}
+          onCommit={(v) => edit((x) => x.setTiming({ endLen: v }))}
+        />
+      )}
     </Section>
   );
 }

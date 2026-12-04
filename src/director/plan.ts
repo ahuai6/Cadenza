@@ -11,7 +11,7 @@ import { planCamera } from './camera';
 import { lyricType } from './lyrictypes';
 import { curtainDown } from './curtains';
 import { planCues } from './cues';
-import { planTitles, type SongInfo } from './titles';
+import { planTitles, outroAt, type SongInfo } from './titles';
 import { planEntries } from './entry';
 import { rnd } from '../core/rng';
 import { basePose, cutJumps } from './camera';
@@ -34,7 +34,8 @@ export interface PlanInput {
   measure: Measurer;
   /** the frame's aspect ratio (width / height) */
   aspect: number;
-  /** where the music ends (song time); the ending follows for endLen seconds */
+  /** where the music ends (song time); the picture goes on endLen seconds after it (a world of its own's ending; the
+   *  director's ending comes within the music, its tail only what the session leaves — see session.ts planOf) */
   musicEnd: number;
   endLen: number;
   song: SongInfo;
@@ -68,6 +69,7 @@ export function stagePlan(inp: Omit<PlanInput, 'measure'>): ScenePlan {
     dur: inp.musicEnd + inp.endLen,
     endLen: inp.endLen,
     musicEnd: inp.musicEnd,
+    outro: inp.musicEnd,
     lines: [],
     words: [],
     drawOrder: [],
@@ -88,7 +90,9 @@ export function plan(inp: PlanInput): ScenePlan {
     { doc, map, style } = inp;
   let lay = layout({ doc, map, style, measure: inp.measure, W, H, musicEnd: inp.musicEnd });
   const first = doc.lines.length ? doc.lines[0].t : null;
-  const titles = planTitles(inp.song, first, map, inp.musicEnd, inp.labels);
+  const dur = inp.musicEnd + inp.endLen,
+    outro = outroAt(doc.lines, inp.musicEnd);
+  const titles = planTitles(inp.song, first, map, inp.musicEnd, inp.labels, { at: outro, dur });
   const introHold = titles.intro && titles.intro.kind === 'card' ? titles.intro.t1 : 0;
   const cam = () =>
     planCamera({
@@ -100,7 +104,7 @@ export function plan(inp: PlanInput): ScenePlan {
       W,
       H,
       musicEnd: inp.musicEnd,
-      dur: inp.musicEnd + inp.endLen,
+      dur,
       introHold,
     });
   let { camera, extraPassages } = cam();
@@ -145,9 +149,10 @@ export function plan(inp: PlanInput): ScenePlan {
     style,
     W,
     H,
-    dur: inp.musicEnd + inp.endLen,
+    dur,
     endLen: inp.endLen,
     musicEnd: inp.musicEnd,
+    outro,
     lines: lay.lines,
     words: lay.words,
     drawOrder,

@@ -140,7 +140,8 @@ export function cameraAt(plan: ScenePlan, sig: Signals, t: number, motion = 1): 
     rs = sig.sample(t),
     calm = 1 - sstep(clamp((t - plan.musicEnd) / 0.8)),
     still = 1 - rs.still;
-  // (calm: past the music's end the frame's own motion settles — over about as long as a last swing takes to die out,
+  // (calm: past the music's end the frame's own motion settles — the ending's card may come before it, over an outro
+  // that still drives, and the frame goes on moving with that — over about as long as a last swing takes to die out,
   // never cut short)
   // (the music's drive: a driving stretch without words floats less — see driveAt)
   // (the shake is one and the same everywhere — the opening, a stretch without words, the outro: the music's own hits at
@@ -322,7 +323,7 @@ export function cameraAt(plan: ScenePlan, sig: Signals, t: number, motion = 1): 
     idle: ik,
     trans,
     hold,
-    ov: clamp((t - plan.musicEnd) / 0.7),
+    ov: clamp((t - plan.outro) / 0.7),
     calm,
     rs,
     hand: [hx, hy],

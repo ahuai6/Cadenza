@@ -227,6 +227,10 @@ export interface ScenePlan {
   dur: number;
   endLen: number;
   musicEnd: number;
+  /** when the ending begins (song time): the end card comes, the words leave (the frame's motion settles only with the
+   *  music, plan.musicEnd). The director's: just
+   *  after the last words are sung (4.0.0 phase 7); a world of its own: the music's end, as before */
+  outro: number;
   lines: PLine[];
   words: PWord[];
   drawOrder: PWord[];

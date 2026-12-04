@@ -89,7 +89,12 @@ describe('the plan of a world that lays out its own words', () => {
   it("shares what every world reads with the director's", () => {
     for (const k of ['doc', 'map', 'style', 'W', 'H', 'dur', 'endLen', 'musicEnd', 'hasSubs'] as const)
       expect(staged[k]).toEqual(whole[k]);
-    expect(staged.titles).toEqual(whole.titles);
+    // (4.0.0 phase 7: the titles are the same but for the end card's moment — the director's comes just after the last
+    // words, within the music; a world of its own keeps its card after the music's end)
+    expect({ ...staged.titles, end: null }).toEqual({ ...whole.titles, end: null });
+    expect(staged.titles.end?.t0).toBeCloseTo(staged.musicEnd + 0.45, 6);
+    if (whole.titles.end) expect(whole.titles.end.t0).toBeLessThanOrEqual(whole.musicEnd);
+    expect(whole.outro).toBeLessThanOrEqual(whole.musicEnd);
     // (the screen's effects strike on the rhythm alone: the same moments)
     for (const k of ['flash', 'impacts', 'glass', 'chroma', 'glitch', 'rings'] as const)
       expect(staged.cues[k]).toEqual(whole.cues[k]);

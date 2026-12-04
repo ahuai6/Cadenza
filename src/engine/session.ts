@@ -325,7 +325,18 @@ export class Session {
     const tp = performance.now();
     const plan = await this.planOf(doc, map, origin, musicEnd, endLen, signal);
     this.timings.plan = performance.now() - tp;
-    Object.assign(this, { audioStart, endLen, musicEnd, dur, map, sig: new Signals(map), doc, plan, rec: null });
+    // (the plan says how long the picture is: the director's ends with the music)
+    Object.assign(this, {
+      audioStart,
+      endLen,
+      musicEnd,
+      dur: plan.dur,
+      map,
+      sig: new Signals(map),
+      doc,
+      plan,
+      rec: null,
+    });
     this.version++;
   }
   /** The plan for these words and this map, in the style as it is now: the director's (planner.ts: off the page's
@@ -353,17 +364,20 @@ export class Session {
       clearGlyphCache();
       this.fontsLate = false;
     }
+    // (the director's ending comes within the music — its card just after the last words — so with the song's audio the
+    // picture ends with the music; a world of its own, or words without audio, keeps the ending's own length after it)
+    const own = layoutOf(this.style) === 'own';
     const input = {
       doc,
       map,
       style: this.style,
       aspect,
       musicEnd,
-      endLen,
+      endLen: own || !this.spec.audio ? endLen : Math.min(endLen, 0.05),
       song: this.spec.song,
       labels: this.env.labels,
     };
-    if (layoutOf(this.style) === 'own') return Promise.resolve(stagePlan(input));
+    if (own) return Promise.resolve(stagePlan(input));
     return planSong({ ...input, measure: canvasMeasurer(`${fc.w} ${EM}px ${fc.stack}`) }, origin, signal);
   }
   private get origin(): MapOrigin {
@@ -377,7 +391,14 @@ export class Session {
   /** A newer reading of the song's rhythm, arriving while it plays (streaming: the song started on a quick reading of
    *  its opening): everything that follows from it — map, signals, lyric timing, plan — is made aside now, and put in
    *  place at once by takeStaged when the engine finds the moment (under a blur, or with a crossfade). */
-  staged: { analysis: RhythmAnalysis; map: RhythmMap; sig: Signals; doc: LyricDoc; plan: ScenePlan } | null = null;
+  staged: {
+    analysis: RhythmAnalysis;
+    map: RhythmMap;
+    sig: Signals;
+    doc: LyricDoc;
+    plan: ScenePlan;
+    dur: number;
+  } | null = null;
   async stage(a: RhythmAnalysis, signal?: AbortSignal): Promise<boolean> {
     if (!this.parsed || !isCurrent(a)) return false;
     // (built-in < neural < neural with the drum stem; a reading of the opening carried over the song below any reading
@@ -403,7 +424,7 @@ export class Session {
     );
     // (an edit or a newer reading meanwhile has taken over: this one is not wanted any more)
     if (signal?.aborted || !improves() || this.version !== version) return false;
-    this.staged = { analysis: a, map, sig: new Signals(map), doc, plan };
+    this.staged = { analysis: a, map, sig: new Signals(map), doc, plan, dur: plan.dur };
     return true;
   }
   /** Put the staged reading in place; returns the session as it was (for the picture to fade from), or null. */
@@ -427,6 +448,7 @@ export class Session {
     // (a rebuild of the words or the timing meanwhile is newer: it keeps its own)
     if (this.doc !== doc || this.map !== map) return;
     this.plan = plan;
+    this.dur = plan.dur;
     this.version++;
   }
   /** The effect cues alone, the rest of the plan as it is (a trigger's sensitivity, an effect struck on accents). */

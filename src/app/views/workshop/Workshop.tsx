@@ -461,7 +461,8 @@ function Timeline({ s: ss }: { s: Session }) {
         {data.drops.map((t, i) => (
           <i key={'d' + i} className={s.drop} style={{ left: pc(t) }} />
         ))}
-        <i className={s.endz} style={{ width: pc(ss.endLen) }} />
+        {/* (the ending: from just after the last words for the director's styles, else after the music) */}
+        <i className={s.endz} style={{ width: pc(ss.dur - (ss.plan?.outro ?? ss.musicEnd)) }} />
       </div>
       <i className={s.tfill} />
       <i className={s.thead} />
