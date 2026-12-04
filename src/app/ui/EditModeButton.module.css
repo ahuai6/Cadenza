@@ -1,10 +1,21 @@
+/* Its room opens at once and only what it holds moves (its opacity and a small drop): the rows are never eased, which
+   laid the panel out again on every frame of the fold (4.0.0 phase 7). Closing, what it holds fades first and the room
+   goes after it, in one step. */
 .fold {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows var(--t-med) var(--ease),
-    opacity var(--t-med) var(--ease);
+    grid-template-rows 0s linear var(--t-out),
+    opacity var(--t-out) var(--ease-in);
+}
+.fold > div {
+  transform: translateY(-4px);
+  transition: transform var(--t-out) var(--ease-in);
+}
+.fold[data-open='true'] > div {
+  transform: none;
+  transition: transform var(--t-med) var(--ease);
 }
 /* (what it holds is spaced as a section's rows are: laid one after another with no gap, a name field and the row of
    buttons under it ran into each other — 4.0.0-alpha.20) */
@@ -20,11 +31,19 @@
 .fold[data-open='true'] {
   grid-template-rows: 1fr;
   opacity: 1;
+  transition:
+    grid-template-rows 0s,
+    opacity var(--t-med) var(--ease);
 }
 .fold[data-inline] {
   grid-template-rows: auto;
   grid-template-columns: 0fr;
-  transition-property: grid-template-columns, opacity;
+  transition:
+    grid-template-columns 0s linear var(--t-out),
+    opacity var(--t-out) var(--ease-in);
+}
+.fold[data-inline] > div {
+  transform: translateX(-4px);
 }
 .fold[data-inline] > div {
   display: flex;
@@ -34,11 +53,21 @@
   margin-inline: 0;
   padding-inline: 0;
 }
+.fold[data-inline][data-open='true'] > div {
+  transform: none;
+}
 .fold[data-inline][data-open='true'] {
   grid-template-columns: 1fr;
+  transition:
+    grid-template-columns 0s,
+    opacity var(--t-med) var(--ease);
 }
 @media (prefers-reduced-motion: reduce) {
-  .fold {
+  .fold,
+  .fold > div,
+  .fold[data-open='true'],
+  .fold[data-open='true'] > div,
+  .fold[data-inline][data-open='true'] > div {
     transition: none;
   }
 }
