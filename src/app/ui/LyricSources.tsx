@@ -1497,7 +1497,12 @@ function LyricDraft({
               onClick={async () => {
                 if (ttml && !openTtml(text)) return notice(tx('ly.badXml'));
                 try {
-                  if (await Lib!.exportLyrics(id, text)) notice(tx('ly.exported'));
+                  const done = await Lib!.exportLyrics(id, text);
+                  if (done === 'bound') {
+                    await saved();
+                    await resetLyricPreview(id);
+                  }
+                  if (done) notice(tx(done === 'bound' ? 'ly.exportedBound' : 'ly.exported'));
                 } catch {
                   notice(tx('ly.exportFailed'));
                 }

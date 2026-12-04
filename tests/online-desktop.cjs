@@ -207,6 +207,33 @@ async function main() {
     assert.equal(own, true);
     assert.ok(fs.existsSync(path.join(profile, 'library', 'online-lyrics', id1, 'Song 1.lrc')));
     await page.waitForFunction(() => /我的一行/.test(window.__cadenza.player.get().lyrics?.text || ''));
+    // a copy of its lyrics saved as a file: named for the song, and made the lyrics it plays (4.0.0 phase 7: it was
+    // "lyrics.lrc", of no use to the song)
+    {
+      const copy = path.join(profile, 'exported.lrc');
+      await app.evaluate(({ dialog }, file) => {
+        dialog.showSaveDialog = async (_win, o) => {
+          globalThis.__savedAs = o.defaultPath;
+          return { canceled: false, filePath: file };
+        };
+      }, copy);
+      const kept = '[00:01.00]存下的一行\n';
+      const done = await get(([id, text]) => window.cadenzaLib.exportLyrics(id, text), [id1, kept]);
+      assert.equal(done, 'bound');
+      assert.match(await app.evaluate(() => globalThis.__savedAs), /^(?:.+ - )?Song 1\.lrc$/);
+      assert.equal(fs.readFileSync(copy, 'utf8').replace(/^﻿/, ''), kept);
+      const own = fs.readFileSync(path.join(profile, 'library', 'online-lyrics', id1, 'Song 1.lrc'), 'utf8');
+      assert.equal(own.replace(/^﻿/, ''), kept);
+      const sources = await get((id) => window.cadenzaLib.lyricSources(id), id1);
+      assert.equal(sources.primary, 'sidecar:lrc');
+      // its source's translation, listed apart, chosen: the translation the main line, the original under it
+      // (4.0.0 phase 7: it played alone)
+      assert.equal(await get((id) => window.__cadenza.api.switchLyricSource(id, 'platform:translation'), id1), true);
+      const played = await get(() => window.__cadenza.player.get().lyrics?.text || '');
+      assert.match(played, /^\[00:01\.00\]A line\r?\n\[00:01\.00\]一行/m, played);
+    }
+    await get(() => window.__cadenza.api.useLyrics('[00:01.00]我的一行\n'));
+    await page.waitForFunction(() => /我的一行/.test(window.__cadenza.player.get().lyrics?.text || ''));
     await get(() => window.__cadenza.api.playQueueAt(1));
     await page.waitForFunction(
       (id) => window.__cadenza.player.get().id === id && window.__cadenza.player.get().playing,

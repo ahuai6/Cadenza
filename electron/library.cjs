@@ -646,6 +646,14 @@ const metadataFields = [
 const sameMetadata = (a, b) => metadataFields.every((k) => isDeepStrictEqual(a[k], b[k]));
 
 const auxiliaryLyricRoles = ['translation', 'transliteration'];
+/** a lyric field's role when it holds a translation or a reading only (a file, a source's or a tag of its own) */
+const auxiliaryRoleOf = (fieldId) =>
+  auxiliaryLyricRoles.find(
+    (role) =>
+      fieldId === 'sidecar:' + role ||
+      fieldId === 'platform:' + role ||
+      fieldId.startsWith('flac:LYRICS_' + role.toUpperCase() + ':'),
+  ) || null;
 const auxiliaryLyricFile = (file, role) => file + '.' + role + '.lrc';
 const appendedLyricFile = (file, format) => file + '.' + format;
 async function sidecars(track) {
@@ -1645,15 +1653,7 @@ async function lyricSources(id) {
   const primary =
     fields.find((field) => field.id === preference.lyricsSource) ||
     fields.find((field) => field.format === 'ttml') ||
-    fields.find(
-      (field) =>
-        !auxiliaryLyricRoles.some(
-          (role) =>
-            field.id === 'sidecar:' + role ||
-            field.id === 'platform:' + role ||
-            field.id.startsWith('flac:LYRICS_' + role.toUpperCase() + ':'),
-        ),
-    );
+    fields.find((field) => !auxiliaryRoleOf(field.id));
   return {
     fields: fields.map((field) => ({ ...field, writable: field.writable && !track.protected })),
     targets: track.protected ? [] : targets,
@@ -1665,6 +1665,22 @@ async function readLyrics(id) {
   const sources = await lyricSources(id);
   const field = sources?.fields.find((item) => item.id === sources.primary);
   if (!field) return null;
+  // a translation chosen to play (a source lists its own apart, "NetEase · translation"): it is the main line, the
+  // original under it as the line's translation is (4.0.0 phase 7: it played alone). The original is the line-timed
+  // lyrics beside it where there are, its own word-timed else, or else the song's own; laid in by the page.
+  const role = auxiliaryRoleOf(field.id);
+  if (role) {
+    const kin = field.id.split(':')[0],
+      lyricsOf = sources.fields.filter(
+        (item) => !auxiliaryRoleOf(item.id) && item.format !== 'ttml' && item.text.trim(),
+      ),
+      original =
+        lyricsOf.find((item) => item.id === kin + ':lrc') ||
+        lyricsOf.find((item) => item.id.startsWith(kin + ':')) ||
+        lyricsOf.find((item) => item.format === 'lrc') ||
+        lyricsOf[0];
+    return { source: 'lrc', text: field.text, translation: original?.text };
+  }
   // the translation and reading kept beside the lyrics that play, in files of their own (a song's own .translation.lrc,
   // an online source's): laid into them where they play (src/app/playback/lyric-text.ts), the same for every song
   const family = field.format === 'ttml' ? null : field.id.match(/^(sidecar|platform):/)?.[1];
@@ -1775,6 +1791,16 @@ async function applyLyricMutation(id, { source, revision, text } = {}) {
       delete track.identityError;
       queueIdentity(track);
       runIdentityIndex();
+    }
+  }
+  // (lyrics written are the ones the song plays from then on — 4.0.0 phase 7 — a translation or reading of their own
+  // apart; a tag field made new has an id only once it is read, and is found as the song's lyrics by its format)
+  if (text !== null && !auxiliaryRoleOf(source) && (field || source.startsWith('sidecar:'))) {
+    const preference = (db.overrides[id] ||= {});
+    if (preference.lyricsSource !== source) {
+      preference.lyricsSource = source;
+      delete preference.pendingLegacyLrc;
+      touchEdits(id);
     }
   }
   touch(id);
@@ -2467,8 +2493,11 @@ function register(ipcMain, getWin, canEdit) {
     if (!canEdit(event) || typeof text !== 'string' || Buffer.byteLength(text) > 8 * 1024 * 1024) return false;
     const native = documentFormat(text);
     const format = native === 'lrc' && !/\[\d+:\d+/.test(text) ? 'txt' : native;
+    const track = activeTrack(id);
+    if (!track) return false;
+    // (named for the song, not "lyrics": 4.0.0 phase 7)
     const result = await dialog.showSaveDialog(getWin(), {
-      defaultPath: 'lyrics.' + format,
+      defaultPath: homeName([track.artist, track.title].filter(Boolean).join(' - '), '.' + format),
       filters: [{ name: format.toUpperCase(), extensions: [format] }],
     });
     if (
@@ -2478,8 +2507,7 @@ function register(ipcMain, getWin, canEdit) {
       path.extname(result.filePath).toLowerCase() !== '.' + format
     )
       return false;
-    const track = activeTrack(id);
-    if (!track) return false;
+    if (activeTrack(id) !== track) return false;
     const file = result.filePath;
     const sidecarPath = track.path.slice(0, -path.extname(track.path).length) + '.' + format;
     if (!path.relative(sidecarPath, file)) return false;
@@ -2488,6 +2516,15 @@ function register(ipcMain, getWin, canEdit) {
     });
     if (expected && !expected.isFile()) return false;
     await writeLyricSidecar(file, format === 'krc' ? encodeKrc(text) : text, expected);
+    // an online song's lyrics have no place in its file: the copy kept is made its own lyrics too, and the ones it
+    // plays (4.0.0 phase 7: a copy saved was of no use to the song)
+    if (track.origin && format !== 'txt') {
+      const source = 'sidecar:' + format,
+        field = (await lyricSources(id))?.fields.find((item) => item.id === source);
+      if (field?.text !== text && !(await mutateLyrics(id, { source, revision: field?.revision, text })).ok)
+        return true;
+      return (await selectLyrics(id, source)) ? 'bound' : true;
+    }
     return true;
   });
   ipcMain.handle('lib:writeLyrics', (event, id, text, target) =>

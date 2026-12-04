@@ -244,7 +244,8 @@ export interface LibApi {
     id: string,
     request: LyricMutation,
   ): Promise<{ ok: boolean; target?: 'tag' | 'lrc' | 'ttml'; why?: string }>;
-  exportLyrics(id: string, text: string): Promise<boolean>;
+  /** a copy saved where the listener picks ('bound': an online song's, made its own lyrics as well) */
+  exportLyrics(id: string, text: string): Promise<boolean | 'bound'>;
   writeLyrics(
     id: string,
     t: string,

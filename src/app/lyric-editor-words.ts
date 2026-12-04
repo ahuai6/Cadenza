@@ -550,6 +550,14 @@ add({
     'No se pudo importar.',
   ],
   'ly.export': ['另存一份', '另存一份', 'Save a copy', 'コピーを保存', '사본 저장', 'Guardar copia'],
+  'ly.exportedBound': [
+    '已另存一份，並設為這首歌的歌詞。',
+    '已另存一份，并设为这首歌的歌词。',
+    'A copy was saved and is now this song’s lyrics.',
+    'コピーを保存し、この曲の歌詞にしました。',
+    '사본을 저장하고 이 곡의 가사로 정했습니다.',
+    'Se guardó una copia y ahora es la letra de esta canción.',
+  ],
   'ly.exported': [
     '已另存一份。',
     '已另存一份。',

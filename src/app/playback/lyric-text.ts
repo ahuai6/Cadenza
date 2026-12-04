@@ -26,6 +26,7 @@ export function withCompanions(lyr: NonNullable<SongLyrics>): string {
   if (!extras.length) return text;
   const main = asTimedLrc(text);
   // (word-timed lyrics whose translation was timed on their line-timed cut: moved onto these lyrics' own lines first)
-  const timed = (extra: string) => (lyr.timing ? retimeLrc(extra, lyr.timing, main) : extra);
+  // (a companion can come word-timed itself — the original under a translation that plays: read as its timed LRC)
+  const timed = (extra: string) => (lyr.timing ? retimeLrc(extra, lyr.timing, main) : asTimedLrc(extra));
   return extras.reduce((lrc, extra) => withLrcLines(lrc, timed(extra.text), { reading: extra.reading }).text, main);
 }
