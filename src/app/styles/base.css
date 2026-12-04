@@ -101,9 +101,13 @@ h3 {
   color: var(--fg-3);
 }
 
+/* (a field without a type is a text field too, and an address, a password, an e-mail are typed into the same way: drawn
+   so — the AI translation's settings were drawn square, as the browser's, until 4.0.0 phase 7. Under :where, a field
+   with its own class keeps its own look) */
 input[type='text'],
 input[type='search'],
 input[type='number'],
+input:where(:not([type]), [type='url'], [type='password'], [type='email']),
 textarea {
   background: var(--surface-2);
   border: 0;
@@ -118,10 +122,12 @@ textarea {
   -webkit-user-select: text;
 }
 input:is([type='text'], [type='search'], [type='number']):hover,
+input:where(:not([type]), [type='url'], [type='password'], [type='email']):hover,
 textarea:hover {
   background: var(--surface-3);
 }
 input:is([type='text'], [type='search'], [type='number']):focus-visible,
+input:where(:not([type]), [type='url'], [type='password'], [type='email']):focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 0;

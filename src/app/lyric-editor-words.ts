@@ -132,7 +132,6 @@ add({
     'Se añadieron {n} líneas; las dudosas se omitieron.',
   ],
 
-  'ly.search': ['搜尋歌詞', '搜索歌词', 'Search lyrics', '歌詞を検索', '가사 검색', 'Buscar letra'],
   'ly.title': ['標題', '标题', 'Title', 'タイトル', '제목', 'Título'],
   'ly.artist': ['歌手', '歌手', 'Artist', 'アーティスト', '아티스트', 'Artista'],
   'ly.searchGo': ['搜尋', '搜索', 'Search', '検索', '검색', 'Buscar'],
@@ -152,8 +151,6 @@ add({
     '검색에 실패했습니다.',
     'La búsqueda falló.',
   ],
-  'ly.showText': ['查看歌詞', '查看歌词', 'Show lyrics', '歌詞を見る', '가사 보기', 'Ver letra'],
-  'ly.useDraft': ['用作草稿', '用作草稿', 'Use as draft', '下書きにする', '초안으로 사용', 'Usar como borrador'],
 
   'ly.byLine': ['逐行', '逐行', 'By line', '行ごと', '줄별', 'Por línea'],
   'ly.asText': ['文字', '文本', 'Text', 'テキスト', '텍스트', 'Texto'],
@@ -687,14 +684,25 @@ add({
     '저장하지 못했습니다: {why}',
     'No se pudo guardar: {why}',
   ],
-  'ly.advanced': ['編輯歌詞', '编辑歌词', 'Edit lyrics', '歌詞を編集', '가사 편집', 'Editar la letra'],
-  'ly.advanced.d': [
-    '逐行編輯、匯入與匯出、加入譯文',
-    '逐行编辑、导入与导出、加入译文',
-    'Edit line by line, import and export, add translations',
-    '行ごとの編集、読み込みと書き出し、訳文の追加',
-    '줄 단위 편집, 가져오기와 내보내기, 번역 추가',
-    'Editar por líneas, importar y exportar, añadir traducciones',
+  // the lyrics' pages (4.0.0 phase 7)
+  'ly.page.choose': ['選用', '选用', 'Choose', '選ぶ', '선택', 'Elegir'],
+  'ly.page.edit': ['編輯', '编辑', 'Edit', '編集', '편집', 'Editar'],
+  'ly.page.translate': ['譯文', '译文', 'Translation', '訳文', '번역', 'Traducción'],
+  'ly.fromOnline': [
+    '從線上歌詞取用',
+    '从在线歌词取用',
+    'From lyrics found online',
+    'オンラインの歌詞から',
+    '온라인 가사에서',
+    'De letras encontradas en línea',
+  ],
+  'ly.noTranslate': [
+    '這份歌詞沒有可以寫入譯文的地方。',
+    '这份歌词没有可以写入译文的地方。',
+    'These lyrics have nowhere to keep a translation.',
+    'この歌詞には訳文を保存できる場所がありません。',
+    '이 가사에는 번역을 저장할 곳이 없습니다.',
+    'Esta letra no tiene dónde guardar una traducción.',
   ],
   'ly.editSource': ['編輯的來源', '编辑的来源', 'Source to edit', '編集するソース', '편집할 출처', 'Origen que editar'],
   'ly.retargeted': [

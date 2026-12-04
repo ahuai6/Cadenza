@@ -145,6 +145,10 @@ async function pick(scope, label, text) {
   await scope.getByRole('combobox', { name: label, exact: true }).first().click();
   await scope.page().getByRole('option').filter({ hasText: text }).first().click();
 }
+// The lyrics' pages (4.0.0 phase 7: 选用, 编辑, 译文 — once one page with the editing and the translating in folds).
+async function showPage(scope, name) {
+  await scope.getByRole('radio', { name, exact: true }).first().click();
+}
 async function openPart(scope, title) {
   const head = scope.getByRole('button', { name: new RegExp('^' + title) }).first();
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
@@ -203,13 +207,14 @@ async function quiet(win) {
     await win.locator('#p-extra button').first().click();
     const panel = win.locator('[data-test=space-lyrics]');
     await panel.locator('header button').first().click();
-    // (4.0.0-alpha.20: the draft is under 编辑歌词, below the lyrics to choose from)
-    await openPart(panel, '编辑歌词');
-    await openPart(panel, '从增强 LRC 迁移译文');
+    // (4.0.0 phase 7: the draft on its own page, its translations on another)
+    await showPage(panel, '编辑');
+    await showPage(panel, '译文');
     await pick(panel, '参考来源', original.fields[1].label);
     await panel.getByRole('button', { name: '生成匹配预览' }).click();
     await panel.getByText('3 / 3 行已匹配', { exact: false }).waitFor();
     await panel.getByRole('button', { name: '加入草稿', exact: true }).click();
+    await showPage(panel, '编辑');
     await panel.getByRole('radio', { name: '时间戳文本', exact: true }).click();
     const timed = panel.getByRole('textbox', { name: '时间戳文本', exact: true });
     await timed.fill((await timed.inputValue()).replace('First line', 'First! line'));
@@ -257,7 +262,7 @@ async function quiet(win) {
       };
     });
     const ai = panel.locator('[data-test=lyric-ai]');
-    await openPart(panel, 'AI 歌词翻译');
+    await showPage(panel, '译文');
     await openPart(ai, '服务与授权设置');
     const apiSettings = ai.locator('fieldset').first();
     await win.screenshot({ path: path.join(scratch, 'ai-settings-before-setup.png') });
@@ -307,12 +312,14 @@ async function quiet(win) {
     await run.app.evaluate(({ dialog }, destination) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
     }, copy);
+    await showPage(panel, '编辑');
     await panel.getByRole('button', { name: '另存一份', exact: true }).click();
     await panel.getByText('已另存一份。', { exact: true }).waitFor();
     assert.equal(fs.readFileSync(copy, 'utf8'), currentTtml);
     assert.equal(hash(file), digest);
 
     await pick(panel, '编辑的来源', 'LYRICS');
+    await showPage(panel, '编辑');
     await panel.getByRole('radio', { name: '文本', exact: true }).click();
     const area = panel.getByRole('textbox', { name: '歌词正文' });
     await openPart(panel, '整体调整时间');
@@ -331,7 +338,7 @@ async function quiet(win) {
     await area.press('Control+y');
     assert.equal(await area.inputValue(), enhanced.replaceAll('Translation', 'Localized'));
 
-    await openPart(panel, 'AI 歌词翻译');
+    await showPage(panel, '译文');
     await pick(ai, '服务', 'Isolated AI fixture');
     await ai.getByRole('button', { name: '生成译文' }).click();
     await ai.locator('input[value="Offline line-0"]').waitFor();
@@ -349,6 +356,7 @@ async function quiet(win) {
     assert.match(fs.readFileSync(translatedFile, 'utf8'), /Offline line-0/);
     assert.equal(hash(file), digest);
     await pick(panel, '编辑的来源', 'LYRICS');
+    await showPage(panel, '编辑');
     await panel.getByRole('radio', { name: '文本', exact: true }).click();
     assert.equal(await area.inputValue(), enhanced.replaceAll('Translation', 'Localized'));
 
@@ -410,20 +418,23 @@ async function quiet(win) {
       await activate(win, song);
       const panel = win.locator('[data-test=space-lyrics]');
       const card = panel.getByRole('radio').filter({ hasText: 'TTML' }).first();
-      // (the panel opens on the lyrics as they read; its header's button turns it to their sources)
-      if (!(await card.isVisible())) await panel.locator('header button').first().click();
+      // (the panel opens on the lyrics as they read; its header's button turns it to their sources, whose page was left
+      // where it was last)
+      const opener = panel.locator('[data-test=open-lyric-sources]');
+      if (await opener.isVisible()) await opener.click();
+      await showPage(panel, '选用');
       await card.waitFor();
       const tags = await card.innerText();
       assert.ok(tags.includes('译文') && tags.includes('音译'), tags);
       const lines = panel.getByRole('list', { name: '歌词行', exact: true }).first().locator('li');
       assert.equal(await lines.count(), 9);
-      await openPart(panel, '编辑歌词');
-      assert.equal(await panel.getByRole('textbox', { name: '第 1 行第 1 段', exact: true }).inputValue(), '朝');
       // (each line's translation and reading listed under it)
       assert.deepEqual(
         (await lines.allInnerTexts()).slice(0, 3).map((t) => t.replace(/\s+/g, ' ').trim()),
         ['00:01.000 朝の光', '清晨的光', 'asa no hikari'],
       );
+      await showPage(panel, '编辑');
+      assert.equal(await panel.getByRole('textbox', { name: '第 1 行第 1 段', exact: true }).inputValue(), '朝');
       await pick(panel.locator('[data-test=ttml-rows]'), '歌词轨', 'translation:zh-CN');
       assert.equal(await panel.getByRole('textbox', { name: '第 4 行第 1 段', exact: true }).inputValue(), '清晨的光');
       console.log('Pass AMLL TTML: its lines read in the panel and the editor, its translation and reading named');
@@ -460,9 +471,9 @@ async function quiet(win) {
       await activate(win, track);
       await win.locator('#p-extra button').first().click();
       await panel.locator('[data-test=open-lyric-sources]').click();
-      await openPart(panel, '编辑歌词');
+      await showPage(panel, '编辑');
       await panel.getByRole('combobox', { name: '编辑的来源', exact: true }).waitFor();
-      await openPart(panel, '从增强 LRC 迁移译文');
+      await showPage(panel, '译文');
       await pick(panel, '参考来源', 'LYRICS');
       await panel.getByRole('button', { name: '生成匹配预览' }).click();
       const statistics = panel.getByText(/\d+ \/ \d+ 行已匹配/);

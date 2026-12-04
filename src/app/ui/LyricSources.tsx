@@ -2,7 +2,7 @@
 // the chosen source edited line by line (its times, its words and their own times; for TTML also its language tracks),
 // or as text, then written back to that source. Every control here is one of the shared kit's; every word goes through
 // the dictionary (lyric-words.ts).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   addTranslations,
   appendTtmlLine,
@@ -38,24 +38,11 @@ import {
   resetLyricPreview,
   switchLyricSource,
 } from '../playback/lyric-edit';
-import { lib, trackOf, useStore } from '../state';
+import { lib, openMenu, trackOf, useStore } from '../state';
 import { AiLyricTranslation } from './AiLyricTranslation';
 import { EditModeButton } from './EditModeButton';
 import { LyricTextEditor } from './LyricTextEditor';
-import {
-  Button,
-  Note,
-  Row,
-  Dropdown,
-  Disclosure,
-  Input,
-  Seg,
-  Check,
-  IconButton,
-  Badge,
-  TextArea,
-  type Opt,
-} from './kit';
+import { Button, Note, Row, Dropdown, Input, Seg, Check, IconButton, Badge, TextArea, type Opt } from './kit';
 import { sourceName } from '../online';
 import s from './LyricSources.module.css';
 
@@ -113,14 +100,19 @@ function fieldLabel(f: { id: string; label: string }) {
 
 /** A song's lyrics: the ones that play, the ones it has (each a choice), lyrics found online on request — the chosen
  *  one's lines, its tracks and what can be done with it under them — and, below all of it, the editor. */
-export function LyricSourcesEditor({ id }: { id: string }) {
+/** The lyrics' pages: which lyrics play (the song's own, found online, and the captions' switches beside them), the
+ *  draft being edited, and its translations (4.0.0 phase 7: once one page, the editing and the translating in folds) */
+export type LyricPage = 'choose' | 'edit' | 'translate';
+let lastPage: LyricPage = 'choose';
+export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partial<Record<LyricPage, ReactNode>> }) {
   const [data, setData] = useState<LyricSources | null>();
   const [selected, choose] = useState('');
   const [picked, pick] = useState<Choice | null>(null);
   const [hits, setHits] = useState<LyricsFound[]>([]);
   const [message, notice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [editorOpen, openEditor] = useState(false);
+  const [page, setPage0] = useState<LyricPage>(lastPage),
+    setPage = (p: LyricPage) => setPage0((lastPage = p));
   // (what is being heard for now, by its choice; it ends when the panel closes — a preview is for while choosing)
   const [listening, setListening] = useState('');
   const heard = useRef(false);
@@ -212,7 +204,7 @@ export function LyricSourcesEditor({ id }: { id: string }) {
       notice('');
     } else if (!retarget(text, trackOf(id)?.origin ? 'file' : 'tag'))
       return notice(tx('ly.noPlace', { format: lyricFormat(text).toUpperCase() }));
-    openEditor(true);
+    setPage('edit');
   };
   const chosen = choice && (
     <LyricChoice
@@ -232,11 +224,27 @@ export function LyricSourcesEditor({ id }: { id: string }) {
   );
   return (
     <div className={s.editor}>
-      {data.errors.length > 0 && <Note>{tx('ly.someUnread', { list: data.errors.join(', ') })}</Note>}
+      <div className={s.pages}>
+        <Seg
+          fit
+          size="sm"
+          value={page}
+          onChange={setPage}
+          options={[
+            ['choose', tx('ly.page.choose')],
+            ['edit', tx('ly.page.edit')],
+            ['translate', tx('ly.page.translate')],
+          ]}
+        />
+      </div>
+      {page === 'choose' && extras?.choose}
+      {page === 'choose' && data.errors.length > 0 && (
+        <Note>{tx('ly.someUnread', { list: data.errors.join(', ') })}</Note>
+      )}
       {/* (an online song fetched again as another recording: what was timed on the old one is to be checked) */}
-      {replaced && <Note>{tx('s.ol.replaced.d')}</Note>}
+      {page === 'choose' && replaced && <Note>{tx('s.ol.replaced.d')}</Note>}
       {/* the song's own lyrics, each a choice */}
-      <section className={s.group} aria-label={tx('ly.onSong')}>
+      <section className={s.group} aria-label={tx('ly.onSong')} hidden={page !== 'choose'}>
         <h4 className={s.kicker}>{tx('ly.onSong')}</h4>
         {own.length ? (
           <div className={s.choices} role="radiogroup" aria-label={tx('ly.onSong')}>
@@ -264,7 +272,8 @@ export function LyricSourcesEditor({ id }: { id: string }) {
         {choice?.kind === 'field' && chosen}
       </section>
       {/* lyrics found online — only when asked for */}
-      <section className={s.group} aria-label={tx('ly.online')}>
+      {/* (hidden, not taken away, on the other pages: a search made stays) */}
+      <section className={s.group} aria-label={tx('ly.online')} hidden={page !== 'choose'}>
         <h4 className={s.kicker}>{tx('ly.online')}</h4>
         <LyricLookup
           id={id}
@@ -281,9 +290,8 @@ export function LyricSourcesEditor({ id }: { id: string }) {
         {choice?.kind === 'hit' && chosen}
       </section>
       {message && <Note>{message}</Note>}
-      {/* editing, importing, translations: below the rest */}
-      <Disclosure title={tx('ly.advanced')} note={tx('ly.advanced.d')} open={editorOpen} onToggle={openEditor}>
-        {!editing ? (
+      {page !== 'choose' &&
+        (!editing ? (
           <>
             <Note>{tx('edit.required')}</Note>
             <Row>
@@ -305,6 +313,7 @@ export function LyricSourcesEditor({ id }: { id: string }) {
             {target && (
               <LyricDraft
                 key={id + ':' + target.id + ':' + (field?.revision ?? 'new')}
+                part={page === 'translate' ? 'translate' : 'edit'}
                 id={id}
                 target={target}
                 field={field}
@@ -346,8 +355,8 @@ export function LyricSourcesEditor({ id }: { id: string }) {
               />
             )}
           </>
-        )}
-      </Disclosure>
+        ))}
+      {page === 'edit' && editing && extras?.edit}
     </div>
   );
 }
@@ -615,14 +624,12 @@ function LyricLines({ text }: { text: string }) {
  *  (in a draft) to take as the draft, or to lay its translation into a TTML draft. */
 function LyricLookup({
   id,
-  useDraft,
   matchTrack,
   found,
   picked,
   onPick,
 }: {
   id: string;
-  useDraft?: (value: string) => void;
   matchTrack?: (original: string, auxiliary: string, kind: Aux) => void;
   /** (as choices: the results are handed up, and the chosen one is shown by the one who asked) */
   found?: (items: LyricsFound[]) => void;
@@ -739,28 +746,22 @@ function LyricLookup({
                     .join(' · ')}
                 </Note>
               )}
-              <Disclosure title={tx('ly.showText')}>
-                <LyricLines text={text} />
-              </Disclosure>
-              {(
-                [
-                  ['translation', item.translation],
-                  ['transliteration', item.transliteration],
-                ] as const
-              ).map(
-                ([kind, value]) =>
-                  value && (
-                    <Disclosure key={kind} title={tx('lyricLookup.' + kind)}>
-                      <LyricLines text={value} />
-                      {matchTrack && (
-                        <Row>
-                          <Button size="sm" onClick={() => canEdit() && matchTrack(text, value, kind)}>
-                            {tx('lyricLookup.matchTrack')}
-                          </Button>
-                        </Row>
-                      )}
-                    </Disclosure>
-                  ),
+              {matchTrack && (
+                <Row>
+                  {(
+                    [
+                      ['translation', item.translation],
+                      ['transliteration', item.transliteration],
+                    ] as const
+                  ).map(
+                    ([kind, value]) =>
+                      value && (
+                        <Button key={kind} size="sm" onClick={() => canEdit() && matchTrack(text, value, kind)}>
+                          {tx('lyricLookup.take.' + kind)}
+                        </Button>
+                      ),
+                  )}
+                </Row>
               )}
               <Row>
                 <Button
@@ -784,11 +785,6 @@ function LyricLookup({
                 >
                   {tx('ly.previewEnd')}
                 </Button>
-                {useDraft && (
-                  <Button size="sm" kind="primary" onClick={() => canEdit() && useDraft(text)}>
-                    {tx('ly.useDraft')}
-                  </Button>
-                )}
               </Row>
             </article>
           );
@@ -956,6 +952,10 @@ function TtmlRows({
   const [findLine, setFindLine] = useState('');
   const [replaceLine, setReplaceLine] = useState('');
   const [removeLane, setRemoveLane] = useState(false);
+  // (the track's less used tools, from its ⋯ menu: each a bar under the tools while it is wanted — 4.0.0 phase 7, once
+  // folds below the lines)
+  const [tool, setTool] = useState<'' | 'find' | 'add'>('');
+  const aux = /^(translation|transliteration):/.test(lane);
   const [newRole, setNewRole] = useState<Aux>('translation');
   const [newLang, setNewLang] = useState('zh-Hans');
   const [newRow, setNewRow] = useState('0');
@@ -975,7 +975,99 @@ function TtmlRows({
           }}
         />
         <Check label={tx('ly.wordTimes')} checked={times} onChange={showTimes} />
+        <IconButton
+          n="more"
+          size="sm"
+          label={tx('s.more')}
+          data-test="ttml-more"
+          onClick={(e) =>
+            openMenu(e, [
+              { label: tx('ly.findReplace'), icon: 'search', run: () => setTool('find') },
+              { label: tx('ly.addAux'), icon: 'plus', run: () => setTool('add') },
+              aux && '-',
+              aux && { label: tx('ly.removeTrack'), icon: 'trash', danger: true, run: () => setRemoveLane(true) },
+            ])
+          }
+        />
       </Row>
+      {removeLane && aux && (
+        <Row>
+          <Note>{tx('ly.removeTrack')}</Note>
+          <Button
+            size="sm"
+            kind="danger"
+            onClick={() => {
+              const [k, locale] = lane.split(':');
+              update(removeTtmlLanguage(text, k, locale));
+              setLane('main:');
+              setRemoveLane(false);
+              notice(tx('ly.trackRemoved'));
+            }}
+          >
+            {tx('ly.confirmRemove')}
+          </Button>
+          <Button size="sm" kind="ghost" onClick={() => setRemoveLane(false)}>
+            {tx('s.cancel')}
+          </Button>
+        </Row>
+      )}
+      {tool === 'find' && (
+        <div className={s.findRow}>
+          <Input label={tx('ly.find')} value={findLine} onChange={setFindLine} />
+          <Input label={tx('ly.replaceWith')} value={replaceLine} onChange={setReplaceLine} />
+          <Button
+            size="sm"
+            disabled={!findLine}
+            onClick={() => {
+              const [kind, locale] = lane.split(':');
+              const updated = replaceTtmlTrack(text, kind, locale, findLine, replaceLine);
+              update(updated);
+              notice(updated === text ? tx('ly.noHits') : tx('ly.replaced'));
+            }}
+          >
+            {tx('ly.replaceTrack')}
+          </Button>
+          <IconButton n="close" size="sm" label={tx('s.close')} onClick={() => setTool('')} />
+        </div>
+      )}
+      {tool === 'add' && (
+        <div className={s.toolBar}>
+          <Row>
+            <Seg size="sm" value={newRole} onChange={setNewRole} options={auxOptions()} />
+            <Input label={tx('ly.langCode')} value={newLang} onChange={setNewLang} width={110} />
+            <IconButton n="close" size="sm" label={tx('s.close')} onClick={() => setTool('')} />
+          </Row>
+          <Dropdown
+            label={tx('ly.forLine')}
+            value={newRow}
+            options={rows
+              .filter((row) => row.kind === 'main')
+              .map(
+                (row, index) =>
+                  [String(index), (row.begin ?? '—') + ' · ' + row.slots.map((p) => p.value).join('')] as Opt,
+              )}
+            onChange={setNewRow}
+          />
+          <Input label={tx('ly.auxText')} value={newText} onChange={setNewText} />
+          <Row>
+            <Button
+              size="sm"
+              disabled={!newText}
+              onClick={() => {
+                const result = addTranslations(text, newLang, [{ row: Number(newRow), translation: newText }], newRole);
+                if (!result) return notice(tx('ly.checkLang'));
+                if (!result.added) return notice(tx('ly.auxExists'));
+                update(result.text);
+                setLane(newRole + ':' + newLang);
+                setNewText('');
+                setTool('');
+              }}
+            >
+              {tx('ly.addToDraft')}
+            </Button>
+          </Row>
+        </div>
+      )}
       <div className={s.rows} role="list" aria-label={tx('ly.lines')}>
         {rows.map(
           (row, i) =>
@@ -1040,82 +1132,7 @@ function TtmlRows({
             {tx('ly.addLine')}
           </Button>
         </Row>
-      ) : (
-        /^(translation|transliteration):/.test(lane) && (
-          <Row>
-            <Button size="sm" kind="danger" onClick={() => setRemoveLane(!removeLane)}>
-              {tx('ly.removeTrack')}
-            </Button>
-            {removeLane && (
-              <Button
-                size="sm"
-                kind="danger"
-                onClick={() => {
-                  const [k, locale] = lane.split(':');
-                  update(removeTtmlLanguage(text, k, locale));
-                  setLane('main:');
-                  setRemoveLane(false);
-                  notice(tx('ly.trackRemoved'));
-                }}
-              >
-                {tx('ly.confirmRemove')}
-              </Button>
-            )}
-          </Row>
-        )
-      )}
-      <Disclosure title={tx('ly.findReplace')}>
-        <div className={s.lookupForm}>
-          <Input label={tx('ly.find')} value={findLine} onChange={setFindLine} />
-          <Input label={tx('ly.replaceWith')} value={replaceLine} onChange={setReplaceLine} />
-          <Button
-            size="sm"
-            disabled={!findLine}
-            onClick={() => {
-              const [kind, locale] = lane.split(':');
-              const updated = replaceTtmlTrack(text, kind, locale, findLine, replaceLine);
-              update(updated);
-              notice(updated === text ? tx('ly.noHits') : tx('ly.replaced'));
-            }}
-          >
-            {tx('ly.replaceTrack')}
-          </Button>
-        </div>
-      </Disclosure>
-      <Disclosure title={tx('ly.addAux')}>
-        <Row>
-          <Seg size="sm" value={newRole} onChange={setNewRole} options={auxOptions()} />
-          <Input label={tx('ly.langCode')} value={newLang} onChange={setNewLang} width={110} />
-        </Row>
-        <Dropdown
-          label={tx('ly.forLine')}
-          value={newRow}
-          options={rows
-            .filter((row) => row.kind === 'main')
-            .map(
-              (row, index) =>
-                [String(index), (row.begin ?? '—') + ' · ' + row.slots.map((p) => p.value).join('')] as Opt,
-            )}
-          onChange={setNewRow}
-        />
-        <Input label={tx('ly.auxText')} value={newText} onChange={setNewText} />
-        <Row>
-          <Button
-            size="sm"
-            disabled={!newText}
-            onClick={() => {
-              const result = addTranslations(text, newLang, [{ row: Number(newRow), translation: newText }], newRole);
-              if (!result) return notice(tx('ly.checkLang'));
-              if (!result.added) return notice(tx('ly.auxExists'));
-              update(result.text);
-              setLane(newRole + ':' + newLang);
-              setNewText('');
-            }}
-          >
-            {tx('ly.addToDraft')}
-          </Button>
-        </Row>
-      </Disclosure>
+      ) : null}
     </div>
   );
 }
@@ -1125,6 +1142,7 @@ type Mode = 'rows' | 'text' | 'timed';
  *  off and on, the panel opened again — comes back the way it was left, not reset to its lines. */
 const lastModes = new Map<string, Mode>();
 function LyricDraft({
+  part,
   id,
   target,
   field,
@@ -1136,6 +1154,8 @@ function LyricDraft({
   translationTargets,
   retarget,
 }: {
+  /** which page it is shown on: its lines and text, or its translations */
+  part: 'edit' | 'translate';
   id: string;
   /** keep lyrics of another format than this source takes in a source that takes them (false: there is none) */
   retarget: (value: string) => boolean;
@@ -1167,7 +1187,6 @@ function LyricDraft({
   const [undo, setUndo] = useState<string[]>([]);
   const [redo, setRedo] = useState<string[]>([]);
   const [message, notice] = useState('');
-  const [migrate, setMigrate] = useState(false);
   const [reference, setReference] = useState('');
   const [remoteReference, setRemoteReference] = useState<{ original: string; auxiliary: string } | null>(null);
   const [role, setRole] = useState<Aux>('translation');
@@ -1264,101 +1283,104 @@ function LyricDraft({
           />
         </span>
       </header>
-      <Seg
-        fit
-        size="sm"
-        value={mode}
-        onChange={(m) => {
-          if (m === 'timed') syncTimed(timedTtmlText(text));
-          setMode(m);
-        }}
-        options={modes}
-      />
-      {mode === 'timed' && ttml ? (
+      {part === 'edit' && (
         <>
-          <Note>{tx('ly.timedHelp')}</Note>
-          <TextArea label={tx('ly.asTimed')} value={timedText} onChange={setTimedText} rows={12} />
+          <Seg
+            fit
+            size="sm"
+            value={mode}
+            onChange={(m) => {
+              if (m === 'timed') syncTimed(timedTtmlText(text));
+              setMode(m);
+            }}
+            options={modes}
+          />
+          {mode === 'timed' && ttml ? (
+            <>
+              <Note>{tx('ly.timedHelp')}</Note>
+              <TextArea label={tx('ly.asTimed')} value={timedText} onChange={setTimedText} rows={12} />
+              <Row>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const next = applyTimedTtmlText(text, timedText);
+                    if (next === null) return notice(tx('ly.timedFailed'));
+                    update(next);
+                    clearTimed(timedTtmlText(next));
+                    setMode('rows');
+                    notice(tx('ly.timedApplied'));
+                  }}
+                >
+                  {tx('ly.timedApply')}
+                </Button>
+                <Button size="sm" kind="ghost" onClick={() => clearTimed(timedTtmlText(text))}>
+                  {tx('ly.timedRestore')}
+                </Button>
+              </Row>
+            </>
+          ) : mode === 'text' ? (
+            <LyricTextEditor value={text} update={update} xml={ttml} />
+          ) : ttml ? (
+            <TtmlRows text={text} update={update} notice={notice} lane={lane} setLane={setLane} />
+          ) : (
+            <LrcRows text={text} update={update} notice={notice} />
+          )}
           <Row>
+            {!field && target.format === 'either' && (
+              <Button size="sm" onClick={() => update(ttml ? '' : emptyTtml)}>
+                {tx(ttml ? 'ly.newLrc' : 'ly.newTtml')}
+              </Button>
+            )}
             <Button
               size="sm"
-              onClick={() => {
-                const next = applyTimedTtmlText(text, timedText);
-                if (next === null) return notice(tx('ly.timedFailed'));
-                update(next);
-                clearTimed(timedTtmlText(next));
-                setMode('rows');
-                notice(tx('ly.timedApplied'));
+              icon="folder"
+              onClick={async () => {
+                const run = editorRun.current;
+                try {
+                  const imported = await Lib!.importLyricsFile();
+                  if (imported !== null && run === editorRun.current && canEdit()) take(imported);
+                } catch {
+                  if (run === editorRun.current) notice(tx('ly.importFailed'));
+                }
               }}
             >
-              {tx('ly.timedApply')}
+              {tx('ly.import')}
             </Button>
-            <Button size="sm" kind="ghost" onClick={() => clearTimed(timedTtmlText(text))}>
-              {tx('ly.timedRestore')}
+            <Button
+              size="sm"
+              icon="download"
+              onClick={async () => {
+                if (ttml && !openTtml(text)) return notice(tx('ly.badXml'));
+                try {
+                  if (await Lib!.exportLyrics(id, text)) notice(tx('ly.exported'));
+                } catch {
+                  notice(tx('ly.exportFailed'));
+                }
+              }}
+            >
+              {tx('ly.export')}
             </Button>
           </Row>
         </>
-      ) : mode === 'text' ? (
-        <LyricTextEditor value={text} update={update} xml={ttml} />
-      ) : ttml ? (
-        <TtmlRows text={text} update={update} notice={notice} lane={lane} setLane={setLane} />
-      ) : (
-        <LrcRows text={text} update={update} notice={notice} />
       )}
-      <Row>
-        {!field && target.format === 'either' && (
-          <Button size="sm" onClick={() => update(ttml ? '' : emptyTtml)}>
-            {tx(ttml ? 'ly.newLrc' : 'ly.newTtml')}
-          </Button>
-        )}
-        <Button
-          size="sm"
-          icon="folder"
-          onClick={async () => {
-            const run = editorRun.current;
-            try {
-              const imported = await Lib!.importLyricsFile();
-              if (imported !== null && run === editorRun.current && canEdit()) take(imported);
-            } catch {
-              if (run === editorRun.current) notice(tx('ly.importFailed'));
-            }
-          }}
-        >
-          {tx('ly.import')}
-        </Button>
-        <Button
-          size="sm"
-          icon="download"
-          onClick={async () => {
-            if (ttml && !openTtml(text)) return notice(tx('ly.badXml'));
-            try {
-              if (await Lib!.exportLyrics(id, text)) notice(tx('ly.exported'));
-            } catch {
-              notice(tx('ly.exportFailed'));
-            }
-          }}
-        >
-          {tx('ly.export')}
-        </Button>
-      </Row>
-      <Disclosure title={tx('ly.search')}>
-        <LyricLookup
-          id={id}
-          useDraft={take}
-          matchTrack={
-            ttml && writable
-              ? (original, auxiliary, kind) => {
-                  setRemoteReference({ original, auxiliary });
-                  setReference('@online');
-                  setRole(kind);
-                  setPlan(translationPlan(text, original, auxiliary));
-                  setMigrate(true);
-                }
-              : undefined
-          }
-        />
-      </Disclosure>
-      {ttml && (remoteReference || fields.some((f) => f.format === 'lrc')) && (
-        <Disclosure title={tx('ly.migrate')} open={migrate} onToggle={setMigrate}>
+      {/* the translations: from lyrics found online, from the song's own LRC, or written by an AI */}
+      {part === 'translate' && ttml && writable && (
+        <section className={s.group} aria-label={tx('ly.fromOnline')}>
+          <h4 className={s.kicker}>{tx('ly.fromOnline')}</h4>
+          <LyricLookup
+            id={id}
+            matchTrack={(original, auxiliary, kind) => {
+              setRemoteReference({ original, auxiliary });
+              setReference('@online');
+              setRole(kind);
+              setPlan(translationPlan(text, original, auxiliary));
+            }}
+          />
+        </section>
+      )}
+      {part === 'translate' && ttml && (remoteReference || fields.some((f) => f.format === 'lrc')) && (
+        <section className={s.group} aria-label={tx('ly.migrate')}>
+          <h4 className={s.kicker}>{tx('ly.migrate')}</h4>
           <Dropdown
             label={tx('ly.reference')}
             value={reference}
@@ -1455,9 +1477,9 @@ function LyricDraft({
               </Row>
             </>
           )}
-        </Disclosure>
+        </section>
       )}
-      {(ttml || (stageTranslation && translationTargets.length)) && writable && LyricAI && (
+      {part === 'translate' && (ttml || (stageTranslation && translationTargets.length)) && writable && LyricAI && (
         <AiLyricTranslation
           text={text}
           context={[trackOf(id)?.title, trackOf(id)?.artist, trackOf(id)?.album].filter(Boolean).join(' / ')}
@@ -1465,6 +1487,9 @@ function LyricDraft({
           stageAuxiliary={stageTranslation}
           auxiliaryTargets={translationTargets}
         />
+      )}
+      {part === 'translate' && !((ttml || (stageTranslation && translationTargets.length)) && writable) && (
+        <Note>{tx('ly.noTranslate')}</Note>
       )}
       {/* writing back: to this source alone */}
       <div className={s.draftFoot}>
@@ -1483,13 +1508,13 @@ function LyricDraft({
             {tx('edit.discard')}
           </Button>
         )}
-        {field?.writable && (
+        {part === 'edit' && field?.writable && (
           <Button kind="danger" size="sm" onClick={() => setConfirmDelete(!confirmDelete)}>
             {tx('ly.delete')}
           </Button>
         )}
       </div>
-      {confirmDelete && (
+      {part === 'edit' && confirmDelete && (
         <Row>
           <Note>{tx('ly.deleteOnly', { name: target.label })}</Note>
           <Button kind="danger" size="sm" onClick={() => mutate(null)}>

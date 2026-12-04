@@ -385,3 +385,30 @@ input.wordTime {
 .actions > :last-child:not(:first-child) {
   margin-inline-start: auto;
 }
+
+/* the lyrics' pages, chosen at the top (4.0.0 phase 7) */
+.pages {
+  display: flex;
+}
+/* a tool of a track's, from its ⋯ menu: a bar under the tools while it is wanted */
+.toolBar {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border-radius: var(--r-2);
+  background: var(--surface);
+}
+.findRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  gap: var(--s-2);
+  align-items: center;
+  padding: var(--s-3);
+  border-radius: var(--r-2);
+  background: var(--surface);
+}
+
+/* (a page's part kept, hidden, while another page is shown: its own display would otherwise show it) */
+.group[hidden] {
+  display: none;
+}

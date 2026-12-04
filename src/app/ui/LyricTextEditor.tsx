@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { CueBar, cueKeyDown } from './cues';
 import { tx } from '../../i18n';
-import { Button, Row, Dropdown, Check, Input, Disclosure, kit } from './kit';
+import { Button, Row, Dropdown, Check, Input, kit } from './kit';
 import s from './LyricSources.module.css';
 
 export function LyricTextEditor({
@@ -20,6 +20,7 @@ export function LyricTextEditor({
   const input = useRef<HTMLTextAreaElement>(null);
   const find = useRef<HTMLInputElement>(null);
   const [panel, setPanel] = useState<'find' | 'replace' | null>(null);
+  const [shifting, setShifting] = useState(false);
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
   const [mode, setMode] = useState('literal');
@@ -127,9 +128,15 @@ export function LyricTextEditor({
       }}
     >
       <Row>
-        <Button size="sm" aria-pressed={!!panel} onClick={() => setPanel(panel ? null : 'replace')}>
+        <Button size="sm" aria-expanded={!!panel} onClick={() => setPanel(panel ? null : 'replace')}>
           {tx('ly.findReplace')}
         </Button>
+        {/* (a bar of its own under the tools, as find and replace is: 4.0.0 phase 7, no longer a fold) */}
+        {!xml && (
+          <Button size="sm" aria-expanded={shifting} onClick={() => setShifting(!shifting)}>
+            {tx('ly.shiftAll')}
+          </Button>
+        )}
         <Button size="sm" kind="ghost" disabled={!history.undo.length} onClick={() => undo()}>
           {tx('ly.undo')}
         </Button>
@@ -185,8 +192,8 @@ export function LyricTextEditor({
           )}
         </div>
       )}
-      {!xml && (
-        <Disclosure title={tx('ly.shiftAll')}>
+      {!xml && shifting && (
+        <div className={s.findBar}>
           <Row>
             <Input label={tx('ly.shiftMs')} value={shift} onChange={setShift} width={120} />
             <Button
@@ -243,7 +250,7 @@ export function LyricTextEditor({
               {message}
             </span>
           )}
-        </Disclosure>
+        </div>
       )}
       {!xml && <CueBar target={input} />}
       <label className={kit.field}>

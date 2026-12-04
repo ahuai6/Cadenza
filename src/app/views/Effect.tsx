@@ -468,12 +468,7 @@ function SongPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
         {(STYLE_PARTS as readonly string[]).includes(tab) && (
           <StylePart {...props} part={tab as StylePartId} media={tab === 'look' ? <MvPane /> : undefined} />
         )}
-        {tab === 'lyrics' && (
-          <>
-            <CaptionsPane />
-            <LyricsTab />
-          </>
-        )}
+        {tab === 'lyrics' && <LyricsTab captions />}
         {tab === 'export' && (
           <ExportPanel
             engine={engine}
@@ -533,25 +528,29 @@ function SpacingEditor() {
     </div>
   );
 }
-export function LyricsTab() {
+/** A song's lyrics: its pages (which lyrics, their draft, their translations — LyricSourcesEditor); on the editing page
+ *  also the lyrics' offset and their word breaks, and, in the effect view, the captions' switches by the lyrics chosen. */
+export function LyricsTab({ captions = false }: { captions?: boolean }) {
   const id = useStore(player, (value) => value.shownId);
   const offset = useStore(player, (value) => value.session?.spec.lshift || 0);
   const hasLyrics = useStore(player, (value) => value.hasLyrics);
-  return (
-    <>
-      {id && <LyricSourcesEditor key={id} id={id} />}
-      <EditControls>
-        <Slider
-          label={tx('s.lyr.offset')}
-          min={-1500}
-          max={1500}
-          step={10}
-          value={offset}
-          format={(v) => `${v > 0 ? '+' : ''}${Math.round(v)} ms`}
-          onCommit={setLyricOffset}
-        />
-        {hasLyrics && <SpacingEditor />}
-      </EditControls>
-    </>
+  const timing = (
+    <EditControls>
+      <Slider
+        label={tx('s.lyr.offset')}
+        min={-1500}
+        max={1500}
+        step={10}
+        value={offset}
+        format={(v) => `${v > 0 ? '+' : ''}${Math.round(v)} ms`}
+        onCommit={setLyricOffset}
+      />
+      {hasLyrics && <SpacingEditor />}
+    </EditControls>
+  );
+  return id ? (
+    <LyricSourcesEditor key={id} id={id} extras={{ choose: captions ? <CaptionsPane /> : undefined, edit: timing }} />
+  ) : (
+    timing
   );
 }

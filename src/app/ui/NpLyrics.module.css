@@ -151,9 +151,14 @@
   opacity: 0.6;
   margin-top: 2px;
 } /* a translation's bracketed part, as a harmony is */
+/* the lyric list's size, with the window: about 23 px at 1440 px wide */
+.compact {
+  --list-fs: clamp(20px, 1.6vw, 26px);
+}
 .compact .line {
-  /* (--compact-fs: the small window sets it from its own size) */
-  font-size: calc(var(--compact-fs, 17px) * var(--np-fs, 1));
+  /* (--compact-fs: the small window sets it from its own size. The lists opened from a button — the effect view's, the
+     space's — read larger since 4.0.0 phase 7, the listener's wish: 17 px was too small to read at a glance) */
+  font-size: calc(var(--compact-fs, var(--list-fs)) * var(--np-fs, 1));
   padding: 7px 10px;
 }
 .dock {
@@ -194,7 +199,7 @@
 }
 .compact .dots {
   left: 18px;
-  font-size: calc(var(--compact-fs, 17px) * var(--np-fs, 1));
+  font-size: calc(var(--compact-fs, var(--list-fs)) * var(--np-fs, 1));
 }
 .dock .dots {
   left: 6px;

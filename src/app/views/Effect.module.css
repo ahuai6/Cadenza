@@ -52,8 +52,9 @@
   position: absolute;
   right: var(--s-4);
   bottom: calc(var(--card-h) + var(--s-2));
-  width: min(420px, calc(100vw - 32px));
-  height: min(56vh, 560px);
+  /* (wider since its words grew, 4.0.0 phase 7: a line wraps about as seldom as it did) */
+  width: min(500px, calc(100vw - 32px));
+  height: min(60vh, 600px);
   border-radius: var(--r-xl);
   overflow: hidden;
   opacity: var(--show);

@@ -1138,12 +1138,8 @@ const ok = (name, pass, detail) => {
       JSON.stringify({ names, off, on }),
     );
   }
-  // (4.0.0-alpha.20: the draft is under 編輯歌詞, below the lyrics to choose from)
-  await win
-    .locator('[data-test=song-panel]')
-    .getByRole('button', { name: /^編輯歌詞/ })
-    .first()
-    .click();
+  // (4.0.0 phase 7: the draft on the lyrics' editing page, beside the lyrics to choose from)
+  await win.locator('[data-test=song-panel]').getByRole('radio', { name: '編輯', exact: true }).click();
   await W(300);
   // (the draft opens line by line since 4.0.0-alpha.18; the text, with its cue toolbar, is the second way)
   await win.locator('[data-test=song-panel]').getByRole('radio', { name: '文字', exact: true }).click();

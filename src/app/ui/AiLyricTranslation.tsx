@@ -31,7 +31,6 @@ export function AiLyricTranslation({
   auxiliaryTargets: { id: string; label: string }[];
 }) {
   const api = LyricAI!;
-  const [opened, open] = useState(false);
   const [entries, setEntries] = useState<AiEntry[]>([]);
   const [chatgpt, setChatgpt] = useState({ connected: false, inference: false });
   const [entry, setEntry] = useState(fresh);
@@ -190,390 +189,377 @@ export function AiLyricTranslation({
     }
   }
   const dis = !!busy;
+  // (its own part of the lyrics' translation page, read when that page opens — 4.0.0 phase 7: once a fold opened by hand)
+  useEffect(() => {
+    void refresh(true).catch(() => setNotice('network'));
+  }, []);
   return (
-    <Disclosure
-      className={s.ai}
-      title={tx('lyricAi.title')}
-      onToggle={(on) => {
-        if (on && !opened) {
-          open(true);
-          void refresh(true).catch(() => setNotice('network'));
-        }
-      }}
-    >
-      {opened && (
-        <div className={s.ai} data-test="lyric-ai">
-          <Disclosure title={tx('lyricAi.settings')}>
-            <Row>
-              <Button size="sm" disabled={dis} onClick={() => void control('login', () => api.signIn())}>
-                Continue with ChatGPT
+    <section className={s.ai} aria-label={tx('lyricAi.title')}>
+      <h4 className={s.kicker}>{tx('lyricAi.title')}</h4>
+      <div className={s.ai} data-test="lyric-ai">
+        <Disclosure title={tx('lyricAi.settings')}>
+          <Row>
+            <Button size="sm" disabled={dis} onClick={() => void control('login', () => api.signIn())}>
+              Continue with ChatGPT
+            </Button>
+            {busy === 'login' && (
+              <Button size="sm" kind="ghost" onClick={() => void api.cancelSignIn()}>
+                {tx('lyricAi.cancel')}
               </Button>
-              {busy === 'login' && (
-                <Button size="sm" kind="ghost" onClick={() => void api.cancelSignIn()}>
-                  {tx('lyricAi.cancel')}
-                </Button>
-              )}
-              {chatgpt.connected && (
-                <Button
-                  disabled={dis}
-                  size="sm"
-                  kind="ghost"
-                  onClick={() => void control('logout', () => api.signOut())}
-                >
-                  {tx('lyricAi.logout')}
-                </Button>
-              )}
-            </Row>
-            <Note>
-              {tx(
-                chatgpt.inference
-                  ? 'lyricAi.allowed'
-                  : chatgpt.connected
-                    ? 'lyricAi.plan-access'
-                    : 'lyricAi.disconnected',
-              )}
-            </Note>
-            <fieldset disabled={dis}>
-              <b>{tx('lyricAi.api')}</b>
-              <Row>
-                <Field label={tx('lyricAi.configuration')}>
-                  <Dropdown
-                    label={tx('lyricAi.configuration')}
-                    value={entry.id || ''}
-                    options={[['', tx('lyricAi.new')], ...entries.map(({ id, name }) => [id, name] as Opt)]}
-                    onChange={(v) => {
-                      const selected = entries.find((item) => item.id === v);
-                      setEntry(selected ? { ...selected, key: '' } : fresh);
-                    }}
-                  />
-                </Field>
-                <Field label={tx('lyricAi.service')}>
-                  <Dropdown
-                    label={tx('lyricAi.service')}
-                    value={entry.provider}
-                    options={[
-                      ['openai', 'OpenAI'],
-                      ['deepseek', 'DeepSeek'],
-                      ['compatible', 'OpenAI-compatible'],
-                    ]}
-                    onChange={(v) => {
-                      if (entry.id) return;
-                      const provider = v as AiEntry['provider'];
-                      setEntry({
-                        ...fresh,
-                        provider,
-                        name: provider === 'openai' ? 'OpenAI' : provider === 'deepseek' ? 'DeepSeek' : '',
-                        model: provider === 'deepseek' ? 'deepseek-flash' : '',
-                      });
-                    }}
-                  />
-                </Field>
-              </Row>
-              <Field label={tx('lyricAi.name')}>
-                <input
-                  maxLength={80}
-                  value={entry.name}
-                  onChange={(event) => setEntry({ ...entry, name: event.target.value })}
-                />
-              </Field>
-              {entry.provider === 'compatible' && (
-                <Row>
-                  <Field label="Base URL">
-                    <input
-                      type="url"
-                      value={entry.base}
-                      onChange={(event) => setEntry({ ...entry, base: event.target.value })}
-                    />
-                  </Field>
-                  <Field label="API">
-                    <Dropdown
-                      label="API"
-                      value={entry.protocol}
-                      options={[
-                        ['chat', 'Chat Completions'],
-                        ['responses', 'Responses'],
-                      ]}
-                      onChange={(v) => setEntry({ ...entry, protocol: v as AiEntry['protocol'] })}
-                    />
-                  </Field>
-                </Row>
-              )}
-              <Field label="API Key">
-                <input
-                  type="password"
-                  autoComplete="off"
-                  maxLength={4096}
-                  value={entry.key}
-                  onChange={(event) => setEntry({ ...entry, key: event.target.value })}
-                />
-              </Field>
-              <Row>
-                <Field label={tx('lyricAi.model')}>
-                  <input
-                    maxLength={120}
-                    value={entry.model}
-                    onChange={(event) => setEntry({ ...entry, model: event.target.value })}
-                  />
-                </Field>
-                <Field label={tx('lyricAi.language')}>
-                  <input
-                    maxLength={30}
-                    value={entry.language}
-                    onChange={(event) => setEntry({ ...entry, language: event.target.value })}
-                  />
-                </Field>
-                <Field label={tx('lyricAi.timeout')}>
-                  <input
-                    type="number"
-                    min={10}
-                    max={180}
-                    value={entry.timeout / 1000}
-                    onChange={(event) => setEntry({ ...entry, timeout: +event.target.value * 1000 })}
-                  />
-                </Field>
-              </Row>
-              <Row>
-                <Button
-                  size="sm"
-                  disabled={!entry.name.trim() || (!entry.id && !entry.key)}
-                  onClick={() => {
-                    const payload = entry;
-                    setEntry({ ...entry, key: '' });
-                    void control('save', async () => {
-                      const result = await api.save(payload);
-                      if (result.ok) {
-                        setEntry({ ...result.value, key: '' });
-                        choose(result.value.id, [...entries.filter(({ id }) => id !== result.value.id), result.value]);
-                      }
-                      return result;
-                    });
-                  }}
-                >
-                  {tx('lyricAi.save')}
-                </Button>
-                {entry.id && (
-                  <Button
-                    size="sm"
-                    kind="danger"
-                    onClick={() =>
-                      void control('remove', async () => {
-                        const result = await api.remove(entry.id!);
-                        if (result.ok) {
-                          setEntry(fresh);
-                          if (service === entry.id) choose('chatgpt');
-                        }
-                        return result;
-                      })
-                    }
-                  >
-                    {tx('lyricAi.remove')}
-                  </Button>
-                )}
-              </Row>
-            </fieldset>
-          </Disclosure>
+            )}
+            {chatgpt.connected && (
+              <Button disabled={dis} size="sm" kind="ghost" onClick={() => void control('logout', () => api.signOut())}>
+                {tx('lyricAi.logout')}
+              </Button>
+            )}
+          </Row>
+          <Note>
+            {tx(
+              chatgpt.inference
+                ? 'lyricAi.allowed'
+                : chatgpt.connected
+                  ? 'lyricAi.plan-access'
+                  : 'lyricAi.disconnected',
+            )}
+          </Note>
           <fieldset disabled={dis}>
+            <b>{tx('lyricAi.api')}</b>
             <Row>
+              <Field label={tx('lyricAi.configuration')}>
+                <Dropdown
+                  label={tx('lyricAi.configuration')}
+                  value={entry.id || ''}
+                  options={[['', tx('lyricAi.new')], ...entries.map(({ id, name }) => [id, name] as Opt)]}
+                  onChange={(v) => {
+                    const selected = entries.find((item) => item.id === v);
+                    setEntry(selected ? { ...selected, key: '' } : fresh);
+                  }}
+                />
+              </Field>
               <Field label={tx('lyricAi.service')}>
                 <Dropdown
                   label={tx('lyricAi.service')}
-                  value={service}
-                  options={[['chatgpt', 'ChatGPT'], ...entries.map(({ id, name }) => [id, name] as Opt)]}
-                  onChange={(v) => choose(v)}
-                />
-              </Field>
-              <Field label={tx('lyricAi.model')}>
-                {models.length > 0 ? (
-                  <Dropdown
-                    label={tx('lyricAi.model')}
-                    value={models.includes(model) ? model : ''}
-                    options={[
-                      ...(models.includes(model) ? [] : [['', model || tx('lyricAi.model')] as Opt]),
-                      ...models.map((id) => [id, id] as Opt),
-                    ]}
-                    onChange={setModel}
-                  />
-                ) : (
-                  <input maxLength={120} value={model} onChange={(event) => setModel(event.target.value)} />
-                )}
-              </Field>
-            </Row>
-            <Row>
-              <Button
-                size="sm"
-                kind="ghost"
-                onClick={() =>
-                  void control('models', async () => {
-                    const result = await api.models(service);
-                    if (result.ok && selection.current === service) {
-                      setModels(result.value);
-                      if (!model) setModel(result.value[0] || '');
-                      setNotice('connection-ok');
-                    }
-                    return result;
-                  })
-                }
-              >
-                {tx('lyricAi.models')}
-              </Button>
-            </Row>
-            <Row>
-              <Field label={tx('lyricAi.language')}>
-                <input maxLength={30} value={language} onChange={(event) => setLanguage(event.target.value)} />
-              </Field>
-              <Field label={tx('lyricAi.range')}>
-                <Dropdown
-                  label={tx('lyricAi.range')}
-                  value={mode}
+                  value={entry.provider}
                   options={[
-                    ...(native ? [['missing', tx('lyricAi.missing')] as Opt] : []),
-                    ['all', tx('lyricAi.all')],
-                    ['range', tx('lyricAi.range')],
+                    ['openai', 'OpenAI'],
+                    ['deepseek', 'DeepSeek'],
+                    ['compatible', 'OpenAI-compatible'],
                   ]}
-                  onChange={setMode}
+                  onChange={(v) => {
+                    if (entry.id) return;
+                    const provider = v as AiEntry['provider'];
+                    setEntry({
+                      ...fresh,
+                      provider,
+                      name: provider === 'openai' ? 'OpenAI' : provider === 'deepseek' ? 'DeepSeek' : '',
+                      model: provider === 'deepseek' ? 'deepseek-flash' : '',
+                    });
+                  }}
                 />
               </Field>
             </Row>
-            {mode === 'range' && (
+            <Field label={tx('lyricAi.name')}>
+              <input
+                maxLength={80}
+                value={entry.name}
+                onChange={(event) => setEntry({ ...entry, name: event.target.value })}
+              />
+            </Field>
+            {entry.provider === 'compatible' && (
               <Row>
-                <Field label={tx('lyricAi.first')}>
-                  <input type="number" min={1} value={first} onChange={(event) => setFirst(+event.target.value)} />
+                <Field label="Base URL">
+                  <input
+                    type="url"
+                    value={entry.base}
+                    onChange={(event) => setEntry({ ...entry, base: event.target.value })}
+                  />
                 </Field>
-                <Field label={tx('lyricAi.last')}>
-                  <input type="number" min={first} value={last} onChange={(event) => setLast(+event.target.value)} />
+                <Field label="API">
+                  <Dropdown
+                    label="API"
+                    value={entry.protocol}
+                    options={[
+                      ['chat', 'Chat Completions'],
+                      ['responses', 'Responses'],
+                    ]}
+                    onChange={(v) => setEntry({ ...entry, protocol: v as AiEntry['protocol'] })}
+                  />
                 </Field>
               </Row>
             )}
-            <Field label={tx('lyricAi.instructions')}>
-              <input maxLength={1500} value={instructions} onChange={(event) => setInstructions(event.target.value)} />
+            <Field label="API Key">
+              <input
+                type="password"
+                autoComplete="off"
+                maxLength={4096}
+                value={entry.key}
+                onChange={(event) => setEntry({ ...entry, key: event.target.value })}
+              />
             </Field>
             <Row>
+              <Field label={tx('lyricAi.model')}>
+                <input
+                  maxLength={120}
+                  value={entry.model}
+                  onChange={(event) => setEntry({ ...entry, model: event.target.value })}
+                />
+              </Field>
+              <Field label={tx('lyricAi.language')}>
+                <input
+                  maxLength={30}
+                  value={entry.language}
+                  onChange={(event) => setEntry({ ...entry, language: event.target.value })}
+                />
+              </Field>
               <Field label={tx('lyricAi.timeout')}>
                 <input
                   type="number"
                   min={10}
                   max={180}
-                  value={timeout / 1000}
-                  onChange={(event) => setTimeout(Number(event.target.value) * 1000)}
+                  value={entry.timeout / 1000}
+                  onChange={(event) => setEntry({ ...entry, timeout: +event.target.value * 1000 })}
                 />
               </Field>
             </Row>
             <Row>
               <Button
                 size="sm"
-                kind="ghost"
-                onClick={() =>
-                  void control('preferences', () =>
-                    api.preferences({ service, model, language, instructions, timeout }),
-                  )
-                }
+                disabled={!entry.name.trim() || (!entry.id && !entry.key)}
+                onClick={() => {
+                  const payload = entry;
+                  setEntry({ ...entry, key: '' });
+                  void control('save', async () => {
+                    const result = await api.save(payload);
+                    if (result.ok) {
+                      setEntry({ ...result.value, key: '' });
+                      choose(result.value.id, [...entries.filter(({ id }) => id !== result.value.id), result.value]);
+                    }
+                    return result;
+                  });
+                }}
               >
-                {tx('lyricAi.saveDefaults')}
+                {tx('lyricAi.save')}
               </Button>
-            </Row>
-          </fieldset>
-          <Note>{tx('lyricAi.privacy')}</Note>
-          <Row>
-            <Button size="sm" kind="primary" disabled={dis || !model.trim()} onClick={() => void translate()}>
-              {tx('lyricAi.translate')}
-            </Button>
-            {busy === 'translate' && (
-              <Button size="sm" kind="ghost" onClick={() => void api.cancel()}>
-                {tx('lyricAi.cancel')}
-              </Button>
-            )}
-          </Row>
-          {notice && (
-            <div role="status">
-              <Note>
-                {tx('lyricAi.' + notice) === 'lyricAi.' + notice
-                  ? tx('lyricAi.failed') + ' (' + notice + ')'
-                  : tx('lyricAi.' + notice)}
-              </Note>
-            </div>
-          )}
-          {draft && (
-            <div className={s.ai}>
-              {!native && (
-                <Row>
-                  <Field label={tx('lyricAi.target')}>
-                    <Dropdown
-                      label={tx('lyricAi.target')}
-                      value={destination}
-                      options={auxiliaryTargets.map((item) => [item.id, item.label] as Opt)}
-                      onChange={setDestination}
-                    />
-                  </Field>
-                  <Check
-                    label={tx('lyricAi.replaceAuxiliary')}
-                    checked={replaceAuxiliary}
-                    onChange={setReplaceAuxiliary}
-                  />
-                </Row>
-              )}
-              <div className={s.aiRows}>
-                {draft.rows.map((row) => (
-                  <label className={s.aiRow} key={row.id}>
-                    <small>{Number(row.id.slice(5)) + 1}</small>
-                    <input
-                      value={row.translation}
-                      maxLength={4000}
-                      onChange={(event) => {
-                        const translation = event.target.value;
-                        setDraft({
-                          ...draft,
-                          rows: draft.rows.map((item) => (item.id === row.id ? { ...item, translation } : item)),
-                        });
-                      }}
-                    />
-                  </label>
-                ))}
-              </div>
-              <Row>
+              {entry.id && (
                 <Button
                   size="sm"
-                  kind="primary"
-                  disabled={draft.text !== text || draft.rows.some((row) => !row.translation.trim())}
-                  onClick={() => {
-                    if (!canEdit() || draft.text !== current.current) return;
-                    if (!native) {
-                      const translated = new Map(draft.rows.map((row) => [Number(row.id.slice(5)), row.translation]));
-                      const value = Array.from(
-                        { length: draft.lineCount },
-                        (_, index) => draft.stamps[index] + (translated.get(index) || ''),
-                      ).join('\n');
-                      if (stageAuxiliary?.(value, destination, replaceAuxiliary)) setDraft(null);
-                      else setNotice('auxiliary-exists');
-                      return;
-                    }
-                    const result = addTranslations(
-                      text,
-                      draft.language,
-                      draft.rows.map((row) => ({
-                        row: Number(row.id.slice(5)),
-                        translation: row.translation,
-                      })),
-                      'translation',
-                      draft.replace,
-                    );
-                    if (result?.added) {
-                      apply(result.text);
-                      setDraft(null);
-                      setNotice('applied');
-                    } else setNotice('unchanged');
-                  }}
+                  kind="danger"
+                  onClick={() =>
+                    void control('remove', async () => {
+                      const result = await api.remove(entry.id!);
+                      if (result.ok) {
+                        setEntry(fresh);
+                        if (service === entry.id) choose('chatgpt');
+                      }
+                      return result;
+                    })
+                  }
                 >
-                  {tx('lyricAi.apply')}
+                  {tx('lyricAi.remove')}
                 </Button>
-                <Button size="sm" kind="ghost" onClick={() => setDraft(null)}>
-                  {tx('lyricAi.cancel')}
-                </Button>
-              </Row>
-            </div>
+              )}
+            </Row>
+          </fieldset>
+        </Disclosure>
+        <fieldset disabled={dis}>
+          <Row>
+            <Field label={tx('lyricAi.service')}>
+              <Dropdown
+                label={tx('lyricAi.service')}
+                value={service}
+                options={[['chatgpt', 'ChatGPT'], ...entries.map(({ id, name }) => [id, name] as Opt)]}
+                onChange={(v) => choose(v)}
+              />
+            </Field>
+            <Field label={tx('lyricAi.model')}>
+              {models.length > 0 ? (
+                <Dropdown
+                  label={tx('lyricAi.model')}
+                  value={models.includes(model) ? model : ''}
+                  options={[
+                    ...(models.includes(model) ? [] : [['', model || tx('lyricAi.model')] as Opt]),
+                    ...models.map((id) => [id, id] as Opt),
+                  ]}
+                  onChange={setModel}
+                />
+              ) : (
+                <input maxLength={120} value={model} onChange={(event) => setModel(event.target.value)} />
+              )}
+            </Field>
+          </Row>
+          <Row>
+            <Button
+              size="sm"
+              kind="ghost"
+              onClick={() =>
+                void control('models', async () => {
+                  const result = await api.models(service);
+                  if (result.ok && selection.current === service) {
+                    setModels(result.value);
+                    if (!model) setModel(result.value[0] || '');
+                    setNotice('connection-ok');
+                  }
+                  return result;
+                })
+              }
+            >
+              {tx('lyricAi.models')}
+            </Button>
+          </Row>
+          <Row>
+            <Field label={tx('lyricAi.language')}>
+              <input maxLength={30} value={language} onChange={(event) => setLanguage(event.target.value)} />
+            </Field>
+            <Field label={tx('lyricAi.range')}>
+              <Dropdown
+                label={tx('lyricAi.range')}
+                value={mode}
+                options={[
+                  ...(native ? [['missing', tx('lyricAi.missing')] as Opt] : []),
+                  ['all', tx('lyricAi.all')],
+                  ['range', tx('lyricAi.range')],
+                ]}
+                onChange={setMode}
+              />
+            </Field>
+          </Row>
+          {mode === 'range' && (
+            <Row>
+              <Field label={tx('lyricAi.first')}>
+                <input type="number" min={1} value={first} onChange={(event) => setFirst(+event.target.value)} />
+              </Field>
+              <Field label={tx('lyricAi.last')}>
+                <input type="number" min={first} value={last} onChange={(event) => setLast(+event.target.value)} />
+              </Field>
+            </Row>
           )}
-        </div>
-      )}
-    </Disclosure>
+          <Field label={tx('lyricAi.instructions')}>
+            <input maxLength={1500} value={instructions} onChange={(event) => setInstructions(event.target.value)} />
+          </Field>
+          <Row>
+            <Field label={tx('lyricAi.timeout')}>
+              <input
+                type="number"
+                min={10}
+                max={180}
+                value={timeout / 1000}
+                onChange={(event) => setTimeout(Number(event.target.value) * 1000)}
+              />
+            </Field>
+          </Row>
+          <Row>
+            <Button
+              size="sm"
+              kind="ghost"
+              onClick={() =>
+                void control('preferences', () => api.preferences({ service, model, language, instructions, timeout }))
+              }
+            >
+              {tx('lyricAi.saveDefaults')}
+            </Button>
+          </Row>
+        </fieldset>
+        <Note>{tx('lyricAi.privacy')}</Note>
+        <Row>
+          <Button size="sm" kind="primary" disabled={dis || !model.trim()} onClick={() => void translate()}>
+            {tx('lyricAi.translate')}
+          </Button>
+          {busy === 'translate' && (
+            <Button size="sm" kind="ghost" onClick={() => void api.cancel()}>
+              {tx('lyricAi.cancel')}
+            </Button>
+          )}
+        </Row>
+        {notice && (
+          <div role="status">
+            <Note>
+              {tx('lyricAi.' + notice) === 'lyricAi.' + notice
+                ? tx('lyricAi.failed') + ' (' + notice + ')'
+                : tx('lyricAi.' + notice)}
+            </Note>
+          </div>
+        )}
+        {draft && (
+          <div className={s.ai}>
+            {!native && (
+              <Row>
+                <Field label={tx('lyricAi.target')}>
+                  <Dropdown
+                    label={tx('lyricAi.target')}
+                    value={destination}
+                    options={auxiliaryTargets.map((item) => [item.id, item.label] as Opt)}
+                    onChange={setDestination}
+                  />
+                </Field>
+                <Check
+                  label={tx('lyricAi.replaceAuxiliary')}
+                  checked={replaceAuxiliary}
+                  onChange={setReplaceAuxiliary}
+                />
+              </Row>
+            )}
+            <div className={s.aiRows}>
+              {draft.rows.map((row) => (
+                <label className={s.aiRow} key={row.id}>
+                  <small>{Number(row.id.slice(5)) + 1}</small>
+                  <input
+                    value={row.translation}
+                    maxLength={4000}
+                    onChange={(event) => {
+                      const translation = event.target.value;
+                      setDraft({
+                        ...draft,
+                        rows: draft.rows.map((item) => (item.id === row.id ? { ...item, translation } : item)),
+                      });
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            <Row>
+              <Button
+                size="sm"
+                kind="primary"
+                disabled={draft.text !== text || draft.rows.some((row) => !row.translation.trim())}
+                onClick={() => {
+                  if (!canEdit() || draft.text !== current.current) return;
+                  if (!native) {
+                    const translated = new Map(draft.rows.map((row) => [Number(row.id.slice(5)), row.translation]));
+                    const value = Array.from(
+                      { length: draft.lineCount },
+                      (_, index) => draft.stamps[index] + (translated.get(index) || ''),
+                    ).join('\n');
+                    if (stageAuxiliary?.(value, destination, replaceAuxiliary)) setDraft(null);
+                    else setNotice('auxiliary-exists');
+                    return;
+                  }
+                  const result = addTranslations(
+                    text,
+                    draft.language,
+                    draft.rows.map((row) => ({
+                      row: Number(row.id.slice(5)),
+                      translation: row.translation,
+                    })),
+                    'translation',
+                    draft.replace,
+                  );
+                  if (result?.added) {
+                    apply(result.text);
+                    setDraft(null);
+                    setNotice('applied');
+                  } else setNotice('unchanged');
+                }}
+              >
+                {tx('lyricAi.apply')}
+              </Button>
+              <Button size="sm" kind="ghost" onClick={() => setDraft(null)}>
+                {tx('lyricAi.cancel')}
+              </Button>
+            </Row>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 /** A label over its control, as the kit's fields are. */
