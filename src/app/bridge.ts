@@ -321,11 +321,14 @@ export interface InferApi {
     ep: string | null;
     errors?: { beat: string | null; separate: string | null };
     downloading: boolean;
+    /** why the last download failed, if it did */
+    failed?: string | null;
     size: number;
   }>;
   download(repair?: boolean): Promise<{ ok: boolean; why?: string }>;
   cancelDownload(): Promise<void>;
-  onProgress(f: (k: number) => void): Off;
+  /** a download's share done (0..1); null when it has ended, done or failed */
+  onProgress(f: (k: number | null) => void): Off;
   run(op: 'beat', a: { spect: Float32Array }): Promise<{ beat: Float32Array; downbeat: Float32Array }>;
   run(
     op: 'separate',

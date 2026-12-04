@@ -112,11 +112,8 @@ async function measure(mode) {
     JSON.stringify({
       lang: 'en',
       rhythmEngine: 'dsp',
-      prerender: false,
       closeToTray: false,
       audioOut: mode === 'standard' ? 'standard' : 'hifi',
-      audioMode: 'exclusive',
-      fixedVolume: true,
     }),
   );
   const env = { ...process.env, CADENZA_USER_DATA: prof };

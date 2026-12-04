@@ -68,6 +68,5 @@ export interface MvLook {
   dark: number;
   blur: number;
   desat: number;
-  fit: boolean;
 }
-export const MV_LOOK: MvLook = { dark: 0.34, blur: 0.12, desat: 0, fit: false };
+export const MV_LOOK: MvLook = { dark: 0.34, blur: 0.12, desat: 0 };

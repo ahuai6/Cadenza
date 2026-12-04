@@ -3,7 +3,7 @@
 // gives its own look by class names; what it does is the same.
 import { tx } from '../../i18n';
 import { player, setVolume } from '../playback/player';
-import { settings, useStore } from '../state';
+import { useStore } from '../state';
 import { Icon } from './icons';
 import { kit } from './kit';
 
@@ -17,10 +17,9 @@ export function Volume({
   size?: number;
 }) {
   const v = useStore(player, (x) => x.volume),
-    route = useStore(player, (x) => x.route),
-    fixedVol = useStore(settings, (x) => x.fixedVolume);
+    route = useStore(player, (x) => x.route);
   // bit-perfect output: the volume belongs to the DAC or the amplifier
-  if (route === 'hifi' && fixedVol !== false)
+  if (route === 'hifi')
     return (
       <span className={fixedClassName} title={tx('s.volFixed')} data-test="volume-fixed">
         <Icon n="volume" size={size} />

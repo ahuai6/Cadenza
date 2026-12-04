@@ -1,69 +1,26 @@
-// The app's own settings: appearance, music folders, start at login and the tray, audio output, preview performance.
+// The app's own settings, in the order they are looked for: appearance, music folders, the picture, the sound, online
+// sources, the desktop lyrics, the system; then, folded, the diagnostics and the stored data. What acts in one view is set
+// in that view (4.0.0 phase 7): the effect lyrics' captions and the MV's look in the effect view's song panel.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { tx, LANGS, currentLang, words, type Lang } from '../../i18n';
 import { UI_FONTS, applyUiFont } from '../uifont';
-import { D, Lib, Infer, Online, type OnlineCache, type Settings } from '../bridge';
+import { D, Lib, Online, type OnlineCache, type Settings } from '../bridge';
 import { player } from '../playback/projection';
 import { settings, lib, useStore, remember, keep } from '../state';
 import { Icon } from '../ui/icons';
-import { Button, Seg, Toggle, Note, Slider, Dropdown, splitNote, usePresence, option } from '../ui/kit';
+import { Button, Seg, Toggle, Note, Dropdown, splitNote, usePresence, option } from '../ui/kit';
 import { hifi, refresh as hifiRefresh } from '../playback/hifi';
-import { refreshAnalysisCapability } from '../playback/analysis';
-import { neuralStatus, neuralRecheck, DEBUG } from '../../engine';
+import { DEBUG } from '../../engine';
 import { setLang, setSettings } from '../actions/settings';
 import { askConfirm } from './Modals';
 import { readAllRhythmsAgain, clearStoredData, resetEverything } from '../actions/data';
 import type { SettingKey } from '../settings/schema';
 import { SettingField as SharedField } from '../ui/SettingField';
-import { useEditing } from '../editing';
-import { EditControls } from '../ui/EditModeButton';
 import { viewTop } from '../ui/rows-window';
 import { online, sourceName, signOut } from '../online';
 import { connectSource } from '../ui/OnlineSignIn';
 import s from './Settings.module.css';
 
-const pc = (v: number | string) => Math.round(+v * 100) + '%';
-/** How a song's own MV sits behind the lyrics (app-wide: shown here and in a song's panel). */
-export function MvLook() {
-  const st = useStore(settings),
-    set = setSettings;
-  const editing = useEditing();
-  return (
-    <>
-      {!editing && <Note>{tx('edit.required')}</Note>}
-      <EditControls>
-        <Slider
-          label={tx('vd.dark')}
-          min={0}
-          max={0.9}
-          step={0.01}
-          value={st.mvDark ?? 0.34}
-          format={pc}
-          onChange={(v) => set({ mvDark: +v })}
-        />
-        <Slider
-          label={tx('vd.blur')}
-          min={0}
-          max={1}
-          step={0.01}
-          value={st.mvBlur ?? 0.12}
-          format={pc}
-          onChange={(v) => set({ mvBlur: +v })}
-        />
-        <Slider
-          label={tx('vd.desat')}
-          min={0}
-          max={1}
-          step={0.01}
-          value={st.mvDesat ?? 0}
-          format={pc}
-          onChange={(v) => set({ mvDesat: +v })}
-        />
-        <Toggle label={tx('vd.fit')} help={tx('vd.fitHelp')} on={!!st.mvFit} set={(v) => set({ mvFit: v })} />
-      </EditControls>
-    </>
-  );
-}
 export function SettingsView() {
   const st = useStore(settings),
     folders = useStore(lib, (x) => x.folders);
@@ -103,16 +60,6 @@ export function SettingsView() {
             />
           </Field>
         </Group>
-        <Group title={tx('s.set.fxCaps')} help={tx('s.set.fxCapsHelp')}>
-          <SettingField k="fxCapOrig" />
-          <SettingField k="fxCapSubs" />
-          <SettingField k="fxCapReads" />
-        </Group>
-        <Group title={tx('s.set.desk')} help={tx('s.set.desk.help')}>
-          <SettingField k="deskLyrics" />
-          <SettingField k="deskLock" />
-          <SettingField k="deskSize" />
-        </Group>
         <Group title={tx('s.set.folders')} help={tx('s.set.watchHelp')}>
           <div className={s.folders}>
             {folders.map((f) => (
@@ -135,20 +82,30 @@ export function SettingsView() {
           </div>
           <SettingField k="scanOnLaunch" />
         </Group>
+        {/* (the picture: how it is drawn, its size, its frame rate — the listener's to choose, out of the fold since
+            4.0.0 phase 7) */}
+        <Group title={tx('s.set.perf')} help={tx('s.set.scaleHelp')}>
+          <SettingField k="gfx" />
+          <Note>{tx('s.set.gfx.' + (st.gfx === 'optimized' || st.gfx === 'lite' ? st.gfx : 'default') + 'Help')}</Note>
+          <SettingField k="scale" />
+          <SettingField k="fps" />
+          <Note>
+            <Icon n="alert" size={14} /> {tx('s.set.photosens')}
+          </Note>
+        </Group>
+        <AudioGroup st={st} />
         <OnlineGroup />
+        <Group title={tx('s.set.desk')} help={tx('s.set.desk.help')}>
+          <SettingField k="deskLyrics" />
+          <SettingField k="deskLock" />
+          <SettingField k="deskSize" />
+        </Group>
         <Group title={tx('s.set.system2')}>
           {st.platform !== 'linux' && <SettingField k="openAtLogin" />}
           <SettingField k="closeToTray" />
         </Group>
-        <AudioGroup st={st} />
-        <Group title={tx('s.set.mv')} help={tx('s.set.mvHelp')}>
-          <Note>
-            <Icon n="alert" size={14} /> {tx('s.set.photosens')}
-          </Note>
-          <MvLook />
-        </Group>
-        {/* what most people never need: how the rhythm is read, how the picture is drawn, the stored data. One press away,
-            and it stays open once opened */}
+        {/* what most people never need: the diagnostics and the stored data. One press away, and it stays open once
+            opened */}
         <button
           type="button"
           className={s.adv}
@@ -172,16 +129,7 @@ export function SettingsView() {
             data-closing={advanced.closing || undefined}
             inert={advanced.closing}
           >
-            <RhythmGroup st={st} />
-            <Group title={tx('s.set.perf')} help={tx('s.set.scaleHelp')}>
-              <SettingField k="gfx" />
-              <Note>
-                {tx('s.set.gfx.' + (st.gfx === 'optimized' || st.gfx === 'lite' ? st.gfx : 'default') + 'Help')}
-              </Note>
-              <SettingField k="scale" />
-              <SettingField k="fps" />
-              <SettingField k="prerender" />
-              <SettingField k="gpuLyrics" />
+            <Group title={tx('s.set.diag')} help={tx('s.set.diagHelp')}>
               <SettingField k="perfHud" />
               <SettingField k="debugLog" />
               {st.debugLog && (
@@ -228,153 +176,8 @@ function DataGroup() {
     </Group>
   );
 }
-// the rhythm engine: the neural one (on the GPU, where it can run) or the built-in analysis; what runs it, or why not
-function RhythmGroup({ st }: { st: Settings }) {
-  const [ns, setNs] = useState<{ ok: boolean; device?: string; reason?: string; native?: boolean } | null>(null),
-    eng = st.rhythmEngine === 'dsp' || st.rhythmEngine === 'neural' ? st.rhythmEngine : 'auto',
-    auto = eng !== 'dsp';
-  const [tick, setTick] = useState(0),
-    recheck = () => {
-      neuralRecheck();
-      void refreshAnalysisCapability();
-      setTick((t) => t + 1);
-    };
-  useEffect(() => {
-    let on = true;
-    if (auto) neuralStatus().then((v) => on && setNs(v));
-    return () => {
-      on = false;
-    };
-  }, [auto, tick, st.rhythmRuntime, st.rhythmDevice]);
-  return (
-    <Group title={tx('s.set.rhythm')} help={tx('s.set.rhythmHelp')}>
-      <Field label={tx('s.set.engine')}>
-        <Seg
-          size="sm"
-          fit
-          value={eng}
-          onChange={(v) => setSettings({ rhythmEngine: v })}
-          options={[
-            option('auto', 's.set.engine.auto'),
-            ['neural', tx('s.set.engine.neural')],
-            ['dsp', tx('s.set.engine.dsp')],
-          ]}
-        />
-      </Field>
-      {auto && (
-        <Toggle
-          label={tx('s.set.drums')}
-          help={tx('s.set.drumsHelp')}
-          on={st.rhythmDrums !== false}
-          set={(v) => setSettings({ rhythmDrums: v })}
-        />
-      )}
-      {auto && Infer && <NativeRows st={st} onChange={recheck} />}
-      {auto && ns && (
-        <Note>
-          {ns.ok
-            ? tx('s.set.engine.on', { d: ns.native ? deviceName(ns.device) : ns.device || 'GPU' })
-            : tx(eng === 'neural' ? 's.set.engine.offForced' : 's.set.engine.off', { r: ns.reason || '' })}
-        </Note>
-      )}
-      {eng === 'neural' && <Note>{tx('s.set.engine.neuralHelp')}</Note>}
-      <Note>{tx('s.set.engine.note')}</Note>
-    </Group>
-  );
-}
-const EPS: Record<string, string> = { dml: 'DirectML', coreml: 'Core ML', cpu: 'CPU' };
-/** 'native dml' → "this computer (DirectML)"; before its first run the provider is not known yet. */
-function deviceName(d = '') {
-  const ep = d.split(' ')[1];
-  return tx('s.set.native.dev', { ep: ep ? EPS[ep] || ep : tx('s.set.native.epAuto') });
-}
-// the desktop app's own runtime for the networks (ONNX Runtime: DirectML on Windows, Core ML on macOS), in place of the
-// page's WebGPU kernels: which of the two, its models (downloaded on request) and the device it uses
-function NativeRows({ st, onChange }: { st: Settings; onChange: () => void }) {
-  const [is, setIs] = useState<Awaited<ReturnType<NonNullable<typeof Infer>['status']>> | null>(null),
-    [prog, setProg] = useState<number | null>(null),
-    [err, setErr] = useState('');
-  const look = () =>
-    Infer!
-      .status()
-      .then(setIs)
-      .catch(() => setIs(null));
-  useEffect(() => {
-    look();
-    return Infer!.onProgress((k) => setProg(k));
-  }, []);
-  const rt = st.rhythmRuntime === 'webgpu' ? 'webgpu' : 'auto';
-  async function fetchModels(repair = false) {
-    setErr('');
-    setProg(0);
-    const r = await Infer!.download(repair);
-    setProg(null);
-    await look();
-    if (r.ok) onChange();
-    else setErr(r.why || '');
-  }
-  if (!is?.runtime) return null;
-  const failure = is.errors?.beat || is.errors?.separate;
-  const mb = Math.round(is.size / 1e6);
-  return (
-    <>
-      <Field label={tx('s.set.native')}>
-        <Seg
-          size="sm"
-          fit
-          value={rt}
-          onChange={(v) => setSettings({ rhythmRuntime: v })}
-          options={[option('auto', 's.set.native.auto'), ['webgpu', tx('s.set.native.webgpu')]]}
-        />
-      </Field>
-      {rt === 'auto' &&
-        (is.models ? (
-          <Field label={tx('s.set.native.device')}>
-            <Seg
-              size="sm"
-              fit
-              value={st.rhythmDevice === 'cpu' ? 'cpu' : 'auto'}
-              onChange={(v) => setSettings({ rhythmDevice: v })}
-              options={[option('auto', 's.set.native.devAuto'), ['cpu', tx('s.set.native.devCpu')]]}
-            />
-          </Field>
-        ) : (
-          <Field label={tx('s.set.native.models')}>
-            {prog != null || is.downloading ? (
-              <>
-                <span>{tx('s.set.native.loading', { pct: Math.round((prog ?? 0) * 100) })}</span>
-                <Button size="sm" onClick={() => void Infer!.cancelDownload()}>
-                  {tx('s.cancel')}
-                </Button>
-              </>
-            ) : (
-              <Button size="sm" onClick={() => void fetchModels()}>
-                {tx('s.set.native.get', { mb })}
-              </Button>
-            )}
-          </Field>
-        ))}
-      {rt === 'auto' && !is.models && (
-        <Note>{err ? tx('s.set.native.failed', { r: err }) : tx('s.set.native.missing', { mb })}</Note>
-      )}
-      {rt === 'auto' && is.models && failure && (
-        <Field label={tx('s.set.native.models')}>
-          <Note>{tx('s.set.native.failed', { r: err || failure })}</Note>
-          {prog == null ? (
-            <Button size="sm" onClick={() => void fetchModels(true)}>
-              {tx('s.set.native.get', { mb })}
-            </Button>
-          ) : (
-            <Button size="sm" onClick={() => void Infer!.cancelDownload()}>
-              {tx('s.cancel')}
-            </Button>
-          )}
-        </Field>
-      )}
-    </>
-  );
-}
-// the output: standard (the page's Web Audio) or Hi-Fi passthrough (the native player, WASAPI exclusive)
+// the output: standard (the page's Web Audio) or Hi-Fi passthrough (the native player, WASAPI exclusive — shared only
+// where the device refuses it — the volume left to the DAC); the device it plays on; the volume balance
 function AudioGroup({ st }: { st: Settings }) {
   const h = useStore(hifi),
     on = st.audioOut === 'hifi',
@@ -414,25 +217,10 @@ function AudioGroup({ st }: { st: Settings }) {
               options={[['', tx('s.set.device.def')], ...h.devices.map((d) => [d.id, d.name] as [string, string])]}
             />
           </Field>
-          <Field label={tx('s.set.mode')}>
-            <Seg
-              size="sm"
-              fit
-              value={st.audioMode === 'shared' ? 'shared' : 'exclusive'}
-              onChange={(v) => set({ audioMode: v })}
-              options={[option('exclusive', 's.set.mode.ex'), ['shared', tx('s.set.mode.sh')]]}
-            />
-          </Field>
-          <Toggle
-            label={tx('s.set.fixedVol')}
-            help={tx('s.set.fixedVolHelp')}
-            on={st.fixedVolume !== false}
-            set={(v) => set({ fixedVolume: v })}
-          />
           <Note>
             {!h.running
               ? tx('s.set.hifiStart')
-              : h.caps && st.audioMode !== 'shared' && !rates
+              : h.caps && !rates
                 ? tx(h.caps.why === 'exclusive-not-allowed' ? 's.set.noExclAllowed' : 's.set.noExcl')
                 : h.caps
                   ? `${h.caps.name}${rates ? ' · ' + tx('s.set.rates', { r: rates.map(khz).join(' / ') + ' kHz' }) : ''}`
@@ -440,13 +228,8 @@ function AudioGroup({ st }: { st: Settings }) {
           </Note>
         </>
       )}
-      <Toggle
-        label={tx('s.set.balance')}
-        help={tx('s.set.balanceHelp')}
-        on={st.volBalance !== false}
-        set={(v) => set({ volBalance: v })}
-      />
-      {st.volBalance !== false && on && h.supported && st.fixedVolume !== false && h.hw && (
+      <SettingField k="volBalance" />
+      {st.volBalance !== false && on && h.supported && h.hw && (
         <Note>{tx(h.hw.supported ? 's.set.balanceHw' : 's.set.balanceNoHw')}</Note>
       )}
     </Group>

@@ -72,7 +72,6 @@ function fixtures() {
       rhythmEngine: 'dsp',
       rhythmStream: 'full',
       audioOut: 'standard',
-      fixedVolume: true,
       volBalance: false,
     }),
   );
@@ -216,15 +215,13 @@ async function run() {
     });
     await win.evaluate(() => window.__cadenza.api.seekFile(11.1));
     await running(id('24-plain.m4a'), 'std');
-    await win.evaluate(() => window.__cadenza.setSettings({ audioOut: 'hifi', audioMode: 'exclusive' }));
+    await win.evaluate(() => window.__cadenza.setSettings({ audioOut: 'hifi' }));
     await play([selected]);
     await running(selected, 'hifi');
     await wait(() => window.alacDevices.some((e) => e.exclusive && e.rate === 44100));
     await win.evaluate(() => window.__cadenza.api.seekFile(2.5));
     await wait(() => window.__cadenza.api.playback.time() > 2.65);
-    await win.evaluate(() => window.__cadenza.setSettings({ audioMode: 'shared' }));
-    await running(selected, 'hifi');
-    await wait(() => window.alacDevices.at(-1)?.exclusive === false);
+    // (4.0.0 phase 7: Hi-Fi is always exclusive — shared only where the device refuses it — so no switch to shared here)
     const short = id('16-short.m4a');
     await play([short]);
     await running(short, 'hifi');

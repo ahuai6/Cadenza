@@ -59,6 +59,17 @@
 .popup dd {
   margin: 0;
 }
+/* (the rhythm models' trouble, and its retry) */
+.models {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-block: 0 10px;
+}
+.models p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .popup ul {
   padding: 0 0 0 17px;
   overflow-wrap: anywhere;

@@ -1,0 +1,17 @@
+{
+  "_comment": "The native rhythm networks (electron/infer.cjs), each pinned to a revision of its repository and checked against its SHA-256. Shipped with the app: scripts/models.mjs puts them in models/native before packaging, electron-builder takes them from there; a copy missing or broken on a listener's computer is downloaded into the profile by electron/inferHost.cjs. Both are MIT (NOTICE.md).",
+  "models": [
+    {
+      "name": "beat_this",
+      "size": 190649026,
+      "sha256": "1337dc6c21257ed6b803418efc320df42b5d8eb296ef16648ef60457cd4b9e55",
+      "url": "https://huggingface.co/musetric/beat-this-onnx/resolve/25308706dda545c0d5950065bb0604ad71bcf1f5/beat_this.onnx"
+    },
+    {
+      "name": "htdemucs",
+      "size": 165612636,
+      "sha256": "d05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a",
+      "url": "https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx"
+    }
+  ]
+}

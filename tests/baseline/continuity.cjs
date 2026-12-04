@@ -122,8 +122,6 @@ async function run() {
       rhythmEngine: 'dsp',
       closeToTray: false,
       audioOut: hifi ? 'hifi' : 'standard',
-      ...(hifi ? { audioMode: 'exclusive', fixedVolume: true } : {}),
-      prerender: true,
     }),
   );
   const env = { ...process.env, CADENZA_USER_DATA: profile };

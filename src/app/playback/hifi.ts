@@ -117,15 +117,10 @@ function onPos(
 }
 let lastGain = -1,
   lastHw: number | null = null;
-export function gain(g: number, fixed: number) {
-  const v =
-    settings.get().fixedVolume !== false
-      ? hifi.get().hw?.supported === false
-        ? fixed
-        : fixed > 0
-          ? 1
-          : 0
-      : Math.max(0, Math.min(4, g));
+/** The player's gain: whole (or silent, muted) — Hi-Fi's volume is the DAC's or the device's; where the device has no
+ *  volume of its own, the balance's level (4.0.0 phase 7: always so, the choice of a volume here taken away). */
+export function gain(fixed: number) {
+  const v = hifi.get().hw?.supported === false ? fixed : fixed > 0 ? 1 : 0;
   if (Math.abs(v - lastGain) <= 0.002 && (v === 0) === (lastGain === 0)) return;
   lastGain = v;
   void cmd({ cmd: 'gain', g: v });

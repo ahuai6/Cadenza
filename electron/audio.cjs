@@ -46,7 +46,9 @@ function start(ipcMain, getWin, settings, library) {
   };
   function config() {
     const device = settings.audioDevice || null;
-    const mode = settings.audioMode === 'shared' ? 'shared' : 'exclusive';
+    // (always exclusive: where the device refuses it, the player falls back to shared by itself and says so — 4.0.0
+    // phase 7 took the choice away)
+    const mode = 'exclusive';
     const key = JSON.stringify([device, mode]);
     if (configuration?.key === key) return;
     configuration?.settle(false);

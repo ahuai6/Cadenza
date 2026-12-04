@@ -95,7 +95,7 @@
 | `folia-compare` | Folia 风格与 Folia 自己逐格对照（见下文「Folia 对照」） | `node tests/folia-compare.cjs <checkout> <输出> …` |
 | `folia-bg-compare` | Folia 背景与 Folia 自己对照 | `node tests/folia-bg-compare.cjs <checkout> <输出>` |
 | `g7-render` | 渲染器探针：上下文恢复（`--verify`）、大画布（`--extended`）、资源压力（`--pressure`） | `node tests/g7-render.cjs <测试页目录> <输出> [选项]` |
-| `g8-library-bench` | 有授权的只读曲库上的分析吞吐 | `node tests/g8-library-bench.cjs <音频目录> <报告> [dsp\|auto\|neural]` |
+| `g8-library-bench` | 有授权的只读曲库上的分析吞吐 | `node tests/g8-library-bench.cjs <音频目录> <报告> [dsp\|auto]`（量 WebGPU 核心时用 `CADENZA_NATIVE_MODELS` 指向空目录） |
 
 `tests/baseline/` 是与 3.6.0 及早期阶段同口径对照用的探针（播放切换、续播、GPU 节奏、Hi-Fi 会话），用法见 [3.6.0 基线](records/BASELINE-3.6.0.md) 与测试记录里的 G2–G4。`tests/serve.cjs` 是测试共用的静态服务器，`tests/fixtures/` 是自己做的假数据（封面、长歌词、TTML、`gen/` 的合成歌曲）。**不放任何商业歌词或音乐。**
 
@@ -104,7 +104,8 @@
 - **Playwright**：不在项目依赖里，装在单独的工具目录；`CADENZA_NODE_TOOLS` 指向这个目录，`npm run check` 会把它的 `node_modules` 加进 `NODE_PATH`。单独跑某个脚本时自己设 `NODE_PATH`。
 - **FFmpeg／FFprobe**：在 PATH 上。
 - **Rust**：原生程序用 `stable-x86_64-pc-windows-gnu`；`npm run check` 会把 `~/.cargo/bin` 加进 PATH。构建前提见 [开发交接](HANDOVER.md#在-windows-开发与验证)。
-- **神经网络模型**：`node scripts/models.mjs` 下载并校验到 `models/`（`npm run check` 在 `neural` 需要时自己跑）。
+- **神经网络模型**：`node scripts/models.mjs`（`npm run fetch:models`）下载并校验到 `models/`，本机加速的两个 ONNX 模型在 `models/native`（`npm run check` 在 `neural` 需要时自己跑）。桌面测试在隔离用户目录下会用到 `models/native`；没有它时本机推理那一项检查跳过。
+- **节奏读取的固定**：读取方式不再是用户设置（4.0.0 阶段 7），桌面测试在隔离用户目录的 `settings.json` 里写内部设置 `rhythmEngine: 'dsp'`，只用内置引擎，结果稳定、速度快；要测神经网络时在运行中设回 `'auto'`。普通用户目录会丢弃这个值。
 
 ### 桌面测试素材
 

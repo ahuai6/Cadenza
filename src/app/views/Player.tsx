@@ -213,7 +213,6 @@ export function HifiSwitch({ className = '', hidden }: { className?: string; hid
 export function HifiBadge() {
   const h = useStore(hifi),
     route = useStore(player, (x) => x.route);
-  useStore(settings, (x) => x.fixedVolume);
   if (route !== 'hifi') return null;
   const d = describe(h);
   if (!d) return null;

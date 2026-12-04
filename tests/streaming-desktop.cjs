@@ -115,7 +115,6 @@ async function main() {
     JSON.stringify({
       closeToTray: false,
       scanOnLaunch: false,
-      prerender: false,
       rhythmEngine: 'dsp',
       audioOut: 'standard',
       lang: 'en',

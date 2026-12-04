@@ -4,7 +4,7 @@
 // (the mel spectrogram, the windows and segments, the beats, the drum hits, the voice) stay the page's (src/rhythm/neural).
 // One request at a time, from the main process (inferHost.cjs): 'beat' (one 1500-frame mel window → beat and downbeat
 // logits) and 'separate' (one HTDemucs segment, 44.1 kHz stereo → the drum and vocal stems). A session is made on first
-// use; the first time on a machine its optimised graph is written beside the models, so later it opens in a moment.
+// use; the first time on a machine its optimised graph is written to the profile's cache, so later it opens in a moment.
 // The models: Beat This! final0 (MIT, CPJKU; ONNX export musetric/beat-this-onnx), HTDemucs (MIT, Meta; ONNX export
 // StemSplitio/htdemucs-onnx). Part of Cadenza, AGPL-3.0-only (LICENSE, NOTICE.md).
 const path = require('node:path');
@@ -14,7 +14,10 @@ const { withOutputs } = require('./onnx-outputs.cjs');
 const istft = require('./htdemucs-istft.cjs');
 
 let ort = null,
-  dir = '',
+  /** each network's file (where the host found it: shipped with the app, or downloaded into the profile) */
+  files = {},
+  /** where what is derived from them is written: the optimised graphs, the notes on what a device cannot run */
+  cacheDir = '',
   eps = [],
   epName = 'cpu';
 const sessions = new Map();
@@ -22,31 +25,29 @@ const sessions = new Map();
 // (a pair of ConvTransposes over the whole segment that the provider runs out of memory on, 8007000E on an 8 GB laptop
 // RTX 3070 Ti), which is done here instead (htdemucs-istft.cjs), and with the provider's graph fusion off: fused, its
 // time branch comes out wrong (off by thousands, silently) on that machine. About 0.2 s a 7.8 s segment there, against
-// 2–5 s on the CPU. The first segment a device separates is checked against the CPU once (a '.checked' note beside the
-// models); a device that answers otherwise, or cannot run it at all, leaves the stems to the CPU.
+// 2–5 s on the CPU. The first segment a device separates is checked against the CPU once (a '.checked' note in the
+// cache); a device that answers otherwise, or cannot run it at all, leaves the stems to the CPU.
 const SPLIT = { spec: '/Pad_2_output_0', time: '/Add_4_output_0' };
 /** how far the GPU's stems may be from the CPU's, against the loudest sample (about 1e-4 where both are right) */
 const CHECK_TOLERANCE = 1e-3;
 // A network the GPU provider cannot run here goes to the CPU, with few threads so the machine stays free for playback
-// and the picture. Noted beside the models, so a later process goes to the CPU at once; a new choice of device forgets
-// it (inferHost.cjs).
+// and the picture. Noted in the cache (named for the runtime's version, so a new runtime tries
+// the GPU again), so a later process goes to the CPU at once.
 const onCpu = new Set();
 /** threads for a network moved to the CPU: a background job, never most of the machine */
 const CPU_THREADS = Math.max(2, Math.min(4, Math.floor(os.cpus().length / 4)));
-const note = (graph, kind) =>
-  path.join(dir, 'cache', `${graph}-${epName}-${ort.env.versions?.common || 'ort'}.${kind}`);
+const note = (graph, kind) => path.join(cacheDir, `${graph}-${epName}-${ort.env.versions?.common || 'ort'}.${kind}`);
 /** The graph a network runs as on the GPU provider: its own, or one derived from it. */
 const graphOf = (name) => (name === 'htdemucs' && epName === 'dml' ? 'htdemucs-split' : name);
 const unusable = (name) => note(graphOf(name), 'unusable');
 /** The execution providers to try, best first (the CPU always last). */
-function providers(pref) {
-  if (pref === 'cpu') return ['cpu'];
+function providers() {
   return process.platform === 'win32' ? ['dml', 'cpu'] : process.platform === 'darwin' ? ['coreml', 'cpu'] : ['cpu'];
 }
-/** The cut HTDemucs, written beside the models from the downloaded one (again whenever that one is newer). */
+/** The cut HTDemucs, written to the cache from the whole one (again whenever that one is newer). */
 function splitFile() {
-  const from = path.join(dir, 'htdemucs.onnx'),
-    to = path.join(dir, 'cache', 'htdemucs-split.onnx');
+  const from = files.htdemucs,
+    to = path.join(cacheDir, 'htdemucs-split.onnx');
   if (fs.existsSync(to) && fs.statSync(to).mtimeMs >= fs.statSync(from).mtimeMs) return to;
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.writeFileSync(to + '.part', withOutputs(fs.readFileSync(from), [SPLIT.spec, SPLIT.time]));
@@ -58,15 +59,15 @@ function splitFile() {
 async function session(name, { cpu: onlyCpu = false } = {}) {
   const key = onlyCpu ? name + ':cpu' : name;
   if (sessions.has(key)) return sessions.get(key);
-  if (!fs.existsSync(path.join(dir, name + '.onnx'))) throw new Error(`model missing: ${name}`);
+  if (!files[name] || !fs.existsSync(files[name])) throw new Error(`model missing: ${name}`);
   if (!onlyCpu && epName !== 'cpu' && fs.existsSync(unusable(name))) onCpu.add(name);
   const cpu = onlyCpu || epName === 'cpu' || onCpu.has(name),
     provider = cpu ? 'cpu' : epName,
     graph = cpu ? name : graphOf(name),
-    file = graph === 'htdemucs-split' ? splitFile() : path.join(dir, name + '.onnx');
+    file = graph === 'htdemucs-split' ? splitFile() : files[name];
   // (the graph optimised once per machine, provider and runtime: opening the raw HTDemucs graph takes half a minute;
   // the optimised cut graph is also the one without the parts nothing reads)
-  const cache = path.join(dir, 'cache', `${graph}-${provider}-${ort.env.versions?.common || 'ort'}.onnx`);
+  const cache = path.join(cacheDir, `${graph}-${provider}-${ort.env.versions?.common || 'ort'}.onnx`);
   const base = {
     executionProviders: cpu ? ['cpu'] : eps,
     logSeverityLevel: 3,
@@ -93,10 +94,11 @@ async function session(name, { cpu: onlyCpu = false } = {}) {
   sessions.set(key, s);
   return s;
 }
-async function init({ modelsDir, prefer }) {
-  dir = modelsDir;
+async function init({ models, cache }) {
+  files = models;
+  cacheDir = cache;
   ort ??= require('onnxruntime-node');
-  for (const list of [providers(prefer), ['cpu']]) {
+  for (const list of [providers(), ['cpu']]) {
     // (a provider that cannot start here — no DirectML device, an old driver — leaves the CPU)
     try {
       eps = list;

@@ -251,6 +251,11 @@ try {
   // (4.0.0-alpha.16: the cap's default went from none to 120 frames. Files before then kept every setting, so a stored
   // "none" cannot tell a choice from the old default; it is read as the default. A cap of 30, 60 or 120 was chosen.)
   if (explicitLook.fps === 0) delete explicitLook.fps;
+  // (settings taken away — how the rhythm is read, the Hi-Fi mode, pre-rendering… 4.0.0 phase 7 — are dropped as read,
+  // so they are neither used nor written back)
+  for (const key of Object.keys(explicitLook)) if (!(key in DEFAULTS)) delete explicitLook[key];
+  // (the rhythm's pin is the tests' alone: a listener's old choice of a reading is let go)
+  if (!isolatedProfile) delete explicitLook.rhythmEngine;
   settings = { ...DEFAULTS, ...explicitLook };
 } catch (e) {
   /* first run */
@@ -593,8 +598,7 @@ function saveSettings(patch) {
     /* read-only profile */
   }
   applySettings();
-  if (['rhythmEngine', 'rhythmRuntime', 'rhythmDevice', 'rhythmDrums'].some((key) => Object.hasOwn(patch || {}, key)))
-    library.analysisSettingsChanged();
+  if (Object.hasOwn(patch || {}, 'rhythmEngine')) library.analysisSettingsChanged();
   if (Object.keys(patch || {}).some((key) => key.startsWith('src'))) online.settingsChanged();
   desk.sync();
   // (the page hears of every change, wherever it was made: the desktop lyrics' own buttons, another window)
@@ -603,12 +607,11 @@ function saveSettings(patch) {
 ipcMain.handle('settings:set', (_e, patch) => {
   if (!editing || !fromMain(_e)) {
     patch = { ...patch };
-    for (const key of ['mvDark', 'mvBlur', 'mvDesat', 'mvFit']) delete patch[key];
+    for (const key of ['mvDark', 'mvBlur', 'mvDesat']) delete patch[key];
   }
   saveSettings(patch);
   if (win) win.setBackgroundColor(bgColor());
-  if (hifi && ['audioOut', 'audioMode', 'audioDevice'].some((k) => k in (patch || {}))) hifi.apply();
-  if (infer && 'rhythmDevice' in (patch || {})) infer.restart();
+  if (hifi && ['audioOut', 'audioDevice'].some((k) => k in (patch || {}))) hifi.apply();
   return { ...settings, platform: process.platform, version: app.getVersion() };
 });
 
@@ -701,7 +704,7 @@ app
     kept = keptStore.createKept(path.join(app.getPath('userData'), 'library', 'kept'));
     keptStore.register(ipcMain, kept, { fromMain, canEdit: (event) => editing && fromMain(event) });
     hifi = audio.start(ipcMain, () => win, settings, library);
-    infer = inferHost.start(ipcMain, () => win, settings);
+    infer = inferHost.start(ipcMain, () => win, { fetch: !isolatedProfile });
     createWindow();
     if (isolatedProfile) return;
     for (const [key, op] of [

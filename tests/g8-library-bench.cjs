@@ -8,8 +8,10 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { _electron } = require('playwright');
 const { initializeProfile, identifyBuild } = require('../electron/profile.cjs');
 
+// (4.0.0 phase 7: the reading is the app's own best — 'auto' — or a test's pin to the built-in one — 'dsp'; natively
+// only where the models are: CADENZA_NATIVE_MODELS naming an empty folder benches the WebGPU kernels)
 const [directory, output, mode = 'auto', seconds = '180'] = process.argv.slice(2);
-assert.ok(directory && output && ['dsp', 'auto', 'neural'].includes(mode));
+assert.ok(directory && output && ['dsp', 'auto'].includes(mode));
 const audio = fs.realpathSync(directory);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cadenza-g8-library-'));
 const root = path.resolve(__dirname, '..');
@@ -34,8 +36,6 @@ fs.writeFileSync(
   JSON.stringify({
     closeToTray: false,
     rhythmEngine: mode,
-    rhythmRuntime: process.env.CADENZA_BENCH_NATIVE === '1' ? 'auto' : 'webgpu',
-    rhythmDrums: process.env.CADENZA_BENCH_BEATS_ONLY !== '1',
   }),
 );
 

@@ -1119,6 +1119,25 @@ const ok = (name, pass, detail) => {
   await win.locator('[data-test=song-panel]').getByRole('tab', { name: '歌詞' }).click();
   await W(300);
   await shot('fx-panel-lyrics');
+  // the captions' switches where the captions are, the lyrics page of the song panel (4.0.0 phase 7: off the settings
+  // page); turning one off reaches the setting
+  {
+    const caps = win.locator('[data-test=song-panel] [data-test=fx-captions]');
+    const names = await caps.getByRole('switch').allInnerTexts();
+    // (the switch's own box sits under its drawn track: a listener clicks the row, its label)
+    const orig = caps.getByText('顯示原詞', { exact: true });
+    await orig.click();
+    await W(200);
+    const off = await C(() => window.__cadenza.settings.get().fxCapOrig);
+    await orig.click();
+    await W(200);
+    const on = await C(() => window.__cadenza.settings.get().fxCapOrig);
+    ok(
+      'song panel: the captions switches on its lyrics page, and they set the captions',
+      (await caps.getByRole('switch').count()) === 3 && off === false && on === true,
+      JSON.stringify({ names, off, on }),
+    );
+  }
   // (4.0.0-alpha.20: the draft is under 編輯歌詞, below the lyrics to choose from)
   await win
     .locator('[data-test=song-panel]')
@@ -1944,22 +1963,16 @@ const ok = (name, pass, detail) => {
     await ix.nth(0).click();
     await W(1000);
   }
-  // the native runtime for the rhythm engine's networks (ONNX Runtime in a utility process): its settings shown; with
-  // CADENZA_NATIVE_MODELS (the models already there) one Beat This! window really runs through it, on the CPU here
+  // how the rhythm is read is no longer a setting (4.0.0 phase 7): nothing of it on the page; the native runtime's models
+  // are shipped (a development checkout has them after `npm run fetch:models`, or names them in CADENZA_NATIVE_MODELS),
+  // and where they are one Beat This! window really runs through the utility process
   {
-    // Keep the fixture's beat grid stable during playback, then enable the settings being exercised here.
+    // Keep the fixture's beat grid stable during playback, then let the reading be the app's own.
     await C(() => window.__cadenza.setSettings({ rhythmEngine: 'auto' }));
-    // (4.0.0-alpha.18: names carry no bracketed notes; the note is the option's description)
-    await win.getByRole('radio', { name: '本機加速' }).first().waitFor({ state: 'visible' });
-    const st = await C(() => window.cadenzaInfer.status()),
-      have = !!process.env.CADENZA_NATIVE_MODELS;
-    const rows = {
-      mode: await win.getByRole('radio', { name: '本機加速' }).count(),
-      get: await win.getByRole('button', { name: /^下載 · 約 \d+ MB$/ }).count(),
-      dev: await win.getByRole('radio', { name: '僅 CPU' }).count(),
-    };
+    await W(800);
+    const st = await C(() => window.cadenzaInfer.status());
     let run = null;
-    if (have)
+    if (st.models)
       run = await C(async () => {
         const t = performance.now(),
           r = await window.cadenzaInfer.run('beat', { spect: new Float32Array(1500 * 128) }),
@@ -1972,30 +1985,39 @@ const ok = (name, pass, detail) => {
           ms: Math.round(performance.now() - t),
         };
       });
+    const page = await C(() => {
+      const txt = document.body.innerText;
+      return {
+        rhythm: txt.includes('讀取節奏') || txt.includes('本機加速') || txt.includes('精確'),
+        prerender: txt.includes('先準備接下來的畫面'),
+        groups: [...document.querySelectorAll('[data-group] h2')].map((h) => h.textContent),
+      };
+    });
     ok(
-      'settings: the native runtime is offered, its models fetched on request (or, when there, its device)',
-      st.runtime && rows.mode === 1 && (have ? st.models && rows.dev === 1 : !st.models && rows.get === 1),
-      JSON.stringify({ st, rows }),
+      'settings: no rhythm reading or pre-rendering to choose; the picture third, out of the fold; captions and MV gone',
+      st.runtime &&
+        !page.rhythm &&
+        !page.prerender &&
+        page.groups.indexOf('畫面與流暢度') === 2 &&
+        !page.groups.includes('特效歌詞字幕') &&
+        !page.groups.includes('MV 畫面') &&
+        page.groups.includes('診斷'),
+      JSON.stringify({ st, page }),
     );
-    if (have)
+    if (st.models)
       ok(
-        'native: a Beat This! window runs in the utility process (CPU here)',
-        run && run.n === 1500 && run.m === 1500 && run.finite && run.ep === 'cpu',
+        'native: a Beat This! window runs in the utility process',
+        run && run.n === 1500 && run.m === 1500 && run.finite && (run.ep === 'cpu' || run.ep === 'dml'),
         JSON.stringify(run),
       );
   }
-  // the rhythm engine: its setting, the status line (the device it runs on, or why not and that the built-in analysis
-  // is used), and the models served to the page as cadenza://model/ (only the engine's files)
+  // the models served to the page as cadenza://model/ (only the engine's files)
   {
-    await W(800);
     probing = true;
     const r = await C(async () => {
       const head = async (f) =>
         (await fetch('cadenza://model/' + f, { method: 'HEAD' }).catch(() => ({ status: 0 }))).status;
-      const txt = document.body.innerText;
       return {
-        seg: !!document.querySelector('[role=radio][aria-checked]') && txt.includes('讀取節奏') && txt.includes('精確'),
-        status: /使用 .+ 讀取|無法使用精確方式/.test(txt),
         beat: await head('beat_this-wgsl.bin'),
         demucs: await head('htdemucs-wgsl.bin'),
         other: await head('..%2Fpackage.json'),
@@ -2005,8 +2027,8 @@ const ok = (name, pass, detail) => {
     probing = false;
     const has = require('fs').existsSync(path.join(ROOT, 'models', 'beat_this-wgsl.bin'));
     ok(
-      'rhythm engine: the setting and its status line, the models served (and nothing else)',
-      r.seg && r.status && (!has || (r.beat === 200 && r.demucs === 200)) && r.other === 404,
+      'rhythm engine: the models served (and nothing else)',
+      (!has || (r.beat === 200 && r.demucs === 200)) && r.other === 404,
       JSON.stringify({ ...r, has }),
     );
   }

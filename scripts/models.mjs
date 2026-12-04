@@ -1,9 +1,21 @@
 // Puts the neural engine's weights in models/ (gitignored): each file is kept when its SHA-256 matches
-// src/rhythm/neural/models.json, else fetched from the mirrors there in order (first match wins). Run before
+// src/rhythm/neural/models.json, else fetched from the mirrors there in order (first match wins). Then the native
+// networks (electron/native-models.json) in models/native, the same way from their pinned revisions. Run before
 // packaging (electron-builder ships models/ as resources/models) and before the neural render test.
 //   node scripts/models.mjs [dir]
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,6 +57,50 @@ for (const [name, m] of Object.entries(M.models)) {
   }
   if (!ok) {
     console.error(`${name}: no mirror had ${m.file}`);
+    failed++;
+  }
+}
+
+// the native networks: large (190 and 166 MB), so streamed to disk and hashed on the way
+const NATIVE = JSON.parse(readFileSync(join(ROOT, 'electron/native-models.json'), 'utf8')).models;
+const nativeDir = join(dir, 'native');
+mkdirSync(nativeDir, { recursive: true });
+const fileSha = (p) =>
+  new Promise((ok, no) => {
+    const h = createHash('sha256');
+    createReadStream(p)
+      .on('data', (b) => h.update(b))
+      .on('end', () => ok(h.digest('hex')))
+      .on('error', no);
+  });
+for (const m of NATIVE) {
+  const p = join(nativeDir, m.name + '.onnx');
+  if (existsSync(p) && (await fileSha(p)) === m.sha256) {
+    console.log(`${m.name}: ${m.name}.onnx present`);
+    continue;
+  }
+  try {
+    const res = await fetch(m.url);
+    if (!res.ok) throw new Error(`${res.status}`);
+    const h = createHash('sha256');
+    let got = 0;
+    await pipeline(
+      Readable.fromWeb(res.body),
+      new Transform({
+        transform(b, _e, done) {
+          got += b.length;
+          h.update(b);
+          done(null, b);
+        },
+      }),
+      createWriteStream(p + '.part'),
+    );
+    if (got !== m.size || h.digest('hex') !== m.sha256) throw new Error(`not the file (${got} bytes)`);
+    renameSync(p + '.part', p);
+    console.log(`${m.name}: ${m.name}.onnx from ${m.url}`);
+  } catch (e) {
+    rmSync(p + '.part', { force: true });
+    console.error(`${m.name}: ${m.url} ${e.message}`);
     failed++;
   }
 }

@@ -25,7 +25,6 @@ function standIns() {
     lang: 'zh-Hant',
     scale: 'auto',
     fps: 0,
-    prerender: true,
     audioOut: 'standard',
     gfx: 'default',
   };

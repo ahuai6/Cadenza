@@ -955,16 +955,10 @@ function watchAll() {
 
 /* ---------- derived audio data, addressed by verified content and algorithm ---------- */
 const loudnessVersion = 2;
-const flavor = () => {
-  const engine = ['neural', 'dsp'].includes(preferences.rhythmEngine) ? preferences.rhythmEngine : 'auto';
-  if (engine === 'dsp') return 'dsp-nodrums-auto-auto';
-  return [
-    engine,
-    preferences.rhythmDrums === false ? 'nodrums' : 'drums',
-    preferences.rhythmRuntime === 'webgpu' ? 'webgpu' : 'auto',
-    preferences.rhythmDevice === 'cpu' ? 'cpu' : 'auto',
-  ].join('-');
-};
+// (the readings' kind: once one of several the listener chose among — engine, drum stem, runtime, device — and now always
+// the best, 4.0.0 phase 7, its name the one the best always had, so the readings made with it stay; the built-in
+// reading alone only where a test pins it)
+const flavor = () => (preferences.rhythmEngine === 'dsp' ? 'dsp-nodrums-auto-auto' : 'auto-drums-auto-auto');
 const summary = (t) => (identity.validId(t?.audioContentId) ? db.derived[t.audioContentId] : null);
 function rhythmSummary(t) {
   const settings = flavor();

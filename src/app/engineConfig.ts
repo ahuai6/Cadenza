@@ -11,8 +11,6 @@ export function engineConfig(n: Partial<Settings>): EngineConfig {
     render: {
       scale: n.scale === 'auto' || n.scale == null ? 'auto' : +n.scale || 1,
       fps: +(n.fps ?? 0) || 0,
-      prerender: n.prerender !== false,
-      gpu: n.gpuLyrics !== false,
       stats: !!n.perfHud,
       debug: !!n.debugLog,
       capSubs: n.fxCapSubs !== false,
@@ -20,13 +18,14 @@ export function engineConfig(n: Partial<Settings>): EngineConfig {
       capOrig: n.fxCapOrig !== false,
     },
     gfx,
-    mv: { dark: n.mvDark ?? 0.34, blur: n.mvBlur ?? 0.12, desat: n.mvDesat ?? 0, fit: !!n.mvFit },
-    // (the desktop app serves the neural engine's models as cadenza://model/)
+    mv: { dark: n.mvDark ?? 0.34, blur: n.mvBlur ?? 0.12, desat: n.mvDesat ?? 0 },
+    // (the desktop app serves the neural engine's models as cadenza://model/. How the rhythm is read is no longer the
+    // listener's to choose — 4.0.0 phase 7 — the engine's own best: the neural engine with the drum stem, natively where
+    // the models are, else on the page's WebGPU kernels, else the built-in analysis)
     rhythm: {
-      engine: n.rhythmEngine === 'dsp' || n.rhythmEngine === 'neural' ? n.rhythmEngine : 'auto',
-      drums: n.rhythmDrums !== false,
+      engine: n.rhythmEngine === 'dsp' ? 'dsp' : 'auto',
       models: 'cadenza://model/',
-      native: n.rhythmRuntime === 'webgpu' ? null : nativeRuntime(),
+      native: nativeRuntime(),
     },
   };
 }
@@ -34,8 +33,6 @@ const KEYS: Record<keyof EngineConfig, (k: string) => boolean> = {
   render: (k) =>
     k === 'scale' ||
     k === 'fps' ||
-    k === 'prerender' ||
-    k === 'gpuLyrics' ||
     k === 'perfHud' ||
     k === 'debugLog' ||
     k === 'fxCapSubs' ||
@@ -43,7 +40,7 @@ const KEYS: Record<keyof EngineConfig, (k: string) => boolean> = {
     k === 'fxCapOrig',
   gfx: (k) => k === 'gfx',
   mv: (k) => k.startsWith('mv'),
-  rhythm: (k) => k === 'rhythmEngine' || k === 'rhythmDrums' || k === 'rhythmRuntime' || k === 'rhythmDevice',
+  rhythm: (k) => k === 'rhythmEngine',
 };
 /** Configure the engine from the settings: all of it, or (with the keys of a change) only the parts that change touches. */
 export function applyEngineConfig(n: Partial<Settings>, changed?: string[]) {

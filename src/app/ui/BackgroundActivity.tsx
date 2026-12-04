@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Lib, type BackgroundTasks } from '../bridge';
+import { Infer, Lib, type BackgroundTasks } from '../bridge';
 import { tx } from '../../i18n';
 import { lib, trackOf, useStore } from '../state';
 import s from './BackgroundActivity.module.css';
@@ -17,10 +17,50 @@ const PROBLEMS: Record<string, string> = {
   read: 'read',
 };
 const problemLabel = (reason: string) => (PROBLEMS[reason] ? tx('act.problem.' + PROBLEMS[reason]) : reason);
+/** The rhythm's native models (electron/inferHost.cjs): shipped with the app, and where missing or broken downloaded by
+ *  themselves — how far a download is, why one failed, why they could not run (4.0.0 phase 7: once the settings' to
+ *  look after, now the background work's). */
+interface Models {
+  /** a download's share done, while one runs */
+  pct: number | null;
+  failed: string | null;
+  broken: string | null;
+}
+function useModels(): Models {
+  const [m, setM] = useState<Models>({ pct: null, failed: null, broken: null });
+  useEffect(() => {
+    if (!Infer) return;
+    const I = Infer;
+    let live = true;
+    const read = () =>
+      void I.status()
+        .then(
+          (st) =>
+            live &&
+            setM((x) => ({
+              pct: st.downloading ? (x.pct ?? 0) : null,
+              failed: st.runtime && !st.models ? st.failed || null : null,
+              broken: st.runtime && st.models ? st.errors?.beat || st.errors?.separate || null : null,
+            })),
+        )
+        .catch(() => {});
+    read();
+    const off = I.onProgress((k) => (k === null ? read() : setM({ pct: k, failed: null, broken: null })));
+    // (a network that failed to run is found out at a run, not told: looked at again now and then)
+    const timer = setInterval(read, 60_000);
+    return () => {
+      live = false;
+      off();
+      clearInterval(timer);
+    };
+  }, []);
+  return m;
+}
 export function BackgroundActivity({ className = '' }: { className?: string }) {
   const progress = useStore(lib, (value) => value.progress);
   const task = useStore(lib, (value) => value.analysisTask);
   const analyzing = useStore(lib, (value) => value.analysisFor);
+  const models = useModels();
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState<BackgroundTasks | null>(null);
   const popover = useRef<HTMLDivElement>(null);
@@ -31,7 +71,8 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
     task.phase === 'rhythm' ||
     task.phase === 'upgrade' ||
     task.phase === 'loudness' ||
-    task.phase === 'validate';
+    task.phase === 'validate' ||
+    models.pct !== null;
   const work = [
     progress.phase === 'scan' &&
       (progress.total ? tx('act.scan', { done: progress.done, total: progress.total }) : tx('act.finding')),
@@ -39,6 +80,7 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
     (task.phase !== 'idle' || analyzing) &&
       (task.stage ? stageLabel(task.stage) : phaseLabel(task.phase) || tx('act.phase.rhythm')),
     progress.queued > 0 && tx('act.queued', { n: progress.queued }),
+    models.pct !== null && tx('act.models', { pct: Math.round(models.pct * 100) }),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -151,6 +193,18 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
               </ul>
             )}
           </>
+        )}
+        {(models.failed || models.broken) && (
+          <div className={s.models} data-test="activity-models">
+            <p>
+              {models.failed
+                ? tx('act.modelsFailed', { r: models.failed })
+                : tx('act.modelsBroken', { r: models.broken || '' })}
+            </p>
+            <button type="button" onClick={() => void Infer?.download(!models.failed)}>
+              {tx('act.modelsRetry')}
+            </button>
+          </div>
         )}
         {/* (only the failed items are tried again: reading the folders again is the settings' Rescan) */}
         {!!details?.failed && (

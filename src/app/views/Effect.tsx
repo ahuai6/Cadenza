@@ -9,6 +9,8 @@ import { useOutsideClose } from '../ui/outside';
 import { tx } from '../../i18n';
 import { D, coverUrl } from '../bridge';
 import { ui, settings, useStore, trackOf, toast, openMenu } from '../state';
+import { setSettings } from '../actions/settings';
+import { SettingField } from '../ui/SettingField';
 import { Button, IconButton, Row, Slider, Note, Section, Dropdown, Cover, usePresence } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { engine } from '../playback/stage';
@@ -20,7 +22,6 @@ import { refs } from '../layers';
 import { NpLyrics } from '../ui/NpLyrics';
 import { StylePart, STYLE_PARTS, type StylePartId, ExportPanel } from './panes';
 import { askMv, askMvOffset } from './Modals';
-import { MvLook } from './Settings';
 import s from './Effect.module.css';
 import { PerfHud } from './PerfHud';
 import { canEdit, useEditing, useEditingDraft } from '../editing';
@@ -253,6 +254,61 @@ function MvButton() {
 }
 
 /* ---------- this song's settings ---------- */
+const pc = (v: number | string) => Math.round(+v * 100) + '%';
+/** How a song's own MV sits behind the lyrics: darker, softer, less colour (app-wide, set here where it is seen; 4.0.0
+ *  phase 7 took it off the settings page, and its "less crop" is now how it is always drawn). */
+function MvLook() {
+  const st = useStore(settings);
+  const editing = useEditing();
+  return (
+    <>
+      {!editing && <Note>{tx('edit.required')}</Note>}
+      <EditControls>
+        <Slider
+          label={tx('vd.dark')}
+          min={0}
+          max={0.9}
+          step={0.01}
+          value={st.mvDark ?? 0.34}
+          format={pc}
+          onChange={(v) => setSettings({ mvDark: +v })}
+        />
+        <Slider
+          label={tx('vd.blur')}
+          min={0}
+          max={1}
+          step={0.01}
+          value={st.mvBlur ?? 0.12}
+          format={pc}
+          onChange={(v) => setSettings({ mvBlur: +v })}
+        />
+        <Slider
+          label={tx('vd.desat')}
+          min={0}
+          max={1}
+          step={0.01}
+          value={st.mvDesat ?? 0}
+          format={pc}
+          onChange={(v) => setSettings({ mvDesat: +v })}
+        />
+      </EditControls>
+    </>
+  );
+}
+/** The captions under the effect lyrics: which of the line's own words, its translation and its reading they show
+ *  (app-wide, set here where they are seen — 4.0.0 phase 7; the space sets its own in its settings card). */
+function CaptionsPane() {
+  // (held in a block of its own: a section at the page's top level is numbered, and this page's other parts are not)
+  return (
+    <div data-test="fx-captions">
+      <Section title={tx('s.set.fxCaps')} note={tx('s.set.fxCapsHelp')}>
+        <SettingField k="fxCapOrig" frame={({ children }) => children} />
+        <SettingField k="fxCapSubs" frame={({ children }) => children} />
+        <SettingField k="fxCapReads" frame={({ children }) => children} />
+      </Section>
+    </div>
+  );
+}
 /** The song's MV: bind or change it, and how it sits behind the lyrics (the look is app-wide). */
 function MvPane() {
   const mv = useStore(player, (x) => x.mv);
@@ -412,7 +468,12 @@ function SongPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
         {(STYLE_PARTS as readonly string[]).includes(tab) && (
           <StylePart {...props} part={tab as StylePartId} media={tab === 'look' ? <MvPane /> : undefined} />
         )}
-        {tab === 'lyrics' && <LyricsTab />}
+        {tab === 'lyrics' && (
+          <>
+            <CaptionsPane />
+            <LyricsTab />
+          </>
+        )}
         {tab === 'export' && (
           <ExportPanel
             engine={engine}

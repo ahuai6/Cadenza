@@ -1,6 +1,11 @@
-// The main process's side of the native inference (infer.cjs): where the models are (downloaded on request into the
-// profile, each checked against its SHA-256 before it is kept), the utility process that runs them (started on the first
-// request, let go after two idle minutes), and the page's requests passed to it one at a time. The page never sees a path.
+// The main process's side of the native inference (infer.cjs): where the models are (shipped with the app; where they are
+// missing or broken, downloaded into the profile by themselves, each checked against its SHA-256 before it is kept), the
+// utility process that runs them (started on the first request, let go after two idle minutes), and the page's requests
+// passed to it one at a time. The page never sees a path.
+//
+// (4.0.0 phase 7: the listener no longer chooses how the rhythm is read — the native networks on the best device, falling
+// back to the CPU and, without the models, to the page's WebGPU kernels; and no longer asked to download the models: the
+// installer and the portable build carry them, `npm run fetch:models` puts them in a development checkout.)
 const { app, utilityProcess } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -9,30 +14,34 @@ const crypto = require('node:crypto');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
-/** The models, each pinned to a revision of its repository and checked against its hash. */
-const MODELS = [
-  {
-    name: 'beat_this',
-    size: 190649026,
-    sha256: '1337dc6c21257ed6b803418efc320df42b5d8eb296ef16648ef60457cd4b9e55',
-    url: 'https://huggingface.co/musetric/beat-this-onnx/resolve/25308706dda545c0d5950065bb0604ad71bcf1f5/beat_this.onnx',
-  },
-  {
-    name: 'htdemucs',
-    size: 165612636,
-    sha256: 'd05c269d0178d2a72ad484b10b11dd370193fc923201c3b27a99f848745db70a',
-    url: 'https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/d54ed9eb60e258ea82131c6ee14578628816456a/htdemucs_fp16weights.onnx',
-  },
-];
+/** The models, each pinned to a revision of its repository and checked against its hash (shared with the packaging). */
+const { models: MODELS } = require('./native-models.json');
 const IDLE_MS = 120_000;
-const dir = () => process.env.CADENZA_NATIVE_MODELS || path.join(app.getPath('userData'), 'models', 'native');
-function presentModel(m) {
-  try {
-    return fs.statSync(path.join(dir(), m.name + '.onnx')).size === m.size;
-  } catch {
-    return false;
+/** after the app starts, how long missing models wait before they are fetched (ms): the library and the first song first */
+const FETCH_DELAY_MS = 20_000;
+/** the profile's folder: models downloaded there (missing or broken shipped ones), and what is derived from them */
+const profileDir = () => process.env.CADENZA_NATIVE_MODELS || path.join(app.getPath('userData'), 'models', 'native');
+/** the copy shipped with the app (resources/models/native), or a development checkout's models/native */
+const shippedDir = () =>
+  app.isPackaged
+    ? path.join(process.resourcesPath, 'models', 'native')
+    : path.join(__dirname, '..', 'models', 'native');
+/** where a model is looked for, first found first: the profile's (downloaded, checked, so a repair is what runs), then the
+ *  shipped one; a test run that names a folder looks only there */
+const dirs = () => (process.env.CADENZA_NATIVE_MODELS ? [profileDir()] : [profileDir(), shippedDir()]);
+/** a model's file where it is whole (of its size; its hash is checked when it is downloaded), or null */
+function modelFile(m) {
+  for (const d of dirs()) {
+    const file = path.join(d, m.name + '.onnx');
+    try {
+      if (fs.statSync(file).size === m.size) return file;
+    } catch {
+      /* not here */
+    }
   }
+  return null;
 }
+const presentModel = (m) => !!modelFile(m);
 const present = () => MODELS.every(presentModel);
 /** Can the native runtime load here at all (its binding for this platform). */
 function runtime() {
@@ -57,9 +66,9 @@ async function get(url, signal, hops = 0) {
   return res;
 }
 async function download(m, progress, signal) {
-  const to = path.join(dir(), m.name + '.onnx');
+  const to = path.join(profileDir(), m.name + '.onnx');
   const part = to + '.part';
-  await fs.promises.mkdir(dir(), { recursive: true });
+  await fs.promises.mkdir(profileDir(), { recursive: true });
   try {
     const res = await get(m.url, signal);
     if (res.statusCode !== 200) {
@@ -86,14 +95,20 @@ async function download(m, progress, signal) {
   }
 }
 
-function start(ipcMain, getWin, settings) {
+/**
+ * @param {{ fetch?: boolean }} [options] fetch: download missing models by themselves, a while after the start (not in a
+ *   test's own profile)
+ */
+function start(ipcMain, getWin, { fetch = false } = {}) {
   let proc = null,
     ready = null,
     ep = null,
     idle = null,
     next = 1,
     downloading = null,
-    downloadAbort = null;
+    downloadAbort = null,
+    /** why the last download failed (shown with a retry in the background activity), or null */
+    fetchFailed = null;
   const pending = new Map();
   const errors = { beat: null, separate: null };
   const send = (ch, d) => {
@@ -138,12 +153,13 @@ function start(ipcMain, getWin, settings) {
   async function run(op, args) {
     clearTimeout(idle);
     try {
-      ready ??= call('init', { modelsDir: dir(), prefer: settings.rhythmDevice === 'cpu' ? 'cpu' : 'auto' }).then(
-        (r) => {
-          ep = r.ep;
-          return r;
-        },
-      );
+      ready ??= call('init', {
+        models: Object.fromEntries(MODELS.map((m) => [m.name, modelFile(m)])),
+        cache: path.join(profileDir(), 'cache'),
+      }).then((r) => {
+        ep = r.ep;
+        return r;
+      });
       await ready;
       const result = await call(op, args);
       errors[op] = null;
@@ -166,10 +182,12 @@ function start(ipcMain, getWin, settings) {
       ep,
       errors: { ...errors },
       downloading: !!downloading,
+      failed: fetchFailed,
       size: MODELS.reduce((a, m) => a + m.size, 0),
     };
   });
-  ipcMain.handle('infer:download', async (_event, repair) => {
+  /** Download the missing models (and, repairing, the ones that failed to run) into the profile. */
+  async function fetchModels(repair) {
     const replace = repair === true ? { ...errors } : {};
     if (present() && !replace.beat && !replace.separate) return { ok: true };
     if (!downloading) downloadAbort = new AbortController();
@@ -193,35 +211,24 @@ function start(ipcMain, getWin, settings) {
     });
     try {
       await downloading;
+      fetchFailed = null;
+      send('infer:progress', null);
       return { ok: true };
     } catch (e) {
-      return { ok: false, why: String(e.message || e) };
+      fetchFailed = String(e.message || e).slice(0, 240);
+      send('infer:progress', null);
+      return { ok: false, why: fetchFailed };
     }
-  });
+  }
+  ipcMain.handle('infer:download', (_event, repair) => fetchModels(repair === true));
   ipcMain.handle('infer:cancel-download', () => downloadAbort?.abort());
+  // (models missing — a development checkout without them, a shipped copy removed — come by themselves, once the app has
+  // started; a failure waits in the background activity for a retry)
+  if (fetch && runtime() && !present()) setTimeout(() => void fetchModels(false), FETCH_DELAY_MS).unref?.();
   ipcMain.handle('infer:run', (_e, op, args) => {
     if (op !== 'beat' && op !== 'separate') throw new Error('unknown op');
     if (!presentModel(MODELS[op === 'beat' ? 0 : 1])) throw new Error('model missing');
     return run(op, args);
   });
-  // (a new choice of device: the process starts again on it at the next request)
-  return {
-    restart() {
-      if (proc) {
-        proc.kill();
-        drop('restarted');
-      }
-      ep = null;
-      errors.beat = errors.separate = null;
-      // (a network the GPU could not run, or ran wrong, is tried and checked on it again: the device chosen may be another)
-      try {
-        for (const f of fs.readdirSync(path.join(dir(), 'cache')))
-          if (f.endsWith('.unusable') || f.endsWith('.checked'))
-            fs.rmSync(path.join(dir(), 'cache', f), { force: true });
-      } catch {
-        /* no cache yet */
-      }
-    },
-  };
 }
 module.exports = { start, MODELS };

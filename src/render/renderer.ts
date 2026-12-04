@@ -105,11 +105,12 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   const mb = Number.isFinite(vel) && !acrossCut ? Math.min((12 * W) / 1280, vel * 0.025) * f.motion : 0; // (the moment before not a number: no motion lean — engine.ts guards the frame itself)
   /* ---- backdrop ---- */
   // a video backdrop: in a long pause it rests upright and centred (the camera's turn, push and drift let go of it), and
-  // with 'less crop' it never turns at all (the words still do), so it can be drawn barely larger than the frame
+  // with 'less crop' it never turns at all (the words still do), so it can be drawn barely larger than the frame. The
+  // song's own MV is always drawn so (4.0.0 phase 7: its switch taken away, the less cropped picture kept)
   // (how much of each, continuous: an MV fading in or out takes the backdrop with it smoothly, never in one jump)
   const mvK = f.media.mv ? sstep(clamp(f.media.mv.k)) : 0,
     vidK = st.bgStyle === 'video' ? 1 : mvK;
-  const fit = st.bgStyle === 'video' ? (st.vidFit ? 1 : 0) : f.media.mvLook?.fit ? mvK : 0,
+  const fit = st.bgStyle === 'video' ? (st.vidFit ? 1 : 0) : mvK,
     rest = cf.rest * vidK;
   const settle = (1 - rest) * (1 - fit),
     hold = (1 - rest) * (1 - 0.65 * fit);

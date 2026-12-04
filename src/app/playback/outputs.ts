@@ -2,14 +2,9 @@ import type { AudioLike } from '../../engine';
 import type { Track } from '../bridge';
 import type { Output, PlaybackRequest } from './coordinator';
 import * as native from './hifi';
-import { PcmOutput, END_FADE_SECONDS } from './pcm-output';
+import { PcmOutput } from './pcm-output';
 import { decodeFile } from './pcm';
 import { engine } from './stage';
-
-const amplitude = (album: boolean, remaining: number) =>
-  engine.muted
-    ? 0
-    : engine.volume * engine.balance * (album ? 1 : Math.min(1, Math.max(0, remaining / END_FADE_SECONDS)));
 
 /** The next song, opened ahead and chained to the one playing so it follows without a gap. */
 let ahead: { key: string; output: PcmOutput; album: boolean; after: PcmOutput | null } | null = null;
@@ -86,11 +81,7 @@ export async function prepareOutput(
     if (signal.aborted) native.stop(info.seq);
     signal.throwIfAborted();
     const duration = info.dur || trackDuration;
-    const syncGain = () =>
-      native.gain(
-        amplitude(album, duration > 0 ? duration - native.time() : Infinity),
-        engine.muted || engine.volume <= 0 ? 0 : engine.balance,
-      );
+    const syncGain = () => native.gain(engine.muted || engine.volume <= 0 ? 0 : engine.balance);
     return {
       id,
       route,

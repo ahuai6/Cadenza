@@ -3,15 +3,14 @@
 import { setLang as setI18n, words, type Lang } from '../../i18n';
 import { D, type Settings } from '../bridge';
 import { settings } from '../state';
-import { engine } from '../playback/stage';
 import { switchOutput, applyBalance } from '../playback/player';
 import { applyEngineConfig } from '../engineConfig';
 import { applyUiFont } from '../uifont';
 import { canEdit } from '../editing';
 
 export async function setSettings(patch: Partial<Settings>) {
-  if (!canEdit() && Object.keys(patch).some((k) => ['mvDark', 'mvBlur', 'mvDesat', 'mvFit'].includes(k))) return;
-  const outputChange = 'audioOut' in patch || 'audioMode' in patch || 'audioDevice' in patch;
+  if (!canEdit() && Object.keys(patch).some((k) => ['mvDark', 'mvBlur', 'mvDesat'].includes(k))) return;
+  const outputChange = 'audioOut' in patch || 'audioDevice' in patch;
   if (!outputChange) settings.set(patch);
   const save = async () => {
     const n = D ? await D.setSettings(patch) : { ...settings.get(), ...patch };
@@ -27,8 +26,7 @@ export async function setSettings(patch: Partial<Settings>) {
     if (current) settings.set(current);
     return;
   }
-  if ('fixedVolume' in patch) engine.setVolume(engine.volume);
-  if ('volBalance' in patch || 'fixedVolume' in patch) applyBalance();
+  if ('volBalance' in patch) applyBalance();
   applyEngineConfig(n, Object.keys(patch));
 }
 /** The interface language (its font and its words), saved. */

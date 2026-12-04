@@ -56,9 +56,7 @@ async function run(route, crash = false) {
       rhythmEngine: 'dsp',
       rhythmStream: 'full',
       audioOut: route === 'hifi' ? 'hifi' : 'standard',
-      prerender: false,
       closeToTray: false,
-      fixedVolume: true,
     }),
   );
   const env = { ...process.env, CADENZA_USER_DATA: prof };

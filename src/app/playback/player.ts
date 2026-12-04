@@ -188,8 +188,7 @@ transport.subscribe((s, previous) => {
    makeAhead); it follows the same next song the audio is read ahead for, and is let go when that changes. */
 engine.on('tick', () => {
   // (not wanted at all: let go; between songs, paused or with nothing next: kept, and nothing new made)
-  if (engine.view === 'hidden' || settings.get().gfx === 'lite' || settings.get().prerender === false)
-    return dropAhead();
+  if (engine.view === 'hidden' || settings.get().gfx === 'lite') return dropAhead();
   const s = transport.get();
   const next = s.candidate;
   if (s.phase !== 'playing' || !next || !s.target || next.id === s.target.id) return;
@@ -232,7 +231,7 @@ let lastPlayedGeneration = 0;
 function schedulePreload() {
   clearTimeout(preloadTimer);
   const { candidate, target, route, generation, phase, album } = transport.get();
-  if (!target || settings.get().prerender === false || phase === 'error') return clearPreload();
+  if (!target || phase === 'error') return clearPreload();
   let track = candidate ? trackOf(mediaOf(candidate.id)) : null;
   // (an online song not on this computer — not fetched yet, or let go from the cache — has nothing to read ahead; one
   // still arriving is read as it arrives)
@@ -246,9 +245,6 @@ function schedulePreload() {
     }
   }, 1500);
 }
-settings.subscribe((next, previous) => {
-  if (transport.get().route === 'std' && next.prerender !== previous.prerender) schedulePreload();
-});
 
 export async function playIds(ids: string[], index = 0, opts: { play?: boolean; album?: boolean } = {}) {
   if (!Lib) return;
@@ -367,7 +363,7 @@ export function applyBalance() {
     t = p.shownId ? trackOf(p.shownId) : null,
     st = settings.get();
   const db = st.volBalance !== false && t ? balanceDb(t.loudness) : 0,
-    fixed = p.route === 'hifi' && st.fixedVolume !== false;
+    fixed = p.route === 'hifi';
   const hw = fixed && hifi.get().hw?.supported !== false;
   engine.setBalance(hw ? 1 : 10 ** (db / 20));
   if (p.route === 'hifi') hwGain(hw ? db : 0);

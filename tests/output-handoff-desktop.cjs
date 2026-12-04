@@ -54,12 +54,9 @@ async function run(mode) {
     path.join(profile, 'settings.json'),
     JSON.stringify({
       audioOut: 'standard',
-      audioMode: mode,
       rhythmEngine: 'dsp',
       closeToTray: false,
-      fixedVolume: false,
       volBalance: false,
-      prerender: false,
     }),
   );
   const env = { ...process.env, CADENZA_USER_DATA: profile };
@@ -190,7 +187,7 @@ async function run(mode) {
   }
 }
 (async () => {
-  await run('shared');
+  // (4.0.0 phase 7: Hi-Fi is always exclusive, its shared mode only the player's own fallback — one run)
   await run('exclusive');
   console.log('Evidence:', scratch);
 })().catch((error) => {

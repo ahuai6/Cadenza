@@ -15,7 +15,6 @@ export type Group =
   | 'picture' // quality, scale, frame rate, frame shape
   | 'sound'
   | 'video' // the song's own video behind the lyrics
-  | 'rhythm'
   | 'diagnostics'
   | 'space.move'
   | 'space.scene'
@@ -130,41 +129,26 @@ export const SCHEMA = {
     optionLabel: (o) => (o ? ['s.set.fps.n', { n: +o }] : ['s.set.fps.none']),
   }),
   fxAspect: choice(['16:9', '16:10', '9:16', '1:1'], '16:10', { group: 'picture', only: 'classic' }),
-  prerender: toggle(true, {
-    group: 'picture',
-    only: 'classic',
-    advanced: true,
-    label: 's.set.prerender',
-    help: 's.set.prerenderHelp',
-  }),
-  gpuLyrics: toggle(true, {
-    group: 'picture',
-    only: 'classic',
-    advanced: true,
-    label: 's.set.gpuLyrics',
-    help: 's.set.gpuLyricsHelp',
-  }),
+  // (4.0.0 phase 7, the settings audit: what only says how the app works inside is no longer chosen — the next song's
+  // picture and sound always made ahead, the lyrics drawn on the graphics card where it can; how the rhythm is read
+  // (always the best engine, its models shipped); Hi-Fi always exclusive where the device allows it, its volume always
+  // the DAC's; the MV always the less cropped. Their saved values are dropped as the settings are read)
   // the sound
   audioOut: choice(['standard', 'hifi'], 'standard', {
     group: 'sound',
     label: 's.set.out',
     optionLabel: (o) => [o === 'hifi' ? 's.set.out.hifi' : 's.set.out.std'],
   }),
-  audioMode: choice(['exclusive', 'shared'], 'exclusive', { group: 'sound', advanced: true }),
-  audioDevice: text('', { group: 'sound', advanced: true }),
-  fixedVolume: toggle(true, { group: 'sound', advanced: true }),
-  volBalance: toggle(true, { group: 'sound', label: 's.set.balance' }),
+  audioDevice: text('', { group: 'sound' }),
+  volBalance: toggle(true, { group: 'sound', label: 's.set.balance', help: 's.set.balanceHelp' }),
   // the song's own video
   mvDark: range(0, 0.9, 0.01, 0.34, { group: 'video', only: 'classic' }),
   mvBlur: range(0, 1, 0.01, 0.12, { group: 'video', only: 'classic' }),
   mvDesat: range(0, 1, 0.01, 0, { group: 'video', only: 'classic' }),
-  mvFit: toggle(false, { group: 'video', only: 'classic' }),
-  // finding the beats
-  rhythmEngine: choice(['auto', 'neural', 'dsp'], 'auto', { group: 'rhythm', advanced: true }),
-  rhythmRuntime: choice(['auto', 'webgpu'], 'auto', { group: 'rhythm', advanced: true }),
-  rhythmDevice: choice(['auto', 'cpu'], 'auto', { group: 'rhythm', advanced: true }),
-  rhythmDrums: toggle(true, { group: 'rhythm', advanced: true }),
   // diagnostics
+  // (the tests' pin: the built-in reading only, fast and the same every run. Never on a page, and a value saved outside
+  // a test's own profile is dropped as the settings are read — how the rhythm is read is not the listener's to choose)
+  rhythmEngine: choice(['auto', 'dsp'], 'auto', { group: 'diagnostics' }),
   perfHud: toggle(false, { group: 'diagnostics', advanced: true, label: 's.set.perfHud', help: 's.set.perfHudHelp' }),
   debugLog: toggle(false, {
     group: 'diagnostics',

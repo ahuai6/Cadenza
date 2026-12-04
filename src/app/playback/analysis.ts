@@ -2,13 +2,14 @@ import {
   analyzePcm,
   checkAnalysis,
   isCurrent,
+  neuralRecheck,
   neuralStatus,
   RHYTHM_VERSION,
   type RhythmAnalysis,
   type RhythmPreviewUpdate,
   type RhythmTaskStage,
 } from '../../engine';
-import { Lib, mediaUrl, type AnalysisToken } from '../bridge';
+import { Infer, Lib, mediaUrl, type AnalysisToken } from '../bridge';
 import { lib, settings, trackOf } from '../state';
 
 /** A song's kept rhythm reading, if it is one this version of the analysis made for this length of song. */
@@ -120,7 +121,7 @@ async function analyzeJob(
         stage,
         // Automatic mode first produces a usable baseline for unanalysed content. The same cache row
         // remains eligible for both neural stages once the rest of the library has received its baseline.
-        engine: !upgrade && settings.get().rhythmEngine === 'auto' ? 'dsp' : undefined,
+        engine: !upgrade && settings.get().rhythmEngine !== 'dsp' ? 'dsp' : undefined,
         preview:
           only || upgrade
             ? undefined
@@ -246,15 +247,9 @@ async function verifyCached(): Promise<boolean> {
 
 let started = false;
 export async function refreshAnalysisCapability() {
-  const start = settings.get();
-  const state = start.rhythmEngine === 'dsp' ? null : await neuralStatus().catch(() => null);
-  const current = settings.get();
-  if (
-    current.rhythmEngine !== start.rhythmEngine ||
-    current.rhythmRuntime !== start.rhythmRuntime ||
-    current.rhythmDevice !== start.rhythmDevice
-  )
-    return;
+  const pinned = settings.get().rhythmEngine;
+  const state = pinned === 'dsp' ? null : await neuralStatus().catch(() => null);
+  if (settings.get().rhythmEngine !== pinned) return;
   const next = state?.ok ? `${state.native ? 'native' : 'web'}:${state.stems ? 2 : 1}` : '';
   if (capability !== next) {
     capability = next;
@@ -271,17 +266,20 @@ export function startAnalysis() {
   lib.subscribe(() => {
     if (active && trackOf(active.id)?.mediaRevision !== active.source) active.abort.abort();
   });
+  // (a test's pin of the reading, changed: what can read is looked at again)
   settings.subscribe((next, previous) => {
-    if (
-      ['rhythmEngine', 'rhythmDrums', 'rhythmRuntime', 'rhythmDevice'].some(
-        (key) => next[key as keyof typeof next] !== previous[key as keyof typeof next],
-      )
-    ) {
-      active?.abort.abort();
-      capability = '';
-      void refreshAnalysisCapability();
-      void loop();
-    }
+    if (next.rhythmEngine === previous.rhythmEngine) return;
+    active?.abort.abort();
+    capability = '';
+    void refreshAnalysisCapability();
+    void loop();
+  });
+  // (the native models arrived — downloaded where they were missing — or a download ended: what can read is looked at
+  // again, and the songs read without them read again with them)
+  Infer?.onProgress((k) => {
+    if (k !== null) return;
+    neuralRecheck();
+    void refreshAnalysisCapability();
   });
   setTimeout(() => {
     void refreshAnalysisCapability();

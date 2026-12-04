@@ -134,7 +134,7 @@ async function run(route) {
   );
   fs.writeFileSync(
     path.join(profile, 'settings.json'),
-    JSON.stringify({ closeToTray: false, prerender: true, rhythmEngine: 'dsp', audioOut: route, lang: 'en' }),
+    JSON.stringify({ closeToTray: false, rhythmEngine: 'dsp', audioOut: route, lang: 'en' }),
   );
   const env = { ...process.env, CADENZA_USER_DATA: profile };
   delete env.CADENZA_AUDIO_FAKE;

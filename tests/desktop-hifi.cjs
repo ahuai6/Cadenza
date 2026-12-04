@@ -69,8 +69,6 @@ const ok = (name, pass, detail) => {
       lang: 'zh-Hant',
       rhythmEngine: 'dsp',
       audioOut: 'hifi',
-      audioMode: 'exclusive',
-      fixedVolume: true,
     }),
   );
   const app = await electron.launch({
@@ -260,6 +258,20 @@ const ok = (name, pass, detail) => {
   await win.getByRole('button', { name: '設定' }).click();
   await W(900);
   await shot('settings');
+  // (4.0.0 phase 7: Hi-Fi is always exclusive and its volume the DAC's — neither is offered as a choice)
+  {
+    const main = win.locator('main[data-scroll]');
+    const rows = {
+      shared: await main.getByRole('radio', { name: '共享' }).count(),
+      fixed: await main.getByRole('switch', { name: '固定音量' }).count(),
+      device: await main.getByText('輸出裝置').count(),
+    };
+    ok(
+      'settings: Hi-Fi offers its device, no mode or fixed volume',
+      !rows.shared && !rows.fixed && rows.device > 0,
+      JSON.stringify(rows),
+    );
+  }
   const tb = await C(() => window.__cadenza.engine.time);
   await C(() => {
     window.outputEvents = [];

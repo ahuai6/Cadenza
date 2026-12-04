@@ -50,7 +50,7 @@ Cadenza 以 **GNU Affero General Public License v3.0**（AGPL-3.0-only）发布�
 
 这两个文件是 Folia 从上游权重导出的 WebGPU 格式。MIT 授权全文见 [`licenses/`](licenses)。
 
-### 本机加速模型（用户在设置中按下载才取得，不随安装包散布）
+### 本机加速模型（4.0.0 起随安装包与便携版附带；缺失或损坏时自动下载到用户目录）
 
 | 文件 | 模型 | 授权 | ONNX 导出 |
 |---|---|---|---|

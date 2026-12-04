@@ -58,7 +58,7 @@ fs.writeFileSync(
   JSON.stringify({
     closeToTray: false,
     rhythmEngine: watch ? 'auto' : 'dsp',
-    ...(hifi ? { audioOut: 'hifi', audioMode: 'exclusive' } : {}),
+    ...(hifi ? { audioOut: 'hifi' } : {}),
   }),
 );
 
