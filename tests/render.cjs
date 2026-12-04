@@ -454,6 +454,146 @@ const CHECKS = {
       JSON.stringify(r.back),
     );
   },
+  async exportMatch(p) {
+    // the same project at the same moments in the live preview and in its MP4 (4.0.0 phase 7, G8): the picture and the
+    // captions alike, the soundtrack where the song's time puts it. A 16:10 page, so the preview's plan is the export's
+    // (a filled view exports at 16:10). DUMP=<folder> writes each moment, the preview over the export.
+    await p.setViewportSize({ width: 1280, height: 800 });
+    const r = await p.evaluate(async (dump) => {
+      const sr = 48000,
+        dur = 7,
+        ac = new OfflineAudioContext(2, sr * dur, sr),
+        buf = ac.createBuffer(2, sr * dur, sr),
+        clicks = [];
+      for (let b = 0; b < 13; b++) clicks.push(0.3 + b * 0.5);
+      for (let c = 0; c < 2; c++) {
+        const d = buf.getChannelData(c);
+        for (const t of clicks) {
+          const i0 = Math.round(t * sr);
+          for (let i = 0; i < 2400 && i0 + i < d.length; i++)
+            d[i0 + i] += Math.sin(i * 0.3 + 0.6) * Math.exp(-i / 500) * 0.8;
+        }
+      }
+      const ses = await H.open({
+        theme: 'liquid',
+        coverUrl: 'cover.jpg',
+        lyrics: '[00:00.50]第一句 歌詞\n[00:00.50]the first line\n[00:03.00]第二句 歌詞\n[00:03.00]the second line',
+        audio: buf,
+        song: { on: true, title: '測試', artist: '' },
+      });
+      const res = await H.exportVideo(H.engine, ses, { res: 360, fps: 24, quality: 'q3', codec: 'avc' });
+      if (!res.ok) return { error: res.reason || String(res.e) };
+      // (both at the export's size: the preview's larger canvas drawn down to it)
+      const W = res.w,
+        Hh = res.h,
+        pixels = (src) => {
+          const c = document.createElement('canvas');
+          c.width = W;
+          c.height = Hh;
+          const g = c.getContext('2d', { willReadFrequently: true });
+          g.drawImage(src, 0, 0, W, Hh);
+          return g.getImageData(0, 0, W, Hh).data;
+        };
+      // (the mean difference over a band of rows, 0–255 a channel)
+      const diff = (a, b, y0, y1) => {
+        let s = 0,
+          n = 0;
+        for (let y = Math.floor(y0 * Hh); y < Math.floor(y1 * Hh); y++)
+          for (let x = 0; x < W; x++) {
+            const i = (y * W + x) * 4;
+            s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+            n += 3;
+          }
+        return +(s / n).toFixed(2);
+      };
+      // (how far the export's captions sit below the preview's, in pixels: the shift of its band that matches best)
+      const shift = (a, b) => {
+        let best = 0,
+          low = Infinity;
+        for (let dy = -8; dy <= 8; dy++) {
+          let s = 0;
+          for (let y = Math.floor(0.8 * Hh); y < Math.floor(0.97 * Hh); y++)
+            for (let x = Math.floor(W * 0.3); x < W * 0.7; x++) {
+              const i = (y * W + x) * 4,
+                j = ((y + dy) * W + x) * 4;
+              s += Math.abs(a[i] - b[j]) + Math.abs(a[i + 1] - b[j + 1]) + Math.abs(a[i + 2] - b[j + 2]);
+            }
+          if (s < low) {
+            low = s;
+            best = dy;
+          }
+        }
+        return best;
+      };
+      const src = await H.openFrameSource(res.result.blob),
+        frames = [],
+        shots = [];
+      // (on the export's own frames, 24 a second: between two the file shows the earlier one)
+      for (const t of [30 / 24, 54 / 24, 87 / 24, 123 / 24]) {
+        const out = await src.frameAt(t);
+        H.engine.seek(t);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const live = pixels(H.engine.canvas),
+          file = pixels(out.cv);
+        frames.push({
+          t,
+          top: diff(live, file, 0, 0.75),
+          captions: diff(live, file, 0.75, 1),
+          capShift: shift(live, file),
+        });
+        if (dump) {
+          const c = document.createElement('canvas');
+          c.width = W;
+          c.height = Hh * 2;
+          const g = c.getContext('2d');
+          g.drawImage(H.engine.canvas, 0, 0, W, Hh);
+          g.drawImage(out.cv, 0, Hh, W, Hh);
+          shots.push(c.toDataURL('image/png'));
+        }
+      }
+      src.close();
+      // the soundtrack: each click where it was in the song (the encoder's lead-in left out by the file's edit list)
+      const back = await new AudioContext().decodeAudioData(await res.result.blob.arrayBuffer()),
+        pcm = back.getChannelData(0),
+        ar = back.sampleRate,
+        offs = [];
+      for (const t of clicks) {
+        if (t > ses.musicEnd - 0.2) break;
+        const a = Math.max(0, Math.round((t - 0.1) * ar)),
+          b = Math.min(pcm.length, Math.round((t + 0.1) * ar));
+        let at = -1;
+        for (let i = a; i < b; i++)
+          if (Math.abs(pcm[i]) > 0.2) {
+            at = i;
+            break;
+          }
+        offs.push(at < 0 ? null : +((at / ar - t) * 1000).toFixed(1));
+      }
+      return { w: W, h: Hh, frames, offs, shots };
+    }, !!process.env.DUMP);
+    for (const [i, u] of (r.shots || []).entries())
+      fs.writeFileSync(path.join(process.env.DUMP, `match-${i}.png`), Buffer.from(u.split(',')[1], 'base64'));
+    delete r.shots;
+    // (thresholds: the same picture through a 360p H.264 and drawn at another size measured 1.3–1.5 a channel; a
+    // caption line 1.5% of the height lower — 4.0.0-alpha.37's export — measured 2.0 in its band and 5 px of shift)
+    ok(
+      'export matches the preview: the picture at the same moments',
+      !r.error && r.frames.every((f) => f.top < 4),
+      JSON.stringify(r),
+    );
+    ok(
+      'export matches the preview: the captions on the same line',
+      !r.error && r.frames.every((f) => f.captions < 6 && f.capShift === 0),
+      JSON.stringify(r.frames),
+    );
+    ok(
+      'export matches the preview: the soundtrack where the song puts it (within 1 ms)',
+      !r.error && r.offs.length > 8 && r.offs.every((x) => x != null && Math.abs(x) <= 1),
+      JSON.stringify(r.offs),
+    );
+  },
   async exportCancel(p) {
     const result = await p.evaluate(async () => {
       const job = new AbortController();

@@ -524,6 +524,10 @@
   font-size: 12.5px;
   line-height: 1.55;
 }
+/* a note right under a field or a slider is that control's: held nearer to it than to the next one */
+:is(.field, .slider) + .note {
+  margin-top: -6px;
+}
 .row {
   display: flex;
   flex-wrap: wrap;

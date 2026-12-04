@@ -52,6 +52,9 @@ const LAYER = makeCanvas(16, 16) as HTMLCanvasElement;
 
 /** Where a frame's time goes, layer by layer (the page's own time: what the canvas or the GPU does after is seen in the
  *  frame rate). Collected only while on (the settings' performance overlay). */
+/** Where the captions' last line sits, of the plan's height: one line for the live picture and the export alike
+ *  (4.0.0 phase 7: the export set its own, 1.5% lower than the preview it was meant to match) */
+const CAPTION_BOTTOM = 0.9;
 export const PROFILE = { on: false, ms: { backdrop: 0, world: 0, lyrics: 0, post: 0, screen: 0 } };
 const now = () => performance.now();
 export interface DrawOptions {
@@ -59,7 +62,6 @@ export interface DrawOptions {
   /** the captions' translations / readings shown (both unless false) */ capSubs?: boolean;
   capReads?: boolean;
   /** the line's own words over its translation in the captions (unless false) */ capOrig?: boolean;
-  captionBottom?: number;
   overlay?: (g: Ctx, f: RenderFrame) => void;
   /** drawn on the backdrop, under the words */ under?: (g: Ctx, f: RenderFrame) => void;
   sig: Signals;
@@ -405,7 +407,7 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   g.setTransform(f.px, 0, 0, f.px, 0, 0);
   if (directorPasses) drawIdleDots(g, f);
   if (o.captions !== false)
-    drawCaptions(g, f, o.captionBottom ?? H * 0.9, {
+    drawCaptions(g, f, H * CAPTION_BOTTOM, {
       subs: o.capSubs !== false,
       reads: o.capReads !== false,
       orig: o.capOrig !== false,

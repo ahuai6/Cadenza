@@ -214,15 +214,21 @@
   counter-reset: sec;
 }
 /* the parts of a section numbered 01, 02…, each heading in plain sentence case after its number */
+/* (a page's own sections, also where edit mode's fold or a locked fieldset wraps them — 4.0.0 phase 7: one in a fold
+   went unnumbered, so a page ran 音频 then 01 项目文件; not the groups inside a part, as the lyric panel's) */
 .pbody > section > h3,
-.pbody > fieldset > section > h3 {
+.pbody > fieldset > section > h3,
+.pbody > [data-open] > div > section > h3,
+.pbody > [data-open] > div > fieldset > section > h3 {
   font: 600 13px/1.3 var(--font-ui);
   letter-spacing: 0;
   text-transform: none;
   color: var(--fg);
 }
 .pbody > section > h3::before,
-.pbody > fieldset > section > h3::before {
+.pbody > fieldset > section > h3::before,
+.pbody > [data-open] > div > section > h3::before,
+.pbody > [data-open] > div > fieldset > section > h3::before {
   counter-increment: sec;
   content: counter(sec, decimal-leading-zero);
   font: 600 10px var(--font-ui);

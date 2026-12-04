@@ -3,7 +3,7 @@
    offline with the same fade, both muxed into an MP4 written through a positional sink (in memory in a browser,
    straight to the file on the desktop, so exports of several GB never sit in memory). A video backdrop or MV is
    decoded front to back with WebCodecs instead of seeking an element for every frame. */
-import { drawFrame } from '../render/renderer';
+import { drawFrame, type DrawOptions } from '../render/renderer';
 import { hostsReady, releaseEffectHost } from '../folia/host';
 import { prepareWorld } from '../render/engines';
 import { ssDown, ssFactor } from './ssaa';
@@ -182,10 +182,13 @@ export async function exportVideo(owner: Engine, source: Session, o: ExportOptio
   const mvInput = owner.mv.on ? media(owner.mv) : null;
   const mvLook = { ...owner.mvLook };
   const labels = { ...owner.labels };
+  // (the captions as the preview shows them: which lines the player's switches leave in — the export's own choice,
+  // captions or none, over them)
+  const caps = { capSubs: owner.render.capSubs, capReads: owner.render.capReads, capOrig: owner.render.capOrig };
   try {
     o.signal?.throwIfAborted();
     const s = await source.exportSnapshot(aspect, o.signal);
-    return await renderVideo(s, aspect, videoInput, mvInput, mvLook, labels, o);
+    return await renderVideo(s, aspect, videoInput, mvInput, mvLook, labels, caps, o);
   } catch (error) {
     await Promise.resolve()
       .then(() => o.sink?.abort?.())
@@ -211,6 +214,7 @@ async function renderVideo(
   mvInput: Clip | null,
   mvLook: Engine['mvLook'],
   labels: Engine['labels'],
+  caps: Pick<DrawOptions, 'capSubs' | 'capReads' | 'capOrig'>,
   o: ExportOptions,
 ): Promise<ExportResult> {
   const [w, h] = exportSize(s.style.aspect, o.res || 1080, aspect),
@@ -387,9 +391,7 @@ async function renderVideo(
       };
       const tg = big ? big.getContext('2d')! : c;
       tg.setTransform(1, 0, 0, 1, 0, 0);
-      withGfx('default', () =>
-        drawFrame(tg, f, { sig: s.sig, captions: o.captions !== false, captionBottom: s.plan.H * 0.915 }),
-      );
+      withGfx('default', () => drawFrame(tg, f, { sig: s.sig, captions: o.captions !== false, ...caps }));
       if (big) ssDown(big, cnv, N);
       const timestamp = Math.round((i * 1e6) / fps);
       const next = Math.min(endUs, Math.round(((i + 1) * 1e6) / fps));

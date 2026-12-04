@@ -620,12 +620,21 @@ export function MotionPane({
                 <Section title={tx('adv.motion')} note={tx('adv.help')}>
                   {
                     <>
-                      <Select
-                        label={tx('cut')}
-                        value={st.cut}
-                        options={cameraPrograms().map((c) => option(c.id, c.label))}
-                        onChange={(v) => set('cut', v)}
-                      />
+                      {/* (two choices to a row, each pair of one kind: the camera, the passages, the words) */}
+                      <Row>
+                        <Select
+                          label={tx('cut')}
+                          value={st.cut}
+                          options={cameraPrograms().map((c) => option(c.id, c.label))}
+                          onChange={(v) => set('cut', v)}
+                        />
+                        <Select
+                          label={tx('flash')}
+                          value={st.flashMode}
+                          options={opts(['color', 'invert'], 'flash.')}
+                          onChange={(v) => set('flashMode', v)}
+                        />
+                      </Row>
                       <Row>
                         <Select
                           label={tx('trans')}
@@ -642,24 +651,18 @@ export function MotionPane({
                       </Row>
                       <Row>
                         <Select
-                          label={tx('flash')}
-                          value={st.flashMode}
-                          options={opts(['color', 'invert'], 'flash.')}
-                          onChange={(v) => set('flashMode', v)}
+                          label={tx('ltype')}
+                          value={st.ltype || 'flow'}
+                          options={opts(Object.keys(LYRIC_TYPES), 'lt.')}
+                          onChange={(v) => set('ltype', v)}
+                        />
+                        <Select
+                          label={tx('future')}
+                          value={st.future}
+                          options={opts(['dim', 'hide'], 'future.')}
+                          onChange={(v) => set('future', v)}
                         />
                       </Row>
-                      <Select
-                        label={tx('ltype')}
-                        value={st.ltype || 'flow'}
-                        options={opts(Object.keys(LYRIC_TYPES), 'lt.')}
-                        onChange={(v) => set('ltype', v)}
-                      />
-                      <Select
-                        label={tx('future')}
-                        value={st.future}
-                        options={opts(['dim', 'hide'], 'future.')}
-                        onChange={(v) => set('future', v)}
-                      />
                       <Row>
                         <Select
                           label={tx('tin')}
@@ -759,14 +762,17 @@ export const STYLE_PARTS = ['theme', 'look', 'motion', 'fx'] as const;
 export type StylePartId = (typeof STYLE_PARTS)[number];
 export function StylePart({ part, media, ...p }: PaneProps & { part: StylePartId; media?: React.ReactNode }) {
   const editing = useEditing();
-  // (the theme as it comes is not changed in place: adjusting it starts one's own copy of it)
+  // (the theme as it comes is not changed in place: adjusting it starts one's own copy of it. Said once, at the head of
+  // what it locks, with the way out beside it — 4.0.0 phase 7: a bare button sat against the next heading on one page,
+  // halfway down another, and over its own note on a third)
   const adjust = part !== 'theme' && !p.s.custom && (
     <EditControls>
-      <Row>
+      <div className={s.lock} data-test="preset-lock">
+        <p>{tx('th.locked')}</p>
         <Button size="sm" onClick={() => p.edit((session) => session.makeCustom())}>
           {tx('th.from')}
         </Button>
-      </Row>
+      </div>
     </EditControls>
   );
   return (
@@ -790,10 +796,14 @@ export function StylePart({ part, media, ...p }: PaneProps & { part: StylePartId
       {part === 'motion' && (
         <>
           <MotionPane {...p} part="pick" />
-          {adjust}
-          <EditControls>
-            <MotionPane {...p} part="rest" />
-          </EditControls>
+          {/* (a theme as it comes: its make, greyed, would be a wall of knobs all at 1.00 — the notice stands for it) */}
+          {p.s.custom ? (
+            <EditControls>
+              <MotionPane {...p} part="rest" />
+            </EditControls>
+          ) : (
+            adjust
+          )}
         </>
       )}
       {part === 'fx' && (
@@ -831,7 +841,6 @@ export function EffectsPane({ s: ss, edit }: PaneProps) {
   ];
   return (
     <>
-      {!custom && <Note>{tx('th.locked')}</Note>}
       <fieldset disabled={!custom} className={s.set}>
         {st.engine && <EngineSection s={ss} edit={edit} group="fx" />}
         {owner === 'own' && <Note>{tx('fx.nativeOnly')}</Note>}

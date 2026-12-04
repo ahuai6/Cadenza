@@ -1104,7 +1104,6 @@ export class Engine extends Emitter<EngineEvents> {
       capSubs: this.render.capSubs !== false,
       capReads: this.render.capReads !== false,
       capOrig: this.render.capOrig !== false,
-      captionBottom: s.plan.H * 0.9,
       under: (gg, ff) => this.handoff.drawCover(gg, ff),
       overlay: (gg, ff) => this.handoff.draw(gg, ff),
     });

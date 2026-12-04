@@ -585,7 +585,8 @@ function LyricsPane({ s: ss, draftKey }: { s: Session; draftKey: string }) {
           </Row>
           {st.lyrics && <Note>{st.lyrics}</Note>}
         </Section>
-        <Section title={tx('aud.h')} note={tx('aud.help')}>
+        {/* (each note under what it explains: 4.0.0 phase 7, two of them ran on together under the last control) */}
+        <Section title={tx('aud.h')}>
           <Row>
             <Button
               size="sm"
@@ -613,6 +614,7 @@ function LyricsPane({ s: ss, draftKey }: { s: Session; draftKey: string }) {
             />
           </Row>
           {st.audio && <Note>{st.audio}</Note>}
+          <Note>{tx('aud.help')}</Note>
           <Slider
             label={tx('lshift')}
             min={-1500}
@@ -622,12 +624,14 @@ function LyricsPane({ s: ss, draftKey }: { s: Session; draftKey: string }) {
             format={(v) => `${v > 0 ? '+' : ''}${Math.round(v)} ms`}
             onChange={(v) => edit((x) => x.setTiming({ lshift: v }))}
           />
+          <Note>{tx('lshift.help')}</Note>
           <TextField
             label={tx('aud.range')}
             value={ss.spec.range || ''}
             placeholder={tx('aud.range.ph')}
             onCommit={(v) => edit((x) => x.setTiming({ range: v }))}
           />
+          <Note>{tx('aud.rangeHelp')}</Note>
           <Check
             label={tx('aud.fade')}
             checked={ss.spec.fade !== false}
@@ -637,9 +641,6 @@ function LyricsPane({ s: ss, draftKey }: { s: Session; draftKey: string }) {
               })
             }
           />
-          <Note>
-            {tx('lshift.help')} {tx('aud.rangeHelp')}
-          </Note>
         </Section>
       </EditControls>
       <Section title={tx('proj.h')} note={tx('proj.help')}>
