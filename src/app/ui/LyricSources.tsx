@@ -19,6 +19,7 @@ import {
   updateTtml,
   isTtml,
   ttmlTracks,
+  ttmlTime,
   parseLrcRows,
   editLrc,
   addLrcRow,
@@ -38,6 +39,9 @@ import {
   resetLyricPreview,
   switchLyricSource,
 } from '../playback/lyric-edit';
+import { engine } from '../playback/stage';
+import { WordTimeBar, lrcTimeText, ttmlTimeText } from './WordTimeBar';
+import { player } from '../playback/projection';
 import { lib, openMenu, trackOf, useStore } from '../state';
 import { AiLyricTranslation } from './AiLyricTranslation';
 import { EditModeButton } from './EditModeButton';
@@ -803,6 +807,7 @@ function CommitField({
   mono,
   width,
   className,
+  wrap,
 }: {
   label: string;
   value: string;
@@ -810,9 +815,34 @@ function CommitField({
   mono?: boolean;
   width?: number | string;
   className?: string;
+  /** a whole line's text: it wraps and grows with its words, never running under the row's tools (4.0.0 phase 7: a
+   *  long line — a list of credits — ran on under them); Enter still commits */
+  wrap?: boolean;
 }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
+  if (wrap)
+    return (
+      <textarea
+        aria-label={label}
+        className={s.textWrap + (className ? ' ' + className : '')}
+        value={v}
+        rows={1}
+        spellCheck={false}
+        onChange={(e) => setV(e.target.value.replace(/\r?\n/g, ' '))}
+        onBlur={() => v !== value && onCommit(v)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+          if (e.key === 'Escape') {
+            setV(value);
+            e.currentTarget.blur();
+          }
+        }}
+      />
+    );
   return (
     <input
       type="text"
@@ -834,10 +864,48 @@ function CommitField({
   );
 }
 
+/**
+ * Of a draft of the song playing, the line being sung now: the index of the latest start at or before the song's time
+ * (-1: another song, or before the first). Read off the engine's frames, but set only when it changes.
+ */
+function usePlayingLine(id: string, starts: (number | null)[]) {
+  const [now, setNow] = useState(-1);
+  const key = starts.join(',');
+  useEffect(() => {
+    const at = (t: number) => {
+      let best = -1;
+      starts.forEach((start, i) => {
+        if (start != null && start <= t + 0.05 && (best < 0 || start >= starts[best]!)) best = i;
+      });
+      return best;
+    };
+    return engine.on('tick', (p) => setNow(player.get().shownId === id && p.session ? at(p.t) : -1));
+  }, [id, key]);
+  return now;
+}
 /** An LRC draft, line by line: each line's time and its text — words timed one by one shown as words, their times
  *  under them when asked for — and lines added or taken away. Tags such as [ti:…] are kept as they are. */
-function LrcRows({ text, update, notice }: { text: string; update: (v: string) => void; notice: (m: string) => void }) {
+function LrcRows({
+  id,
+  text,
+  update,
+  notice,
+}: {
+  id: string;
+  text: string;
+  update: (v: string) => void;
+  notice: (m: string) => void;
+}) {
   const { rows } = useMemo(() => parseLrcRows(text), [text]);
+  const starts = rows.map((row) => (row.raw === undefined && !row.sub && row.times[0] ? ttmlTime(row.times[0]) : null));
+  const now = usePlayingLine(id, starts);
+  // (a line's span on its word bar: to the next line's start, or a little past its last word's)
+  const lineEnd = (i: number) => {
+    const next = starts.slice(i + 1).find((t) => t != null && t > (starts[i] ?? 0));
+    if (next != null) return next;
+    const last = Math.max(starts[i] ?? 0, ...rows[i].words.map((w) => (w.at ? (ttmlTime(w.at) ?? 0) : 0)));
+    return last + 1.5;
+  };
   const [times, showTimes] = useState(false);
   const [first, setFirst] = useState('00:00.00');
   const lyric = rows.some((row) => row.raw === undefined);
@@ -857,20 +925,29 @@ function LrcRows({ text, update, notice }: { text: string; update: (v: string) =
             ) : null;
           const timed = row.words.length > 1 || row.words.some((w) => w.at);
           return (
-            <div key={i} className={s.row} data-sub={row.sub || undefined} role="listitem">
-              <CommitField
-                mono
-                label={tx('ly.lineTime', { n: i + 1 })}
-                value={row.times[0] ?? ''}
-                onCommit={(v) => put(editLrc(text, { row: i, time: 0, value: v }))}
-              />
-              {row.times.length > 1 && <Badge>+{row.times.length - 1}</Badge>}
+            <div
+              key={i}
+              className={s.row}
+              data-sub={row.sub || undefined}
+              data-now={i === now || undefined}
+              role="listitem"
+            >
+              {/* (the time, and how many more it has, are one column: a row is always time, words, tools) */}
+              <span className={s.when}>
+                <CommitField
+                  mono
+                  label={tx('ly.lineTime', { n: i + 1 })}
+                  value={row.times[0] ?? ''}
+                  onCommit={(v) => put(editLrc(text, { row: i, time: 0, value: v }))}
+                />
+                {row.times.length > 1 && <Badge>+{row.times.length - 1}</Badge>}
+              </span>
               <div className={s.words}>
                 {!timed ? (
                   <CommitField
+                    wrap
                     label={tx('ly.lineText', { n: i + 1 })}
                     value={row.words[0]?.text ?? ''}
-                    width="100%"
                     onCommit={(v) => update(editLrc(text, { row: i, text: v }))}
                   />
                 ) : (
@@ -893,6 +970,24 @@ function LrcRows({ text, update, notice }: { text: string; update: (v: string) =
                       )}
                     </span>
                   ))
+                )}
+                {times && timed && (
+                  <WordTimeBar
+                    line={i + 1}
+                    words={row.words.map((w, k) => ({
+                      text: w.text,
+                      t: w.at ? ttmlTime(w.at) : k === 0 && row.times[0] ? ttmlTime(row.times[0]) : null,
+                    }))}
+                    start={(row.times[0] && ttmlTime(row.times[0])) || 0}
+                    end={lineEnd(i)}
+                    onMove={(k, t) =>
+                      put(
+                        row.words[k].at || k > 0
+                          ? editLrc(text, { row: i, word: k, at: lrcTimeText(t) })
+                          : editLrc(text, { row: i, time: 0, value: lrcTimeText(t) }),
+                      )
+                    }
+                  />
                 )}
               </div>
               <span className={s.rowTools}>
@@ -933,12 +1028,14 @@ function LrcRows({ text, update, notice }: { text: string; update: (v: string) =
 /** A TTML draft, line by line on one language track at a time: the lines' times, their words and the words' own times;
  *  find and replace on the track, a track added or taken away, a line added. */
 function TtmlRows({
+  id,
   text,
   update,
   notice,
   lane,
   setLane,
 }: {
+  id: string;
   text: string;
   update: (v: string) => void;
   notice: (m: string) => void;
@@ -946,6 +1043,21 @@ function TtmlRows({
   setLane: (v: string) => void;
 }) {
   const rows = useMemo(() => readableTtml(text) ?? [], [text]);
+  const now = usePlayingLine(
+    id,
+    rows.map((row) => (row.kind === 'main' && row.begin ? ttmlTime(row.begin) : null)),
+  );
+  // a word's start moved on the bar: written as its begin; the word before it, if it ended where this one began, ends
+  // where it begins now
+  const moveWord = (i: number, slot: number, t: number) => {
+    const row = rows[i],
+      part = row.slots[slot],
+      before = row.slots[slot - 1];
+    let next = updateTtml(text, i, { time: 'begin', value: ttmlTimeText(t, part.begin ?? ''), word: slot });
+    if (before?.timing && before.end && part.begin && ttmlTime(before.end) === ttmlTime(part.begin))
+      next = updateTtml(next, i, { time: 'end', value: ttmlTimeText(t, before.end), word: slot - 1 });
+    put(next);
+  };
   const lanes = Array.from(new Set(rows.map((row) => row.kind + ':' + row.lang)));
   const [times, showTimes] = useState(false);
   const [lineStart, setLineStart] = useState('0s');
@@ -1072,7 +1184,14 @@ function TtmlRows({
         {rows.map(
           (row, i) =>
             row.kind + ':' + row.lang === lane && (
-              <div key={i} className={s.row} role="listitem">
+              <div
+                key={i}
+                className={s.row}
+                role="listitem"
+                data-now={
+                  (row.kind === 'main' ? i === now : row.line >= 0 && rows[now]?.line === row.line) || undefined
+                }
+              >
                 {row.kind === 'main' ? (
                   <span className={s.span}>
                     {(['begin', 'end'] as const).map((time) => (
@@ -1093,9 +1212,10 @@ function TtmlRows({
                     (part, slot) => (
                       <span key={slot} className={s.word}>
                         <CommitField
+                          wrap={row.slots.length <= 1}
                           label={tx('ly.wordText', { n: i + 1, k: slot + 1 })}
                           value={part.value}
-                          width={row.slots.length > 1 ? Math.max(3, [...part.value].length + 1) + 'ch' : '100%'}
+                          width={row.slots.length > 1 ? Math.max(3, [...part.value].length + 1) + 'ch' : undefined}
                           onCommit={(v) => update(updateTtml(text, i, { slot, value: v }))}
                         />
                         {times &&
@@ -1112,6 +1232,22 @@ function TtmlRows({
                           ))}
                       </span>
                     ),
+                  )}
+                  {times && row.kind === 'main' && row.slots.filter((p) => p.timing && p.begin).length > 1 && (
+                    <WordTimeBar
+                      line={i + 1}
+                      words={row.slots.map((p) => ({
+                        text: p.value,
+                        t: p.timing && p.begin ? ttmlTime(p.begin) : null,
+                      }))}
+                      start={(row.begin && ttmlTime(row.begin)) || 0}
+                      end={
+                        (row.end && ttmlTime(row.end)) ||
+                        Math.max(...row.slots.map((p) => (p.end ? (ttmlTime(p.end) ?? 0) : 0))) ||
+                        (row.begin ? (ttmlTime(row.begin) ?? 0) + 3 : 3)
+                      }
+                      onMove={(slot, t) => moveWord(i, slot, t)}
+                    />
                   )}
                 </div>
               </div>
@@ -1321,9 +1457,9 @@ function LyricDraft({
           ) : mode === 'text' ? (
             <LyricTextEditor value={text} update={update} xml={ttml} />
           ) : ttml ? (
-            <TtmlRows text={text} update={update} notice={notice} lane={lane} setLane={setLane} />
+            <TtmlRows id={id} text={text} update={update} notice={notice} lane={lane} setLane={setLane} />
           ) : (
-            <LrcRows text={text} update={update} notice={notice} />
+            <LrcRows id={id} text={text} update={update} notice={notice} />
           )}
           <Row>
             {!field && target.format === 'either' && (

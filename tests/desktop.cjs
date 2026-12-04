@@ -1333,12 +1333,17 @@ const ok = (name, pass, detail) => {
       const e = window.__cadenza.engine,
         s = e.session,
         d = e.mv.el.duration,
-        keep = s.style.bgStyle;
+        keep = s.style.bgStyle,
+        offset = e.mv.offset;
       s.style.bgStyle = 'gothic';
+      // (the fixture's MV is as long as the song: started 4 s in, it runs out before the song does. 4.0.0 phase 7: the
+      // director's picture ends with the song now — it used to run on 3.5 s, past the MV's end, which this check read)
+      e.mv.offset = offset + 4;
       const tin = 5,
         tout = d - s.audioStart - e.mv.offset + 1.5,
         a = e.frameAt(tin),
         b = e.frameAt(tout);
+      e.mv.offset = offset;
       s.style.bgStyle = keep;
       return {
         dur: s.dur,

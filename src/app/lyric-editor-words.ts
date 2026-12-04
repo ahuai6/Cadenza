@@ -199,6 +199,14 @@ add({
     '{n}번째 줄 {k}번째 부분의 시간',
     'Tiempo de la línea {n}, parte {k}',
   ],
+  'ly.wordHandle': [
+    '第 {n} 行第 {k} 段的起點',
+    '第 {n} 行第 {k} 段的起点',
+    'Where line {n}, part {k} starts',
+    '{n} 行目 {k} 番目の始まり',
+    '{n}번째 줄 {k}번째의 시작점',
+    'Donde empieza la línea {n}, parte {k}',
+  ],
   'ly.wordBegin': [
     '第 {n} 行第 {k} 段開始',
     '第 {n} 行第 {k} 段开始',

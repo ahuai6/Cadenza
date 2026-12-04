@@ -1,0 +1,55 @@
+/* a line's words along its time: each a segment, its start a handle */
+/* (the whole width under the line's words: in their wrapping row, a row of its own) */
+.bar {
+  position: relative;
+  flex: 1 0 100%;
+  width: 100%;
+  height: 26px;
+  margin-top: 2px;
+  border-radius: var(--r-1);
+  background: var(--surface-2);
+  overflow: hidden;
+  user-select: none;
+}
+.word {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+  color: var(--fg-2);
+  font-size: 11.5px;
+  line-height: 26px;
+  box-shadow: inset 1px 0 0 var(--line-2);
+}
+/* (a wide target round a thin mark: easy to take hold of, never covering the word's text more than its edge) */
+.handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 12px;
+  margin-left: -6px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.handle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 5px;
+  width: 2px;
+  border-radius: var(--r-pill);
+  background: var(--fg-3);
+  transition: background var(--t-fast) var(--ease);
+}
+.handle:hover::after,
+.handle:focus-visible::after,
+.handle[data-drag]::after {
+  background: var(--accent);
+}
+.handle:focus-visible {
+  outline: none;
+}

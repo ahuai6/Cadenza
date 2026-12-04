@@ -112,7 +112,16 @@ async function nativeProcessCounters(app) {
     ),
   );
 }
-const source = (win, id) => win.evaluate((id) => window.cadenzaLib.lyricSources(id), id);
+// (a song's lyric sources, read again until there: just after a write the file is read anew, and for that moment its
+// sources are none — 4.0.0 phase 7, the checks read back at once and now and then found that moment)
+const source = async (win, id) => {
+  for (let i = 0; i < 50; i++) {
+    const value = await win.evaluate((id) => window.cadenzaLib.lyricSources(id), id);
+    if (value) return value;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  return null;
+};
 async function waitFile(win, name) {
   const handle = await win.waitForFunction(
     (file) => window.__cadenza.lib.get().tracks.find((track) => track.file === file && track.audioContentId),
@@ -292,7 +301,7 @@ async function quiet(win) {
     await panel.getByRole('button', { name: '写入 TTML', exact: true }).click();
     await win.waitForFunction(
       async (id) =>
-        (await window.cadenzaLib.lyricSources(id)).fields.some((row) => row.text.includes('Reviewed first line')),
+        (await window.cadenzaLib.lyricSources(id))?.fields.some((row) => row.text.includes('Reviewed first line')),
       track.id,
     );
     const currentTtml = (await source(win, track.id)).fields.find((field) => field.label === 'TTML').text;
@@ -350,7 +359,7 @@ async function quiet(win) {
     assert.equal(fs.existsSync(translatedFile), false);
     await panel.getByRole('button', { name: /写入 .*translation\.lrc/ }).click();
     await win.waitForFunction(
-      async (id) => (await window.cadenzaLib.lyricSources(id)).fields.some((row) => row.id === 'sidecar:translation'),
+      async (id) => (await window.cadenzaLib.lyricSources(id))?.fields.some((row) => row.id === 'sidecar:translation'),
       track.id,
     );
     assert.match(fs.readFileSync(translatedFile, 'utf8'), /Offline line-0/);
@@ -435,6 +444,22 @@ async function quiet(win) {
       );
       await showPage(panel, '编辑');
       assert.equal(await panel.getByRole('textbox', { name: '第 1 行第 1 段', exact: true }).inputValue(), '朝');
+      // the word bar (4.0.0 phase 7): a word's start stepped by a key moves it, and the word before it ends there too
+      await panel.locator('[data-test=ttml-rows]').getByText('显示逐字时间', { exact: true }).click();
+      const handle = panel.getByRole('slider', { name: '第 1 行第 2 段的起点', exact: true });
+      await handle.focus();
+      await handle.press('ArrowRight');
+      await panel
+        .getByRole('listitem')
+        .filter({ has: win.locator('[role=slider][aria-label="第 1 行第 2 段的起点"]') })
+        .screenshot({ path: path.join(scratch, 'word-bar.png') });
+      await win.waitForFunction(
+        () => document.querySelector('[aria-label="第 1 行第 2 段开始"]')?.value === '00:01.610',
+      );
+      assert.equal(
+        await panel.getByRole('textbox', { name: '第 1 行第 1 段结束', exact: true }).inputValue(),
+        '00:01.610',
+      );
       await pick(panel.locator('[data-test=ttml-rows]'), '歌词轨', 'translation:zh-CN');
       assert.equal(await panel.getByRole('textbox', { name: '第 4 行第 1 段', exact: true }).inputValue(), '清晨的光');
       console.log('Pass AMLL TTML: its lines read in the panel and the editor, its translation and reading named');

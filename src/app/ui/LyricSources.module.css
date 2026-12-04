@@ -148,6 +148,16 @@
 .row:focus-within {
   background: var(--surface-2);
 }
+/* the line being sung (a draft of the song playing): marked at its start, so the edit is found against the music */
+.row[data-now] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.when {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .row[data-sub] {
   padding-inline-start: var(--s-6);
 }
@@ -156,6 +166,7 @@
 }
 .rowTools {
   display: flex;
+  align-self: start;
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
@@ -203,6 +214,25 @@ input.time:focus-visible {
 input.text {
   padding-inline: 3px;
 }
+/* a whole line's text: wraps, and grows to its words (a class on a textarea outranks the page's own textarea rule) */
+textarea.textWrap {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 3px;
+  border-radius: var(--r-1);
+  background: transparent;
+  font: inherit;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+  overflow-wrap: anywhere;
+}
+textarea.textWrap:hover,
+textarea.textWrap:focus-visible {
+  background: var(--surface-3);
+}
 .words {
   column-gap: 0;
 }
@@ -212,8 +242,9 @@ input.time {
   font: 12.5px / 1.4 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+/* (as wide as a word's time, mm:ss.mmm, and no wider: the browser's own width put one word to a row, 4.0.0 phase 7) */
 input.wordTime {
-  width: auto;
+  width: calc(9ch + 14px);
   min-width: 0;
   min-height: 24px;
   padding: 2px 6px;
