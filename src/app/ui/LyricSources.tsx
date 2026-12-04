@@ -99,6 +99,12 @@ function trackTags(text: string, translation = false, reading = false) {
   ];
 }
 function fieldLabel(f: { id: string; label: string }) {
+  // (lyrics found by themselves: the source they were found at — electron/auto-lyrics.cjs)
+  const auto = /^auto:(.+)$/.exec(f.id);
+  if (auto) {
+    const name = tx('ly.auto', { source: f.label });
+    return auto[1] === 'translation' || auto[1] === 'transliteration' ? name + ' · ' + tx('ly.' + auto[1]) : name;
+  }
   const m = /^platform:(.+)$/.exec(f.id);
   if (!m) return f.label;
   const name = sourceName(f.label.split(' · ')[0]);

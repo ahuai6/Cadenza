@@ -265,6 +265,8 @@ export interface LibApi {
   onAnalysis(f: (p: { done: number; total: number }) => void): Off;
   onWake(f: () => void): Off;
   onAnalysisInvalidated(f: (contents: string[] | null) => void): Off;
+  /** lyrics found for a song by themselves (electron/auto-lyrics.cjs) */
+  onLyricsFound(f: (p: { id: TrackId }) => void): Off;
 }
 export interface ScanProgress {
   phase: string;

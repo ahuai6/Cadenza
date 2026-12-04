@@ -305,6 +305,7 @@ function OnlineGroup() {
           </div>
         );
       })}
+      <SettingField k="autoFill" />
       {sources.some((x) => x.on) && (
         <>
           <SettingField k="onlineTier" />

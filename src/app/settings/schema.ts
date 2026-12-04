@@ -94,6 +94,9 @@ export const SCHEMA = {
   srcQq: toggle(false, { group: 'online', label: 's.ol.qq', help: 's.ol.qq.d' }),
   srcKugou: toggle(false, { group: 'online', label: 's.ol.kugou', help: 's.ol.kugou.d' }),
   srcBodian: toggle(false, { group: 'online', label: 's.ol.bodian', help: 's.ol.bodian.d' }),
+  // lyrics, a cover and tags found online for a song missing them, kept in the profile (electron/auto-lyrics.cjs; the
+  // listener's choice of 2026-12-05: on unless turned off, and then only looked up when asked)
+  autoFill: toggle(true, { group: 'online', label: 's.ol.autoFill', help: 's.ol.autoFill.d' }),
   onlineTier: choice(['standard', 'exhigh', 'lossless', 'hires'], 'lossless', {
     group: 'online',
     label: 's.ol.tier',

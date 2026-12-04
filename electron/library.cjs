@@ -64,6 +64,8 @@ const P = {
   // the listener's own lyrics of online songs (their audio and the platform's lyrics are the online cache's, which may
   // be emptied: what the listener made is kept with the library)
   onlineLyrics: () => path.join(root(), 'online-lyrics'),
+  // lyrics found for songs by themselves (electron/auto-lyrics.cjs): the profile's, never beside the music
+  autoLyrics: () => path.join(root(), 'auto-lyrics'),
 };
 /**
  * Where a song's own lyric files are looked for and written, as if beside it: the audio file itself for a library
@@ -89,6 +91,8 @@ let db = null,
   send = () => {};
 let want = 0; // the rhythm SDK version the page asks for (it tells us with each request)
 let preferences = {};
+/** lyrics found for songs by themselves (electron/auto-lyrics.cjs), made once the page's requests are taken */
+let autoFound = null;
 const activeTrack = (id) => (Object.hasOwn(db.tracks, id) && !db.tracks[id].detached ? db.tracks[id] : null);
 
 async function load() {
@@ -652,6 +656,7 @@ const auxiliaryRoleOf = (fieldId) =>
     (role) =>
       fieldId === 'sidecar:' + role ||
       fieldId === 'platform:' + role ||
+      fieldId === 'auto:' + role ||
       fieldId.startsWith('flac:LYRICS_' + role.toUpperCase() + ':'),
   ) || null;
 const auxiliaryLyricFile = (file, role) => file + '.' + role + '.lrc';
@@ -1553,6 +1558,16 @@ async function lyricSources(id) {
         if (error.code !== 'ENOENT') errors.push(source);
       }
     }
+  // lyrics found by themselves (read-only; electron/auto-lyrics.cjs): the source's name for a label
+  const found = autoFound?.kept(track.id);
+  for (const entry of found?.files || []) {
+    const source = 'auto:' + (entry.role === 'lyrics' ? entry.format : entry.role);
+    try {
+      add(source, found.source, decodeLyricFile(await fsp.readFile(entry.file)), false);
+    } catch {
+      errors.push(source);
+    }
+  }
   const ext = track.origin ? '' : path.extname(track.path).toLowerCase();
   try {
     if (track.origin) {
@@ -1650,8 +1665,12 @@ async function lyricSources(id) {
       changed();
     }
   }
+  // (lyrics found by themselves play where the listener has none of their own: nothing chosen, nothing written — an
+  // online song's source's lyrics are not the listener's)
+  const own = fields.some((field) => !auxiliaryRoleOf(field.id) && !/^(auto|platform):/.test(field.id));
   const primary =
     fields.find((field) => field.id === preference.lyricsSource) ||
+    (!own && fields.find((field) => field.id.startsWith('auto:') && !auxiliaryRoleOf(field.id))) ||
     fields.find((field) => field.format === 'ttml') ||
     fields.find((field) => !auxiliaryRoleOf(field.id));
   return {
@@ -1663,6 +1682,13 @@ async function lyricSources(id) {
 }
 async function readLyrics(id) {
   const sources = await lyricSources(id);
+  // (a song played with no lyrics of the listener's own, nor any chosen: some are looked for, and the page told when
+  // they are here — 4.0.0 phase 7)
+  const track = activeTrack(id);
+  if (sources && track && !db.overrides[id]?.lyricsSource && !db.overrides[id]?.instrumental) {
+    const own = sources.fields.some((item) => !auxiliaryRoleOf(item.id) && !/^(auto|platform):/.test(item.id));
+    if (!own && !sources.fields.some((item) => item.id.startsWith('auto:'))) autoFound?.request(trackView(track));
+  }
   const field = sources?.fields.find((item) => item.id === sources.primary);
   if (!field) return null;
   // a translation chosen to play (a source lists its own apart, "NetEase · translation"): it is the main line, the
@@ -1683,7 +1709,7 @@ async function readLyrics(id) {
   }
   // the translation and reading kept beside the lyrics that play, in files of their own (a song's own .translation.lrc,
   // an online source's): laid into them where they play (src/app/playback/lyric-text.ts), the same for every song
-  const family = field.format === 'ttml' ? null : field.id.match(/^(sidecar|platform):/)?.[1];
+  const family = field.format === 'ttml' ? null : field.id.match(/^(sidecar|platform|auto):/)?.[1];
   const companion = (role) =>
     (family && sources.fields.find((item) => item.id === family + ':' + role)?.text.trim()) || undefined;
   const translation = companion('translation'),
@@ -1692,7 +1718,7 @@ async function readLyrics(id) {
   // source gives them, so they can be moved onto the word-timed lines)
   const wordTimed = family && wordSidecarFormats.some((format) => field.id === family + ':' + format);
   return {
-    source: field.format === 'ttml' ? 'ttml' : /^(sidecar|platform):/.test(field.id) ? 'lrc' : 'embedded',
+    source: field.format === 'ttml' ? 'ttml' : /^(sidecar|platform|auto):/.test(field.id) ? 'lrc' : 'embedded',
     text: field.text,
     translation,
     transliteration,
@@ -2533,6 +2559,18 @@ function register(ipcMain, getWin, canEdit) {
       : { ok: false, why: 'editing-disabled' },
   );
   const lyricSearch = require('./lyric-service.cjs').lyricService((...args) => fetch(...args));
+  // (an isolated profile — the tests' — asks no service by itself, unless a test hands it the answers to give:
+  // CADENZA_TEST_AUTO_LYRICS, a JSON file of candidates as lyric-service.cjs returns them, by title)
+  const testAnswers = process.env.CADENZA_TEST_AUTO_LYRICS,
+    isolated = !!process.env.CADENZA_USER_DATA;
+  autoFound = require('./auto-lyrics.cjs').autoLyrics({
+    root: P.autoLyrics,
+    search: testAnswers
+      ? async (q) => JSON.parse(await fsp.readFile(testAnswers, 'utf8'))[q.title] || []
+      : (q) => lyricSearch(q),
+    enabled: () => preferences.autoFill !== false && (!isolated || !!testAnswers),
+    onFound: (id) => send('lib:lyricsFound', { id }),
+  });
   let lyricRequest;
   ipcMain.handle('lib:cancelLyricSearch', (event) => {
     if (event.sender === getWin()?.webContents && event.senderFrame === event.sender.mainFrame) lyricRequest?.abort();

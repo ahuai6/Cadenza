@@ -191,6 +191,30 @@ async function quiet(win) {
   synth(path.join(music, 'words.flac'), 'flac');
   const yrc = ['[1000,1500](1000,400,0)晨(1400,600,0)光', '[3000,800](3000,800,0)窗'].join('\n');
   fs.writeFileSync(path.join(music, 'words.yrc'), yrc);
+  // (a song with no lyrics, and the answers the lyric services give for it in this test: made up, by title)
+  synth(path.join(music, 'found.flac'), 'flac', ['-metadata', 'TITLE=自动之歌', '-metadata', 'ARTIST=测试歌手']);
+  const answers = path.join(scratch, 'auto-answers.json');
+  fs.writeFileSync(
+    answers,
+    JSON.stringify({
+      自动之歌: [
+        {
+          id: 'amll:1',
+          source: 'AMLL',
+          title: '自动之歌',
+          artist: '测试歌手',
+          synced: '[00:00.50]自动找到的一行',
+          translation: '[00:00.50]A line found',
+          format: 'lrc',
+          precision: 'line',
+          score: 80,
+          warnings: [],
+          delta: 0.2,
+        },
+      ],
+    }),
+  );
+  process.env.CADENZA_TEST_AUTO_LYRICS = answers;
   const mp3 = path.join(music, 'plain.mp3');
   synth(mp3, 'libmp3lame');
   require('../electron/tag-lyrics.cjs').write(mp3, 'id3', 'id3:new', enhanced);
@@ -490,6 +514,27 @@ async function quiet(win) {
         ['[1000,1500](1000,500,0)晨(1500,500,0)光', '[3000,800](3000,800,0)窗'].join('\n'),
       );
       console.log('Pass YRC beside a song: edited word by word, written back as YRC');
+    }
+
+    // a song with no lyrics: some found by themselves, kept in the profile and not beside the music, played with their
+    // translation (4.0.0 phase 7)
+    {
+      const song = await waitFile(win, 'found.flac');
+      await activate(win, song);
+      await win.waitForFunction(() => /自动找到的一行/.test(window.__cadenza.player.get().lyrics?.text || ''), null, {
+        timeout: 15000,
+      });
+      assert.match(
+        await win.evaluate(() => window.__cadenza.player.get().lyrics.text),
+        /自动找到的一行[\s\S]*A line found/,
+      );
+      assert.equal((await source(win, song.id)).primary, 'auto:lrc');
+      assert.ok(fs.existsSync(path.join(profile, 'library', 'auto-lyrics', song.id, 'match.json')));
+      assert.deepEqual(
+        fs.readdirSync(music).filter((name) => name.startsWith('found.')),
+        ['found.flac'],
+      );
+      console.log('Pass lyrics found by themselves: kept in the profile, played with their translation');
     }
 
     for (const name of ['plain.mp3', 'plain.ogg', 'plain.opus']) {

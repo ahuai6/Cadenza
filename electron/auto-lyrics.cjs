@@ -1,0 +1,129 @@
+// Lyrics found for a song by themselves (4.0.0 phase 7; the listener's choices of 2026-12-05): a library song with no
+// lyrics at all, or an online song whose lyrics the listener has neither chosen nor written, is matched against the
+// lyric services (lyric-service.cjs) once, and the best sure match is kept in the profile — never beside the music nor
+// in its tags. The listener's own lyrics, or their choice, always come first (library.cjs lyricSources). The setting
+// `autoFill` turns it off, and then lyrics are looked up only when the listener asks.
+//
+// A match is sure only when its title and artist are the song's, its length is within 3 s of the song's, and it is
+// the same version (no live, remix or instrumental for a studio take); anything less is left for the listener to look
+// up. Of the sure ones: one with a translation first; then by source — AMLL, QQ Music, NetEase, KuGou, any other; then
+// word-timed before line-timed.
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+
+/** a song nothing sure was found for is asked about again after this long (ms) */
+const RETRY_MS = 7 * 24 * 3600 * 1000;
+/** the longest a match's length may differ from the song's (s) */
+const MAX_DELTA = 3;
+/** the sources, best first (their names as lyric-service.cjs gives them) */
+const SOURCE_RANK = ['AMLL', 'QQ 音乐', '网易云音乐', '酷狗音乐'];
+const EXT = { ttml: 'ttml', lrc: 'lrc', yrc: 'yrc', krc: 'krc' };
+
+/** Whether a candidate carries a translation: given beside it, or in its own TTML. */
+const translated = (item) =>
+  !!item.translation?.trim() || (item.format === 'ttml' && /x-translation/.test(item.synced));
+/** The best sure match among a search's candidates (null: none sure enough). */
+function bestMatch(items) {
+  const sure = items.filter(
+    (item) =>
+      item.synced &&
+      EXT[item.format] &&
+      !item.warnings?.length &&
+      item.score > 0 &&
+      item.delta !== null &&
+      item.delta !== undefined &&
+      item.delta <= MAX_DELTA,
+  );
+  const rank = (item) => {
+    const i = SOURCE_RANK.indexOf(item.source);
+    return i < 0 ? SOURCE_RANK.length : i;
+  };
+  sure.sort(
+    (a, b) =>
+      Number(translated(b)) - Number(translated(a)) ||
+      rank(a) - rank(b) ||
+      Number(b.precision === 'word') - Number(a.precision === 'word'),
+  );
+  return sure[0] || null;
+}
+
+/**
+ * The store: `dir(id)` is a song's folder of its own (lyrics.<format>, translation.lrc, transliteration.lrc and
+ * match.json, which says where they came from, or when nothing was found).
+ */
+function autoLyrics({ root, search, enabled, onFound }) {
+  const dir = (id) => path.join(root(), id);
+  const running = new Map();
+  /** what was kept for a song: [{ role, format, file }] with the source's name, or null */
+  function kept(id) {
+    let meta;
+    try {
+      meta = JSON.parse(fs.readFileSync(path.join(dir(id), 'match.json'), 'utf8'));
+    } catch {
+      return null;
+    }
+    if (!meta?.found || !EXT[meta.format]) return null;
+    return {
+      source: String(meta.source || ''),
+      files: [
+        { role: 'lyrics', format: meta.format, file: path.join(dir(id), 'lyrics.' + EXT[meta.format]) },
+        { role: 'translation', format: 'lrc', file: path.join(dir(id), 'translation.lrc') },
+        { role: 'transliteration', format: 'lrc', file: path.join(dir(id), 'transliteration.lrc') },
+      ].filter((entry) => fs.existsSync(entry.file)),
+    };
+  }
+  /** whether a song was asked about lately (found or not) */
+  function asked(id) {
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(dir(id), 'match.json'), 'utf8'));
+      return meta.found || Date.now() - (meta.at || 0) < RETRY_MS;
+    } catch {
+      return false;
+    }
+  }
+  /** Ask for a song's lyrics, unless asked lately or still asking; `onFound(id)` once some are kept. */
+  function request(track) {
+    if (!enabled() || !track?.id || running.has(track.id) || asked(track.id)) return;
+    if (!track.title || !track.artist) return;
+    const job = (async () => {
+      let items = [];
+      try {
+        items = await search({
+          title: track.title,
+          artist: track.artist,
+          album: track.album || '',
+          duration: track.duration || 0,
+          isrc: track.isrc || '',
+        });
+      } catch {
+        // (a service down, or the network: asked again another day, as when nothing is found)
+      }
+      const best = bestMatch(items);
+      const home = dir(track.id);
+      await fsp.mkdir(home, { recursive: true });
+      if (best) {
+        await fsp.writeFile(path.join(home, 'lyrics.' + EXT[best.format]), best.synced);
+        for (const role of ['translation', 'transliteration'])
+          if (best[role]?.trim()) await fsp.writeFile(path.join(home, role + '.lrc'), best[role]);
+      }
+      await fsp.writeFile(
+        path.join(home, 'match.json'),
+        JSON.stringify(
+          best
+            ? { found: true, at: Date.now(), source: best.source, format: best.format, id: best.id }
+            : { found: false, at: Date.now() },
+        ),
+      );
+      if (best && enabled()) onFound(track.id);
+    })()
+      .catch((error) => console.warn('[auto lyrics]', error?.message || error))
+      .finally(() => running.delete(track.id));
+    running.set(track.id, job);
+  }
+  /** Let a song's go (it left the library). */
+  const drop = (id) => fsp.rm(dir(id), { recursive: true, force: true }).catch(() => {});
+  return { kept, request, drop, idle: () => Promise.all(running.values()) };
+}
+
+module.exports = { autoLyrics, bestMatch };

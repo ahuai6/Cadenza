@@ -17,6 +17,7 @@
   "srcQq": false,
   "srcKugou": false,
   "srcBodian": false,
+  "autoFill": true,
   "onlineTier": "lossless",
   "onlineCache": "5",
   "openAtLogin": false,

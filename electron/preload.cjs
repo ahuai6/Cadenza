@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('cadenzaLib', {
   onAnalysis: on('lib:analysis'),
   onWake: on('lib:wake'),
   onAnalysisInvalidated: on('lib:analysisInvalidated'),
+  onLyricsFound: on('lib:lyricsFound'),
 });
 // what the listener makes and chooses, kept with the library (electron/kept.cjs)
 contextBridge.exposeInMainWorld('cadenzaKept', {
