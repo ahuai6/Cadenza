@@ -2569,7 +2569,16 @@ function register(ipcMain, getWin, canEdit) {
       ? async (q) => JSON.parse(await fsp.readFile(testAnswers, 'utf8'))[q.title] || []
       : (q) => lyricSearch(q),
     enabled: () => preferences.autoFill !== false && (!isolated || !!testAnswers),
-    onFound: (id) => send('lib:lyricsFound', { id }),
+    onFound: (id) => {
+      // (a new revision: a lyrics panel open on the song reads its sources again, as after any other change)
+      const track = activeTrack(id);
+      if (track) {
+        track.lyricsRevision = (track.lyricsRevision || 0) + 1;
+        touch(id);
+        changed();
+      }
+      send('lib:lyricsFound', { id });
+    },
   });
   let lyricRequest;
   ipcMain.handle('lib:cancelLyricSearch', (event) => {

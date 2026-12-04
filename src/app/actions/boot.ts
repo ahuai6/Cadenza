@@ -76,9 +76,9 @@ export function boot(ready: () => void): () => void {
     d.onWin((win) => ui.set({ win })),
     bindOnline(),
     // (a song playing whose source's lyrics were fetched again: read them again, as a switch of lyrics is)
-    ...(Online ? [Online.onLyrics(({ id }) => void lyricEdit.resetLyricPreview(id))] : []),
+    ...(Online ? [Online.onLyrics(({ id }) => void lyricEdit.lyricsChanged(id))] : []),
     // (lyrics found for a song by themselves: read again, likewise)
-    l.onLyricsFound(({ id }) => void lyricEdit.resetLyricPreview(id)),
+    l.onLyricsFound(({ id }) => void lyricEdit.lyricsChanged(id)),
   ];
   return () => {
     offs.forEach((f) => f());

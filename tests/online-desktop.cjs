@@ -83,6 +83,29 @@ async function main() {
     path.join(profile, 'settings.json'),
     JSON.stringify({ lang: 'zh-Hans', ui: 'classic', rhythmEngine: 'dsp', closeToTray: false, theme: 'light' }),
   );
+  // the answers the lyric services give in this test (made up, by title): Song 2's are found by themselves and play
+  // over its source's own (4.0.0 phase 7, the listener's choice); nothing is found for the others
+  const answers = path.join(scratch, 'auto-answers.json');
+  fs.writeFileSync(
+    answers,
+    JSON.stringify({
+      'Song 2': [
+        {
+          id: 'qq:2',
+          source: 'QQ 音乐',
+          title: 'Song 2',
+          artist: 'Artist A',
+          synced: '[00:01.00]自动的一行',
+          translation: '[00:01.00]An auto line',
+          format: 'lrc',
+          precision: 'line',
+          score: 90,
+          warnings: [],
+          delta: 0.5,
+        },
+      ],
+    }),
+  );
   const launch = async () => {
     const app = await _electron.launch({
       executablePath: require('electron'),
@@ -92,6 +115,7 @@ async function main() {
         CADENZA_USER_DATA: profile,
         CADENZA_TEST_NETEASE: base,
         CADENZA_TEST_NETEASE_KEY: keyFile,
+        CADENZA_TEST_AUTO_LYRICS: answers,
       },
     });
     const page = await app.firstWindow();
@@ -241,6 +265,21 @@ async function main() {
       {
         timeout: 30000,
       },
+    );
+    // its lyrics found by themselves: kept in the profile, a new revision for a panel open on it, and played over the
+    // source's own, with their translation
+    await page.waitForFunction(
+      () => /自动的一行[\s\S]*An auto line/.test(window.__cadenza.player.get().lyrics?.text || ''),
+      null,
+      {
+        timeout: 15000,
+      },
+    );
+    assert.equal((await get((id) => window.cadenzaLib.lyricSources(id), id2)).primary, 'auto:lrc');
+    assert.ok(fs.existsSync(path.join(profile, 'library', 'auto-lyrics', id2, 'lyrics.lrc')));
+    assert.ok(
+      (await get((id) => window.__cadenza.lib.get().online.find((t) => t.id === id)?.lyricsRevision, id2)) > 1,
+      'a new lyrics revision',
     );
     await page.waitForTimeout(1500);
     const cached = path.join(profile, 'online-cache', 'netease', id1 + '.mp3');

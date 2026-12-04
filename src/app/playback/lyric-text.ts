@@ -8,6 +8,14 @@ import { asTimedLrc, parseLyrics, retimeLrc, withLrcLines } from '../../engine';
 
 export type SongLyrics = Awaited<ReturnType<NonNullable<typeof Lib>['lyrics']>>;
 
+const changes = new Map<string, number>();
+/** How often a song's lyrics changed apart from the page this run (found by themselves, fetched again from its
+ *  source). A song whose picture is opening read its lyrics before: it reads them again when this moved meanwhile. */
+export const lyricChanges = (id: string) => changes.get(id) ?? 0;
+export function noteLyricsChanged(id: string) {
+  changes.set(id, lyricChanges(id) + 1);
+}
+
 /** A song's lyrics as they play (null when it has none). */
 export async function songLyrics(id: string): Promise<SongLyrics> {
   const lyr = await Lib!.lyrics(id);

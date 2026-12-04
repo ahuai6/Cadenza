@@ -25,7 +25,7 @@ import { applySongChoices, unsavedSong } from './song-data';
 import { loadMv } from './mv';
 import { decodeFile } from './pcm';
 import { songChoices } from '../kept';
-import { songLyrics } from './lyric-text';
+import { lyricChanges, songLyrics } from './lyric-text';
 
 /* ---------- the rhythm the scene has ---------- */
 const coming = new WeakMap<Session, Promise<RhythmAnalysis | null>>();
@@ -137,6 +137,7 @@ async function openVisual({ request, output, abort }: VisualJob) {
   if (!t || !Lib) return;
   const tm = performance.now();
   void loadSegmenter().catch(() => {});
+  const lyricMark = lyricChanges(id);
   const [storedSong, lyr, cached] = await Promise.all([
     Lib.song(id).catch(() => null),
     songLyrics(id).catch(() => null),
@@ -150,7 +151,7 @@ async function openVisual({ request, output, abort }: VisualJob) {
     if (tr) tr.cached = true;
     tracePhase(tr, 'visualData', performance.now() - tm);
     tracePhase(tr, 'ahead', 0);
-    await present(made.session, { id, song, lyr, signal, tr, prepared: made.prepared });
+    await present(made.session, { id, song, lyr, lyricMark, signal, tr, prepared: made.prepared });
     return;
   }
   const preview = cached ? undefined : new RhythmPreview();
@@ -195,7 +196,7 @@ async function openVisual({ request, output, abort }: VisualJob) {
   if (opening && !s.analysis) stageOpening(s, opening, signal);
   if (tr) tr.cached = !!cached;
   for (const [name, ms] of Object.entries(s.timings)) tracePhase(tr, name, ms);
-  await present(s, { id, song, lyr, signal, tr, prepared: false });
+  await present(s, { id, song, lyr, lyricMark, signal, tr, prepared: false });
   if (later) {
     coming.set(
       s,
@@ -255,12 +256,15 @@ async function present(
     id: string;
     song: Awaited<ReturnType<NonNullable<typeof Lib>['song']>> | null;
     lyr: Awaited<ReturnType<NonNullable<typeof Lib>['lyrics']>> | null;
+    /** lyricChanges(id) when `lyr` was read */
+    lyricMark: number;
     signal: AbortSignal;
     tr: ReturnType<typeof traceBegin> | null;
     prepared: boolean;
   },
 ) {
-  const { id, song, lyr, signal, tr } = o;
+  const { id, song, signal, tr } = o;
+  let { lyr } = o;
   const t = trackOf(id);
   const album = player.get().album;
   const font = ui.get().npLyr.font;
@@ -284,6 +288,16 @@ async function present(
     await engine.prepare(s, signal);
     signal.throwIfAborted();
     if (s.timings.prepare !== undefined) tracePhase(tr, 'prepare', s.timings.prepare);
+  }
+  // (lyrics that changed while the picture opened — found by themselves for a song just played — are read again; no
+  // pause between this and the song being shown, after which lyricsChanged reaches it as it plays)
+  for (let mark = o.lyricMark; lyricChanges(id) !== mark; ) {
+    mark = lyricChanges(id);
+    lyr = await songLyrics(id).catch(() => lyr);
+    signal.throwIfAborted();
+    s.setLyrics(trackOf(id)?.instrumental ? '' : lyr?.text || '');
+    await s.flush();
+    signal.throwIfAborted();
   }
   const mv = song?.mv;
   engine.show(s);

@@ -9,7 +9,7 @@ import { canEdit, editTask } from '../editing';
 import { engine } from './stage';
 import { player, projection } from './projection';
 import { writeIntoFile } from './player';
-import { songLyrics } from './lyric-text';
+import { noteLyricsChanged, songLyrics } from './lyric-text';
 
 /** Persist the supplied source. Edits of TTML remain XML, including lines and tracks not rendered by the player. */
 export const useLyrics = (text: string, options: { edit?: boolean } = {}) =>
@@ -53,6 +53,12 @@ export function previewLyrics(id: string, text: string) {
 export async function resetLyricPreview(id: string) {
   if (!Lib || player.get().shownId !== id) return false;
   return refreshLyrics(id, await songLyrics(id));
+}
+/** A song's lyrics changed apart from the page (found by themselves, fetched again from its source): read again where
+ *  it shows, and by its picture if that is still opening (visual.ts present). */
+export function lyricsChanged(id: string) {
+  noteLyricsChanged(id);
+  return resetLyricPreview(id);
 }
 export async function switchLyricSource(id: string, source: string) {
   if (!Lib || !(await Lib.selectLyrics(id, source))) return false;
