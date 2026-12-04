@@ -27,3 +27,8 @@
 .back:hover {
   color: var(--fg);
 }
+/* the sources turned on, one at a time (more than one on), over the source's own shelves */
+.sources {
+  display: flex;
+  margin-bottom: var(--s-4);
+}

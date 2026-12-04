@@ -123,6 +123,20 @@ async function main() {
     assert.equal(await page.locator('[data-test=online] [role=listitem][data-protected=true]').count(), 2);
     await shot('search');
 
+    // (4.0.0-alpha.30.1) a second source on: the page chooses between them, each with its own sign-in; the first
+    // keeps its search
+    await get(() => window.__cadenza.setSettings({ srcQq: true }));
+    const tabs = page.locator('[data-test=online] [role=tablist]');
+    await tabs.waitFor();
+    await tabs.getByRole('tab', { name: 'QQ 音乐' }).click();
+    await page.locator('[data-test=online-connect]').waitFor();
+    await shot('sources-qq');
+    await tabs.getByRole('tab', { name: '网易云音乐' }).click();
+    await page.locator('[data-test=online] [role=listitem]').nth(4).waitFor();
+    assert.equal(await page.locator('[data-test=online-search]').inputValue(), 'ids:1,2,3,601,701');
+    await get(() => window.__cadenza.setSettings({ srcQq: false }));
+    await tabs.waitFor({ state: 'detached' });
+
     // a song this account may not play says so and does not play
     await page.locator('[data-test=online] [role=listitem]').nth(3).dblclick();
     await page.waitForFunction(() => window.__cadenza.ui.get().toast?.text.includes('不能播放'));

@@ -69,19 +69,26 @@ function fakeQq(over = {}) {
       seen.ptqrtoken = u.searchParams.get('ptqrtoken');
       seen.pollCookie = init.headers?.Cookie;
       const code = st.pollCodes.shift() ?? '0';
-      const sig = 'https://ssl.ptlogin2.graph.qq.com/check_sig?pttype=1&uin=1&service=ptqrlogin';
+      // (as QQ writes it: the address's `&` escaped — 4.0.0-alpha.30.1)
+      const sig = 'https://ssl.ptlogin2.graph.qq.com/check_sig?pttype=1\\x26uin=1\\x26service=ptqrlogin';
       return new Response(`ptuiCB('${code}','0','${code === '0' ? sig : ''}','0','登录成功', '用户')`);
     }
-    if (u.hostname === 'ssl.ptlogin2.graph.qq.com')
+    if (u.hostname === 'ssl.ptlogin2.graph.qq.com') {
+      seen.checkSig = u.search;
+      // (the same names set for other domains and cleared there, as QQ does: only graph.qq.com's are the ones)
       return withCookies(
         302,
         [
           'p_uin=o001; Domain=graph.qq.com',
           'p_skey=SKEYxyz; Domain=graph.qq.com',
+          'p_skey=; Domain=qq.com; Max-Age=0',
+          'p_skey=OTHER; Domain=ptlogin2.qq.com',
           'pt_oauth_token=TOK; Domain=graph.qq.com',
+          'pt_oauth_token=; Domain=graph.qq.com; Max-Age=0',
         ],
         { location: 'https://graph.qq.com/oauth2.0/login_jump' },
       );
+    }
     if (u.hostname === 'graph.qq.com' && u.pathname === '/oauth2.0/login_jump') return new Response('ok');
     if (u.pathname === '/oauth2.0/authorize') {
       const form = new URLSearchParams(init.body);
@@ -178,6 +185,7 @@ test('QQ: the QR sign-in through QQ Connect to QQ Music, the account and its mem
   assert.equal(done.cookies.musickey, 'Q_H_L_KEY');
   assert.equal(done.cookies.encryptUin, 'ENC');
   // (QQ Connect: the graph cookies and the g_tk of p_skey; QQ Music's login with the code that came back)
+  assert.equal(fake.seen.checkSig, '?pttype=1&uin=1&service=ptqrlogin');
   assert.equal(fake.seen.authorize.cookie, 'p_uin=o001; p_skey=SKEYxyz; pt_oauth_token=TOK');
   assert.equal(fake.seen.authorize.form.get('g_tk'), String(hash33('SKEYxyz', 5381)));
   assert.equal(fake.seen.authorize.form.get('client_id'), '100497308');

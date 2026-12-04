@@ -39,8 +39,6 @@ export interface AirLyricsOptions {
   inside(p: THREE.Vector3): boolean;
   /** the band of the screen the HUD leaves free, in NDC (y up) */
   freeBand(): { yTop: number; yBot: number };
-  /** how the visitor is moving (metres a second): a line is placed ahead of where they will be */
-  velocity(): THREE.Vector3;
   /** reduced motion: a line leaving only fades */
   reduced(): boolean;
   /** where the very first line comes from (it flies in from there), if anywhere */
@@ -519,8 +517,7 @@ export class AirLyrics {
     return [x0, x1, y0, y1];
   }
 
-  /** Where to put a line: ahead of where the visitor will be in a moment (walking on, further off; backing away,
-   *  nearer), near the middle of the view, at eye level, never under the HUD, never over another line, never through
+  /** Where to put a line: in front of the visitor, near the middle of the view, at eye level, never under the HUD, never over another line, never through
    *  anything. `strict`: only a place that passes every test (null if none); else the best there is. */
   private place(width: number, height: number, strict: boolean): THREE.Vector3 | null {
     const camera = this.o.camera;
@@ -529,9 +526,9 @@ export class AirLyrics {
       view = camera.getWorldDirection(new THREE.Vector3()),
       yaw = Math.atan2(-view.x, -view.z),
       pitch = Math.asin(Math.max(-1, Math.min(1, view.y)));
-    const vel = this.o.velocity(),
-      ahead = cam.clone().add(new THREE.Vector3(vel.x, 0, vel.z).multiplyScalar(0.9)),
-      band = this.o.freeBand(),
+    // (placed round where the visitor is, not where they are going: placed ahead of a walk, a line came up far off and
+    // then had to be followed down to its place — 4.0.0-alpha.30.1; the following carries it along as they walk)
+    const band = this.o.freeBand(),
       mid = (band.yTop + band.yBot) / 2;
     const cands: { p: THREE.Vector3; yaw: number; score: number; side: THREE.Vector3 }[] = [];
     for (let k = 0; k < 72; k++) {
@@ -539,7 +536,7 @@ export class AirLyrics {
         el = Math.max(-0.3, Math.min(0.5, pitch * 0.6 + gauss() * 0.07)),
         d = 4 + Math.random() * 2.4;
       const dir = new THREE.Vector3(-Math.sin(a) * Math.cos(el), Math.sin(el), -Math.cos(a) * Math.cos(el)),
-        p = ahead.clone().addScaledVector(dir, d);
+        p = cam.clone().addScaledVector(dir, d);
       p.y = Math.max(0.35 + height / 2, Math.min(6, p.y));
       if (p.distanceTo(cam) < 2.2) continue; // (never in your face)
       const side = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)).multiplyScalar(width / 2 + 0.3);

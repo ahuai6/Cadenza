@@ -7,7 +7,7 @@ import type { OnlineList, OnlineSong, OnlineWhy } from '../bridge';
 import { lib, useStore } from '../state';
 import { online, sourcesOn, sourceName, whyText, asTrack, search, playlists, playlist, OnlineError } from '../online';
 import { Icon } from '../ui/icons';
-import { Button, Cover, Empty, Turn } from '../ui/kit';
+import { Button, Cover, Empty, Seg, Turn } from '../ui/kit';
 import { connectSource } from '../ui/OnlineSignIn';
 import { ShelfBase, ShelfPills, ShelfHead, PlayButtons, TrackList } from './Library';
 import L from './Library.module.css';
@@ -26,6 +26,31 @@ export function OnlineView() {
     view = useStore(online, (x) => x.view);
   const src = sources.find((x) => x.id === view.source) ?? sources[0];
   if (!src) return null;
+  return (
+    <div className={L.libWrap} data-test="online">
+      {/* (more than one source on: one at a time, chosen here — each with its own search, lists and sign-in;
+          4.0.0-alpha.30.1, the page showed the first source only) */}
+      {sources.length > 1 && (
+        <div className={s.sources}>
+          <Seg
+            role="tablist"
+            label={tx('s.ol.sources')}
+            value={src.id}
+            options={sources.map((x) => [x.id, sourceName(x.id)] as [string, string])}
+            onChange={(id) => setView({ source: id, list: null })}
+          />
+        </div>
+      )}
+      <Turn k={src.id}>
+        <SourcePage src={src} />
+      </Turn>
+    </div>
+  );
+}
+
+/** One source's page: the way to connect it, or its shelves (a search, its playlists) and a playlist opened. */
+function SourcePage({ src }: { src: ReturnType<typeof sourcesOn>[number] }) {
+  const view = useStore(online, (x) => x.view);
   const name = sourceName(src.id);
   if (src.status !== 'connected')
     return (
@@ -37,7 +62,7 @@ export function OnlineView() {
     );
   const kicker = [tx('s.online'), name, src.account?.name].filter(Boolean).join(' · ');
   return (
-    <div className={L.libWrap} data-test="online">
+    <>
       <Turn k={view.list ? 'list:' + view.list.id : 'shelves'}>
         {view.list ? (
           <ListSongs source={src.id} list={view.list} kicker={kicker} />
@@ -61,7 +86,7 @@ export function OnlineView() {
           </ShelfBase>
         )}
       </Turn>
-    </div>
+    </>
   );
 }
 

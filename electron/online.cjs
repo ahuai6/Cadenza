@@ -224,6 +224,8 @@ function onlineHost({
           if (r.state !== last) tell((last = r.state));
         }
       } catch (error) {
+        // (which step failed, for the log: the error names the step, never the session)
+        if (!signal.aborted) console.warn('[online] sign-in failed', id, error?.message || error);
         if (!signal.aborted) tell('failed', { why: reason(error) });
       } finally {
         if (signIns.get(id) === controller) signIns.delete(id);

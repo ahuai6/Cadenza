@@ -4107,7 +4107,6 @@ export function createWorld(
     // (and in the atrium, clear of the wall of songs: tested by distance, not by rays through its thousand covers)
     inside: (p) => !!regionAt(p) && !(regionAt(p).room === 'atrium' && !inAtrium(p, PL.ATRIUM.r - 11.2)),
     freeBand,
-    velocity: () => me.vel,
     reduced: RM,
     origin: () => (room === 'listening' ? lyricMeshes[0].m.getWorldPosition(new V3()) : null),
     onSpawn: (pos) => {

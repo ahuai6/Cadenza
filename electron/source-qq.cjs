@@ -236,8 +236,16 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
     async account(session, signal) {
       const c = session.cookies;
       const uin = String(c.str_musicid || c.musicid);
-      const data = await musicu(session, 'music.UserInfo.userInfoServer', 'GetLoginUserInfo', {}, signal);
-      const info = data.info || data;
+      // (who it is from the credential, under whatever the profile answers: a profile that does not answer leaves the
+      // account named by its number, as the upstream library does, instead of failing the sign-in — 4.0.0-alpha.30.1)
+      let info = {};
+      try {
+        const data = await musicu(session, 'music.UserInfo.userInfoServer', 'GetLoginUserInfo', {}, signal);
+        info = data.info || data;
+      } catch (error) {
+        if (error?.code === 'signed-out' || error?.code === 'canceled') throw error;
+        console.warn('[qq] profile', error?.message);
+      }
       let member = false;
       try {
         const vip = await musicu(session, 'userInfo.VipQueryServer', 'SRFVipQuery_V2', { uin_list: [uin] }, signal);
@@ -437,7 +445,7 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
     if (checked.status !== 302) throw new SourceError('service', 'check_sig');
     const jump = trusted(checked.headers.get('location') || '', 'graph.qq.com', '/oauth2.0/login_jump');
     const names = ['p_uin', 'p_skey', 'pt_oauth_token'];
-    const values = names.map((n) => cookie(checked, n));
+    const values = names.map((n) => cookie(checked, n, 'graph.qq.com'));
     if (values.some((v) => !v)) throw new SourceError('service', 'graph cookies');
     const jar = names.map((n, i) => `${n}=${values[i]}`).join('; ');
     const jumped = await send(fetch, jump, { redirect: 'manual' }, signal);
@@ -536,15 +544,27 @@ function playlist(p, id, mine) {
 function ptuiArgs(body) {
   const m = /ptuiCB\((.*)\)/s.exec(body || '');
   if (!m) throw new SourceError('service', 'qr answer');
-  return [...m[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((x) => x[1]);
+  // (each argument's escapes read: the address comes with `\x26` and the like in place of its characters, and taken as
+  // written it was a wrong address — 4.0.0-alpha.30.1)
+  return [...m[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((x) =>
+    x[1].replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)/g, (_, e) =>
+      e.length > 1 ? String.fromCharCode(parseInt(e.slice(1), 16)) : ({ n: '\n', r: '\r', t: '\t' }[e] ?? e),
+    ),
+  );
 }
-/** a cookie an answer set (the last one of that name) */
-function cookie(response, name) {
+/** a cookie an answer set: on `domain` when one is given (an answer sets the same name for several domains, clearing
+ *  the others), and never one it clears (empty, or Max-Age=0) — 4.0.0-alpha.30.1: the last of the name was taken */
+function cookie(response, name, domain) {
   let found = '';
   for (const line of response.headers.getSetCookie?.() ?? []) {
-    const pair = line.split(';', 1)[0];
-    const at = pair.indexOf('=');
-    if (at > 0 && pair.slice(0, at).trim() === name) found = pair.slice(at + 1).trim();
+    const parts = line.split(';').map((p) => p.trim());
+    const at = parts[0].indexOf('=');
+    if (at <= 0 || parts[0].slice(0, at).trim() !== name) continue;
+    const declared = (parts.find((p) => /^domain=/i.test(p)) || '').slice(7).toLowerCase().replace(/^\./, '');
+    if (domain && declared !== domain) continue;
+    const value = parts[0].slice(at + 1).trim();
+    if (!value || parts.some((p) => /^max-age=0$/i.test(p))) continue;
+    found = value;
   }
   return found;
 }
