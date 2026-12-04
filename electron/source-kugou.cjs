@@ -4,10 +4,12 @@
 // their signatures are the ones KuGou's own clients make (from the open-source KuGouMusicApi v1.6.0 by MakcRe, MIT,
 // which Folia's KuGou module uses). Like Folia it speaks as KuGou's concept client (酷狗概念版), whose membership is the
 // one the account earns itself; the day of listening membership that client hands out for today is taken for the
-// account when it has none (as Folia does, 4.0.0-alpha.31). Not followed: registering a made-up phone with KuGou's
-// risk service, making up a person's behaviour to pass KuGou's verification (a KuGou that asks to verify is told to
-// the listener instead), and the rewards that are earned by watching an advertisement (reporting one watched, or
-// upgrading the day's membership with one), since no advertisement is watched here. These are unofficial interfaces:
+// account when it has none (as Folia does, 4.0.0-alpha.31). A request KuGou answers with "this request needs
+// verification" registers the device with KuGou's risk service (the client's own registration, with the library's
+// default description of a phone) and is asked once more, as Folia does (4.0.0-alpha.32). Not followed: making up a
+// person's behaviour to pass KuGou's verification (a KuGou that still asks is told to the listener, to verify in its
+// own app), and the rewards that are earned by watching an advertisement (reporting one watched, or upgrading the
+// day's membership with one), since no advertisement is watched here. These are unofficial interfaces:
 // the platform may change or refuse them at any time, and the interface says so.
 //
 // The adapter knows nothing of the library, the cache or the window: it turns a session (the token the sign-in gave)
@@ -19,6 +21,7 @@ const { krcLanes } = require('./lyric-service.cjs');
 
 const HOSTS = {
   gateway: 'https://gateway.kugou.com',
+  risk: 'https://userservice.kugou.com',
   login: 'https://login-user.kugou.com',
   vip: 'https://kugouvip.kugou.com',
   lyrics: 'https://lyrics.kugou.com',
@@ -47,6 +50,40 @@ const QUALITY = { standard: '128', exhigh: '320', lossless: 'flac', hires: 'high
 const HASH_FIELD = { standard: 'FileHash', exhigh: 'HQFileHash', lossless: 'SQFileHash', hires: 'ResFileHash' };
 /** KuGou's mark of a song only a membership plays (the list and search records' `privilege`) */
 const MEMBERS_ONLY = 10;
+/** KuGou's answer that a request needs verification (Folia's isDeviceVerificationRequired) */
+const NEEDS_VERIFY = 20028;
+/** what the device registration says the device is: the library's defaults (upstream module/register_dev.js) */
+const DEVICE_DESCRIPTION = {
+  availableRamSize: 4983533568,
+  availableRomSize: 48114719,
+  availableSDSize: 48114717,
+  basebandVer: '',
+  batteryLevel: 100,
+  batteryStatus: 3,
+  brand: 'Redmi',
+  buildSerial: 'unknown',
+  device: 'marble',
+  imsi: '',
+  manufacturer: 'Xiaomi',
+  accelerometer: false,
+  accelerometerValue: '',
+  gravity: false,
+  gravityValue: '',
+  gyroscope: false,
+  gyroscopeValue: '',
+  light: false,
+  lightValue: '',
+  magnetic: false,
+  magneticValue: '',
+  orientation: false,
+  orientationValue: '',
+  pressure: false,
+  pressureValue: '',
+  step_counter: false,
+  step_counterValue: '',
+  temperature: false,
+  temperatureValue: '',
+};
 /** the daily listening membership (upstream module/youth_day_vip.js) */
 const DAY_SOURCE = 90139;
 const COOLDOWN_MS = 60000;
@@ -79,6 +116,22 @@ function rsaRaw(value) {
   const block = Buffer.alloc(128);
   bytes.copy(block);
   return crypto.publicEncrypt({ key: PUBLIC_KEY, padding: crypto.constants.RSA_NO_PADDING }, block).toString('hex');
+}
+/** the registration's body cipher: AES-128-CBC, key and IV the two halves of md5(a six-letter key) as text (upstream
+ *  util/crypto.js playlistAesEncrypt) */
+function aesOf(key) {
+  const h = md5(key);
+  return { key: Buffer.from(h.slice(0, 16), 'latin1'), iv: Buffer.from(h.slice(16, 32), 'latin1') };
+}
+function registrationSeal(value, key) {
+  const { key: k, iv } = aesOf(key);
+  const c = crypto.createCipheriv('aes-128-cbc', k, iv);
+  return Buffer.concat([c.update(JSON.stringify(value), 'utf8'), c.final()]).toString('base64');
+}
+function registrationOpen(bytes, key) {
+  const { key: k, iv } = aesOf(key);
+  const d = crypto.createDecipheriv('aes-128-cbc', k, iv);
+  return JSON.parse(Buffer.concat([d.update(bytes), d.final()]).toString('utf8'));
 }
 const randomString = (n) => {
   const chars = '1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -114,7 +167,7 @@ function bareTitle(title, artist) {
   return both && artist && sameName(both[1]) === sameName(artist) ? both[2].trim() : title.trim();
 }
 
-function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
+function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUBLIC_KEY } = {}) {
   const hosts = { ...HOSTS, ...given };
   let coolUntil = 0;
   const known = new Map();
@@ -134,6 +187,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
     session,
     { host = hosts.gateway, path, method = 'GET', params = {}, body, router, sign = 'android', type },
     signal,
+    registered = false,
   ) {
     if (now() < coolUntil) throw new SourceError('cooldown');
     const d = session.device,
@@ -175,19 +229,85 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
       },
       signal,
     );
-    // (KuGou asking to verify the person: said to the listener, never answered with a made-up one)
-    if (response.headers.get('ssa-code')) throw new SourceError('verify');
     if (response.status === 429) {
       coolUntil = now() + COOLDOWN_MS;
       throw new SourceError('cooldown');
     }
-    const json = await jsonOf(response, signal);
+    const ssa = response.headers.get('ssa-code');
+    const json = ssa ? await response.json().catch(() => ({})) : await jsonOf(response, signal);
+    // (KuGou asking to verify: the device is registered and the request asked once more; asked still, it is said to
+    // the listener, never answered with a made-up person — the path in the log says which request it was)
+    if (
+      ssa ||
+      Number(json?.error_code ?? json?.errcode) === NEEDS_VERIFY ||
+      /本次请求需要验证/.test(json?.error_msg ?? json?.msg ?? '')
+    ) {
+      console.warn('[kugou] verification asked', path, ssa || json?.error_code || json?.errcode);
+      if (!registered && (await registerDevice(session, signal)))
+        return call(session, { host, path, method, params, body, router, sign, type }, signal, true);
+      throw new SourceError('verify');
+    }
     // (KuGou's codes are not documented by the library: a refusal that speaks of the sign-in is taken for one that
     // has run out, any other is the service failing)
     const code = Number(json?.error_code ?? json?.errcode ?? 0);
     const said = String(json?.error_msg ?? json?.errmsg ?? json?.msg ?? '');
     if (code && /token|登录|登陆|login/i.test(said)) throw new SourceError('signed-out');
     return json;
+  }
+  /**
+   * Register this device with KuGou's risk service (upstream module/register_dev.js): the description sealed with a
+   * fresh key, the key sent with the account under the client's public key, the device id it answers (`dfid`) taken
+   * into the session (saved with it). Whether it gave one.
+   */
+  async function registerDevice(session, signal) {
+    const d = session.device,
+      c = session.cookies || {};
+    const key = randomString(6).toLowerCase();
+    const body = registrationSeal({ ...DEVICE_DESCRIPTION, imei: d.guid, uuid: d.guid }, key);
+    const p = crypto
+      .publicEncrypt(
+        { key: publicKey, padding: crypto.constants.RSA_PKCS1_PADDING },
+        Buffer.from(JSON.stringify({ aes: key, uid: Number(c.userid) || 0, token: c.token || '' })),
+      )
+      .toString('hex');
+    const clienttime = Math.floor(now() / 1000);
+    const all = {
+      dfid: '-',
+      mid: d.mid,
+      uuid: '-',
+      appid: APPID,
+      clientver: CLIENTVER,
+      clienttime,
+      ...(c.token ? { token: c.token } : {}),
+      ...(c.userid ? { userid: c.userid } : {}),
+      part: 1,
+      platid: 1,
+      p,
+    };
+    all.signature = signAndroid(all, body);
+    const url = new URL('/risk/v2/r_register_dev', hosts.risk);
+    for (const [k, v] of Object.entries(all)) url.searchParams.set(k, String(v));
+    try {
+      const response = await send(
+        fetch,
+        url.href,
+        {
+          method: 'POST',
+          headers: { 'User-Agent': UA, dfid: '-', mid: d.mid, clienttime: String(clienttime) },
+          body,
+        },
+        signal,
+      );
+      const answer = registrationOpen(Buffer.from(await response.arrayBuffer()), key);
+      const dfid = String(answer?.data?.dfid || '');
+      if (Number(answer?.status) !== 1 || !dfid) return false;
+      d.dfid = dfid;
+      return true;
+    } catch (error) {
+      if (error?.code === 'canceled') throw error;
+      console.warn('[kugou] device registration', error?.code || error?.message);
+      return false;
+    }
   }
   const ok = (json) => {
     if (Number(json?.status) !== 1 && Number(json?.error_code ?? 0) !== 0)
@@ -622,4 +742,4 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now } = {}) {
   };
 }
 
-module.exports = { createKugou, TIERS, signAndroid, signWeb, rsaRaw };
+module.exports = { createKugou, TIERS, signAndroid, signWeb, rsaRaw, registrationSeal, registrationOpen };

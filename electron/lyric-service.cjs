@@ -1,4 +1,8 @@
 const { isKrc, decodeKrc } = require('./krc.cjs');
+const { playLyrics } = require('./qq-lyrics.cjs');
+
+/** QQ Music's request host for its clients' lyrics route (electron/qq-lyrics.cjs) */
+const QQ_MUSICU = 'https://u.y.qq.com';
 const MAX_BODY = 1_500_000;
 const text = (value) => (typeof value === 'string' && value.length <= 500_000 ? value : '');
 const field = (value) => (typeof value === 'string' ? value.trim().slice(0, 200) : '');
@@ -274,6 +278,7 @@ function lyricService(fetcher = fetch) {
       .map((rec) =>
         match(q, {
           id: rec.mid,
+          songId: /^\d+$/.test(String(rec.id)) ? String(rec.id) : '',
           title: field(rec.name),
           artist: field(rec.singer),
           album: '',
@@ -284,7 +289,12 @@ function lyricService(fetcher = fetch) {
       .slice(0, 2);
     return settle(
       items.map(async (item) => {
-        const [native, community] = await Promise.allSettled([
+        // (QQ's own clients' route first: word-timed, with the translation and the reading — 4.0.0-alpha.32; the web
+        // route answers only lines)
+        const [played, native, community] = await Promise.allSettled([
+          item.songId
+            ? playLyrics((u, init, s) => fetcher(u, { ...init, signal: s, redirect: 'error' }), QQ_MUSICU, item, signal)
+            : null,
           get(
             url('https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg', {
               songmid: item.id,
@@ -302,13 +312,29 @@ function lyricService(fetcher = fetch) {
           const decoded = /^[\w+/]+={0,2}$/.test(raw) ? Buffer.from(raw, 'base64').toString('utf8') : '';
           return /^\s*\[/.test(decoded) ? decoded : '';
         }
+        const play = played.value;
+        const { songId: _songId, ...entry } = item;
+        if (play && (play.yrc || play.lrc))
+          return [
+            ...(community.value || []),
+            {
+              ...entry,
+              id: 'qq:' + item.id,
+              source: 'QQ 音乐',
+              synced: play.yrc || play.lrc,
+              format: play.yrc ? 'yrc' : 'lrc',
+              precision: play.yrc ? 'word' : lrcPrecision(play.lrc),
+              translation: play.translation,
+              transliteration: play.transliteration,
+            },
+          ];
         const synced = +native.value?.code === 0 ? decode(native.value.lyric) : '';
         return [
           ...(community.value || []),
           ...(synced
             ? [
                 {
-                  ...item,
+                  ...entry,
                   id: 'qq:' + item.id,
                   source: 'QQ 音乐',
                   synced,

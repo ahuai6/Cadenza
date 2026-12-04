@@ -299,6 +299,47 @@ test('lyric candidates preserve raw structure, rank by recording and survive ind
   );
 });
 
+// (4.0.0-alpha.32: QQ's own clients' lyrics route — word-timed QRC decrypted to YRC, with the translation — before the
+// web route's lines)
+test('QQ lyrics come word-timed with their translation from the clients route', async () => {
+  const { qrcEncrypt } = require('../electron/qq-lyrics.cjs');
+  const asked = [];
+  const http = async (address, init = {}) => {
+    const u = new URL(address);
+    if (u.hostname === 'c.y.qq.com' && u.pathname.includes('smartbox'))
+      return Response.json({
+        code: 0,
+        data: { song: { itemlist: [{ id: '4242', mid: 'MIDQ', name: 'Song', singer: 'Artist' }] } },
+      });
+    if (u.hostname === 'u.y.qq.com') {
+      asked.push(JSON.parse(init.body).request);
+      return Response.json({
+        code: 0,
+        request: {
+          code: 0,
+          data: {
+            lyric: qrcEncrypt(
+              '<QrcInfos><Lyric_1 LyricType="1" LyricContent="[1000,900]歌(1000,400)词(1400,500)"/></QrcInfos>',
+            ),
+            trans: qrcEncrypt('[00:01.00]lyrics'),
+            roma: '',
+          },
+        },
+      });
+    }
+    throw new Error('offline');
+  };
+  const result = await lyricService(http)({ title: 'Song', artist: 'Artist', duration: 0 });
+  const qq = result.find((r) => r.id === 'qq:MIDQ');
+  assert.ok(qq, 'a QQ entry');
+  assert.equal(qq.format, 'yrc');
+  assert.equal(qq.precision, 'word');
+  assert.equal(qq.synced, '[1000,900](1000,400,0)歌(1400,500,0)词');
+  assert.equal(qq.translation, '[00:01.00]lyrics');
+  assert.equal(qq.songId, undefined);
+  assert.equal(asked[0].param.songID, 4242);
+});
+
 // (4.0.0 online: AMLL TTML DB through its official API — a search by name and artist, the lyrics by the DB's id, by an
 // ISRC, and by a NetEase id; one entry however it was reached)
 test('AMLL lyrics are found by search, by ISRC and by a platform id, and kept once', async () => {

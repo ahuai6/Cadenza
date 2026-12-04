@@ -83,7 +83,8 @@ const onlineTest =
   (process.env.CADENZA_TEST_NETEASE ||
     process.env.CADENZA_TEST_QQ ||
     process.env.CADENZA_TEST_KUGOU ||
-    process.env.CADENZA_TEST_BODIAN)
+    process.env.CADENZA_TEST_BODIAN ||
+    process.env.CADENZA_TEST_QISHUI)
     ? {
         ...(process.env.CADENZA_TEST_NETEASE
           ? {
@@ -94,6 +95,7 @@ const onlineTest =
         qq: process.env.CADENZA_TEST_QQ,
         kugou: process.env.CADENZA_TEST_KUGOU,
         bodian: process.env.CADENZA_TEST_BODIAN,
+        qishui: process.env.CADENZA_TEST_QISHUI,
       }
     : null;
 const online = onlineHost({

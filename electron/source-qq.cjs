@@ -10,6 +10,7 @@
 // gave) and a question into plain records, and every failure into a SourceError the interface can name.
 const crypto = require('node:crypto');
 const { SourceError, send, jsonOf, safeImageOn, pick } = require('./source-common.cjs');
+const { playLyrics } = require('./qq-lyrics.cjs');
 
 const HOSTS = {
   ptlogin: 'https://xui.ptlogin2.qq.com',
@@ -154,6 +155,8 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
     const down = (Number(s.action?.switch) & TAKEN_DOWN) !== 0;
     return remember({
       id: mid,
+      // (the numeric id: QQ's lyrics route asks by it)
+      songId: /^\d+$/.test(String(s.id ?? s.songid ?? '')) ? String(s.id ?? s.songid) : '',
       title: String(pick(s, 'title', 'name', 'songname') || ''),
       artist: singers
         .map((a) => String(a?.name || a?.title || ''))
@@ -442,6 +445,18 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
     },
     /** The platform's lyrics of a song: the line-timed text, a translation and a reading. */
     async lyrics(session, id, signal) {
+      // (QQ's own clients' route first: word-timed QRC with the translation and the reading — 4.0.0-alpha.32; the web
+      // route below answers only lines, often without a translation)
+      const s = known.get(id) || (await detail(session, id, signal).catch(() => null));
+      if (s?.songId) {
+        const play = await playLyrics((u, init, sig) => send(fetch, u, init, sig), hosts.musicu, s, signal).catch(
+          (error) => {
+            if (error?.code === 'canceled') throw error;
+            return null;
+          },
+        );
+        if (play && (play.yrc || play.lrc)) return play;
+      }
       const url = new URL(`${hosts.lyric}/lyric/fcgi-bin/fcg_query_lyric_new.fcg`);
       url.search = new URLSearchParams({ songmid: id, format: 'json', nobase64: '1', g_tk: '5381' }).toString();
       const response = await send(fetch, url.href, { headers: { Referer: 'https://y.qq.com/' } }, signal);

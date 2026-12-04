@@ -663,6 +663,14 @@ add({
     '여기에는 {format} 가사를 저장할 수 없습니다. 다른 위치를 선택하세요.',
     'Aquí no se puede guardar una letra {format}. Elige el otro lugar.',
   ],
+  'ly.noTagOnline': [
+    '線上歌曲不能把歌詞內嵌到歌曲裡，請儲存為歌詞檔案。',
+    '在线歌曲不能把歌词内嵌到歌曲里，请保存为歌词文件。',
+    'Lyrics cannot be kept inside an online song. Keep them in a lyrics file instead.',
+    'オンラインの曲には歌詞を埋め込めません。歌詞ファイルに保存してください。',
+    '온라인 곡에는 가사를 넣을 수 없습니다. 가사 파일로 저장하세요.',
+    'Una canción en línea no puede guardar la letra dentro. Guárdala en un archivo de letra.',
+  ],
   'ly.keptAs': [
     '已儲存到 {name}，並用於播放。',
     '已保存到 {name}，并用于播放。',

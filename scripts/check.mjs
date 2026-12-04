@@ -66,7 +66,7 @@ const SUITES = [
     id: 'online-qq-kugou',
     cmd: 'node --test tests/online-qq-kugou.cjs',
     lane: 'logic',
-    on: ['electron/online', 'electron/source-', 'electron/krc'],
+    on: ['electron/online', 'electron/source-', 'electron/krc', 'electron/qq-lyrics'],
     what: 'QQ Music and KuGou against stand-ins: QR sign-in, accounts, memberships, dimmed songs, tiers, previews, lyrics',
   },
   {
@@ -75,6 +75,13 @@ const SUITES = [
     lane: 'logic',
     on: ['electron/online', 'electron/source-'],
     what: 'Bodian against a stand-in: signature, QR sign-in, search, playlists, play rights, tiers, region, lyrics, GET with body',
+  },
+  {
+    id: 'online-qishui',
+    cmd: 'node --test tests/online-qishui.cjs',
+    lane: 'logic',
+    on: ['electron/online', 'electron/source-'],
+    what: 'Qishui against a stand-in: QR to ticket, guard-signed requests, client token, playlists, plain audio only, lyrics',
   },
   {
     id: 'online-stream',

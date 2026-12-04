@@ -18,6 +18,7 @@ const { createNetease } = require('./source-netease.cjs');
 const { createQq } = require('./source-qq.cjs');
 const { createKugou } = require('./source-kugou.cjs');
 const { createBodian } = require('./source-bodian.cjs');
+const { createQishui } = require('./source-qishui.cjs');
 const { SourceError } = require('./source-common.cjs');
 const { replace } = require('./library-storage.cjs');
 const { openStream, headerReady, mapPath } = require('./online-stream.cjs');
@@ -50,7 +51,13 @@ const STREAMS = 2;
 const LYRIC_SUFFIXES = ['.translation.lrc', '.transliteration.lrc'];
 
 /** setting key that turns each source on */
-const SWITCH = { netease: 'srcNetease', qq: 'srcQq', kugou: 'srcKugou', bodian: 'srcBodian' };
+const SWITCH = {
+  netease: 'srcNetease',
+  qq: 'srcQq',
+  kugou: 'srcKugou',
+  bodian: 'srcBodian',
+  qishui: 'srcQishui',
+};
 
 /** The id a song of a source has in the app (the library's id shape: 32 hex digits), the same every time. */
 const songKey = (source, song) =>
@@ -92,6 +99,10 @@ function onlineHost({
         : {}),
     }),
     bodian: createBodian(test?.bodian ? { hosts: { api: test.bodian, lyric: test.bodian } } : {}),
+    qishui: createQishui({
+      fetch,
+      ...(test?.qishui ? { hosts: { douyin: test.qishui, client: test.qishui, qishui: test.qishui } } : {}),
+    }),
   };
   /** per source: { session, account, status, kept (whether the sign-in is saved for the next start) } */
   const states = new Map();
@@ -166,6 +177,8 @@ function onlineHost({
   /** a request with the signed-in session; a sign-in the platform no longer honours is marked for signing in again */
   async function withSession(id, work) {
     const { src, st } = await ready(id);
+    // (what the session's device was: a source may register it anew on the way, which is kept for the next start)
+    const device = JSON.stringify(st.session?.device ?? null);
     try {
       await refreshAccount(id, src, st);
       return await work(src, st);
@@ -175,6 +188,9 @@ function onlineHost({
         pushState();
       }
       throw error;
+    } finally {
+      if (st.session && st.account && JSON.stringify(st.session.device) !== device)
+        await vault.save(scope(id), { session: st.session, account: st.account }).catch(() => {});
     }
   }
 

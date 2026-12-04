@@ -200,7 +200,8 @@ export function LyricSourcesEditor({ id }: { id: string }) {
     if (choice?.kind === 'field') {
       choose(choice.id);
       notice('');
-    } else if (!retarget(text, 'tag')) return notice(tx('ly.noPlace', { format: lyricFormat(text).toUpperCase() }));
+    } else if (!retarget(text, trackOf(id)?.origin ? 'file' : 'tag'))
+      return notice(tx('ly.noPlace', { format: lyricFormat(text).toUpperCase() }));
     openEditor(true);
   };
   const chosen = choice && (
@@ -418,8 +419,14 @@ function LyricChoice({
   const editing = useEditing();
   const base = field?.text ?? hit?.synced ?? hit?.plain ?? '';
   const ttml = isTtml(base);
-  const [track, setTrack] = useState<Track>(ttml ? '' : 'main');
-  const [place, setPlace] = useState<LyricPlace>('tag');
+  // (found lyrics come with what they have: the original, its translation and its reading; without a reading the
+  // original and its translation; without a translation the original alone — 4.0.0-alpha.32, the listener's order)
+  const [track, setTrack] = useState<Track>(
+    ttml ? '' : hit?.translation && hit?.transliteration ? 'both' : hit?.translation ? 'translation' : 'main',
+  );
+  // (an online song's audio is the source's, kept in the cache: its lyrics are kept in a file beside it)
+  const online = !!trackOf(id)?.origin;
+  const [place, setPlace] = useState<LyricPlace>(online ? 'file' : 'tag');
   // the tracks there are: a TTML's language tracks; an online result's translation and reading, either or both
   const ttmlTracks = useMemo(
     () =>
@@ -519,7 +526,11 @@ function LyricChoice({
             ]}
           />
           <Note>
-            {dest ? tx('ly.keepWhere', { name: dest.label }) : tx('ly.noPlace', { format: format.toUpperCase() })}
+            {dest
+              ? tx('ly.keepWhere', { name: dest.label })
+              : online && place === 'tag'
+                ? tx('ly.noTagOnline')
+                : tx('ly.noPlace', { format: format.toUpperCase() })}
           </Note>
         </div>
       )}

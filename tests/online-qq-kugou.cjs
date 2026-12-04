@@ -12,8 +12,15 @@ const { mkdtemp, rm } = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { createQq, hash33, ptuiArgs } = require('../electron/source-qq.cjs');
-const { createKugou, signAndroid, signWeb } = require('../electron/source-kugou.cjs');
+const {
+  createKugou,
+  signAndroid,
+  signWeb,
+  registrationSeal,
+  registrationOpen,
+} = require('../electron/source-kugou.cjs');
 const { encodeKrc } = require('../electron/krc.cjs');
+const { qrcEncrypt } = require('../electron/qq-lyrics.cjs');
 const { onlineHost } = require('../electron/online.cjs');
 
 const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
@@ -105,6 +112,11 @@ function fakeQq(over = {}) {
     }
     if (u.pathname === '/cgi-bin/musicu.fcg') {
       const body = JSON.parse(init.body);
+      if (body.request?.method === 'GetPlayLyricInfo') {
+        seen.playLyric = body;
+        if (!st.playLyric) return json({ code: 0, request: { code: 1000 } });
+        return json({ code: 0, request: { code: 0, data: st.playLyric } });
+      }
       if (body.req) {
         seen.qqlogin = body;
         return json({
@@ -221,6 +233,7 @@ test('QQ: search, a refused signed-in search asked anonymously, playlists with t
     { ...r.songs[0], sizes: undefined },
     {
       id: 'MID0',
+      songId: '1000',
       title: '歌0',
       artist: '歌手甲 / 歌手乙',
       album: '专辑',
@@ -332,12 +345,30 @@ test('QQ: addresses within the account, previews and songs it may not play refus
   await assert.rejects(src.search(session, 'x', 0), { code: 'cooldown' });
   assert.equal(fake.seen.musicu.length, before);
 
+  // (QQ's clients' lyrics route not answering: the web route's lines)
   const lyr = await createQq({ fetch: fake.fetch, hosts: qqHosts }).lyrics(session, 'MID0');
   assert.deepEqual(lyr, {
     lrc: '[00:01.00]第一句',
     yrc: '',
     translation: '[00:01.00]the first line',
     transliteration: '',
+  });
+  assert.equal(fake.seen.playLyric.request.param.songID, 1900);
+  assert.equal(fake.seen.playLyric.request.param.qrc, 1);
+
+  // (answering: the word-timed QRC as YRC, the translation, and the reading flattened to lines — 4.0.0-alpha.32)
+  const xml = (content) =>
+    `<?xml version="1.0" encoding="utf-8"?><QrcInfos><QrcHeadInfo SaveTime="1" Version="100"/><LyricInfo LyricCount="1"><Lyric_1 LyricType="1" LyricContent="${content}"/></LyricInfo></QrcInfos>`;
+  fake.st.playLyric = {
+    lyric: qrcEncrypt(xml('[ti:歌]\n[1000,2000]你(1000,500)好(1500,500) &quot;world&quot;(2000,1000)\n')),
+    trans: qrcEncrypt('[00:01.00]hello "world"\n'),
+    roma: qrcEncrypt(xml('[1000,2000]ni(1000,500) hao(1500,500)\n')),
+  };
+  assert.deepEqual(await createQq({ fetch: fake.fetch, hosts: qqHosts }).lyrics(session, 'MID0'), {
+    lrc: '[00:01.00]你好 "world"',
+    yrc: '[1000,2000](1000,500,0)你(1500,500,0)好(2000,1000,0) "world"',
+    translation: '[00:01.00]hello "world"\n',
+    transliteration: '[00:01.00]ni hao',
   });
 });
 
@@ -432,6 +463,21 @@ function fakeKugou(over = {}) {
     const q = Object.fromEntries(u.searchParams);
     seen.push({ path: u.pathname, q, init });
     if (st.verify && u.pathname === '/v5/url') return json({ status: 0 }, { headers: { 'ssa-code': '30001' } });
+    if (u.pathname === '/risk/v2/r_register_dev') {
+      // (the key comes under the client's public key: the stand-in holds the private one)
+      const { aes, uid, token } = JSON.parse(
+        crypto.privateDecrypt(
+          { key: st.keys.privateKey, padding: crypto.constants.RSA_PKCS1_PADDING },
+          Buffer.from(q.p, 'hex'),
+        ),
+      );
+      st.registered = { device: registrationOpen(Buffer.from(init.body, 'base64'), aes), uid, token, q };
+      return new Response(
+        Buffer.from(registrationSeal({ status: 1, data: { dfid: 'REGISTEREDDFID' } }, aes), 'base64'),
+      );
+    }
+    if (st.askVerify && u.pathname === '/v5/url' && q.dfid !== 'REGISTEREDDFID')
+      return json({ status: 0, error_code: 20028, error_msg: '本次请求需要验证' });
     if (u.pathname === '/v2/qrcode') return json({ status: 1, data: { qrcode: 'QRKEY' } });
     if (u.pathname === '/v2/get_userinfo_qrcode') {
       const s = st.qr.shift() ?? 4;
@@ -572,6 +618,30 @@ test('KuGou: signatures, QR sign-in and the account', async () => {
   assert.equal(fake.st.claims.length, 0);
 });
 
+test('KuGou: a request needing verification registers the device and is asked once more', async () => {
+  const keys = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 });
+  const fake = fakeKugou({ askVerify: true, keys });
+  const src = createKugou({ fetch: fake.fetch, hosts: { ...kgHosts, risk: KG }, publicKey: keys.publicKey });
+  const session = { device: src.newDevice(), cookies: { token: 'TOKEN', userid: '4242' } };
+  await src.search(session, '晴天', 0);
+  const lease = await src.lease(session, 'AAAA', 'exhigh', 269);
+  assert.equal(lease.url, 'https://kg.test/a.mp3');
+  // (registered once, as the client does: the guid as its id, the account with the key; the session keeps the dfid)
+  const reg = fake.st.registered;
+  assert.equal(reg.device.imei, session.device.guid);
+  assert.equal(reg.device.brand, 'Redmi');
+  assert.deepEqual([reg.uid, reg.token, reg.q.part, reg.q.platid, reg.q.dfid], [4242, 'TOKEN', '1', '1', '-']);
+  assert.equal(session.device.dfid, 'REGISTEREDDFID');
+  const asks = fake.seen.filter((x) => x.path === '/v5/url');
+  assert.deepEqual(
+    asks.map((a) => a.q.dfid === 'REGISTEREDDFID'),
+    [false, true],
+  );
+  // (asked still after a registration: told to the listener)
+  fake.st.verify = true;
+  await assert.rejects(src.lease(session, 'AAAA', 'exhigh', 269), { code: 'verify' });
+});
+
 test('KuGou: an account without a membership takes the day of listening membership, once a day', async () => {
   const expired = () => ({ is_vip: 0, busi_vip: [{ is_vip: 1, vip_end_time: '2020-01-01 00:00:00' }] });
   const fake = fakeKugou({ vip: expired });
@@ -671,6 +741,7 @@ test('KuGou: search, playlists, paging, addresses down the tiers, previews, veri
   await assert.rejects(src.lease(session, 'AAAA', 'lossless', 269), { code: 'locked' });
   fake.st.verify = true;
   await assert.rejects(src.lease(session, 'AAAA', 'lossless', 269), { code: 'verify' });
+  fake.st.verify = false;
 
   const lyr = await src.lyrics(session, 'AAAA');
   assert.match(lyr.krc, /^\[language:/);
