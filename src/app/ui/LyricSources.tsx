@@ -22,6 +22,9 @@ import {
   ttmlTime,
   parseLrcRows,
   editLrc,
+  wordFormat,
+  backToWordFormat,
+  READING_MARK,
   addLrcRow,
   removeLrcRow,
   lrcRowText,
@@ -884,11 +887,13 @@ function usePlayingLine(id: string, starts: (number | null)[]) {
   return now;
 }
 /** An LRC draft, line by line: each line's time and its text — words timed one by one shown as words, their times
- *  under them when asked for — and lines added or taken away. Tags such as [ti:…] are kept as they are. */
+ *  under them when asked for — and lines added or taken away. Tags such as [ti:…] are kept as they are. A platform's
+ *  word-timed YRC or KRC is edited as the timed LRC it plays as and written back in its own format (4.0.0 phase 7:
+ *  once its lines showed only as text that could not be changed). */
 function LrcRows({
   id,
-  text,
-  update,
+  text: source,
+  update: write,
   notice,
 }: {
   id: string;
@@ -896,6 +901,9 @@ function LrcRows({
   update: (v: string) => void;
   notice: (m: string) => void;
 }) {
+  const dialect = useMemo(() => wordFormat(source), [source]);
+  const text = useMemo(() => (dialect ? asTimedLrc(source) : source), [source, dialect]);
+  const update = (lrc: string) => write(dialect ? backToWordFormat(lrc, source, asTimedLrc) : lrc);
   const { rows } = useMemo(() => parseLrcRows(text), [text]);
   const starts = rows.map((row) => (row.raw === undefined && !row.sub && row.times[0] ? ttmlTime(row.times[0]) : null));
   const now = usePlayingLine(id, starts);
@@ -941,6 +949,7 @@ function LrcRows({
                   onCommit={(v) => put(editLrc(text, { row: i, time: 0, value: v }))}
                 />
                 {row.times.length > 1 && <Badge>+{row.times.length - 1}</Badge>}
+                {row.mark && <Badge>{row.mark === READING_MARK ? tx('ly.transliteration') : row.mark}</Badge>}
               </span>
               <div className={s.words}>
                 {!timed ? (

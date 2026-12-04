@@ -5,11 +5,19 @@
 /** A time as LRC writes it: minutes, seconds, and an optional fraction (`01:02.50`, `1:02`, `01:02:50`). */
 const TIME = /^\d+:\d{1,2}(?:[.:]\d+)?$/;
 const LEAD = /^((?:\[\d+:\d{1,2}(?:[.:]\d+)?\])+)/;
+/** a word's time inside a line: <mm:ss.xx>, or [mm:ss.xx] in a line that has none of those */
+const ANGLE = /<(\d+:\d{1,2}(?:[.:]\d+)?)>/,
+  SQUARE = /\[(\d+:\d{1,2}(?:[.:]\d+)?)\]/;
+/** marks before a line's words ({read}: parse.ts reads every {word} as a mark, not as text) */
+const MARKS = /^(?:\{\w+\})+/;
 
 export interface LrcWord {
   /** the word's own time (an inline <mm:ss.xx> anchor before it), or null for text with none */
   at: string | null;
   text: string;
+  /** where it ends, where that is written: an anchor right after it with no text of its own (the word-timed lyrics a
+   *  platform gives, read as LRC, end every word so) */
+  end?: string;
 }
 export interface LrcRow {
   /** the line's times, as written ([mm:ss.xx] — a line may carry several) */
@@ -19,6 +27,10 @@ export interface LrcRow {
   raw?: string;
   /** a line with the same time as the lyric line before it: a translation or a reading of that line */
   sub?: boolean;
+  /** marks written before its words, kept as they are: READING_MARK says the line is a reading */
+  mark?: string;
+  /** its word times written in square brackets ([mm:ss.xx] inside the line, as some players write them) */
+  square?: boolean;
 }
 export interface LrcRows {
   rows: LrcRow[];
@@ -33,23 +45,34 @@ export function parseLrcRows(text: string): LrcRows {
     const m = LEAD.exec(line);
     if (!m) return { times: [], words: [], raw: line };
     const times = [...m[1].matchAll(/\[([^\]]+)\]/g)].map((x) => x[1]);
-    // (split on the word anchors: text, time, text, time, text…)
-    const parts = line.slice(m[1].length).split(/<(\d+:\d{1,2}(?:[.:]\d+)?)>/),
+    let body = line.slice(m[1].length);
+    const mark = MARKS.exec(body)?.[0];
+    if (mark) body = body.slice(mark.length);
+    // (split on the word anchors: text, time, text, time, text… — in angle brackets, or failing those in square ones)
+    const square = !ANGLE.test(body) && SQUARE.test(body);
+    const parts = body.split(square ? SQUARE : ANGLE),
       words: LrcWord[] = [];
     if (parts[0] !== '' || parts.length === 1) words.push({ at: null, text: parts[0] });
-    for (let i = 1; i < parts.length; i += 2) words.push({ at: parts[i], text: parts[i + 1] });
+    for (let i = 1; i < parts.length; i += 2) {
+      const before = words[words.length - 1];
+      // (an anchor with no text before the next anchor or the line's end: where the word before it ends)
+      if (parts[i + 1] === '' && before?.text && !before.end) before.end = parts[i];
+      else words.push({ at: parts[i], text: parts[i + 1] });
+    }
     const sub = last !== null && times.join() === last;
     last = times.join();
-    return { times, words, sub };
+    return { times, words, sub, ...(mark ? { mark } : {}), ...(square ? { square } : {}) };
   });
   return { rows, eol };
 }
 
 export function writeLrcRow(row: LrcRow): string {
   if (row.raw !== undefined) return row.raw;
+  const [open, close] = row.square ? ['[', ']'] : ['<', '>'];
   return (
     row.times.map((t) => '[' + t + ']').join('') +
-    row.words.map((w) => (w.at ? '<' + w.at + '>' : '') + w.text).join('')
+    (row.mark ?? '') +
+    row.words.map((w) => (w.at ? open + w.at + close : '') + w.text + (w.end ? open + w.end + close : '')).join('')
   );
 }
 export const writeLrcRows = (r: LrcRows) => r.rows.map(writeLrcRow).join(r.eol);
@@ -78,8 +101,10 @@ export function editLrc(text: string, e: LrcEdit): string {
     if (!isLrcTime(e.value) || e.time >= row.times.length) return text;
     row.times[e.time] = e.value.trim();
   } else if ('at' in e) {
-    const w = row.words[e.word];
+    const w = row.words[e.word],
+      before = row.words[e.word - 1];
     if (!w || !isLrcTime(e.at)) return text;
+    if (before?.end && w.at && lrcSeconds(before.end) === lrcSeconds(w.at)) before.end = e.at.trim();
     w.at = e.at.trim();
   } else if ('word' in e) {
     const w = row.words[e.word];
@@ -217,4 +242,67 @@ export function withLrcLines(
     );
   });
   return { text: out.join(eol), added: pairOf.size };
+}
+
+/** The platforms' word-timed formats, which the editor edits as the timed LRC they play as (parse.ts asTimedLrc):
+ *  NetEase's YRC (QQ's QRC arrives as YRC) and KuGou's KRC. */
+export type WordFormat = 'yrc' | 'krc';
+export function wordFormat(text: string): WordFormat | null {
+  const t = text.replace(/^﻿/, '');
+  if (/^\[\d+,\d+\]\(\d+,\d+,\d+\)/m.test(t)) return 'yrc';
+  if (/^\[\d+,\d+\]<\d+,\d+,\d+>/m.test(t)) return 'krc';
+  return null;
+}
+/**
+ * Timed LRC, as the editor changed a YRC or KRC read as one (`asLrc`), written back in that format. Each line is read
+ * into exactly one LRC line, so a line that comes back as it was read is written as it was (its own length and
+ * fields kept); one that was changed or added is written from its times: its words' starts, each word lasting to its
+ * end, or to the next word's start, and the line to its last word's end, or as far as it ran before.
+ */
+export function backToWordFormat(lrc: string, original: string, asLrc: (text: string) => string): string {
+  const format = wordFormat(original);
+  if (!format) return lrc;
+  const eol = original.includes('\r\n') ? '\r\n' : '\n',
+    was = new Map<string, string[]>();
+  for (const line of original.split(/\r?\n/)) {
+    const read = asLrc(line);
+    was.set(read, [...(was.get(read) ?? []), line]);
+  }
+  const { rows } = parseLrcRows(lrc);
+  const ms = (t: string | null | undefined) => (t ? Math.round(lrcSeconds(t) * 1000) : NaN);
+  // (where the lines are the ones read, one for one, a changed line still lasts as long as it did: its length can run
+  // past its last word)
+  const lines = original.split(/\r?\n/),
+    oldEnd = (i: number) => {
+      const m = rows.length === lines.length ? /^\[(\d+),(\d+)\]/.exec(lines[i]) : null;
+      return m ? +m[1] + +m[2] : 0;
+    };
+  const startOf = (i: number) => (rows[i] && rows[i].raw === undefined ? ms(rows[i].times[0]) : NaN);
+  return rows
+    .map((row, i) => {
+      const line = writeLrcRow(row),
+        kept = was.get(line);
+      if (kept?.length) return kept.length > 1 ? kept.shift()! : kept[0];
+      if (row.raw !== undefined || !row.times.length) return line;
+      const start = ms(row.times[0]);
+      let next = NaN;
+      for (let j = i + 1; j < rows.length && !(next > start); j++) next = startOf(j);
+      const words = row.words.filter((w) => w.text);
+      const starts = words.map((w, k) => (k === 0 && !w.at ? start : ms(w.at)));
+      const ends = words.map((w, k) => {
+        const end = ms(w.end) || starts[k + 1] || (next > starts[k] ? next : starts[k] + 1000);
+        return Math.max(starts[k], end);
+      });
+      if (!words.length || starts.some((t) => !Number.isFinite(t))) return line;
+      const lineEnd = Math.max(oldEnd(i), ...ends);
+      const body = words
+        .map((w, k) =>
+          format === 'yrc'
+            ? `(${starts[k]},${ends[k] - starts[k]},0)${w.text}`
+            : `<${starts[k] - start},${ends[k] - starts[k]},0>${w.text}`,
+        )
+        .join('');
+      return `[${start},${lineEnd - start}]${body}`;
+    })
+    .join(eol);
 }

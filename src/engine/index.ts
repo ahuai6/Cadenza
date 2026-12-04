@@ -74,6 +74,9 @@ export {
   isLrcTime,
   withLrcLines,
   retimeLrc,
+  wordFormat,
+  backToWordFormat,
+  READING_MARK,
   type LrcRow,
 } from '../lyrics/lrc-rows';
 export { autoSpacing, spacingKey, type Spacing } from '../lyrics/spacing';

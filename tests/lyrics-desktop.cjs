@@ -186,6 +186,11 @@ async function quiet(win) {
   // reading beside each line; the words are the fixture's own)
   const amll = fs.readFileSync(path.join(__dirname, 'fixtures', 'ttml', 'amll.ttml'), 'utf8').trim();
   synth(path.join(music, 'amll.flac'), 'flac', ['-metadata', 'TTML=' + amll]);
+  // (a platform's word-timed YRC kept beside a song, its words made up: the editor edits it word by word and writes it
+  // back as YRC)
+  synth(path.join(music, 'words.flac'), 'flac');
+  const yrc = ['[1000,1500](1000,400,0)晨(1400,600,0)光', '[3000,800](3000,800,0)窗'].join('\n');
+  fs.writeFileSync(path.join(music, 'words.yrc'), yrc);
   const mp3 = path.join(music, 'plain.mp3');
   synth(mp3, 'libmp3lame');
   require('../electron/tag-lyrics.cjs').write(mp3, 'id3', 'id3:new', enhanced);
@@ -463,6 +468,28 @@ async function quiet(win) {
       await pick(panel.locator('[data-test=ttml-rows]'), '歌词轨', 'translation:zh-CN');
       assert.equal(await panel.getByRole('textbox', { name: '第 4 行第 1 段', exact: true }).inputValue(), '清晨的光');
       console.log('Pass AMLL TTML: its lines read in the panel and the editor, its translation and reading named');
+    }
+
+    // a YRC beside a song, edited word by word and written back as YRC (4.0.0 phase 7: its lines showed only as text)
+    {
+      const song = await waitFile(win, 'words.flac');
+      await activate(win, song);
+      const panel = win.locator('[data-test=space-lyrics]');
+      const opener = panel.locator('[data-test=open-lyric-sources]');
+      if (await opener.isVisible()) await opener.click();
+      await showPage(panel, '编辑');
+      assert.equal(await panel.getByRole('textbox', { name: '第 1 行第 2 段', exact: true }).inputValue(), '光');
+      await panel.getByText('显示逐字时间', { exact: true }).click();
+      const handle = panel.getByRole('slider', { name: '第 1 行第 2 段的起点', exact: true });
+      await handle.focus();
+      await handle.press('Shift+ArrowRight');
+      await panel.getByRole('button', { name: '写入 words.yrc', exact: true }).click();
+      await panel.getByText('已写入所选来源。', { exact: true }).waitFor();
+      assert.equal(
+        fs.readFileSync(path.join(music, 'words.yrc'), 'utf8').replace(/^﻿/, ''),
+        ['[1000,1500](1000,500,0)晨(1500,500,0)光', '[3000,800](3000,800,0)窗'].join('\n'),
+      );
+      console.log('Pass YRC beside a song: edited word by word, written back as YRC');
     }
 
     for (const name of ['plain.mp3', 'plain.ogg', 'plain.opus']) {

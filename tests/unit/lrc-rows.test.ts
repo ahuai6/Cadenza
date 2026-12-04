@@ -9,7 +9,10 @@ import {
   removeLrcRow,
   retimeLrc,
   writeLrcRows,
+  wordFormat,
+  backToWordFormat,
 } from '../../src/lyrics/lrc-rows';
+import { asTimedLrc } from '../../src/lyrics/parse';
 
 // Made-up lines; nothing here is from a real song.
 const LRC = [
@@ -129,5 +132,51 @@ describe('asTimedLrc', () => {
     expect(asTimedLrc('[00:01.00]x')).toBe('[00:01.00]x');
     // (and a translation goes into it as into any LRC)
     expect(withLrcLines(asTimedLrc(yrc), '[00:01.00]morning').added).toBe(1);
+  });
+});
+
+// Made-up word-timed lines in the platforms' formats; nothing here is from a real song.
+describe('the word-timed formats the editor reads', () => {
+  it('folds each word end into its word, and writes it back', () => {
+    const line = '[0:01.000]<0:01.000>晨<0:01.400><0:01.400>光<0:02.000>';
+    const { rows } = parseLrcRows(line);
+    expect(rows[0].words).toEqual([
+      { at: '0:01.000', text: '晨', end: '0:01.400' },
+      { at: '0:01.400', text: '光', end: '0:02.000' },
+    ]);
+    expect(writeLrcRows(parseLrcRows(line))).toBe(line);
+    // (a start moved: the word before, which ended there, ends there still)
+    expect(editLrc(line, { row: 0, word: 1, at: '0:01.500' })).toBe(
+      '[0:01.000]<0:01.000>晨<0:01.500><0:01.500>光<0:02.000>',
+    );
+  });
+  it('reads word times in square brackets and marks before the words, and keeps both', () => {
+    const t = '[00:02.00]走[00:02.50]过\n[00:02.00]{read}zou guo';
+    const { rows } = parseLrcRows(t);
+    expect(rows[0].square).toBe(true);
+    expect(rows[0].words.map((w) => w.text)).toEqual(['走', '过']);
+    expect(rows[1].mark).toBe('{read}');
+    expect(lrcRowText(rows[1])).toBe('zou guo');
+    expect(writeLrcRows(parseLrcRows(t))).toBe(t);
+    expect(editLrc(t, { row: 1, text: 'zǒu guò' }).split('\n')[1]).toBe('[00:02.00]{read}zǒu guò');
+  });
+  it('writes a YRC or KRC back as it was, but for the line changed', () => {
+    const yrc = [
+      '{"t":0,"c":[{"tx":"credit"}]}',
+      '[1000,1500](1000,400,0)晨(1400,600,0)光',
+      '[3000,800](3000,800,0)窗',
+    ].join('\n');
+    const lrc = asTimedLrc(yrc);
+    expect(wordFormat(yrc)).toBe('yrc');
+    expect(backToWordFormat(lrc, yrc, asTimedLrc)).toBe(yrc);
+    const moved = editLrc(lrc, { row: 1, word: 1, at: '0:01.500' });
+    expect(backToWordFormat(moved, yrc, asTimedLrc).split('\n')).toEqual([
+      '{"t":0,"c":[{"tx":"credit"}]}',
+      '[1000,1500](1000,500,0)晨(1500,500,0)光',
+      '[3000,800](3000,800,0)窗',
+    ]);
+    const krc = '[1000,1500]<0,400,0>晨<400,600,0>光';
+    const back = backToWordFormat(editLrc(asTimedLrc(krc), { row: 0, word: 0, text: '朝' }), krc, asTimedLrc);
+    expect(back).toBe('[1000,1500]<0,400,0>朝<400,600,0>光');
   });
 });
