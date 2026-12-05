@@ -1525,6 +1525,27 @@ function documentFormat(text) {
   if (/^\[\d+,\d+\]<\d+,\d+,\d+>/m.test(text)) return 'krc';
   return 'lrc';
 }
+/** Whether lyrics have a line to show: some words left once the timings, tags and markup are taken away (an empty file,
+ *  or one of only `[ti:…]` tags, is no lyrics to play or to choose — 4.0.0: it played as "no lyric lines"). */
+function hasLyricLines(text) {
+  text = text.replace(/^﻿/, '');
+  if (isTtmlText(text)) {
+    const body = text.split(/<body[\s>]/i)[1] ?? '';
+    return /\S/.test(body.replace(/<[^>]*>/g, ''));
+  }
+  return text.split(/\r?\n/).some(
+    (line) =>
+      !/^\s*\{/.test(line) &&
+      /\S/.test(
+        line
+          .replace(/\[[^\]]*\]/g, '')
+          .replace(/<[^>]*>/g, '')
+          .replace(/\(\d+,\d+(?:,\d+)?\)/g, ''),
+      ),
+  );
+}
+/** The names lyric-service.cjs gives the online sources' lyrics, by the source's id (online.cjs). */
+const SERVICE_SOURCE = { 网易云音乐: 'netease', 'QQ 音乐': 'qq', 酷狗音乐: 'kugou' };
 
 async function lyricSources(id) {
   const track = activeTrack(id);
@@ -1587,12 +1608,16 @@ async function lyricSources(id) {
         if (error.code !== 'ENOENT') errors.push(source);
       }
     }
-  // lyrics found by themselves (read-only; electron/auto-lyrics.cjs): the source's name for a label
+  // lyrics found by themselves (read-only; electron/auto-lyrics.cjs), labelled with the source they are from (an online
+  // source's id where it is one, for its name in the listener's language). Those an online song's own source gave
+  // are its own lyrics again: left out — "NetEase" and "matched · NetEase" were listed both (4.0.0).
   const found = autoFound?.kept(track.id);
-  for (const entry of found?.files || []) {
+  const foundAt = found && (SERVICE_SOURCE[found.source] || found.source);
+  const twin = !!track.origin && foundAt === track.origin.source && fields.some((f) => f.id.startsWith('platform:'));
+  for (const entry of twin ? [] : found?.files || []) {
     const source = 'auto:' + (entry.role === 'lyrics' ? entry.format : entry.role);
     try {
-      add(source, found.source, decodeLyricFile(await fsp.readFile(entry.file)), false);
+      add(source, foundAt, decodeLyricFile(await fsp.readFile(entry.file)), false);
     } catch {
       errors.push(source);
     }
@@ -1696,12 +1721,14 @@ async function lyricSources(id) {
   }
   // (lyrics found by themselves play where the listener has none of their own: nothing chosen, nothing written — an
   // online song's source's lyrics are not the listener's)
-  const own = fields.some((field) => !auxiliaryRoleOf(field.id) && !/^(auto|platform):/.test(field.id));
+  // (lyrics with no line to show are none: never the ones that play)
+  const sung = fields.filter((field) => hasLyricLines(field.text));
+  const own = sung.some((field) => !auxiliaryRoleOf(field.id) && !/^(auto|platform):/.test(field.id));
   const primary =
-    fields.find((field) => field.id === preference.lyricsSource) ||
-    (!own && fields.find((field) => field.id.startsWith('auto:') && !auxiliaryRoleOf(field.id))) ||
-    fields.find((field) => field.format === 'ttml') ||
-    fields.find((field) => !auxiliaryRoleOf(field.id));
+    sung.find((field) => field.id === preference.lyricsSource) ||
+    (!own && sung.find((field) => field.id.startsWith('auto:') && !auxiliaryRoleOf(field.id))) ||
+    sung.find((field) => field.format === 'ttml') ||
+    sung.find((field) => !auxiliaryRoleOf(field.id));
   return {
     fields: fields.map((field) => ({ ...field, writable: field.writable && !track.protected })),
     targets: track.protected ? [] : targets,
@@ -1715,7 +1742,9 @@ async function readLyrics(id) {
   // they are here — 4.0.0 phase 7)
   const track = activeTrack(id);
   if (sources && track && !db.overrides[id]?.lyricsSource && !db.overrides[id]?.instrumental) {
-    const own = sources.fields.some((item) => !auxiliaryRoleOf(item.id) && !/^(auto|platform):/.test(item.id));
+    const own = sources.fields.some(
+      (item) => !auxiliaryRoleOf(item.id) && !/^(auto|platform):/.test(item.id) && hasLyricLines(item.text),
+    );
     if (!own && !sources.fields.some((item) => item.id.startsWith('auto:'))) autoFound?.request(trackView(track));
   }
   const field = sources?.fields.find((item) => item.id === sources.primary);

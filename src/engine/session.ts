@@ -22,6 +22,7 @@ import {
   withLook,
   withMotion,
   withSavedMotion,
+  pairingStyle,
   motionOf,
   PROJECT_KEYS,
   KNOB_REBUILD,
@@ -593,6 +594,8 @@ export class Session {
       ...JSON.parse(JSON.stringify(this.style)),
       preset: 'custom',
       from: this.style.from || this.style.preset,
+      // (one's own theme made from a built-in one is no longer it)
+      pairing: undefined,
       id: null,
       name: '',
       edited: false,
@@ -640,21 +643,17 @@ export class Session {
     this.dirty |= REPLAN;
     return true;
   }
-  /** A theme (主題: theme/style.ts PAIRINGS): its look whole, as a preset puts it — the cover's colours with it — then its
-   *  style, and a backdrop of its own where it has one (Folia's: without Cadenza's screen effects). A custom style, the
-   *  look and style tabs adjusting it from there. */
+  /** A theme (主題: theme/style.ts PAIRINGS) as it comes: its look's preset — the cover's colours with it — its style,
+   *  and a backdrop of its own where it has one (Folia's: without Cadenza's effects). Locked as a look's preset is:
+   *  changing it starts one's own theme from it, under a name (4.0.0: it became an unsaved custom copy here, and every
+   *  later change went into that copy unasked). */
   applyPairing(id: string) {
     const p = PAIRINGS.find((x) => x.id === id);
     if (!p) return false;
-    this.applyPreset(p.look);
-    this.makeCustom();
-    this.style.from = p.look;
-    this.applyMotion(p.motion);
-    if (p.bg) {
-      this.style.bgStyle = p.bg;
-      this.style.fx = {};
-    }
-    this.style.edited = false;
+    this.style = pairingStyle(p.id, this.style);
+    if (this.spec.aspect) this.style.aspect = this.spec.aspect;
+    if (this.cover) Object.assign(this.style, paletteForPreset(p.look, this.cover) || {});
+    this.colors();
     this.dirty |= BUILD | REPLAN;
     return true;
   }
@@ -715,7 +714,7 @@ export class Session {
     // (the record theme keeps its own stage, in the new cover's colours; any other becomes the cover theme)
     if (repaint && this.cover) {
       const rec = this.style.bgStyle === 'vinyl';
-      if (!rec && this.style.bgStyle !== 'cover') {
+      if (!rec && this.style.bgStyle !== 'cover' && !this.style.pairing) {
         if (this.custom) this.style.bgStyle = 'cover';
         else this.style = presetStyle('cover', this.style);
       }

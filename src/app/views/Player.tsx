@@ -346,6 +346,8 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
 
 /** how many beats one slow turn of the dock's wash takes */
 const WASH_BEATS = 32;
+/** the most of a turn the wash goes on by between two frames: two beats (more is a jump, not music played) */
+const MAX_WASH_STEP = 2 / WASH_BEATS;
 /** The cover's colours spread under it in the player bar, flowing slowly in time with the song (the listener's wish,
  *  2026-12-05). Part of the bar's content, behind all of it: it fades with the content as the playing page grows out
  *  of the bar (layers.ts, --dock-content) and stays while the cover itself is carried across (--dock-cover). Its turn
@@ -371,22 +373,28 @@ function DockWash() {
     if (!el) return;
     const still = matchMedia('(prefers-reduced-motion: reduce)'),
       compact = matchMedia('(max-width: 1000px), (max-height: 675px)');
-    let shown = 0,
+    // (the turn goes on by the beats played, never back: a new song's beats start again from 0, a jump goes to another
+    // beat and a rhythm map arriving changes the count — each was eased toward as a turn of its own, several turns in a
+    // moment, 4.0.0. Only steps the music could have played since the last frame are taken.)
+    let goal = 0,
+      shown = 0,
+      prev: number | null = null,
       pulse = 0,
-      fresh = true,
       last = performance.now();
     return engine.on('tick', (p) => {
       if (still.matches || compact.matches || ui.get().layer !== 'none') {
-        fresh = true;
+        prev = null;
         return;
       }
       const now = performance.now(),
         dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       // (without a rhythm map yet, a beat of half a second)
-      const turn = (p.rs ? p.rs.bt : p.t * 2) / WASH_BEATS;
-      if (fresh) (shown = turn), (fresh = false);
-      shown += (turn - shown) * (1 - Math.exp(-dt * 4));
+      const turn = (p.rs ? p.rs.bt : p.t * 2) / WASH_BEATS,
+        step = prev === null ? 0 : turn - prev;
+      prev = turn;
+      if (step > 0 && step < MAX_WASH_STEP) goal += step;
+      shown += (goal - shown) * (1 - Math.exp(-dt * 4));
       pulse += ((p.rs?.pulse ?? 0) - pulse) * (1 - Math.exp(-dt * 10));
       el.style.setProperty('--ph', shown.toFixed(4));
       el.style.setProperty('--pulse', pulse.toFixed(3));

@@ -190,6 +190,26 @@ export async function followList(source: string, list: string, name: string, fol
     toast(whyText(e instanceof OnlineError ? e.why : 'service'), 4200);
   }
 }
+/** Whether a source's playlist is followed by one of the library's already. */
+export const isFollowed = (source: string, list: string) =>
+  lib.get().playlists.some((p) => p.link?.source === source && p.link.list === list);
+/** Follow several of a source's playlists at once (after connecting it: ui/OnlineSyncAsk.tsx), one after another, those
+ *  followed already left as they are; one notice for all of them, or the first failure's. */
+export async function followLists(source: string, lists: { id: string; name: string }[]) {
+  let n = 0;
+  for (const x of lists) {
+    if (isFollowed(source, x.id)) continue;
+    try {
+      await answer(Online?.take(source, x.id, x.name, true));
+      n++;
+    } catch (e) {
+      toast(whyText(e instanceof OnlineError ? e.why : 'service'), 4200);
+      return n;
+    }
+  }
+  if (n) toast(tx('s.ol.syncAsk.done', { n }));
+  return n;
+}
 /** the first few titles of songs, as a list in a sentence */
 function titles(songs: OnlineSong[]) {
   const SHOWN = 5;

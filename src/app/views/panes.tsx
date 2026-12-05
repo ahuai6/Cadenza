@@ -11,6 +11,7 @@ import {
   KNOBS,
   MACROS,
   MOTIONS,
+  pairedMotion,
   KNOB_REBUILD,
   PAIRINGS,
   isPairing,
@@ -101,6 +102,48 @@ const LOOK_ICON: Record<string, string> = {
   gothic: 'arch',
   video: 'film',
 };
+/** Making one's own theme from the one shown: it is named first and saved under that name as it is made (4.0.0: an
+ *  unnamed copy was made at once, and saved as "untitled" or not at all). */
+function CreateOwnTheme({ edit }: Pick<PaneProps, 'edit'>) {
+  const [naming, setNaming] = useState(false),
+    [name, setName] = useState('');
+  if (!naming)
+    return (
+      <Row>
+        <Button size="sm" data-test="theme-from" onClick={() => setNaming(true)}>
+          {tx('th.from')}
+        </Button>
+      </Row>
+    );
+  const create = () => {
+    const n = name.trim();
+    if (!n || !canEdit()) return;
+    let made = false;
+    edit((x) => {
+      x.makeCustom();
+      const id = saveTheme(x.style, n, true);
+      if (!id) return;
+      x.style.id = id;
+      x.style.name = n;
+      x.style.edited = false;
+      made = true;
+    });
+    if (made) toast(tx('th.saved', { name: n }));
+  };
+  return (
+    <>
+      <TextField label={tx('th.name')} value={name} onCommit={setName} onInputChange={setName} />
+      <Row>
+        <Button kind="primary" size="sm" data-test="theme-create" disabled={!name.trim()} onClick={create}>
+          {tx('th.create')}
+        </Button>
+        <Button kind="ghost" size="sm" onClick={() => setNaming(false)}>
+          {tx('s.cancel')}
+        </Button>
+      </Row>
+    </>
+  );
+}
 /** The presets, the saved custom themes, and the theme being edited (save, save as, delete). */
 export function ThemePane({
   s: ss,
@@ -121,15 +164,13 @@ export function ThemePane({
   const isSaved = custom && !!st.id && saved.some((t) => t.id === st.id);
   // (a song's themes are chosen whole on the theme page — the looks are not offered apart there; the workshop's are)
   const presets = !looks ? [] : ctx === 'song' ? ['cover', 'vinyl', 'liquid', 'gothic'] : Object.keys(PRESETS);
-  // a look keeps the motion style and the knobs (a custom theme); a locked preset in the workshop is taken whole
-  const resetCover = () =>
-    edit((x) => {
-      x.resetStyle();
-      if (ctx === 'song') x.makeCustom();
-    });
+  // (back to what a new song gets: a theme as it comes, locked)
+  const resetCover = () => edit((x) => x.resetStyle());
+  // (one's own theme has a name: none to save under, nothing is saved)
   const save = (asNew: boolean) => {
-    const n = name.trim() || tx('th.untitled'),
-      id = saveTheme(st, n, asNew);
+    const n = name.trim();
+    if (!n) return;
+    const id = saveTheme(st, n, asNew);
     if (!id) return;
     clearName(n);
     edit((x) => {
@@ -180,28 +221,16 @@ export function ThemePane({
         )}
       </div>
       <EditControls>
-        {!custom && (
-          <Row>
-            <Button size="sm" onClick={() => edit((x) => x.makeCustom())}>
-              {tx('th.from')}
-            </Button>
-          </Row>
-        )}
+        {!custom && <CreateOwnTheme edit={edit} />}
         {custom && (
           <>
-            <TextField
-              label={tx('th.name')}
-              value={name}
-              placeholder={tx('th.untitled')}
-              onCommit={setName}
-              onInputChange={setName}
-            />
+            <TextField label={tx('th.name')} value={name} onCommit={setName} onInputChange={setName} />
             <Row>
-              <Button kind="primary" size="sm" onClick={() => save(false)}>
+              <Button kind="primary" size="sm" disabled={!name.trim()} onClick={() => save(false)}>
                 {tx('th.save')}
               </Button>
               {isSaved && (
-                <Button size="sm" onClick={() => save(true)}>
+                <Button size="sm" disabled={!name.trim()} onClick={() => save(true)}>
                   {tx('th.saveAs')}
                 </Button>
               )}
@@ -449,15 +478,20 @@ export function MotionPane({
   const cur = motionOf(st),
     rec = ss.recommended,
     name = (id: string) => tx('mo.' + id),
-    mine = useMotions();
+    // (the director's styles only: Folia's come with their themes — 4.0.0 — and a world of its own keeps its own)
+    builtIn = Object.keys(MOTIONS).filter((id) => !MOTIONS[id].engine),
+    mine = useMotions().filter((m) => !m.motion.engine),
+    paired = pairedMotion(st);
   const own = st.motionId ? mine.find((m) => m.id === st.motionId) : undefined;
   const [mName, setMName, clearName] = useEditingDraft(
     'motion-name:' + draftKey + ':' + (st.motionId || ''),
     () => st.motionName || '',
   );
+  // (one's own style has a name: none to save under, nothing is saved)
   const saveMine = (asNew: boolean) => {
-    const n = mName.trim() || tx('mo.untitled'),
-      id = saveMotion(st, n, asNew);
+    const n = mName.trim();
+    if (!n) return;
+    const id = saveMotion(st, n, asNew);
     if (!id) return;
     clearName(n);
     edit((x) => {
@@ -495,17 +529,18 @@ export function MotionPane({
     });
   return (
     <>
-      <fieldset disabled={part === 'rest' && !custom} className={s.set}>
-        {part === 'pick' && (
+      {/* (a style is chosen for one's own theme only: a theme as it comes is locked — 4.0.0, choosing one made the theme
+          one's own unasked) */}
+      <fieldset disabled={!custom} className={s.set}>
+        {paired && part !== 'rest' && <Section title={tx('mo.style')} note={tx('mo.paired')} />}
+        {!paired && part === 'pick' && (
           <Section title={tx('mo.style')} note={tx('mo.pickHelp')}>
             <Select
               bare
               label={tx('mo.style')}
               value={own ? 'mine:' + own.id : cur}
               options={[
-                ...Object.keys(MOTIONS).map(
-                  (id) => [id, name(id) + (id === rec ? ' · ' + tx('mo.rec') : '')] as [string, string],
-                ),
+                ...builtIn.map((id) => [id, name(id) + (id === rec ? ' · ' + tx('mo.rec') : '')] as [string, string]),
                 ...mine.map((m) => ['mine:' + m.id, m.name] as [string, string]),
               ]}
               onChange={(v) =>
@@ -518,10 +553,10 @@ export function MotionPane({
             </Note>
           </Section>
         )}
-        {part === 'tiles' && (
+        {!paired && part === 'tiles' && (
           <Section title={tx('mo.builtin')} note={tx('mo.help')}>
             <div className={s.motions} role="radiogroup" aria-label={tx('mo.style')}>
-              {Object.keys(MOTIONS).map((id) => (
+              {builtIn.map((id) => (
                 <button
                   key={id}
                   type="button"
@@ -544,7 +579,7 @@ export function MotionPane({
             </Note>
           </Section>
         )}
-        {part !== 'rest' && (
+        {!paired && custom && part !== 'rest' && (
           <Section title={tx('mo.mine')} note={tx('mo.mineHelp')}>
             {part === 'tiles' && !!mine.length && (
               <div className={s.motions} role="radiogroup" aria-label={tx('mo.mine')}>
@@ -564,19 +599,13 @@ export function MotionPane({
               </div>
             )}
             <EditControls>
-              <TextField
-                label={tx('mo.name')}
-                value={mName}
-                placeholder={tx('mo.untitled')}
-                onCommit={setMName}
-                onInputChange={setMName}
-              />
+              <TextField label={tx('mo.name')} value={mName} onCommit={setMName} onInputChange={setMName} />
               <Row>
-                <Button kind="primary" size="sm" onClick={() => saveMine(!own)}>
+                <Button kind="primary" size="sm" disabled={!mName.trim()} onClick={() => saveMine(!own)}>
                   {tx(own ? 'mo.save' : 'mo.saveNew')}
                 </Button>
                 {own && (
-                  <Button size="sm" onClick={() => saveMine(true)}>
+                  <Button size="sm" disabled={!mName.trim()} onClick={() => saveMine(true)}>
                     {tx('mo.saveAs')}
                   </Button>
                 )}
@@ -769,9 +798,7 @@ export function StylePart({ part, media, ...p }: PaneProps & { part: StylePartId
     <EditControls>
       <div className={s.lock} data-test="preset-lock">
         <p>{tx('th.locked')}</p>
-        <Button size="sm" onClick={() => p.edit((session) => session.makeCustom())}>
-          {tx('th.from')}
-        </Button>
+        <CreateOwnTheme edit={p.edit} />
       </div>
     </EditControls>
   );
@@ -795,14 +822,14 @@ export function StylePart({ part, media, ...p }: PaneProps & { part: StylePartId
       )}
       {part === 'motion' && (
         <>
+          {/* (a theme as it comes: the notice at the head, as on the other pages — the style it has shown under it, and
+              its make, greyed, would be a wall of knobs all at 1.00: the notice stands for it) */}
+          {adjust}
           <MotionPane {...p} part="pick" />
-          {/* (a theme as it comes: its make, greyed, would be a wall of knobs all at 1.00 — the notice stands for it) */}
-          {p.s.custom ? (
+          {p.s.custom && (
             <EditControls>
               <MotionPane {...p} part="rest" />
             </EditControls>
-          ) : (
-            adjust
           )}
         </>
       )}
@@ -843,9 +870,9 @@ export function EffectsPane({ s: ss, edit }: PaneProps) {
     <>
       <fieldset disabled={!custom} className={s.set}>
         {st.engine && <EngineSection s={ss} edit={edit} group="fx" />}
-        {owner === 'own' && <Note>{tx('fx.nativeOnly')}</Note>}
+        {/* (a world of its own — a Folia style — has its own finishing only: Cadenza's effects are not mixed into it) */}
         {groups
-          .filter(([, es]) => es.length)
+          .filter(([, es]) => owner === 'director' && es.length)
           .map(([g, es]) => (
             <Section key={g} title={tx(g)}>
               <div className={s.fxList}>

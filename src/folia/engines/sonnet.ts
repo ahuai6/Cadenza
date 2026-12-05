@@ -110,7 +110,9 @@ export const SONNET_PARAMS: EngineParam[] = [
     group: 'style',
   },
   { key: 'credits', label: 'eng.credits', kind: 'toggle', def: true, group: 'style' },
-  { key: 'postProcessEnabled', label: 'eng.post', kind: 'toggle', def: D.postProcessEnabled, group: 'fx' },
+  // (on in Cadenza where upstream starts it off: a Folia theme comes with its own finishing, and Cadenza's screen effects
+  // are not offered over a Folia style — 4.0.0, the listener's wish; Tempera's is on upstream too)
+  { key: 'postProcessEnabled', label: 'eng.post', kind: 'toggle', def: true, group: 'fx' },
   {
     key: 'postProcessGrain',
     label: 'eng.grain',

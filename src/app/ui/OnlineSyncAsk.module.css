@@ -1,0 +1,32 @@
+/* the account's playlists to choose from: one row each, its name and how many songs (or that it is synced already) */
+.lists {
+  display: grid;
+  gap: 2px;
+  max-height: min(48vh, 420px);
+  overflow-y: auto;
+  margin: 0 calc(-1 * var(--s-2));
+  padding: 0 var(--s-2);
+}
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-height: 36px;
+}
+.item > :first-child {
+  min-width: 0;
+}
+.item small {
+  flex: none;
+  color: var(--fg-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.item[data-done] small {
+  color: var(--fg-2);
+}
+/* (the footer's first: pushed to its left edge) */
+.lead {
+  margin-right: auto;
+}

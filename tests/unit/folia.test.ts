@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { parse } from '../../src/lyrics/parse';
+import { respace, spacingKey } from '../../src/lyrics/spacing';
 import { buildLyrics } from '../../src/lyrics/model';
 import { RhythmMap } from '../../src/rhythm/map';
 import { foliaLines, foliaTheme } from '../../src/folia/adapt';
@@ -59,14 +60,27 @@ describe('Cadenza’s lyrics reach Folia intact', () => {
       resolveThemeFontStack(theme).startsWith('"Noto Sans TC", "Noto Sans SC", "Microsoft YaHei", sans-serif'),
     ).toBe(true);
   });
-  it('each line’s segments are Cadenza’s words and join to its text', () => {
+  // (4.0.0: a Folia style splits the words as Folia does — the switch for Cadenza's split is gone — except the lines the
+  // listener spaced themselves)
+  it('each line is split as Folia splits it, and its segments join to its text', () => {
     const { doc } = docOf();
     const lines = foliaLines(doc);
     expect(lines.length).toBe(doc.lines.filter((L) => L.words.length).length);
     for (const L of lines) {
-      expect(L.wordSegments!.join('')).toBe(L.fullText);
+      expect(L.wordSegments).toBeUndefined();
+      expect(L.autoWordSegments!.join('')).toBe(L.fullText);
       expect(L.endTime).toBeGreaterThanOrEqual(L.startTime);
     }
+  });
+  it('a line the listener spaced keeps their words', () => {
+    const map = RhythmMap.grid(112, 0.3, 160),
+      p = parse(LRC),
+      sung = p.lines.find((L) => L.words.length > 1)!,
+      own = sung.words.map((w) => w.text).join('');
+    const doc = buildLyrics(respace(p, { [spacingKey(own)]: own }), map, Math.max(...p.lines.map((l) => l.t)) + 6);
+    const line = foliaLines(doc).find((L) => L.fullText.replace(/\s+/g, '') === spacingKey(own))!;
+    expect(line.wordSegments).toEqual([line.fullText]);
+    expect(line.autoWordSegments).toBeUndefined();
   });
   it('the beat clock gets every beat, downbeats marked', () => {
     const { map } = docOf();

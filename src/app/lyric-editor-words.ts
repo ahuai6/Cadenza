@@ -550,14 +550,6 @@ add({
     'No se pudo importar.',
   ],
   'ly.export': ['另存一份', '另存一份', 'Save a copy', 'コピーを保存', '사본 저장', 'Guardar copia'],
-  'ly.auto': [
-    '自動匹配 · {source}',
-    '自动匹配 · {source}',
-    'Matched · {source}',
-    '自動マッチ · {source}',
-    '자동 매칭 · {source}',
-    'Coincidencia · {source}',
-  ],
   'ly.exportedBound': [
     '已另存一份，並設為這首歌的歌詞。',
     '已另存一份，并设为这首歌的歌词。',

@@ -21,11 +21,12 @@ function syllablesOf(units: { c: string; t: number | null }[], t0: number, end: 
 
 /**
  * The song's lines for a Folia visualizer. `fullText` is the words as shown with the lyrics' own
- * spaces; `wordSegments` are Cadenza's words (a listener's saved segmentation wins there already) — or, with
- * `foliaSeg`, Folia's own automatic split instead; a harmony becomes the line's background vocal. Line ends and the
+ * spaces; its words are split as Folia splits them (`autoWordSegments`, its own segmenter — a Folia style reads the lyrics
+ * as upstream does, 4.0.0: the switch for Cadenza's split is gone), except a line the listener spaced themselves
+ * (`wordSegments`, their words); a harmony becomes the line's background vocal. Line ends and the
  * timing of a line timed only as a whole are Folia's own, and every line carries Folia's render hints.
  */
-export function foliaLines(doc: LyricDoc, o: { foliaSeg?: boolean } = {}): FoliaLine[] {
+export function foliaLines(doc: LyricDoc): FoliaLine[] {
   const sung = doc.lines.filter((L) => L.words.length > 0);
   const lines = sung.map((L, i) => {
     const segments: string[] = [];
@@ -52,9 +53,9 @@ export function foliaLines(doc: LyricDoc, o: { foliaSeg?: boolean } = {}): Folia
       startTime: t0,
       endTime: t1,
       fullText: text,
-      // (Folia's own split asked for: icu-folia's, as its lyric setter bakes it on — the same segmenter, Cadenza's
-      // port of it — in place of Cadenza's words)
-      ...(o.foliaSeg ? { autoWordSegments: segmentText(text) } : { wordSegments: segments }),
+      // (Folia's own split: icu-folia's, as its lyric setter bakes it on — the same segmenter, Cadenza's port of it;
+      // the listener's own spacing of a line is theirs and stays)
+      ...(L.own ? { wordSegments: segments } : { autoWordSegments: segmentText(text) }),
       ...(L.subs[0] ? { translation: L.subs[0] } : {}),
       ...(L.reads?.[0] ? { romanization: L.reads[0] } : {}),
     };

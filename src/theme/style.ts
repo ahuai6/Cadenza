@@ -69,6 +69,9 @@ export interface Style {
   engine?: string;
   /** each lyric engine's own settings, by engine id (missing values take the engine's defaults) */
   engp?: Record<string, Record<string, number | string | boolean>>;
+  /** the built-in theme (PAIRINGS) a style is, as it comes — locked like a look's preset: set only on one that is not
+   *  custom (a custom theme made from one no longer is it) */
+  pairing?: string;
   coverEdge?: 'album' | 'float' | 'blend';
   coverBlur?: number;
   coverSize?: number;
@@ -403,13 +406,31 @@ export const PAIRINGS: Pairing[] = [
   { id: 'sonnet', motion: 'sonnet', look: 'cover', bg: 'f-latent' },
   { id: 'tempera', motion: 'tempera', look: 'cover', bg: 'f-latent' },
 ];
-/** Whether a style is the theme `p` as chosen (not changed since): a theme taken whole, or a look's own preset with its
- *  style — the cover with 敘事 is the first theme. */
-export const isPairing = (st: Pick<Style, 'preset' | 'from' | 'motion' | 'cut' | 'bgStyle' | 'edited'>, p: Pairing) =>
-  (st.preset === 'custom' ? st.from : st.preset) === p.look &&
-  motionOf(st) === p.motion &&
-  (p.bg ? st.bgStyle === p.bg : st.bgStyle === PRESETS[p.look].bgStyle) &&
-  !st.edited;
+/** Whether a style is the theme `p` as it comes: one chosen as that theme, or a look's own preset with that style (a
+ *  new song's — the cover with 敘事 is the first theme). A custom theme is never a built-in one, whatever it holds. */
+export const isPairing = (st: Pick<Style, 'preset' | 'motion' | 'cut' | 'bgStyle' | 'pairing'>, p: Pairing) =>
+  st.preset !== 'custom' &&
+  (st.pairing
+    ? st.pairing === p.id
+    : st.preset === p.look &&
+      motionOf(st) === p.motion &&
+      (p.bg ? st.bgStyle === p.bg : st.bgStyle === PRESETS[p.look].bgStyle));
+/** Whether a style draws with a world of its own (a Folia style): its lyrics' motion goes with its theme, and is not
+ *  chosen apart (no 風格 of its own, none of one's own put on it). */
+export const pairedMotion = (st: Pick<Style, 'engine'>) => !!st.engine;
+/** A built-in theme as it comes (locked, as a look's preset is): its look's preset — the project's own settings kept
+ *  from `keep` — with its style, and a backdrop of its own where it has one (Folia's, without Cadenza's effects). */
+export function pairingStyle(id: string, keep?: Partial<Style>): Style {
+  const p = PAIRINGS.find((x) => x.id === id) ?? PAIRINGS[0],
+    out = withMotion(presetStyle(p.look, keep), p.motion);
+  if (p.bg) {
+    out.bgStyle = p.bg;
+    out.fx = {};
+  }
+  out.pairing = p.id;
+  out.edited = false;
+  return out;
+}
 /** The motion style a style's camera reads as (styles from before the styles had names). */
 const MOTION_OF_CUT: Record<string, string> = {
   glide: 'story',
@@ -694,6 +715,8 @@ export function normalizeStyle(s: Partial<Style>): Style {
   return out;
 }
 export const isCustom = (s: Style) => s.preset === 'custom';
+/** A theme's colours (a look's preset sets them; the cover's are put over them for a song) */
+const PALETTE_KEYS = ['bg', 'bg2', 'text', 'accent', 'flash'] as const;
 /** A style saved by this app or by Lyric Motion 1.x/2.x: presets are rebuilt from their tuning (keeping the project's
  *  own settings); older custom styles become custom themes with their values kept. */
 export function styleFromStored(stored: unknown): Style {
@@ -708,7 +731,19 @@ export function styleFromStored(stored: unknown): Style {
     if ((st as Record<string, unknown>)[k] != null) own[k] = (st as Record<string, unknown>)[k];
   // (none named: presetStyle takes the default theme for a name it does not know)
   const preset = st.preset ?? '';
-  if (st.m0) return preset === 'custom' ? normalizeStyle({ ...st }) : { ...presetStyle(preset, st), ...own };
+  // (a theme as it comes keeps the colours it was given — the song's cover's — over its preset's own)
+  const colours: Partial<Style> = {};
+  for (const k of PALETTE_KEYS) if (typeof st[k] === 'string') colours[k] = st[k];
+  // (a built-in theme chosen in 4.0.0 was kept as an unsaved custom copy, unchanged: it is that theme again, locked)
+  const was =
+    st.m0 && preset === 'custom' && !st.id && !st.edited && !st.pairing
+      ? PAIRINGS.find((p) => isPairing({ ...(st as Style), preset: st.from || '' }, p))
+      : undefined;
+  if (was) return { ...pairingStyle(was.id, st), ...colours, ...own };
+  if (st.m0 && preset !== 'custom' && st.pairing && PAIRINGS.some((p) => p.id === st.pairing))
+    return { ...pairingStyle(st.pairing, st), ...colours, ...own };
+  if (st.m0)
+    return preset === 'custom' ? normalizeStyle({ ...st }) : { ...presetStyle(preset, st), ...colours, ...own };
   if (PRESETS[preset])
     return { ...presetStyle(preset, { ...st, k: { size: st.m && st.m.tsize != null ? st.m.tsize : 1 } }), ...own };
   const m = { ...(st.m || {}) };

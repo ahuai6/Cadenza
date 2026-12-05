@@ -10,6 +10,7 @@ import { Button } from './kit';
 import { openDialog, closeDialog, DialogHead, addDialogs } from './dialogs';
 import d from './dialogs.module.css';
 import s from './OnlineSignIn.module.css';
+import './OnlineSyncAsk';
 
 /** Connect a source: the dialog opens with its code; closed before the phone confirms, the sign-in is given up. */
 export async function connectSource(source: string) {
@@ -19,6 +20,9 @@ export async function connectSource(source: string) {
   else {
     online.set({ signIn: null });
     toast(tx('s.ol.connected.msg', { name: sourceName(source) }));
+    // (then whether to sync the account's playlists to the library: ui/OnlineSyncAsk.tsx)
+    if (online.get().sources.find((x) => x.id === source)?.caps.playlists)
+      await openDialog({ kind: 'onlineSyncAsk', source });
   }
 }
 

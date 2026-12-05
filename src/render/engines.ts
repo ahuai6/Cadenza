@@ -37,20 +37,19 @@ const heldBy: Record<LayerPurpose, WeakMap<ScenePlan, Held>> = { screen: new Wea
 const PURPOSES: LayerPurpose[] = ['screen', 'offline'];
 const purposeOf = (f: Pick<RenderFrame, 'offline'>): LayerPurpose => (f.offline ? 'offline' : 'screen');
 const runtimeKey = (purpose: LayerPurpose, content: string) => purpose + '|' + content;
-const contents = new WeakMap<ScenePlan, { id: string; seg: boolean; content: string }>();
+const contents = new WeakMap<ScenePlan, { id: string; content: string }>();
 /** What a style's runtime draws for a plan: its engine, the song (seed, length) and its lyrics as the style reads them. */
-function contentOf(plan: ScenePlan, id: EngineId, style: RenderFrame['style']) {
-  const seg = style.engp?.[id]?.foliaSeg === true,
-    hit = contents.get(plan);
-  if (hit && hit.id === id && hit.seg === seg) return hit.content;
+function contentOf(plan: ScenePlan, id: EngineId) {
+  const hit = contents.get(plan);
+  if (hit && hit.id === id) return hit.content;
   const content = JSON.stringify([
     id,
     seedOf(plan),
     plan.dur,
     plan.doc.meta.album || plan.doc.meta.al || '',
-    foliaLines(plan.doc, { foliaSeg: seg }),
+    foliaLines(plan.doc),
   ]);
-  contents.set(plan, { id, seg, content });
+  contents.set(plan, { id, content });
   return content;
 }
 
@@ -60,7 +59,7 @@ interface World {
   create: (input: WorldInput) => FoliaEngine;
   params: EngineParam[];
   usesCover: boolean;
-  beatEffects?: (tuning: NonNullable<RenderFrame['style']['engp']>[string]) => Record<string, number>;
+  beatEffects?: (tuning: Record<string, unknown>) => Record<string, number>;
 }
 const worlds = {
   sonnet: { create: (input) => new SonnetEngine(input), params: SONNET_PARAMS, usesCover: false },
@@ -68,7 +67,7 @@ const worlds = {
     create: (input) => new TemperaEngine(input),
     params: TEMPERA_PARAMS,
     usesCover: true,
-    beatEffects: (tuning) => ({ 'tempera.inkFlash': +(tuning.inkFlash ?? 1) }),
+    beatEffects: (tuning) => ({ 'tempera.inkFlash': Number(tuning.inkFlash ?? 1) }),
   },
 } satisfies Record<string, World>;
 export type EngineId = keyof typeof worlds;
@@ -76,14 +75,16 @@ export const ENGINES = Object.keys(worlds) as EngineId[];
 export const isFoliaEngine = (id: string | undefined): id is EngineId => !!id && Object.hasOwn(worlds, id);
 
 /** Each engine's own settings (the style pages draw their controls from these). */
-/** What every Folia style has besides its own: whose word split its layout reads — Cadenza's (the listener's own, where
- *  they made one) or Folia's own automatic split, as upstream does it. */
-const SHARED_PARAMS: EngineParam[] = [
-  { key: 'foliaSeg', label: 'eng.foliaSeg', kind: 'toggle', def: false, group: 'style' },
-];
-export const ENGINE_PARAMS = Object.fromEntries(
-  ENGINES.map((id) => [id, [...worlds[id].params, ...SHARED_PARAMS]]),
-) as Record<EngineId, EngineParam[]>;
+export const ENGINE_PARAMS = Object.fromEntries(ENGINES.map((id) => [id, worlds[id].params])) as Record<
+  EngineId,
+  EngineParam[]
+>;
+/** A style's settings for an engine as drawn: each one's default (as its control shows it) where none is kept. */
+function tuningOf(st: RenderFrame['style'], id: EngineId): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const p of ENGINE_PARAMS[id]) out[p.key] = p.def;
+  return { ...out, ...(st.engp?.[id] ?? {}) };
+}
 export type { EngineParam };
 
 /** Whether the frame's lyrics are an engine's (the director's word layers, transitions and dots are then left out). */
@@ -114,7 +115,7 @@ function specOf(f: RenderFrame, id: EngineId) {
     weight: font.w,
     motion: Math.min(1, Math.max(0, (st.k.energy ?? 1) * 0.5)),
   });
-  const tuning = (st.engp?.[id] ?? {}) as Record<string, unknown>;
+  const tuning = tuningOf(st, id);
   // (the tuning is applied to a live engine in place: only what it was built from rebuilds it)
   const key = JSON.stringify([
     id,
@@ -123,7 +124,6 @@ function specOf(f: RenderFrame, id: EngineId) {
     f.motion < 1,
     tuning.beatFx,
     tuning.credits,
-    tuning.foliaSeg,
     worlds[id].usesCover ? f.ambient.cols : null,
   ]);
   return { key, theme, tuning };
@@ -134,7 +134,7 @@ function build(f: RenderFrame, id: EngineId, theme: ReturnType<typeof foliaTheme
     st = f.style;
   const common = {
     seed: seedOf(plan),
-    lines: foliaLines(plan.doc, { foliaSeg: tuning.foliaSeg === true }),
+    lines: foliaLines(plan.doc),
     theme,
     duration: plan.dur,
     instrumental: plan.doc.words.length === 0,
@@ -173,7 +173,7 @@ export function engineFor(f: RenderFrame): FoliaEngine | null {
   }
   if (h && h.style === f.style && h.palette === f.pal && h.ambient === f.ambient) return h.engine;
   if (!h) {
-    h = runtimes.get(runtimeKey(purpose, contentOf(f.plan, id, f.style)));
+    h = runtimes.get(runtimeKey(purpose, contentOf(f.plan, id)));
     if (h) {
       h.plans.add(f.plan);
       held.set(f.plan, h);
@@ -194,7 +194,7 @@ export function engineFor(f: RenderFrame): FoliaEngine | null {
     Object.assign(h, { key, style: f.style, palette: f.pal, ambient: f.ambient, engine: build(f, id, theme, tuning) });
     return h.engine;
   }
-  const content = contentOf(f.plan, id, f.style);
+  const content = contentOf(f.plan, id);
   const next: Held = {
     key,
     style: f.style,
@@ -232,7 +232,7 @@ export function retainWorld(previous: ScenePlan, next: ScenePlan, style: RenderF
   const h = heldBy.screen.get(previous),
     id = style.engine;
   if (!h || !isFoliaEngine(id) || h.engine.id !== id) return false;
-  if (runtimes.get(runtimeKey('screen', contentOf(next, id, style))) !== h) return false;
+  if (runtimes.get(runtimeKey('screen', contentOf(next, id))) !== h) return false;
   h.plans.add(next);
   heldBy.screen.set(next, h);
   return true;
@@ -241,7 +241,7 @@ export function retainWorld(previous: ScenePlan, next: ScenePlan, style: RenderF
  *  is put in place — render/worlds.ts, engine.ts trySwap). */
 export function drawsSame(previous: ScenePlan, next: ScenePlan, style: RenderFrame['style']) {
   const id = style.engine;
-  return isFoliaEngine(id) && contentOf(previous, id, style) === contentOf(next, id, style);
+  return isFoliaEngine(id) && contentOf(previous, id) === contentOf(next, id);
 }
 
 /** Prepares the frame's runtime (made now if it is not yet): its assets, its stage and the scene at the frame's time,
@@ -293,7 +293,7 @@ const musicByEngine = new WeakMap<FoliaEngine, FoliaFrameMusic>();
 /** The engine's layer for the frame (docs/records/WORLD-LAYERS.md), or null when it has none to show yet. */
 export function engineLayer(f: RenderFrame, engine: FoliaEngine): WorldLayer | null {
   // (the beat effects a style asks for by id, at the strength its settings give)
-  const tuning = f.style.engp?.[engine.id] ?? {};
+  const tuning = isFoliaEngine(engine.id) ? tuningOf(f.style, engine.id) : {};
   const world: World | undefined = isFoliaEngine(engine.id) ? worlds[engine.id] : undefined;
   let music = musicByEngine.get(engine);
   if (!music) musicByEngine.set(engine, (music = new FoliaFrameMusic()));

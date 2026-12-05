@@ -96,7 +96,7 @@ export const TEMPERA_PARAMS: EngineParam[] = [
   { key: 'showCornerMarks', label: 'eng.cornerMarks', kind: 'toggle', def: D.showCornerMarks, group: 'style' },
   { key: 'enableTransitions', label: 'eng.transitions', kind: 'toggle', def: D.enableTransitions, group: 'style' },
   { key: 'credits', label: 'eng.credits', kind: 'toggle', def: true, group: 'style' },
-  { key: 'inkFlash', label: 'eng.inkFlash', kind: 'range', min: 0, max: 2, step: 0.05, def: 1, group: 'fx' },
+  { key: 'inkFlash', label: 'eng.inkFlash', kind: 'range', min: 0, max: 2, step: 0.05, def: 1, group: 'style' },
   {
     key: 'depthOfField',
     label: 'eng.depth',
@@ -105,7 +105,7 @@ export const TEMPERA_PARAMS: EngineParam[] = [
     max: 2,
     step: 0.05,
     def: D.depthOfField,
-    group: 'fx',
+    group: 'style',
     when: 'inkFlash',
   },
   {
@@ -116,7 +116,7 @@ export const TEMPERA_PARAMS: EngineParam[] = [
     max: 2,
     step: 0.05,
     def: D.depthPan,
-    group: 'fx',
+    group: 'style',
     when: 'inkFlash',
   },
   {
@@ -127,7 +127,7 @@ export const TEMPERA_PARAMS: EngineParam[] = [
     max: 2,
     step: 0.05,
     def: D.glyphDepth,
-    group: 'fx',
+    group: 'style',
     when: 'inkFlash',
   },
   { key: 'postProcessEnabled', label: 'eng.post', kind: 'toggle', def: D.postProcessEnabled, group: 'fx' },

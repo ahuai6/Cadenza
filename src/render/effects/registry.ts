@@ -82,10 +82,11 @@ export function register(e: Effect) {
 }
 export const effect = (id: string) => REG.get(id);
 export const effects = (kind?: Effect['kind']) => [...REG.values()].filter((e) => !kind || e.kind === kind);
-/** Independent worlds can compose public backgrounds and screen effects, with opt-in world-space decorations. */
+/** Which effects a world draws: the director every one; a world of its own (a Folia style) only a song's video and what
+ *  belongs to a public backdrop (`world: 'shared'`) — its finishing is its own, and Cadenza's effects are not mixed into
+ *  it (4.0.0, the listener's wish: they were offered, and the screen's and backdrop's drawn, over a Folia style). */
 export const effectSupported = (e: Effect, owner: 'director' | 'own') =>
-  owner === 'director' ||
-  (e.world !== 'director' && (e.layer === 'backdrop' || e.layer === 'screen' || e.world === 'shared'));
+  owner === 'director' || e.id === 'mv' || e.world === 'shared';
 export function paramsFor(e: Effect, stored?: Record<string, number | string | boolean>) {
   const out: Record<string, number | string | boolean> = {};
   for (const p of e.params || []) out[p.key] = stored?.[p.key] ?? p.def;

@@ -157,6 +157,30 @@ async function main() {
       timeout: 20000,
     });
     await dialog.waitFor({ state: 'detached' });
+    // (4.0.0) then whether to sync the account's playlists: choosing which, none chosen for the listener; given up here
+    // (the playlists are followed one by one further down)
+    const syncAsk = page.getByRole('dialog');
+    await syncAsk.getByRole('button', { name: '选择歌单' }).click();
+    await syncAsk.locator('[data-test=sync-ask-lists] label').first().waitFor();
+    assert.ok(
+      (await syncAsk.locator('[data-test=sync-ask-lists] label').count()) > 0,
+      'the account’s playlists are listed',
+    );
+    assert.equal(
+      await syncAsk.locator('[data-test=sync-ask-go]').isDisabled(),
+      true,
+      'nothing is chosen for the listener',
+    );
+    await syncAsk.locator('[data-test=sync-ask-lists] label').first().click();
+    assert.equal(await syncAsk.locator('[data-test=sync-ask-go]').isDisabled(), false);
+    await shot('sync-pick');
+    await syncAsk.getByRole('button', { name: '取消' }).click();
+    await syncAsk.waitFor({ state: 'detached' });
+    assert.equal(
+      await get(() => window.__cadenza.lib.get().playlists.filter((p) => p.link).length),
+      0,
+      'given up: nothing synced',
+    );
     assert.equal(
       await get(() => JSON.stringify(window.__cadenza.online.get()).includes('session-u')),
       false,

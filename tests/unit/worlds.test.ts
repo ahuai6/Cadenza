@@ -65,12 +65,15 @@ describe('the registry', () => {
     // (a style naming no world it knows is the director's)
     expect(layoutOf({ engine: 'nowhere' })).toBe('director');
   });
-  it('lets a world that lays out its own words compose only the shared effects over it', () => {
+  // (4.0.0: a world of its own takes none of Cadenza's effects — its finishing is its own — only a song's video and what
+  // belongs to a public backdrop; the screen's effects were composed over it before)
+  it('lets a world that lays out its own words take only a song’s video and its backdrop’s own parts', () => {
     const all = effects('effect');
     const own = all.filter((e) => effectSupported(e, 'own')).map((e) => e.id);
     expect(all.every((e) => effectSupported(e, 'director'))).toBe(true);
-    expect(own).toContain('glass');
-    expect(own).not.toContain('glyph');
+    expect(own).toContain('mv');
+    expect(own).toContain('gothic-chains');
+    for (const id of ['glass', 'glyph', 'finish', 'grain', 'vignette']) expect(own).not.toContain(id);
   });
 });
 

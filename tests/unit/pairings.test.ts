@@ -1,7 +1,19 @@
 // The themes (theme/style.ts PAIRINGS): each pairs a style and a look that exist, Folia's on a backdrop that exists, and
 // a style taken whole from a theme reads as that theme until it is changed.
 import { describe, it, expect } from 'vitest';
-import { PAIRINGS, MOTIONS, PRESETS, isPairing, presetStyle, withMotion } from '../../src/theme/style';
+import {
+  PAIRINGS,
+  MOTIONS,
+  PRESETS,
+  isCustom,
+  isPairing,
+  pairedMotion,
+  pairingStyle,
+  presetStyle,
+  storedStyle,
+  styleFromStored,
+  withMotion,
+} from '../../src/theme/style';
 import { effects } from '../../src/render/effects/registry';
 import '../../src/render/effects/foliaBackdrops';
 
@@ -32,12 +44,35 @@ describe('themes', () => {
       tempera: 'f-latent',
     });
   });
-  it('a style taken from a theme reads as it until changed', () => {
+  // (4.0.0: a theme chosen is locked as a look's preset is — it was an unsaved custom copy, and edits went into it
+  // unasked; one's own theme made from it is never the built-in one)
+  it('a theme as chosen is locked and reads as it; one’s own made from it does not', () => {
     const p = PAIRINGS.find((x) => x.id === 'waltz')!;
-    const st = { ...withMotion(presetStyle(p.look), p.motion), preset: 'custom', from: p.look, edited: false };
+    const st = pairingStyle(p.id);
+    expect(isCustom(st)).toBe(false);
+    expect(st.pairing).toBe('waltz');
     expect(isPairing(st, p)).toBe(true);
-    expect(isPairing({ ...st, edited: true }, p)).toBe(false);
-    expect(isPairing({ ...st, bgStyle: 'gothic' }, p)).toBe(false);
+    expect(isPairing({ ...st, preset: 'custom' }, p)).toBe(false);
+    const folia = pairingStyle('tempera');
+    expect(folia.engine).toBe('tempera');
+    expect(folia.bgStyle).toBe('f-latent');
+    expect(folia.fx).toEqual({});
+    expect(pairedMotion(folia)).toBe(true);
+    expect(pairedMotion(st)).toBe(false);
+  });
+  it('a stored theme comes back as that theme, with its colours; 4.0.0’s unsaved copies become it again', () => {
+    const st = { ...pairingStyle('float'), bg: '#123456' };
+    const back = styleFromStored(storedStyle(st));
+    expect(back.pairing).toBe('float');
+    expect(back.motion).toBe('float');
+    expect(back.bg).toBe('#123456');
+    const copy = { ...withMotion(presetStyle('gothic'), 'groove'), preset: 'custom', from: 'gothic', edited: false };
+    const again = styleFromStored(storedStyle(copy));
+    expect(isCustom(again)).toBe(false);
+    expect(again.pairing).toBe('groove');
+    // (one changed, or saved under a name, stays one's own)
+    expect(isCustom(styleFromStored(storedStyle({ ...copy, edited: true })))).toBe(true);
+    expect(isCustom(styleFromStored(storedStyle({ ...copy, id: 'x1', name: 'Mine' })))).toBe(true);
   });
   it('a look’s own preset with its style is the theme that pairs them', () => {
     const cover = presetStyle('cover');

@@ -32,7 +32,7 @@ import {
   withLrcLines,
   asTimedLrc,
 } from '../../engine';
-import { tx } from '../../i18n';
+import { has, tx } from '../../i18n';
 import { Lib, LyricAI, type LyricField, type LyricSources, type LyricTarget, type LyricsFound } from '../bridge';
 import { canEdit, stageLyricDraft, useEditing, useEditingDraft } from '../editing';
 import {
@@ -99,16 +99,14 @@ function trackTags(text: string, translation = false, reading = false) {
   ];
 }
 function fieldLabel(f: { id: string; label: string }) {
-  // (lyrics found by themselves: the source they were found at — electron/auto-lyrics.cjs)
-  const auto = /^auto:(.+)$/.exec(f.id);
-  if (auto) {
-    const name = tx('ly.auto', { source: f.label });
-    return auto[1] === 'translation' || auto[1] === 'transliteration' ? name + ' · ' + tx('ly.' + auto[1]) : name;
-  }
-  const m = /^platform:(.+)$/.exec(f.id);
+  // (an online song's own source's, and lyrics found by themselves — electron/auto-lyrics.cjs — both by the source they
+  // are from: an online source's name in the listener's language, another's — AMLL, LRCLIB — as it is called; found
+  // lyrics are no longer marked "matched", 4.0.0: the same source read twice over)
+  const m = /^(platform|auto):(.+)$/.exec(f.id);
   if (!m) return f.label;
-  const name = sourceName(f.label.split(' · ')[0]);
-  return m[1] === 'translation' || m[1] === 'transliteration' ? name + ' · ' + tx('ly.' + m[1]) : name;
+  const from = f.label.split(' · ')[0],
+    name = /^[a-z]+$/.test(from) && has('s.ol.' + from) ? sourceName(from) : from;
+  return m[2] === 'translation' || m[2] === 'transliteration' ? name + ' · ' + tx('ly.' + m[2]) : name;
 }
 
 /** A song's lyrics: the ones that play, the ones it has (each a choice), lyrics found online on request — the chosen
@@ -154,7 +152,8 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
   }, [id, library]);
   if (data === undefined) return <Note>{tx('s.searching')}</Note>;
   if (!data) return <Note>{tx('ly.unreadable')}</Note>;
-  const own = data.fields.filter((f) => f.text.trim());
+  // (lyrics with no line to show are not offered: they cannot play — electron/library.cjs leaves them out too)
+  const own = data.fields.filter((f) => hasLines(f.text));
   const choice: Choice | null =
     picked && (picked.kind === 'hit' ? hits.some((h) => h.id === picked.id) : own.some((f) => f.id === picked.id))
       ? picked
@@ -600,23 +599,26 @@ function LyricChoice({
 
 /** A source's lines as they read — each line's time and its text; a translation or a reading of a line under it —
  *  never the file's own markup. */
+function lyricLines(text: string) {
+  if (isTtml(text)) {
+    // (each line followed by its own translations and readings, wherever the file keeps them; those of no line last)
+    const rows = (readableTtml(text) ?? []).map((row, i) => ({
+      at: row.begin ?? '',
+      text: row.slots.map((slot) => slot.value).join(''),
+      sub: row.kind !== 'main',
+      order: (row.line < 0 ? Infinity : row.line) * 2 + (row.kind === 'main' ? 0 : 1),
+      i,
+    }));
+    return rows.sort((a, b) => a.order - b.order || a.i - b.i);
+  }
+  return parseLrcRows(asTimedLrc(text))
+    .rows.filter((row) => row.raw === undefined)
+    .map((row) => ({ at: row.times[0] ?? '', text: lrcRowText(row), sub: !!row.sub }));
+}
+/** Whether lyrics have a line with words in it. */
+const hasLines = (text: string) => lyricLines(text).some((line) => !!line.text.trim());
 function LyricLines({ text }: { text: string }) {
-  const lines = useMemo(() => {
-    if (isTtml(text)) {
-      // (each line followed by its own translations and readings, wherever the file keeps them; those of no line last)
-      const rows = (readableTtml(text) ?? []).map((row, i) => ({
-        at: row.begin ?? '',
-        text: row.slots.map((slot) => slot.value).join(''),
-        sub: row.kind !== 'main',
-        order: (row.line < 0 ? Infinity : row.line) * 2 + (row.kind === 'main' ? 0 : 1),
-        i,
-      }));
-      return rows.sort((a, b) => a.order - b.order || a.i - b.i);
-    }
-    return parseLrcRows(asTimedLrc(text))
-      .rows.filter((row) => row.raw === undefined)
-      .map((row) => ({ at: row.times[0] ?? '', text: lrcRowText(row), sub: !!row.sub }));
-  }, [text]);
+  const lines = useMemo(() => lyricLines(text), [text]);
   if (!lines.length) return <Note>{tx('ly.noLines')}</Note>;
   return (
     <ol className={s.read} aria-label={tx('ly.lines')}>
