@@ -69,6 +69,7 @@ const globals = {
       retryFailed: invoke('lib:retryFailed'),
       favorite: invoke('lib:favorite', 'id', 'on'),
       addToLibrary: invoke('lib:addToLibrary', 'id', 'on'),
+      trash: invoke('lib:trash', 'ids'),
       playlist: invoke('lib:playlist', 'op', 'a', 'b'),
       twin: invoke('lib:twin', 'id', 'op', 'value'),
       played: invoke('lib:played', 'id'),

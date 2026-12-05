@@ -11,10 +11,12 @@ import { canEdit } from '../editing';
 
 /** What an action is taken on. */
 export type Target =
-  /** one song, among the songs it is listed with (which play on after it); `playlist`: the playlist it is listed in */
-  | { kind: 'track'; track: Track; list: Track[]; playlist?: string }
-  /** several songs as one thing: an album, an artist, a genre, a selection */
-  | { kind: 'tracks'; ids: string[] }
+  /** one song, among the songs it is listed with (which play on after it); `playlist`: the playlist it is listed in;
+   *  `owner`: the list it is shown in, when that list can choose several (selection.ts) */
+  | { kind: 'track'; track: Track; list: Track[]; playlist?: string; owner?: string }
+  /** several songs as one thing: an album, an artist, a genre, a selection (`chosen`: picked in a list — selection.ts — `playlist`: the one they are
+   *  picked in) */
+  | { kind: 'tracks'; ids: string[]; playlist?: string; chosen?: boolean }
   | { kind: 'playlist'; id: string; name: string; ids: string[] }
   /** a playlist of an online source's account, as the online page lists it */
   | { kind: 'remoteList'; source: string; list: string; name: string }

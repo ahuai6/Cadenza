@@ -7,7 +7,7 @@
 // Rhythm analysis runs in the page (the rhythm SDK's worker). This side keeps the queue of songs still to analyse and the
 // cache: each analysis is the SDK's own RhythmAnalysis JSON (gzip), tagged with the SDK version that made it; a newer SDK
 // asks for the songs again.
-const { app, nativeImage, dialog, protocol } = require('electron');
+const { app, nativeImage, dialog, protocol, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = fs.promises;
@@ -2428,6 +2428,27 @@ function register(ipcMain, getWin, canEdit) {
     touchList('favorites');
     changed();
     return true;
+  });
+  // songs of the library's folders deleted, as the listener asked (a selection's 删除, confirmed in the page): their
+  // files moved to the Recycle Bin — undone from there — and their folders scanned again, which lets them go. Online
+  // songs are not files of the listener's: never here. How many went (one in use stays, and is not counted).
+  ipcMain.handle('lib:trash', async (_e, ids) => {
+    if (!Array.isArray(ids)) return 0;
+    const scopes = new Set();
+    let n = 0;
+    for (const id of ids) {
+      const t = typeof id === 'string' ? db.tracks[id] : null;
+      if (!t || t.origin || t.detached || !t.path) continue;
+      try {
+        await shell.trashItem(t.path);
+        scopes.add(path.dirname(t.path));
+        n++;
+      } catch (error) {
+        console.warn('[library trash]', error?.message || error);
+      }
+    }
+    if (scopes.size) await scan(false, scopes);
+    return n;
   });
   // an online song added to the library (listed with its own songs, its source still shown), or taken out of it again
   ipcMain.handle('lib:addToLibrary', (_e, id, on) => {

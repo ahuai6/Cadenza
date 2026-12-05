@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('cadenzaLib', {
   retryFailed: () => L('lib:retryFailed'),
   favorite: (id, on) => L('lib:favorite', id, on),
   addToLibrary: (id, on) => L('lib:addToLibrary', id, on),
+  trash: (ids) => L('lib:trash', ids),
   playlist: (op, a, b) => L('lib:playlist', op, a, b),
   twin: (id, op, value) => L('lib:twin', id, op, value),
   played: (id) => L('lib:played', id),

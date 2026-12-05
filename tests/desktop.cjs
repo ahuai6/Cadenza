@@ -21,11 +21,6 @@ async function openStyle(sp, page = '外觀') {
   await sp.locator('[data-k=' + RAIL[page] + ']').click();
   await new Promise((r) => setTimeout(r, 300));
 }
-// the motion style, from the 動態 page's dropdown (it was a page of tiles)
-async function pickMotion(sp, name) {
-  await sp.getByRole('combobox', { name: '動態風格', exact: true }).click();
-  await sp.page().getByRole('option').filter({ hasText: name }).first().click();
-}
 async function openSongPanel(sp) {
   // The effect panel can retract while a screenshot or style transition is in progress.
   const win = sp.page(),
@@ -914,39 +909,77 @@ const ok = (name, pass, detail) => {
       JSON.stringify({ opened, bg, coverUp, closed }),
     );
   }
-  // a Folia style (3.3.0): 商籟 is a motion style like the others — it takes over the words, its own settings show under
-  // the style's Advanced and its finishing with the effects; back to 敘事 the director has the words again
+  // a Folia theme (4.0.0: chosen as a theme, no longer as a motion style): 商籟 takes over the words, locked as it comes;
+  // its motion is not chosen apart, its own settings show on the motion page and its own finishing — on — alone on the
+  // effects page (Cadenza's effects are not mixed into it); back to 敘事 the director has the words again
   {
     const sp = win.locator('[data-test=song-panel]');
-    await openStyle(sp, '風格');
-    await pickMotion(sp, '商籟');
-    await W(1200);
-    const eng = await C(() => window.__cadenza.player.get().session.style.engine);
-    await openStyle(sp, '進階');
-    const own = await sp.getByText('商籟的設定').count();
+    await openStyle(sp, '主題');
+    await sp.locator('[data-test=pairing-sonnet]').click();
+    await W(1500);
+    const st = await C(() => {
+      const x = window.__cadenza.player.get().session.style;
+      return { engine: x.engine, pairing: x.pairing, custom: x.preset === 'custom' };
+    });
+    await openStyle(sp, '動態');
+    const paired = await sp.getByText('這個主題的歌詞動態與畫面是配套的').count(),
+      picker = await sp.getByRole('combobox', { name: '動態風格', exact: true }).count();
     await shot('fx-sonnet-panel');
     await W(2500);
     await shot('fx-sonnet');
+    // (one's own theme from it, named first: the create button waits for a name)
+    await sp.locator('[data-test=theme-from]').first().click();
+    const create = sp.locator('[data-test=theme-create]').first(),
+      waited = await create.isDisabled();
+    await sp.getByLabel('主題名稱').first().fill('我的商籟');
+    await create.click();
+    await W(800);
+    const mine = await C(() => {
+      const x = window.__cadenza.player.get().session.style;
+      return { custom: x.preset === 'custom', name: x.name, engine: x.engine };
+    });
+    await openStyle(sp, '動態');
+    const own = await sp.getByText('商籟的設定').count();
     await openStyle(sp, '特效');
-    ok(
-      'style capabilities: native lyric geometry is disabled but shared atmosphere remains available',
-      (await sp.getByRole('checkbox', { name: '歌詞框線', exact: true }).isDisabled()) &&
-        !(await sp.getByRole('checkbox', { name: '光點', exact: true }).isDisabled()),
-    );
+    const effects = {
+      frame: await sp.getByRole('checkbox', { name: '歌詞框線', exact: true }).count(),
+      motes: await sp.getByRole('checkbox', { name: '光點', exact: true }).count(),
+      finish: await sp.getByRole('checkbox', { name: '畫面處理', exact: true }).isChecked(),
+    };
     await shot('fx-sonnet-effects');
-    await openStyle(sp, '風格');
-    await pickMotion(sp, '凝彩');
+    ok(
+      'Folia theme: locked as chosen, its motion paired; one’s own named first; only its own finishing, on',
+      st.engine === 'sonnet' &&
+        st.pairing === 'sonnet' &&
+        !st.custom &&
+        paired > 0 &&
+        picker === 0 &&
+        waited &&
+        mine.custom &&
+        mine.name === '我的商籟' &&
+        mine.engine === 'sonnet' &&
+        own > 0 &&
+        effects.frame === 0 &&
+        effects.motes === 0 &&
+        effects.finish,
+      JSON.stringify({ st, paired, picker, waited, mine, own, effects }),
+    );
+    await openStyle(sp, '主題');
+    await sp.locator('[data-test=pairing-tempera]').click();
     await W(1500);
     const eng2 = await C(() => window.__cadenza.player.get().session.style.engine);
     await shot('fx-tempera');
-    await pickMotion(sp, '敘事');
+    await sp.locator('[data-test=pairing-story]').click();
     await W(600);
     const back = await C(() => window.__cadenza.player.get().session.style.engine ?? null);
     ok(
-      'styles: 商籟 takes the words with its own settings; 敘事 gives them back',
-      eng === 'sonnet' && own > 0 && eng2 === 'tempera' && back === null,
-      JSON.stringify({ eng, own, eng2, back }),
+      'themes: 凝彩 takes the words; 敘事 gives them back',
+      eng2 === 'tempera' && back === null,
+      JSON.stringify({ eng2, back }),
     );
+    // (one's own theme again for what follows: its knobs are set below)
+    await C(() => window.__cadenza.api.editSong((s) => s.makeCustom()));
+    await W(300);
   }
   // the font picker: its names are baked pictures — opening it loads no face (it used to load thirty, and stall)
   {

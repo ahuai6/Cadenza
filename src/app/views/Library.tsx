@@ -1,5 +1,5 @@
 // The library page: favourites and playlists (kept by the app), and songs, albums, artists and genres (from the files).
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { tx } from '../../i18n';
 import { Lib, type Playlist, type Track } from '../bridge';
 import {
@@ -25,7 +25,17 @@ import { useReorder } from '../ui/reorder';
 import { useRowsWindow, viewTop } from '../ui/rows-window';
 import { initialOf, railOrder } from '../ui/initials';
 import { LetterRail } from '../ui/LetterRail';
-import { menuFor } from '../commands';
+import { applies, label as commandLabel, menuFor, run as runCommand, type Target } from '../commands';
+import {
+  chooseAll,
+  chooseRange,
+  endSelect,
+  invertChosen,
+  registerPrimary,
+  selection,
+  startSelect,
+  toggleChosen,
+} from '../selection';
 import { askText } from './Modals';
 import { AlbumLine } from './AlbumLine';
 import { PlaylistCover } from '../ui/PlaylistCover';
@@ -439,7 +449,7 @@ function Songs({ tracks, search, kicker }: { tracks: Track[]; search: string; ki
         />
       </div>
       {list.length ? (
-        <TrackList tracks={list} lettered={lettered} />
+        <TrackList tracks={list} lettered={lettered} primary />
       ) : (
         <Empty title={tx('s.empty.results')} icon="search" />
       )}
@@ -470,6 +480,10 @@ export function PlayButtons({ ids, album }: { ids: string[]; album?: boolean }) 
         {tx('s.shuffle')}
       </Button>
       {here && <IconButton n="locate" label={tx('s.locate')} onClick={locatePlaying} />}
+      {/* (choosing several of the page's songs: selection.ts, the page's own list) */}
+      {ids.length > 1 && (
+        <IconButton n="select" label={tx('s.select')} data-test="select-start" onClick={() => startSelect()} />
+      )}
     </>
   );
 }
@@ -520,8 +534,8 @@ export function playingPlace(): 'shown' | 'away' | null {
   return [...locators].some((l) => l.has(id)) ? 'away' : null;
 }
 /** A song's menu (commands/library.ts says what is in it). `playlist`: the playlist it is listed in, if any. */
-export function trackMenu(e: React.MouseEvent, t: Track, list: Track[], playlist?: string) {
-  openMenu(e, menuFor({ kind: 'track', track: t, list, playlist }));
+export function trackMenu(e: React.MouseEvent, t: Track, list: Track[], playlist?: string, owner?: string) {
+  openMenu(e, menuFor({ kind: 'track', track: t, list, playlist, owner }));
 }
 /** What a row does, the same object for every row of a list (its handlers read the list as it is now), so a row
  *  whose song did not change is not drawn again when the list is. */
@@ -529,6 +543,8 @@ interface RowActions {
   down(e: React.PointerEvent<HTMLElement>, i: number): void;
   play(t: Track): void;
   menu(e: React.MouseEvent, t: Track): void;
+  /** a click on the row itself (not on one of its buttons): chooses it while the list chooses, or starts choosing */
+  click(e: React.MouseEvent, t: Track, i: number): void;
 }
 /** One song's row. Drawn again only when its song, its place or its state changes. */
 const TrackRow = memo(function TrackRow({
@@ -541,6 +557,7 @@ const TrackRow = memo(function TrackRow({
   reorder,
   stagger,
   actions,
+  picked,
 }: {
   t: Track;
   i: number;
@@ -554,12 +571,17 @@ const TrackRow = memo(function TrackRow({
   /** its place in the entrance (rows drawn later, as the list scrolls, come in without one) */
   stagger: number | null;
   actions: RowActions;
+  /** whether it is chosen, while its list chooses (null: the list does not) */
+  picked: boolean | null;
 }) {
+  const choosing = picked !== null;
   return (
     <div
       role="listitem"
       className={s.row}
       data-cur={isCur}
+      data-picked={choosing ? picked : undefined}
+      aria-selected={choosing ? picked : undefined}
       data-protected={t.protected}
       tabIndex={0}
       style={stagger === null ? { animation: 'none' } : ({ '--i': stagger } as React.CSSProperties)}
@@ -573,14 +595,26 @@ const TrackRow = memo(function TrackRow({
         e.preventDefault();
         e.currentTarget.focus({ preventScroll: true });
       }}
-      onDoubleClick={() => actions.play(t)}
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest('button, a, input')) actions.click(e, t, i);
+      }}
+      onDoubleClick={() => !choosing && actions.play(t)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && e.currentTarget === e.target) actions.play(t);
+        if (e.currentTarget !== e.target) return;
+        if (e.key === 'Enter' && !choosing) actions.play(t);
+        else if ((e.key === ' ' || e.key === 'Enter') && choosing) {
+          e.preventDefault();
+          toggleChosen(t.id);
+        }
       }}
       onContextMenu={(e) => actions.menu(e, t)}
     >
-      <span className={s.grip} aria-hidden="true" data-grip={reorder || undefined}>
-        {reorder ? (
+      <span className={s.grip} aria-hidden="true" data-grip={(reorder && !choosing) || undefined}>
+        {choosing ? (
+          <span className={s.tick} data-on={picked || undefined}>
+            {picked && <Icon n="check" size={13} />}
+          </span>
+        ) : reorder ? (
           <Icon n="grip" size={15} />
         ) : isCur ? (
           <Icon n="play" size={13} />
@@ -696,8 +730,11 @@ export const TrackList = memo(function TrackList({
   playlist,
   onReorder,
   lettered,
+  primary,
 }: {
   tracks: Track[];
+  /** the page's own list: the page's 选择 button (PlayButtons) starts choosing in it */
+  primary?: boolean;
   /** the letter each song is filed under, when the list is sorted by them: a rail of the letters beside it */
   lettered?: (t: Track) => string;
   numbered?: boolean;
@@ -709,6 +746,36 @@ export const TrackList = memo(function TrackList({
     playing = useStore(player, (x) => x.playing),
     favs = useStore(lib, (x) => x.favorites);
   const fav = useMemo(() => new Set(favs), [favs]);
+  // choosing several (selection.ts): this list's own id; the songs chosen while it chooses (null: it does not)
+  const me = useId(),
+    chosen = useStore(selection, (x) => (x.owner === me ? x.ids : null)),
+    picked = useMemo(() => (chosen ? new Set(chosen) : null), [chosen]);
+  useEffect(() => {
+    if (primary) return registerPrimary(me);
+    return () => {
+      if (selection.get().owner === me) endSelect();
+    };
+  }, [me, primary]);
+  // (the songs chosen are only those still listed: a search narrowing the list lets the others go)
+  useEffect(() => {
+    if (!chosen) return;
+    const here = new Set(tracks.map((t) => t.id)),
+      kept = chosen.filter((id) => here.has(id));
+    if (kept.length !== chosen.length) selection.set({ ids: kept });
+  }, [tracks, chosen]);
+  useEffect(() => {
+    if (!chosen) return;
+    // (Esc ends the choosing — but first a menu or a dialog open over it, each its own Esc)
+    const esc = (e: KeyboardEvent) => {
+      const u = ui.get();
+      if (e.key === 'Escape' && !u.menu && !u.modal) {
+        e.stopPropagation();
+        endSelect();
+      }
+    };
+    addEventListener('keydown', esc, true);
+    return () => removeEventListener('keydown', esc, true);
+  }, [chosen === null]);
   // (a row is dragged by its grip only: pressed anywhere else it is selected, played, its text read — 4.0.0-alpha.35)
   const { shown, down, listProps } = useReorder(tracks, onReorder && ((list) => onReorder(list.map((t) => t.id))), {
     handle: '[data-grip]',
@@ -721,11 +788,25 @@ export const TrackList = memo(function TrackList({
     const timer = setTimeout(() => setEntering(false), ENTRANCE_MS);
     return () => clearTimeout(timer);
   }, []);
-  const now = useRef({ shown, down, playlist });
-  now.current = { shown, down, playlist };
+  const now = useRef({ shown, down, playlist, me, anchor: -1 });
+  now.current = { ...now.current, shown, down, playlist, me };
   const actions = useMemo<RowActions>(
     () => ({
-      down: (e, i) => now.current.down(e, i),
+      down: (e, i) => {
+        if (selection.get().owner !== now.current.me) now.current.down(e, i);
+      },
+      // (choosing: a click chooses or lets go, Shift a run of songs from the last one clicked; not choosing, Ctrl or ⌘
+      // starts it with the song clicked)
+      click(e, t, i) {
+        const n = now.current,
+          ids = n.shown.map((x) => x.id);
+        if (selection.get().owner === n.me) {
+          if (e.shiftKey && n.anchor >= 0) chooseRange(ids, n.anchor, i);
+          else toggleChosen(t.id);
+        } else if (e.ctrlKey || e.metaKey) startSelect(n.me, [t.id]);
+        else return;
+        n.anchor = i;
+      },
       play(t) {
         if (t.protected) {
           // (an online song this account may not play says so; a file a service encrypted, why it does not play)
@@ -735,7 +816,7 @@ export const TrackList = memo(function TrackList({
         const ids = now.current.shown.map((x) => x.id);
         playIds(ids, ids.indexOf(t.id));
       },
-      menu: (e, t) => trackMenu(e, t, now.current.shown, now.current.playlist),
+      menu: (e, t) => trackMenu(e, t, now.current.shown, now.current.playlist, now.current.me),
     }),
     [],
   );
@@ -770,6 +851,7 @@ export const TrackList = memo(function TrackList({
         reorder={!!onReorder}
         stagger={entering || !windowed ? i - win.from : null}
         actions={actions}
+        picked={picked ? picked.has(t.id) : null}
       />,
     );
   }
@@ -783,33 +865,92 @@ export const TrackList = memo(function TrackList({
     });
     return first;
   }, [shown, lettered]);
+  const bar = chosen && <SelectBar ids={chosen} list={shown} playlist={playlist} />;
   const list = (
     <div
       className={s.tracks + ' stagger'}
       role="list"
-      data-reorder={!!onReorder}
+      aria-multiselectable={chosen ? true : undefined}
+      data-choosing={chosen ? true : undefined}
+      data-reorder={!!onReorder && !chosen}
       style={windowed ? { paddingTop: win.padTop, paddingBottom: win.padBottom } : undefined}
       {...listProps}
     >
       {rows}
     </div>
   );
-  if (!letters || !lettered) return list;
+  if (!letters || !lettered)
+    return (
+      <>
+        {bar}
+        {list}
+      </>
+    );
   return (
-    <div className={s.lettered}>
-      {list}
-      <LetterRail
-        letters={letters}
-        jump={win.toTop}
-        here={() => {
-          const t = now.current.shown[win.topIndex()];
-          return t ? lettered(t) : null;
-        }}
-      />
-    </div>
+    <>
+      {bar}
+      <div className={s.lettered}>
+        {list}
+        <LetterRail
+          letters={letters}
+          jump={win.toTop}
+          here={() => {
+            const t = now.current.shown[win.topIndex()];
+            return t ? lettered(t) : null;
+          }}
+        />
+      </div>
+    </>
   );
 });
 
+/** The bar over a list choosing several songs (selection.ts): how many are chosen; all, the others (inverted) and
+ *  deleting them where the list can, as buttons; what else can be done with them in its ⋯ menu (the registry's, target
+ *  'tracks'); done. It stays at the top of the page as the list scrolls under it. */
+function SelectBar({ ids, list, playlist }: { ids: string[]; list: Track[]; playlist?: string }) {
+  const all = list.map((t) => t.id),
+    target: Target = { kind: 'tracks', ids, playlist, chosen: true },
+    canDelete = ids.length > 0 && applies('tracks.delete', target);
+  return (
+    <div className={s.selectBar} role="toolbar" aria-label={tx('s.select')} data-test="select-bar">
+      <span className={s.selectCount} aria-live="polite">
+        {tx('s.selectedN', { n: ids.length })}
+      </span>
+      <Button size="sm" kind="ghost" onClick={() => chooseAll(all)} disabled={ids.length === all.length}>
+        {tx('s.selectAll')}
+      </Button>
+      <Button size="sm" kind="ghost" onClick={() => invertChosen(all)}>
+        {tx('s.invert')}
+      </Button>
+      {/* (deleting by its own name where the list is: from the playlist, out of the favourites, or the songs themselves) */}
+      <Button
+        size="sm"
+        kind="ghost"
+        icon="trash"
+        data-test="select-delete"
+        disabled={!canDelete}
+        onClick={async () => {
+          if ((await runCommand('tracks.delete', target)) !== false) endSelect();
+        }}
+      >
+        {commandLabel('tracks.delete', target)}
+      </Button>
+      <IconButton
+        n="more"
+        size="sm"
+        label={tx('s.more')}
+        data-test="select-more"
+        disabled={!ids.length}
+        onClick={(e) => openMenu(e, menuFor(target, ['tracks.delete']))}
+      />
+      <span className={s.selectEnd}>
+        <Button size="sm" kind="primary" data-test="select-done" onClick={endSelect}>
+          {tx('s.done')}
+        </Button>
+      </span>
+    </div>
+  );
+}
 /* ---------- favourites and playlists ---------- */
 type Idx = ReturnType<typeof useIndex>;
 function Favorites({ idx, search, kicker }: { idx: Idx; search: string; kicker: string }) {
@@ -830,7 +971,7 @@ function Favorites({ idx, search, kicker }: { idx: Idx; search: string; kicker: 
       <div className={s.tools}>
         <span className={s.count}>{tx('s.tracks', { n: list.length })}</span>
       </div>
-      <TrackList tracks={list} />
+      <TrackList tracks={list} primary playlist="favorites" />
     </>
   );
 }
@@ -1133,6 +1274,7 @@ function Detail({
       <div className={detail.kind === 'album' ? s.detailBody : undefined}>
         {shown.length ? (
           <TrackList
+            primary
             tracks={shown}
             numbered={numbered}
             playlist={detail.kind === 'playlist' ? detail.key : undefined}

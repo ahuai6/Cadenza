@@ -105,6 +105,16 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
   plus: { d: P('M12 5.5v13M5.5 12h13') },
   close: { d: P('M6.5 6.5l11 11M17.5 6.5l-11 11') },
   check: { d: P('M5.5 12.5l4.2 4.2 8.8-9') },
+  // choosing several (a selection, 4.0.0): a box as wide as the window buttons' (5.5–18.5) with the check inside it,
+  // kept clear of its sides
+  select: {
+    d: (
+      <>
+        {R(4.5, 4.5, 15, 15, 3.6)}
+        {P('M8.4 12.2l2.5 2.5 4.9-5')}
+      </>
+    ),
+  },
   min: { d: P('M6.5 12h11') },
   max: { d: R(5.5, 5.5, 13, 13, 3.2) },
   // the small window: a frame as wide as the full screen's corners (4.5–19.5) and the window inside it solid, well

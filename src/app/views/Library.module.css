@@ -628,3 +628,69 @@
     font-size: clamp(25px, 6cqw, 42px);
   }
 }
+/* ---------- choosing several songs (selection.ts) ---------- */
+/* the bar over a list that chooses: held at the top of the page as the list scrolls under it, in the title bar's frosted
+   glass (as the way back is), over the way back while it chooses */
+.selectBar {
+  position: sticky;
+  z-index: 5;
+  top: calc(var(--tb-h) + var(--s-2));
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 48px;
+  margin: 0 calc(-1 * var(--s-2)) var(--s-2);
+  padding: var(--s-1) var(--s-2) var(--s-1) var(--s-4);
+  border-radius: var(--r-3);
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: var(--shadow-1);
+  animation: selectIn var(--t-med) var(--ease) both;
+}
+@keyframes selectIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.selectCount {
+  min-width: 7em;
+  margin-right: var(--s-2);
+  font-size: 13.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.selectEnd {
+  margin-left: auto;
+}
+/* a row's box in the first column while its list chooses: the settings' check, the same size and corner */
+.tick {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-1);
+  box-shadow: inset 0 0 0 1.5px var(--line-2);
+  display: grid;
+  place-items: center;
+  color: var(--on-pick);
+  transition:
+    background var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+.tick[data-on] {
+  background: var(--pick);
+  box-shadow: none;
+}
+.tracks[data-choosing] .row {
+  cursor: default;
+  user-select: none;
+}
+/* (a chosen row keeps a quiet ground of its own, the hover's — the box says it is chosen) */
+.row[data-picked='true'] {
+  background: var(--surface-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .selectBar {
+    animation: none;
+  }
+}

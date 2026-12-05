@@ -2,7 +2,8 @@
 import { tx } from '../../i18n';
 import { Lib, Online, type Track } from '../bridge';
 import { asKept } from '../online';
-import { lib, toast, inLibrary, ui } from '../state';
+import { lib, toast, inLibrary, trackOf, ui } from '../state';
+import { startSelect } from '../selection';
 import { enqueue, forgetPrepared, playIds, playNext } from '../playback/player';
 import { setInstrumental } from '../playback/song-data';
 import { define } from './registry';
@@ -31,6 +32,16 @@ export const renamePlaylist = (id: string, name: string) =>
   name.trim() ? Lib?.playlist('rename', id, name.trim()) : null;
 
 /* ---------- one song ---------- */
+// (choosing several songs of its list, this one first: views/Library.tsx TrackList, 4.0.0)
+define({
+  id: 'track.select',
+  on: 'track',
+  section: 'play',
+  icon: 'select',
+  label: () => tx('s.select'),
+  when: (t) => !!t.owner,
+  run: (t) => startSelect(t.owner, [t.track.id]),
+});
 define({
   id: 'track.play',
   on: 'track',
@@ -244,6 +255,112 @@ define({
   label: () => tx('s.queue.next'),
   when: (t) => t.ids.length > 0,
   run: (t) => playNext(t.ids),
+});
+// (a selection's, as one song's: collected, put in a playlist, an online song kept in the library — 4.0.0)
+define({
+  id: 'tracks.favorite',
+  on: 'tracks',
+  section: 'collect',
+  icon: 'heart',
+  label: (t) => tx(t.ids.length && t.ids.every(isFav) ? 's.unfav' : 's.fav'),
+  when: (t) => t.ids.length > 0,
+  run: (t) => {
+    const on = !t.ids.every(isFav);
+    return Promise.all(t.ids.filter((id) => isFav(id) !== on).map((id) => Lib?.favorite(id, on)));
+  },
+});
+define({
+  id: 'tracks.addToPlaylist',
+  on: 'tracks',
+  section: 'collect',
+  icon: 'plus',
+  label: () => tx('s.addToPl'),
+  when: (t, h) => t.ids.length > 0 && !!h.ask,
+  sub: (t, h) => {
+    const pls = lib.get().playlists;
+    return [
+      ...pls.map((p) => ({ label: p.name, icon: 'playlist', run: () => void addToPlaylist(t.ids, p) })),
+      ...(pls.length ? ['-' as const] : []),
+      {
+        label: tx('s.newPlaylist') + '…',
+        icon: 'plus',
+        run: async () => {
+          const n = await h.ask!(tx('s.newPlaylist'), tx('s.plName'), tx('s.untitledPl'));
+          if (n != null) addToPlaylist(t.ids, { create: n });
+        },
+      },
+    ];
+  },
+});
+/** the online songs of these not in the library yet (those an account may not play left out) */
+const notAdded = (ids: string[]) =>
+  ids.filter((id) => {
+    const tr = trackOf(id);
+    return !!tr?.origin && !(tr.remote && tr.protected) && !inLibrary(id);
+  });
+define({
+  id: 'tracks.addToLibrary',
+  on: 'tracks',
+  section: 'collect',
+  icon: 'plus',
+  label: () => tx('s.lib.add'),
+  when: (t) => notAdded(t.ids).length > 0,
+  run: async (t) => {
+    const ids = notAdded(t.ids),
+      done = await Promise.all(ids.map((id) => Lib?.addToLibrary(id, true).catch(() => false)));
+    toast(tx('s.lib.addedN', { n: done.filter(Boolean).length }));
+  },
+});
+
+/** What deleting chosen songs does where they are listed: taken out of the playlist (the favourites are one), or — in
+ *  the library — an online song taken out of it again and a song of the library's folders deleted, its file to the
+ *  Recycle Bin (asked first). Online songs not in the library are not the listener's to delete. */
+function deletable(t: { ids: string[]; playlist?: string }) {
+  if (t.playlist) return { list: t.ids, online: [] as string[], files: [] as string[] };
+  const online: string[] = [],
+    files: string[] = [];
+  for (const id of t.ids) {
+    const tr = trackOf(id);
+    if (!tr) continue;
+    if (tr.origin) {
+      if (inLibrary(id)) online.push(id);
+    } else files.push(id);
+  }
+  return { list: [] as string[], online, files };
+}
+define({
+  id: 'tracks.delete',
+  on: 'tracks',
+  section: 'remove',
+  icon: 'trash',
+  danger: true,
+  label: (t) => tx(t.playlist === 'favorites' ? 's.unfav' : t.playlist ? 's.removeFromPl' : 's.delete'),
+  // (chosen songs only: an album's or an artist's menu does not delete them all)
+  when: (t, h) => {
+    if (!t.chosen) return false;
+    const d = deletable(t);
+    return d.list.length + d.online.length + (h.confirm ? d.files.length : 0) > 0;
+  },
+  run: async (t, h) => {
+    const d = deletable(t),
+      n = t.ids.length;
+    if (t.playlist === 'favorites') {
+      await Promise.all(d.list.map((id) => Lib?.favorite(id, false)));
+      return toast(tx('s.unfavN', { n }));
+    }
+    if (t.playlist) {
+      await Lib?.playlist('remove', t.playlist, d.list);
+      return toast(tx('s.removedFromPlN', { n }));
+    }
+    if (
+      d.files.length &&
+      !(await h.confirm?.(tx('s.trash.title', { n: d.files.length }), tx('s.trash.d'), tx('s.trash.yes'), true))
+    )
+      return false;
+    await Promise.all(d.online.map((id) => Lib?.addToLibrary(id, false)));
+    const gone = d.files.length ? ((await Lib?.trash(d.files).catch(() => 0)) ?? 0) : 0;
+    toast(tx('s.deletedN', { n: d.online.length + gone }) + (gone < d.files.length ? ' ' + tx('s.trash.some') : ''));
+  },
 });
 
 /* ---------- a playlist ---------- */

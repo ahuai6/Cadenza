@@ -146,7 +146,7 @@ function Found({ source, kicker }: { source: string; kicker: string }) {
         <p className={s.note}>{tx('s.ol.search.d')}</p>
       ) : (
         <>
-          {tracks.length > 0 && <TrackList tracks={tracks} />}
+          {tracks.length > 0 && <TrackList tracks={tracks} primary />}
           <More
             busy={found.busy}
             why={found.why}
@@ -237,7 +237,7 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
     <>
       <PageBack label={tx('s.ol.lists')} onBack={() => setView({ list: null })} />
       <ShelfHead kicker={facts.join(' · ')} title={list.name} actions={<PlayButtons ids={playable(tracks)} />} alone />
-      {tracks.length > 0 && <TrackList tracks={tracks} />}
+      {tracks.length > 0 && <TrackList tracks={tracks} primary />}
       <More
         busy={state.busy}
         why={state.why}

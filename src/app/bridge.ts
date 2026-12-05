@@ -206,6 +206,8 @@ export interface LibApi {
   favorite(id: string, on: boolean): Promise<boolean>;
   /** an online song added to the library, or taken out of it */
   addToLibrary(id: string, on: boolean): Promise<boolean>;
+  /** these songs' files moved to the Recycle Bin and let go from the library (online songs never); how many went */
+  trash(ids: string[]): Promise<number>;
   playlist(op: string, a?: unknown, b?: unknown): Promise<unknown>;
   /** a library song and its twin: which plays (`version`: 'online' or 'local'), or they are told apart (`unpair`) */
   twin(id: TrackId, op: 'version' | 'unpair', value?: 'online' | 'local'): Promise<boolean>;
