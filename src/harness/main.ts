@@ -10,7 +10,7 @@ import {
   type SessionSpec,
 } from '../engine';
 import { DEMO_LYRICS, DEMO_SONG } from '../theme/demo';
-import { presetStyle, normalizeStyle } from '../theme/style';
+import { presetStyle, normalizeStyle, type Style } from '../theme/style';
 import * as director from '../director';
 import * as lyrics from '../render/lyrics';
 import { drawFrame, PROFILE } from '../render/renderer';
@@ -38,7 +38,8 @@ const env = {
   viewAspect: () => engine.viewAspect(),
 };
 async function open(spec: Partial<SessionSpec> & { theme?: string; cut?: string; bg?: string } = {}) {
-  let style: any = spec.style;
+  // (the harness is handed a stored style as the tests wrote it)
+  let style = spec.style as Partial<Style> | undefined;
   if (!style && spec.theme) {
     style = presetStyle(spec.theme);
     if (spec.cut || spec.bg) {
@@ -69,7 +70,7 @@ async function open(spec: Partial<SessionSpec> & { theme?: string; cut?: string;
   engine.handoff.jump(1);
   return s;
 }
-(window as any).H = {
+(window as Window & { H?: unknown }).H = {
   PROFILE,
   GPU_STATS: lyrics.GPU_STATS,
   setGpuLyrics,

@@ -9,10 +9,8 @@ export const isLatin = (s: string) => !RE_CJK.test(s) && !RE_COMPLEX.test(s);
 export const ROTATE_IN_VERTICAL = new Set([...'ー～〜…‥—―-－()（）「」『』[]【】〈〉《》=＝']);
 
 const SEG =
-  typeof Intl !== 'undefined' && (Intl as any).Segmenter
-    ? new (Intl as any).Segmenter(undefined, { granularity: 'grapheme' })
-    : null;
-export const graphemes = (s: string): string[] => (SEG ? [...SEG.segment(s)].map((x: any) => x.segment) : [...s]);
+  typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+export const graphemes = (s: string): string[] => (SEG ? [...SEG.segment(s)].map((x) => x.segment) : [...s]);
 /** the units a word is animated by: graphemes, or the whole word in shaped scripts */
 export const unitsOf = (w: string) => (RE_COMPLEX.test(w) ? [w] : graphemes(w));
 

@@ -121,7 +121,7 @@ rigs/       镜头控制器：walk（自由行走）、director（固定视角�
 
 **新增一种外观**（现况）：在 `PRESETS` 加一笔。颜色默认取自封面（`render/palette.ts`）。
 
-**新增主进程能力**：在 `electron/ipc.contract.cjs` 的对应全局里加一笔（`invoke`、`send`、`on` 或 `value`），跑 `npm run gen:ipc` 重写 `preload.cjs`（它在沙箱里跑，引用不了契约，所以由契约生成，不手改）；再在 `electron/*.cjs` 加 `ipcMain.handle`，在 `bridge.ts` 的接口里加类型。单元测试 `tests/unit/ipc-contract.test.ts` 核对预加载与契约一致、每个通道都有处理者且没有契约之外的处理者、每个全局的方法与 `bridge.ts` 的接口一一对应。
+**新增主进程能力**：在 `electron/ipc.contract.cjs` 的对应全局里加一笔（`invoke`、`send`、`on` 或 `value`），跑 `npm run gen:ipc` 重写 `preload.cjs`（它在沙箱里跑，引用不了契约，所以由契约生成，不手改）；再在 `electron/*.cjs` 加 `ipcMain.handle`，在 `bridge.ts` 的接口里加类型。只有桌面能给的能力（窗口、桌面歌词、Hi-Fi 之类）在契约里用 `desktop(...)` 标出，`bridge.ts` 里写成可选，使用处先判断有没有；其余每个平台的宿主都必须给（`docs/ARCHITECTURE.md`「平台边界」）。单元测试 `tests/unit/ipc-contract.test.ts` 核对预加载与契约一致、每个通道都有处理者且没有契约之外的处理者、每个全局的方法与 `bridge.ts` 的接口一一对应，以及平台范围与可选标记一致。
 
 ## 5. 代码规范
 
@@ -130,7 +130,7 @@ rigs/       镜头控制器：walk（自由行走）、director（固定视角�
 新写与改到的代码：
 
 - 格式由 Prettier 决定（行宽 120，设置在 `.prettierrc.json`）：提交前跑 `npm run format`，`npm run format:check` 必须通过。不手动排版、不为了省行数把叙述挤在一行。
-- 不使用 `@ts-nocheck`、`any`（确实需要时用 `unknown` 加收窄）。
+- 不使用 `@ts-nocheck`、`any`（确实需要时用 `unknown` 加收窄）。`tests/unit/no-any.test.ts` 用语法树检查 `src`（同步来的 `src/folia/vendor` 除外），出现 `any` 即失败。
 - 注释写「为什么」和「不变量」，英文，放在它说明的那一行的上一行。**不要把注释接在代码同一行后面再接代码**——曾有一行缓存检查被行内注释吃掉，造成每帧泄漏。
 - 热路径复用临时对象并减少布局读取与射线检测。需要逐帧同步的几何先定义采样范围，以测量确定布局、帧时和卡顿预算。
 - 任何「创建」都要有对应的「释放」：纹理、材质、几何、事件监听、计时器、音频节点。长时间执行的东西加上限（LRU）。

@@ -24,8 +24,8 @@ function square(src: Img, size: number, blur = 0): HTMLCanvasElement {
   const c = makeCanvas(size, size) as HTMLCanvasElement,
     g = c.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
-  const sw = (src as any).naturalWidth || src.width,
-    sh = (src as any).naturalHeight || src.height,
+  const sw = ('naturalWidth' in src && src.naturalWidth) || src.width,
+    sh = ('naturalHeight' in src && src.naturalHeight) || src.height,
     side = Math.min(sw, sh);
   if (blur > 0) g.filter = `blur(${blur}px)`;
   g.drawImage(src, (sw - side) / 2, (sh - side) / 2, side, side, 0, 0, size, size);

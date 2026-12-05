@@ -1,7 +1,7 @@
 // The library and the listening dock share a book. The dock opens into the full lyric spread without moving the page.
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { tx, lang as langStore } from '../../i18n';
-import { D } from '../bridge';
+import { winOp } from '../bridge';
 import { ui, lib, settings, useStore, keep, type Page } from '../state';
 import { Icon } from '../ui/icons';
 import { ContextMenu, Cover, Toast, Turn } from '../ui/kit';
@@ -260,7 +260,7 @@ function NpPanel({ children }: { children: React.ReactNode }) {
           data-sheet-fade=""
           data-test="np-bar"
           onDoubleClick={(e) => {
-            if (!(e.target as HTMLElement).closest('button,input')) D?.win('max');
+            if (!(e.target as HTMLElement).closest('button,input')) winOp?.('max');
           }}
         >
           <button
@@ -340,7 +340,7 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
         ref={bar}
         className={s.tb}
         onDoubleClick={(e) => {
-          if (!(e.target as HTMLElement).closest('button,input')) D?.win('max');
+          if (!(e.target as HTMLElement).closest('button,input')) winOp?.('max');
         }}
       >
         {/* the name, its C the mark itself (a mask: in the song's colour, or the bar's ink without one) */}

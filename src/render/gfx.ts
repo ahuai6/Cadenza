@@ -160,11 +160,11 @@ export function cheapBlurDraw(
     m.globalAlpha = 1;
   }
   const sm = g.imageSmoothingEnabled,
-    sq = (g as any).imageSmoothingQuality;
+    sq = g.imageSmoothingQuality;
   g.imageSmoothingEnabled = true;
-  (g as any).imageSmoothingQuality = 'medium';
+  g.imageSmoothingQuality = 'medium';
   g.globalAlpha = alpha;
   g.drawImage(MIX, 0, 0, a.w, a.h, dx, dy, dw, dh);
   g.imageSmoothingEnabled = sm;
-  (g as any).imageSmoothingQuality = sq;
+  g.imageSmoothingQuality = sq;
 }

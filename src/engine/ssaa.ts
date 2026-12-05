@@ -71,7 +71,7 @@ export function ssDown(src: HTMLCanvasElement | OffscreenCanvas, dst: HTMLCanvas
       S.cv.height = h;
     }
     gl.viewport(0, 0, w, h);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src as any);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     gl.uniform2f(S.R, 1 / src.width, 1 / src.height);
     gl.uniform1f(S.N, N);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

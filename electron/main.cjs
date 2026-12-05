@@ -20,6 +20,7 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 const { openExport, stamp: exportStamp } = require('./export-file.cjs');
+const { replace: replaceFile } = require('./library-storage.cjs');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('enable-features', 'PlatformHEVCEncoderSupport'); // H.265 export where the GPU can encode it
@@ -565,16 +566,31 @@ ipcMain.handle('lib:resetAll', () => {
   app.quit();
 });
 ipcMain.handle('settings:get', () => ({ ...settings, platform: process.platform, version: app.getVersion() }));
+// The settings file is replaced whole (a temporary file synced, then renamed over it: a crash or a power cut mid-write
+// leaves the old file, never half of one, which read back as no settings at all). One write at a time; changes made
+// while it runs — a slider dragged — are taken by the next, which writes only the latest.
+let settingsNext = null,
+  settingsWriting = null;
+function writeSettings(body) {
+  settingsNext = body;
+  settingsWriting ??= (async () => {
+    while (settingsNext !== null) {
+      const next = settingsNext;
+      settingsNext = null;
+      await replaceFile(SETTINGS(), next).catch(() => {
+        /* read-only profile */
+      });
+    }
+    settingsWriting = null;
+  })();
+}
+const settingsSettled = () => settingsWriting ?? Promise.resolve();
 function saveSettings(patch) {
   for (const key of CHOSEN_ONLY) if (Object.hasOwn(patch || {}, key)) explicitLook[key] = patch[key];
   for (const k of Object.keys(patch || {})) if (k in DEFAULTS) settings[k] = patch[k];
-  try {
-    const saved = { ...settings };
-    for (const key of CHOSEN_ONLY) if (!Object.hasOwn(explicitLook, key)) delete saved[key];
-    fs.writeFileSync(SETTINGS(), JSON.stringify(saved));
-  } catch (e) {
-    /* read-only profile */
-  }
+  const saved = { ...settings };
+  for (const key of CHOSEN_ONLY) if (!Object.hasOwn(explicitLook, key)) delete saved[key];
+  writeSettings(JSON.stringify(saved));
   applySettings();
   if (Object.hasOwn(patch || {}, 'rhythmEngine')) library.analysisSettingsChanged();
   if (Object.keys(patch || {}).some((key) => key.startsWith('src'))) online.settingsChanged();
@@ -711,7 +727,7 @@ app.on('before-quit', (event) => {
   libraryClosing = true;
   quitting = true;
   online.close();
-  void Promise.all([library.close(), kept?.settled(), cancelOwnedExports()])
+  void Promise.all([library.close(), kept?.settled(), cancelOwnedExports(), settingsSettled()])
     .catch((error) => console.error('[library close]', error))
     .finally(() => {
       libraryClosed = true;

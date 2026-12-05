@@ -3,7 +3,7 @@
 // a frame by the scene (no per-frame subscriptions); a change of library is announced, gathered over a moment, so a scan
 // that adds songs one by one rebuilds the rooms once.
 import { lib, trackOf, settings, libraryTracks, toast } from '../state';
-import { coverUrl, D, type Settings } from '../bridge';
+import { coverUrl, winOp, type Settings } from '../bridge';
 import { player, playback, seekFile, playIds } from '../playback/player';
 import { PLAYER, run } from '../commands';
 import { setSettings } from '../actions/settings';
@@ -267,10 +267,10 @@ export function createBind(): SpaceBind {
       if (ids.length) playIds(ids, index).catch(() => {});
     },
     mini: () => {
-      D?.win('mini');
+      winOp?.('mini');
     },
     rest: () => {
-      D?.win('min');
+      winOp?.('min');
     },
     seek: seekFile,
     toggle: () => void run('player.toggle', PLAYER),

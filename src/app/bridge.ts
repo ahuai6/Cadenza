@@ -143,6 +143,10 @@ export interface LyricsFound {
 }
 export type Settings = SettingValues & { platform?: string; version?: string };
 type Off = () => void;
+export type WinOp = 'min' | 'max' | 'close' | 'full' | 'mini';
+/** What the host gives the page (electron/ipc.contract.cjs). Members marked optional are the desktop's own — the window's
+ *  buttons, the lyrics on the desktop, a file shown in its folder — and another platform's host may leave them out; the
+ *  rest every host gives (docs/ARCHITECTURE.md, 平台边界). */
 export interface DesktopApi {
   setEditing(on: boolean): Promise<boolean>;
   saveDialog(o: { defaultPath: string; filters: { name: string; extensions: string[] }[] }): Promise<string | null>;
@@ -151,16 +155,16 @@ export interface DesktopApi {
   close(id: number): Promise<number>;
   abort(id: number): Promise<void>;
   saveText(path: string, text: string): Promise<void>;
-  showItem(path: string): Promise<void>;
+  showItem?(path: string): Promise<void>;
   platform: string;
-  win(op: 'min' | 'max' | 'close' | 'full' | 'mini'): Promise<{ max: boolean; full: boolean; mini?: boolean } | null>;
-  onWin(f: (s: { max: boolean; full: boolean; mini?: boolean; min?: boolean }) => void): Off;
-  /** whether a song is playing (the taskbar's play / pause button shows it) */ playing?(on: boolean): Promise<void>;
+  win?(op: WinOp): Promise<{ max: boolean; full: boolean; mini?: boolean } | null>;
+  onWin?(f: (s: { max: boolean; full: boolean; mini?: boolean; min?: boolean }) => void): Off;
+  /** whether a song is playing (the taskbar's play / pause button shows it) */ playing(on: boolean): Promise<void>;
   onMedia(f: (op: 'toggle' | 'next' | 'prev') => void): Off;
   settings(): Promise<Settings>;
   setSettings(p: Partial<Settings>): Promise<Settings>;
   /** the settings as the main process has them, when they change from elsewhere (the desktop lyrics' own buttons) */
-  onSettings?(f: (s: Settings) => void): Off;
+  onSettings(f: (s: Settings) => void): Off;
   /** the lyrics on the desktop (electron/desk.cjs): fed by the main window, read by their own */
   deskFeed?(d: DeskFeed): void;
   onDeskFeed?(f: (d: DeskFeed) => void): Off;
@@ -312,12 +316,109 @@ export interface LyricSources {
   primary?: string;
   errors: string[];
 }
+/* ---------- the Hi-Fi output's protocol (native/cadenza-audio/src/player.rs, relayed by electron/audio.cjs) ---------- */
+/** What the device can do: its exclusive rates (none: shared only, and why), the shared mix's rate. */
+export interface HifiCaps {
+  name: string;
+  exclusive: boolean;
+  why: string | null;
+  rates: number[];
+  mix: number | null;
+}
+/** A stream's format: as the device was opened, or as a song will be sent. */
+export interface HifiFormat {
+  rate: number;
+  bits: number;
+  containerBits: number;
+  fmt: string;
+  ch: number;
+  exclusive: boolean;
+}
+export interface HifiSource {
+  rate: number;
+  bits: number;
+  ch: number;
+  codec: string;
+  lossy: boolean;
+}
+export interface HifiDevice extends HifiFormat {
+  open: true;
+  epoch: number;
+  endpoint: string | null;
+  name: string;
+  requestedExclusive: boolean;
+  latencyMs: number;
+}
+/** Which load and which run of it a report is about (a seek or a resume on the same load is a new run). */
+interface HifiRun {
+  seq: number;
+  runId: number;
+  epoch: number;
+}
+/** Each message the native core sends, with the relay's count of the core's processes (a restarted core's messages
+ *  supersede a gone one's). */
+export type HifiEvent = { processEpoch: number } & (
+  | { ev: 'hello'; version: string; clockProtocol: number }
+  | ({ ev: 'pos'; id: string | null; t: number; run: boolean; limit: number; exact: boolean } & HifiRun & {
+        source: string;
+        qpc100ns: number | null;
+        streamFrame: number;
+        submittedFrame: number;
+        at100ns?: number;
+        pcmDb?: number | null;
+      })
+  | ({ ev: 'ended'; id: string | null; t: number } & HifiRun)
+  | ({ ev: 'joined' } & HifiRun)
+  // (lost and device errors: seq is null when no song was loaded)
+  | {
+      ev: 'lost';
+      kind: string;
+      msg: string;
+      resume: boolean;
+      t: number;
+      seq: number | null;
+      runId: number;
+      epoch: number;
+    }
+  | { ev: 'barrier' | 'configured'; ticket: number; ok?: boolean }
+  | { ev: 'hwvol'; supported: boolean; db?: number; level?: number }
+  | { ev: 'devices'; list: { id: string; name: string }[] }
+  | ({ ev: 'caps' } & HifiCaps)
+  | HifiDeviceEvent
+  | ({ ev: 'ready' | 'preloaded'; id: string; seq: number; dur: number | null; src: HifiSource; out: HifiFormat } & {
+      resample?: boolean;
+    })
+  | { ev: 'loading'; id: string; seq: number }
+  | { ev: 'fallback'; code: 'default' | 'back' | 'shared'; msg?: string | null }
+  | {
+      ev: 'error';
+      code: 'command' | 'decode' | 'device';
+      msg: string;
+      seq?: number | null;
+      runId?: number;
+      epoch?: number;
+    }
+  | { ev: 'underrun' | 'reset' | 'stopped' }
+  | { ev: 'down'; reason: string | null }
+  | { ev: 'clock-source' | 'endpoint-clock'; epoch: number }
+);
+type HifiDeviceEvent = ({ ev: 'device' } & HifiDevice) | { ev: 'device'; open: false; epoch: number };
+/** The relay's own view: whether the core runs here, and what it last said of the device. */
+export interface HifiHostState {
+  supported: boolean;
+  processEpoch: number;
+  running: boolean;
+  devices: { id: string; name: string }[];
+  caps: HifiCaps | null;
+  device: HifiDevice | null;
+  error: string | null;
+}
 export interface AudioApi {
-  state(): Promise<any>;
+  state(): Promise<HifiHostState>;
   cmd(o: Record<string, unknown>): Promise<boolean>;
   /** the performance counter now, in 100 ns units (the time base of the native core's position reports) */
   qpc(): Promise<number>;
-  onEvent(f: (e: any) => void): Off;
+  onEvent(f: (e: HifiEvent) => void): Off;
 }
 /** The rhythm engine's networks run natively (electron/infer.cjs): their state, the models' download, one pass. */
 export interface InferApi {
@@ -403,7 +504,17 @@ export interface KeptApi {
   move(values: Partial<Record<KeptKey, unknown>>): Promise<boolean>;
 }
 
-const W = (typeof window !== 'undefined' ? window : {}) as any;
+/** The globals the host's preload script puts on the page; the desktop's own (Hi-Fi, native networks) may be absent. */
+interface HostGlobals {
+  cadenzaDesktop?: DesktopApi;
+  cadenzaLyricAI?: LyricAiApi;
+  cadenzaLib?: LibApi;
+  cadenzaOnline?: OnlineApi;
+  cadenzaKept?: KeptApi;
+  cadenzaAudio?: AudioApi;
+  cadenzaInfer?: InferApi;
+}
+const W: HostGlobals = typeof window !== 'undefined' ? (window as Window & HostGlobals) : {};
 export const D: DesktopApi | null = W.cadenzaDesktop ?? null;
 export const LyricAI: LyricAiApi | null = W.cadenzaLyricAI ?? null;
 export const Lib: LibApi | null = W.cadenzaLib ?? null;
@@ -412,6 +523,15 @@ export const Kept: KeptApi | null = W.cadenzaKept ?? null;
 export const AudioOut: AudioApi | null = W.cadenzaAudio ?? null;
 export const Infer: InferApi | null = W.cadenzaInfer ?? null;
 export const desktop = !!D;
+/** The window's own buttons, where the host has a window to work them (the desktop); null elsewhere, and what shows
+ *  them is left out. */
+export const winOp: ((op: WinOp) => void) | null = D?.win ? (op) => void D.win!(op) : null;
+/** Full screen: the desktop window's own, or the page's where the host has no window buttons. */
+export function toggleFullscreen() {
+  if (winOp) winOp('full');
+  else if (document.fullscreenElement) void document.exitFullscreen?.();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+}
 
 export const coverUrl = (key: string | null | undefined, full = false) =>
   // (an online song not kept yet shows its source's own picture)

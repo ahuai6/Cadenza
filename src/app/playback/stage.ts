@@ -16,4 +16,4 @@ export function sessionEnv(e: Engine = engine): SessionEnv {
     viewAspect: () => e.viewAspect(),
   };
 }
-(window as any).__cadenza = { engine, planStats: PLAN_STATS, gpuStats: GPU_STATS, debug: DEBUG };
+window.__cadenza = { engine, planStats: PLAN_STATS, gpuStats: GPU_STATS, debug: DEBUG };

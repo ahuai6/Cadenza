@@ -8,12 +8,13 @@ import { join, resolve } from 'node:path';
 interface Method {
   kind: 'invoke' | 'send' | 'on' | 'value';
   channel?: string;
+  scope?: 'desktop';
 }
 const ROOT = resolve(__dirname, '../..');
 // (the checkout may have Windows line ends)
 const read = (p: string) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const { globals, preloadSource } = createRequire(import.meta.url)(join(ROOT, 'electron/ipc.contract.cjs')) as {
-  globals: Record<string, { type: string; api: Record<string, Method> }>;
+  globals: Record<string, { type: string; scope?: 'desktop'; api: Record<string, Method> }>;
   preloadSource(): string;
 };
 const methods = Object.values(globals).flatMap((g) => Object.values(g.api));
@@ -43,15 +44,16 @@ function handled(kind: 'handle' | 'on') {
   return out;
 }
 
-/** The member names of an interface in bridge.ts (as Prettier lays it out: one member per line, two spaces in). */
+/** The members of an interface in bridge.ts (as Prettier lays it out: one member per line, two spaces in), each with
+ *  whether it is optional. */
 function members(type: string) {
   const src = read(join(ROOT, 'src/app/bridge.ts')),
     body = src.match(new RegExp(`interface ${type} \\{\\n([\\s\\S]*?)\\n\\}`));
   expect(body, `interface ${type} in bridge.ts`).toBeTruthy();
-  const out = new Set<string>();
+  const out = new Map<string, boolean>();
   for (const line of body![1].split('\n')) {
-    const m = line.match(/^ {2}(?:\/\*\*.*?\*\/\s*)?(\w+)\??[(:<]/);
-    if (m) out.add(m[1]);
+    const m = line.match(/^ {2}(?:\/\*\*.*?\*\/\s*)?(\w+)(\??)[(:<]/);
+    if (m) out.set(m[1], m[2] === '?');
   }
   return out;
 }
@@ -88,9 +90,29 @@ describe('the desktop contract (electron/ipc.contract.cjs)', () => {
         `${name}: in the contract, not in ${g.type}`,
       ).toEqual([]);
       expect(
-        [...declared].filter((k) => !given.has(k)),
+        [...declared.keys()].filter((k) => !given.has(k)),
         `${name}: in ${g.type}, not in the contract`,
       ).toEqual([]);
     }
+  });
+
+  // (the line a port draws: another platform's host gives everything that is not the desktop's own, and the page must
+  // work without the desktop's — bridge.ts declares those optional, so the type checker makes every use a guarded one)
+  it("the desktop's own methods are optional in bridge.ts, and every other one is required of every host", () => {
+    for (const [name, g] of Object.entries(globals)) {
+      if (g.scope === 'desktop') continue;
+      const declared = members(g.type);
+      for (const [key, m] of Object.entries(g.api)) {
+        if (m.kind === 'value') continue;
+        const own = m.scope === 'desktop';
+        expect(declared.get(key), `${name}.${key}: ${own ? "the desktop's own, so optional" : 'required'}`).toBe(own);
+      }
+    }
+  });
+
+  it('every global is read as possibly absent (a host may not give it)', () => {
+    const src = read(join(ROOT, 'src/app/bridge.ts'));
+    for (const [name, g] of Object.entries(globals))
+      expect(src, `${name}: exported as ${g.type} | null`).toContain(`: ${g.type} | null = W.${name} ?? null;`);
   });
 });

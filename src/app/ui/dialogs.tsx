@@ -35,7 +35,8 @@ export const editMeta = (t: Track) => openDialog<boolean>({ kind: 'meta', id: t.
 export const askConfirm = (title: string, text: string, yes: string, danger = false) =>
   openDialog<boolean>({ kind: 'confirm', title, text, yes, danger });
 
-type Body = (p: { m: any }) => React.ReactElement | null;
+/** A dialog's body: each declares the fields of its own kind (`never` here takes any of them). */
+type Body = (p: { m: never }) => React.ReactElement | null;
 const BODIES: Record<string, Body> = {};
 /** `busy`: while it says so, a press on the scrim leaves the dialog open (an export running) */
 let busyCheck: () => boolean = () => false;
@@ -108,7 +109,7 @@ export function ModalHost() {
           }
         }}
       >
-        {editDialogs.has(cur.kind) ? <EditDialogBody Body={Body} m={cur} /> : <Body m={cur} />}
+        {editDialogs.has(cur.kind) ? <EditDialogBody Body={Body} m={cur} /> : <Body m={cur as never} />}
       </div>
     </div>
   );
@@ -118,7 +119,7 @@ function EditDialogBody({ Body, m }: { Body: Body; m: Record<string, unknown> })
   return (
     <>
       <EditControls>
-        <Body m={m} />
+        <Body m={m as never} />
       </EditControls>
       {!editing && (
         <>

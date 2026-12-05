@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { createStore } from '../../core/emitter';
 import { useOutsideClose } from '../ui/outside';
 import { tx } from '../../i18n';
-import { D, coverUrl } from '../bridge';
+import { coverUrl, toggleFullscreen } from '../bridge';
 import { ui, settings, useStore, trackOf, toast, openMenu } from '../state';
 import { setSettings } from '../actions/settings';
 import { SettingField } from '../ui/SettingField';
@@ -153,7 +153,7 @@ export function FxTools() {
       <IconButton
         n={full ? 'unfull' : 'full'}
         label={tx(full ? 's.unfullscreen' : 's.fullscreen')}
-        onClick={() => D?.win('full')}
+        onClick={toggleFullscreen}
       />
     </>
   );

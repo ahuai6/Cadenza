@@ -221,9 +221,9 @@ export class Session {
   /** the song's own look while it wears another one (see spec.look): what is kept with the song */
   ownLook: Partial<Style> | null = null;
   lookOf(): Partial<Style> {
-    const o: any = {};
-    for (const k of LOOK_KEYS) if ((this.style as any)[k] !== undefined) o[k] = (this.style as any)[k];
-    return o;
+    const o: Partial<Record<(typeof LOOK_KEYS)[number], unknown>> = {};
+    for (const k of LOOK_KEYS) if (this.style[k] !== undefined) o[k] = this.style[k];
+    return o as Partial<Style>;
   }
   /** The style as the song keeps it (its own look, not one it wears for an album). */
   ownStyle(): Style {
@@ -509,7 +509,8 @@ export class Session {
     return isCustom(this.style);
   }
   setStyle(k: keyof Style | string, v: unknown) {
-    const st = this.style as any;
+    // (any knob by its name, as the panes and the project set them)
+    const st = this.style as unknown as Record<string, unknown>;
     if (!this.custom && !PROJECT_KEYS.includes(k as string)) return false;
     if (st[k] === v) return true;
     st[k] = v;

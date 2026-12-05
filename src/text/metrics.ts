@@ -24,7 +24,8 @@ export interface Measurer {
 
 /** Measures with a 2D context set to the lyric font. */
 export function canvasMeasurer(font: string): Measurer {
-  const cv: any = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(8, 8) : document.createElement('canvas');
+  const cv: OffscreenCanvas | HTMLCanvasElement =
+    typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(8, 8) : document.createElement('canvas');
   const g = cv.getContext('2d') as CanvasRenderingContext2D;
   g.font = font;
   const cache = new Map<string, number>(),

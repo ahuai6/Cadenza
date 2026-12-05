@@ -24,7 +24,7 @@ export const UI_FONTS: Record<string, { latin: string | null; cjk?: string; seri
 const slug = (f: string) => f.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const loaded = new Map<string, Promise<void>>();
 function link(fam: string): Promise<void> {
-  const base = (window as any).CADENZA_FONTS as string | undefined;
+  const base = window.CADENZA_FONTS;
   if (!base) return Promise.resolve();
   const s = slug(fam);
   if (!loaded.has(s))

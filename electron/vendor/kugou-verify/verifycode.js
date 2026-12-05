@@ -1,8 +1,8 @@
-"use strict";
+'use strict';
 
 function _classCallCheck(instance, Constructor) {
   if (!_instanceof(instance, Constructor)) {
-    throw new TypeError("Cannot call a class as a function");
+    throw new TypeError('Cannot call a class as a function');
   }
 }
 
@@ -11,7 +11,7 @@ function _defineProperties(target, props) {
     var descriptor = props[i];
     descriptor.enumerable = descriptor.enumerable || false;
     descriptor.configurable = true;
-    if ("value" in descriptor) descriptor.writable = true;
+    if ('value' in descriptor) descriptor.writable = true;
     Object.defineProperty(target, descriptor.key, descriptor);
   }
 }
@@ -23,7 +23,7 @@ function _createClass(Constructor, protoProps, staticProps) {
 }
 
 function _instanceof(left, right) {
-  if (right != null && typeof Symbol !== "undefined" && right[Symbol.hasInstance]) {
+  if (right != null && typeof Symbol !== 'undefined' && right[Symbol.hasInstance]) {
     return !!right[Symbol.hasInstance](left);
   } else {
     return left instanceof right;
@@ -31,15 +31,15 @@ function _instanceof(left, right) {
 }
 
 function _typeof(obj) {
-  "@babel/helpers - typeof";
-  if (typeof Symbol === "function" && typeof Symbol.iterator === "symbol") {
+  '@babel/helpers - typeof';
+  if (typeof Symbol === 'function' && typeof Symbol.iterator === 'symbol') {
     _typeof = function _typeof(obj) {
       return typeof obj;
     };
   } else {
     _typeof = function _typeof(obj) {
-      return obj && typeof Symbol === "function" && obj.constructor === Symbol && obj !== Symbol.prototype
-        ? "symbol"
+      return obj && typeof Symbol === 'function' && obj.constructor === Symbol && obj !== Symbol.prototype
+        ? 'symbol'
         : typeof obj;
     };
   }
@@ -72,7 +72,7 @@ var wasm_bindgen;
     return ret;
   }
 
-  var cachedTextDecoder = new TextDecoder("utf-8", {
+  var cachedTextDecoder = new TextDecoder('utf-8', {
     ignoreBOM: true,
     fatal: true,
   });
@@ -100,9 +100,9 @@ var wasm_bindgen;
   }
 
   var WASM_VECTOR_LEN = 0;
-  var cachedTextEncoder = new TextEncoder("utf-8");
+  var cachedTextEncoder = new TextEncoder('utf-8');
   var encodeString =
-    typeof cachedTextEncoder.encodeInto === "function"
+    typeof cachedTextEncoder.encodeInto === 'function'
       ? function (arg, view) {
           return cachedTextEncoder.encodeInto(arg, view);
         }
@@ -172,47 +172,47 @@ var wasm_bindgen;
     // primitive types
     var type = _typeof(val);
 
-    if (type == "number" || type == "boolean" || val == null) {
-      return "".concat(val);
+    if (type == 'number' || type == 'boolean' || val == null) {
+      return ''.concat(val);
     }
 
-    if (type == "string") {
+    if (type == 'string') {
       return '"'.concat(val, '"');
     }
 
-    if (type == "symbol") {
+    if (type == 'symbol') {
       var description = val.description;
 
       if (description == null) {
-        return "Symbol";
+        return 'Symbol';
       } else {
-        return "Symbol(".concat(description, ")");
+        return 'Symbol('.concat(description, ')');
       }
     }
 
-    if (type == "function") {
+    if (type == 'function') {
       var name = val.name;
 
-      if (typeof name == "string" && name.length > 0) {
-        return "Function(".concat(name, ")");
+      if (typeof name == 'string' && name.length > 0) {
+        return 'Function('.concat(name, ')');
       } else {
-        return "Function";
+        return 'Function';
       }
     } // objects
 
     if (Array.isArray(val)) {
       var length = val.length;
-      var debug = "[";
+      var debug = '[';
 
       if (length > 0) {
         debug += debugString(val[0]);
       }
 
       for (var i = 1; i < length; i++) {
-        debug += ", " + debugString(val[i]);
+        debug += ', ' + debugString(val[i]);
       }
 
-      debug += "]";
+      debug += ']';
       return debug;
     } // Test for built-in
 
@@ -226,19 +226,19 @@ var wasm_bindgen;
       return toString.call(val);
     }
 
-    if (className == "Object") {
+    if (className == 'Object') {
       // we're a user defined class or Object
       // JSON.stringify avoids problems with cycles, and is generally much
       // easier than looping through ownProperties of `val`.
       try {
-        return "Object(" + JSON.stringify(val) + ")";
+        return 'Object(' + JSON.stringify(val) + ')';
       } catch (_) {
-        return "Object";
+        return 'Object';
       }
     } // errors
 
     if (_instanceof(val, Error)) {
-      return "".concat(val.name, ": ").concat(val.message, "\n").concat(val.stack);
+      return ''.concat(val.name, ': ').concat(val.message, '\n').concat(val.stack);
     } // TODO we could test for more things here, like `Set`s and `Map`s.
 
     return className;
@@ -344,7 +344,7 @@ var wasm_bindgen;
       EData,
       [
         {
-          key: "free",
+          key: 'free',
           value: function free() {
             var ptr = this.ptr;
             this.ptr = 0;
@@ -357,7 +357,7 @@ var wasm_bindgen;
       ],
       [
         {
-          key: "__wrap",
+          key: '__wrap',
           value: function __wrap(ptr) {
             var obj = Object.create(EData.prototype);
             obj.ptr = ptr;
@@ -379,7 +379,7 @@ var wasm_bindgen;
 
     _createClass(EData, [
       {
-        key: "get_edt",
+        key: 'get_edt',
         value: function get_edt() {
           try {
             wasm.edata_get_edt(8, this.ptr);
@@ -395,7 +395,7 @@ var wasm_bindgen;
          */
       },
       {
-        key: "get_sid",
+        key: 'get_sid',
         value: function get_sid() {
           try {
             wasm.edata_get_sid(8, this.ptr);
@@ -415,14 +415,14 @@ var wasm_bindgen;
   __exports.EData = EData;
 
   async function load(module, imports) {
-    if (typeof Response === "function" && _instanceof(module, Response)) {
-      if (typeof WebAssembly.instantiateStreaming === "function") {
+    if (typeof Response === 'function' && _instanceof(module, Response)) {
+      if (typeof WebAssembly.instantiateStreaming === 'function') {
         try {
           return await WebAssembly.instantiateStreaming(module, imports);
         } catch (e) {
-          if (module.headers.get("Content-Type") != "application/wasm") {
+          if (module.headers.get('Content-Type') != 'application/wasm') {
             console.warn(
-              "`WebAssembly.instantiateStreaming` failed because your server does not serve wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n",
+              '`WebAssembly.instantiateStreaming` failed because your server does not serve wasm with `application/wasm` MIME type. Falling back to `WebAssembly.instantiate` which is slower. Original error:\n',
               e,
             );
           } else {
@@ -448,16 +448,16 @@ var wasm_bindgen;
   }
 
   async function init(input) {
-    if (typeof input === "undefined") {
+    if (typeof input === 'undefined') {
       var src;
 
-      if (typeof document === "undefined") {
+      if (typeof document === 'undefined') {
         src = location.href;
       } else {
         src = document.currentScript.src;
       }
 
-      input = src.replace(/\.js$/, "_bg.wasm");
+      input = src.replace(/\.js$/, '_bg.wasm');
     }
 
     var imports = {};
@@ -933,7 +933,7 @@ var wasm_bindgen;
 
     imports.wbg.__wbindgen_string_get = function (arg0, arg1) {
       var obj = getObject(arg1);
-      var ret = typeof obj === "string" ? obj : undefined;
+      var ret = typeof obj === 'string' ? obj : undefined;
       var ptr0 = isLikeNone(ret) ? 0 : passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
       var len0 = WASM_VECTOR_LEN;
       getInt32Memory0()[arg0 / 4 + 1] = len0;
@@ -942,7 +942,7 @@ var wasm_bindgen;
 
     imports.wbg.__wbindgen_boolean_get = function (arg0) {
       var v = getObject(arg0);
-      var ret = typeof v === "boolean" ? (v ? 1 : 0) : 2;
+      var ret = typeof v === 'boolean' ? (v ? 1 : 0) : 2;
       return ret;
     };
 
@@ -979,9 +979,9 @@ var wasm_bindgen;
     };
 
     if (
-      typeof input === "string" ||
-      (typeof Request === "function" && _instanceof(input, Request)) ||
-      (typeof URL === "function" && _instanceof(input, URL))
+      typeof input === 'string' ||
+      (typeof Request === 'function' && _instanceof(input, Request)) ||
+      (typeof URL === 'function' && _instanceof(input, URL))
     ) {
       input = fetch(input);
     }

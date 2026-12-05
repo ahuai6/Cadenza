@@ -301,8 +301,7 @@ export const captionStack = (sample = '', uiLang?: string) =>
 /* ---- loading (browser only) ---- */
 const ready = new Map<string, Promise<void>>();
 const slug = (f: string) => f.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-const localBase = () =>
-  typeof window !== 'undefined' ? ((window as any).CADENZA_FONTS as string | undefined) : undefined;
+const localBase = () => (typeof window !== 'undefined' ? window.CADENZA_FONTS : undefined);
 function loadCss(key: string, q: string): Promise<void> {
   const base = localBase(),
     href = base

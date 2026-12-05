@@ -129,6 +129,8 @@ function pcmProcessor(name: string) {
     // the filter's window: source frames of `play` (from playBase) and then of `next` (from nextBase)
     private readonly wl = new Float32Array(WINDOW);
     private readonly wr = new Float32Array(WINDOW);
+    /** the sample being made (one object kept: process() runs ~375 times a second on the audio thread) */
+    private readonly out = { l: 0, r: 0 };
     private wlen = 0;
     /** position of the next output sample in the window, in source frames */
     private t = 0;
@@ -338,11 +340,16 @@ function pcmProcessor(name: string) {
       this.nextBase -= keep;
     }
 
+    /** How far into the window the next output sample reads (one past its last tap). */
+    private reach() {
+      return Math.floor(this.t) + (this.kernel ? this.kernel.span + 1 : 1);
+    }
+
     /** Take source frames into the window until the next output sample can be made. False: starved. */
     private fill(): boolean {
-      const reach = () => Math.floor(this.t) + (this.kernel ? this.kernel.span + 1 : 1);
-      if (reach() > WINDOW / 2) this.compact();
-      const want = reach();
+      // (called once per output sample, on the audio thread: nothing here allocates)
+      if (this.reach() > WINDOW / 2) this.compact();
+      const want = this.reach();
       while (this.wlen < want) {
         const src = this.feeding;
         if (src && src.buffered > 0) {
@@ -422,7 +429,7 @@ function pcmProcessor(name: string) {
           pos: this.position(),
           playing: this.state === 'playing' || this.state === 'pausing' || this.state === 'stopping',
         });
-      const s = { l: 0, r: 0 };
+      const s = this.out;
       let i = 0;
       while (i < n) {
         const seg = this.play;

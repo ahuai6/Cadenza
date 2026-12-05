@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { tx, LANGS, currentLang, type Lang } from '../../../i18n';
 import type { Session } from '../../../engine';
-import { desktop, offerFile, pickSavePath, D, Lib, type Track } from '../../bridge';
+import { desktop, offerFile, pickSavePath, D, Lib, toggleFullscreen, type Track } from '../../bridge';
 import { ui, useStore, toast } from '../../state';
 import { Icon } from '../../ui/icons';
 import {
@@ -153,7 +153,7 @@ export function Workshop({ note, web }: { note?: boolean; web?: boolean }) {
       } else if (e.key === 'End') {
         e.preventDefault();
         engine.seek(Math.max(0, ss.musicEnd));
-      } else if (e.key === 'f' && !e.metaKey && !e.ctrlKey) fullscreen();
+      } else if (e.key === 'f' && !e.metaKey && !e.ctrlKey) toggleFullscreen();
     };
     addEventListener('keydown', k, true);
     return () => removeEventListener('keydown', k, true);
@@ -173,11 +173,6 @@ export function Workshop({ note, web }: { note?: boolean; web?: boolean }) {
       clearTimeout(tm);
     };
   }, []);
-  const fullscreen = () => {
-    if (D) D.win('full');
-    else if (document.fullscreenElement) document.exitFullscreen?.();
-    else document.documentElement.requestFullscreen?.().catch(() => {});
-  };
   const draftKey = 'workshop:' + projectId;
   const props = session ? { s: session, edit, choose: chooseWorkshopPreset, ctx: 'workshop' as const, draftKey } : null;
   const exportPresence = usePresence(exp);
@@ -304,7 +299,7 @@ export function Workshop({ note, web }: { note?: boolean; web?: boolean }) {
               setPanel((p) => !p);
             }}
           />
-          <IconButton n="full" label={tx('fullscreen')} onClick={fullscreen} />
+          <IconButton n="full" label={tx('fullscreen')} onClick={toggleFullscreen} />
           <Button
             kind="primary"
             size="sm"

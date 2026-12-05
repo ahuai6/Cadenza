@@ -174,6 +174,8 @@ class DebugLog {
           ? { renderer: c.getParameter(c.RENDERER) }
           : 'no WebGL';
       this.setup.maxTexture = c?.getParameter(c.MAX_TEXTURE_SIZE);
+      // (asked once, then let go: each log started kept one more context, and Chromium drops the oldest past sixteen)
+      c?.getExtension('WEBGL_lose_context')?.loseContext();
     } catch {
       /* none */
     }

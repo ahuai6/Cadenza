@@ -92,4 +92,4 @@ function QrCode({ text }: { text: string }) {
   );
 }
 
-addDialogs({ onlineSignIn: SignInDialog as never });
+addDialogs({ onlineSignIn: SignInDialog });

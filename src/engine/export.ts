@@ -3,6 +3,9 @@
    offline with the same fade, both muxed into an MP4 written through a positional sink (in memory in a browser,
    straight to the file on the desktop, so exports of several GB never sit in memory). A video backdrop or MV is
    decoded front to back with WebCodecs instead of seeking an element for every frame. */
+import type { ISOFile, Sample, Track } from 'mp4box';
+/** a box that writes itself out (mp4box's codec configuration boxes) */
+type CodecBox = { write(stream: InstanceType<(typeof import('mp4box'))['DataStream']>): void };
 import { drawFrame, type DrawOptions } from '../render/renderer';
 import { hostsReady, releaseEffectHost } from '../folia/host';
 import { prepareWorld } from '../render/engines';
@@ -16,7 +19,8 @@ import { exportPcm } from './export-pcm';
 
 export interface Sink {
   write(data: Uint8Array, pos: number): void | Promise<void>;
-  close(): unknown;
+  /** what was written: its size in bytes, and whatever else the sink gives back (a path, the blob) */
+  close(): { size: number } | Promise<{ size: number }>;
   abort?(): unknown;
 }
 export interface ExportOptions {
@@ -150,8 +154,8 @@ if (ych)
     yres.shift()?.();
   };
 const yieldUI = () =>
-  (globalThis as any).scheduler?.yield
-    ? (globalThis as any).scheduler.yield()
+  globalThis.scheduler?.yield
+    ? globalThis.scheduler.yield()
     : new Promise<void>((r) => {
         yres.push(r);
         ych!.port2.postMessage(0);
@@ -429,7 +433,7 @@ async function renderVideo(
         await sink.abort?.();
         return { ok: false, reason: 'x.cancelled' };
       }
-      const result = (await sink.close()) as any;
+      const result = await sink.close();
       prog('done', total, total);
       return {
         ok: true,
@@ -498,12 +502,12 @@ export async function openFrameSource(file: Blob): Promise<FrameSource | null> {
   if (typeof VideoDecoder === 'undefined') return null;
   const { createFile, DataStream, Endianness, MP4BoxBuffer } = await import('mp4box'),
     buf = await file.arrayBuffer();
-  const got: any = await new Promise((res) => {
-    const mp: any = createFile();
-    let track: any = null;
-    const samples: any[] = [];
+  const got = await new Promise<{ mp: ISOFile; track: Track; samples: Sample[] } | null>((res) => {
+    const mp = createFile();
+    let track: Track | null = null;
+    const samples: Sample[] = [];
     mp.onError = () => res(null);
-    mp.onReady = (info: any) => {
+    mp.onReady = (info) => {
       track = info.videoTracks[0];
       if (!track) {
         res(null);
@@ -512,7 +516,7 @@ export async function openFrameSource(file: Blob): Promise<FrameSource | null> {
       mp.setExtractionOptions(track.id, undefined, { nbSamples: 1e9 });
       mp.start();
     };
-    mp.onSamples = (_id: number, _u: unknown, sm: any[]) => {
+    mp.onSamples = (_id, _u, sm) => {
       for (const x of sm) samples.push(x);
       if (track && samples.length >= track.nb_samples) res({ mp, track, samples });
     };
@@ -522,12 +526,22 @@ export async function openFrameSource(file: Blob): Promise<FrameSource | null> {
   });
   if (!got) return null;
   const { mp, track, samples } = got,
+    video = track.video,
     m = track.matrix || [65536, 0, 0, 0, 65536, 0];
+  // (a video track without its picture's size, or samples read without their data, cannot be decoded here)
+  if (!video || samples.some((x) => !x.data)) return null;
   if (m[0] !== 65536 || m[1] !== 0 || m[3] !== 0 || m[4] !== 65536) return null; // rotated: the element path handles it
   const trak = mp.getTrackById(track.id);
   let desc: Uint8Array | undefined,
     nal: { len: number; hevc: boolean } | null = null;
-  for (const en of trak.mdia.minf.stbl.stsd.entries) {
+  for (const entry of trak.mdia.minf.stbl.stsd.entries) {
+    // (the decoder's configuration box: one of these on a visual sample entry, by codec)
+    const en = entry as typeof entry & {
+      avcC?: CodecBox & { lengthSizeMinusOne: number };
+      hvcC?: CodecBox & { lengthSizeMinusOne: number };
+      vpcC?: CodecBox;
+      av1C?: CodecBox;
+    };
     const bx = en.avcC || en.hvcC || en.vpcC || en.av1C;
     if (bx) {
       const ds = new DataStream(undefined, 0, Endianness.BIG_ENDIAN);
@@ -555,8 +569,8 @@ export async function openFrameSource(file: Blob): Promise<FrameSource | null> {
   };
   const cfg: VideoDecoderConfig = {
     codec: track.codec,
-    codedWidth: track.video.width,
-    codedHeight: track.video.height,
+    codedWidth: video.width,
+    codedHeight: video.height,
     ...(desc ? { description: desc } : {}),
   };
   try {
@@ -575,11 +589,11 @@ export async function openFrameSource(file: Blob): Promise<FrameSource | null> {
         break;
       }
     }
-  const chunks = samples.map((x: any) => ({
-    key: x.is_sync && irap(x.data) !== false,
+  const chunks = samples.map((x) => ({
+    key: x.is_sync && irap(x.data!) !== false,
     ts: Math.round((x.cts / x.timescale - mediaStart + lead) * 1e6),
     dur: Math.round((x.duration / x.timescale) * 1e6),
-    data: x.data,
+    data: x.data!,
   }));
   if (!chunks.length || !chunks[0].key) return null;
   let dec: VideoDecoder | null = null,
@@ -589,8 +603,8 @@ export async function openFrameSource(file: Blob): Promise<FrameSource | null> {
     wake: (() => void) | null = null,
     flushed = false;
   const pool: HTMLCanvasElement[] = [],
-    vw = track.video.width,
-    vh = track.video.height;
+    vw = video.width,
+    vh = video.height;
   const take = () => {
     const cv = pool.pop() || document.createElement('canvas');
     if (cv.width !== vw || cv.height !== vh) {

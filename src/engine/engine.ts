@@ -901,12 +901,17 @@ export class Engine extends Emitter<EngineEvents> {
       return;
     }
     if (s.needsFlush) {
-      s.flush()
-        .then(() => {
-          this.dirty = true;
-          this.emit('change', undefined);
-        })
-        .catch((e) => console.warn(e));
+      // (every frame asks while a rebuild runs, and is given the same rebuild: its end is told once, not once a frame)
+      const run = s.flush();
+      if (run !== this.flushHeard) {
+        this.flushHeard = run;
+        run
+          .then(() => {
+            this.dirty = true;
+            this.emit('change', undefined);
+          })
+          .catch((e) => console.warn(e));
+      }
     }
     if (!this.transport && this.playing && !this.scrub) {
       this.t = this.clock.now(s.audioStart);
@@ -1051,6 +1056,8 @@ export class Engine extends Emitter<EngineEvents> {
     this.mark = { t0: performance.now(), miss: GLYPHS.miss, ver: s.version, resized: false, uploads: 0 };
     this.emit('frame', now);
   }
+  /** the session's rebuild whose end this engine waits on (Session.flush) */
+  private flushHeard: Promise<void> | null = null;
   private warmedPass = new WeakSet<object>();
   private aheadK = 0;
   /** the last frame whose numbers were all numbers (stood in for one that is not), how many were not, the last one's fields */
@@ -1550,10 +1557,10 @@ function nonFinite(cf: CamFrame): string {
 /** A frame with every number that is not one put to rest (1 for a scale, 0 otherwise): for the first frame of a song. */
 function sanitize(cf: CamFrame): CamFrame {
   const fix = <T extends object>(o: T, one: string[] = []): T => {
-    const r: any = { ...o };
+    const r = { ...o } as Record<string, unknown>;
     for (const [k, v] of Object.entries(r))
       if (typeof v === 'number' && !Number.isFinite(v)) r[k] = one.includes(k) ? 1 : 0;
-    return r;
+    return r as T;
   };
   const n = (x: number, d = 0) => (Number.isFinite(x) ? x : d);
   return {

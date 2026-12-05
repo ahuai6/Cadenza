@@ -47,7 +47,7 @@ export function applyEngineConfig(n: Partial<Settings>, changed?: string[]) {
   const all = engineConfig(n),
     c: Partial<EngineConfig> = {};
   for (const k of Object.keys(KEYS) as (keyof EngineConfig)[])
-    if (!changed || changed.some(KEYS[k])) (c as any)[k] = all[k];
+    if (!changed || changed.some(KEYS[k])) Object.assign(c, { [k]: all[k] });
   configure(engine, c);
   // (the interface follows the quality mode too: html[data-gfx] drops its own blurs in lite)
   if (c.gfx) document.documentElement.dataset.gfx = c.gfx;

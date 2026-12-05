@@ -97,37 +97,6 @@
   font-size: 13px;
   line-height: 1.6;
 }
-.pick {
-  display: grid;
-  gap: 0;
-  max-height: 360px;
-  overflow: auto;
-}
-.pickRow {
-  display: grid;
-  grid-template-columns: 36px 1fr auto;
-  align-items: center;
-  gap: 12px;
-  height: 52px;
-  padding: 0 8px;
-  border-radius: var(--r-2);
-  text-align: left;
-}
-.pickRow:hover {
-  background: var(--hover);
-}
-.pickRow > span:first-child {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--r-1);
-  display: grid;
-  place-items: center;
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  color: var(--fg-2);
-}
-.pickRow small {
-  color: var(--fg-3);
-}
 .top {
   display: grid;
   grid-template-columns: 52px 1fr auto;

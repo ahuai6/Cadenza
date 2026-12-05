@@ -33,7 +33,7 @@ register({
       byS = new Map(vis.map((v) => [v.S, v])),
       t = f.t,
       ink = f.ink;
-    const seen = new Set<any>();
+    const seen = new Set<object>();
     for (const v0 of vis) {
       const F = v0.S.frame;
       if (!F || seen.has(F) || t < F.ts) continue;

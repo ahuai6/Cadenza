@@ -94,7 +94,7 @@ export function drawTransition(g: Ctx, f: RenderFrame, k: number) {
   g.save();
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.imageSmoothingEnabled = true;
-  (g as any).imageSmoothingQuality = 'high';
+  g.imageSmoothingQuality = 'high';
   // (back onto exactly the frame: the halvings round their sizes up, so the small picture holds the whole frame in
   // w1 × h1 — drawn at w1·2ⁿ it came out a little larger than the frame, from the top left, and a sharp cover's edges
   // slid against their blurred copy as the blur rose and cleared: a twitch on the looks with things in the backdrop)
@@ -108,7 +108,7 @@ export function drawTransition(g: Ctx, f: RenderFrame, k: number) {
 
 /* ---- titles ---- */
 function spacing(g: Ctx, px: number) {
-  if ('letterSpacing' in g) (g as any).letterSpacing = px + 'px';
+  if ('letterSpacing' in g) g.letterSpacing = px + 'px';
 }
 /** The ending's card (title and credits); returns how visible it is. */
 export function drawEndCard(g: Ctx, f: RenderFrame) {

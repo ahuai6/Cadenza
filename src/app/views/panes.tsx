@@ -996,7 +996,7 @@ export function EndPane({ s: ss, edit }: PaneProps) {
         <TextField
           key={k}
           label={tx('end.' + k)}
-          value={(G as any)[k] || ''}
+          value={G[k] || ''}
           onCommit={(v) => edit((x) => x.setSong({ [k]: v }))}
         />
       ))}
@@ -1196,7 +1196,7 @@ export function ExportPanel({
           {tx(busy ? 'x.cancel' : 'x.go')}
         </Button>
         {saved?.blob && <Button onClick={() => offerFile(saved.name!, saved.blob!)}>{tx('x.save')}</Button>}
-        {saved?.path && <Button onClick={() => D?.showItem(saved.path!)}>{tx('x.show')}</Button>}
+        {saved?.path && D?.showItem && <Button onClick={() => D?.showItem?.(saved.path!)}>{tx('x.show')}</Button>}
       </Row>
     </div>
   );

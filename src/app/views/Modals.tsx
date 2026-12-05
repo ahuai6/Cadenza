@@ -2,7 +2,7 @@
 // information): a playlist to add to, exporting a song, binding a song's MV, the play page's settings.
 import { useState } from 'react';
 import { tx } from '../../i18n';
-import { Lib, type Track } from '../bridge';
+import type { Track } from '../bridge';
 import { ui, lib, useStore, keep, toast } from '../state';
 import { Button, Cover } from '../ui/kit';
 import { openDialog as open, closeDialog as close, DialogHead as Head, addDialogs } from '../ui/dialogs';
@@ -19,7 +19,6 @@ import s from '../ui/dialogs.module.css';
 export { ModalHost, askText, editMeta, askConfirm } from '../ui/dialogs';
 const NP_FONT_EXTRA = (): [string, string][] => [['ui', tx('np.font.ui')]];
 
-export const pickPlaylist = (ids: string[]) => open<string>({ kind: 'playlist', ids });
 export const askMv = () => open<boolean>({ kind: 'mv' });
 export const askMvOffset = () => open<boolean>({ kind: 'mvOffset' });
 /** The play page's lyrics (their source, timing and text), as a dialog. How the page shows them is NpViewOptions. */
@@ -103,36 +102,6 @@ export function NpViewOptions() {
           {tx('reset.all')}
         </Button>
       </Row>
-    </>
-  );
-}
-function PlaylistModal({ m }: { m: { ids: string[] } }) {
-  const pls = useStore(lib, (x) => x.playlists);
-  const add = async (id: string) => {
-    await Lib!.playlist('add', id, m.ids);
-    close(id);
-  };
-  const create = async () => {
-    const id = await Lib!.playlist('create', tx('s.untitledPl'), m.ids);
-    close(id);
-  };
-  return (
-    <>
-      <Head title={tx('s.addToPl')} />
-      <div className={s.pick}>
-        <button type="button" className={s.pickRow} onClick={create}>
-          <span>+</span>
-          <b>{tx('s.newPlaylist')}</b>
-          <span />
-        </button>
-        {pls.map((p) => (
-          <button key={p.id} type="button" className={s.pickRow} onClick={() => add(p.id)}>
-            <span>♪</span>
-            <b>{p.name}</b>
-            <small>{tx('s.tracks', { n: p.tracks.length })}</small>
-          </button>
-        ))}
-      </div>
     </>
   );
 }
@@ -230,7 +199,4 @@ function MvOffsetModal() {
   );
 }
 
-addDialogs(
-  { playlist: PlaylistModal, mv: MvModal, mvOffset: MvOffsetModal, export: ExportModal, np: NpModal },
-  () => exportBusy,
-);
+addDialogs({ mv: MvModal, mvOffset: MvOffsetModal, export: ExportModal, np: NpModal }, () => exportBusy);

@@ -1,16 +1,18 @@
 // A typed event emitter and a tiny observable store. No DOM.
 
 export class Emitter<E extends Record<string, unknown>> {
-  private map = new Map<keyof E, Set<(p: any) => void>>();
+  // (one set per event; each listener is called with its own event's payload only)
+  private map = new Map<keyof E, Set<(p: E[keyof E]) => void>>();
   on<K extends keyof E>(ev: K, f: (p: E[K]) => void): () => void {
     let s = this.map.get(ev);
     if (!s) {
       s = new Set();
       this.map.set(ev, s);
     }
-    s.add(f);
+    const g = f as (p: E[keyof E]) => void;
+    s.add(g);
     return () => {
-      s!.delete(f);
+      s!.delete(g);
     };
   }
   emit<K extends keyof E>(ev: K, p: E[K]) {
@@ -40,7 +42,7 @@ export function createStore<T extends object>(init: T): Store<T> {
       const p = typeof patch === 'function' ? patch(state) : patch;
       let changed = false;
       for (const k in p)
-        if ((p as any)[k] !== (state as any)[k]) {
+        if (p[k] !== state[k]) {
           changed = true;
           break;
         }

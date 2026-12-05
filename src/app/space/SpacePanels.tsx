@@ -9,7 +9,7 @@ import { tx } from '../../i18n';
 import { useStore, trackOf, lib, toast, ui, settings } from '../state';
 import { hifi, refresh as hifiRefresh } from '../playback/hifi';
 import { setSettings } from '../actions/settings';
-import { Lib, D } from '../bridge';
+import { D, Lib, winOp } from '../bridge';
 import { Icon } from '../ui/icons';
 import { Seg, Cover, Turn, usePresence } from '../ui/kit';
 import { NpLyrics } from '../ui/NpLyrics';
@@ -107,7 +107,7 @@ export function PlayerExtras({
  *  settings had stood past close, a slip from closing the window, 4.0.0-alpha.41. */
 export function WinButtons({ acts, host }: { acts: HTMLElement | null; host: HTMLElement | null }) {
   const st = useStore(ui, (x) => x.win);
-  if (!host || !acts || !D) return null;
+  if (!host || !acts || !winOp) return null;
   const b = (n: string, label: string, op: 'min' | 'max' | 'full' | 'close', close = false) => (
     <button
       type="button"
@@ -115,7 +115,7 @@ export function WinButtons({ acts, host }: { acts: HTMLElement | null; host: HTM
       title={label}
       aria-label={label}
       data-window-action={op}
-      onClick={() => D?.win(op)}
+      onClick={() => winOp?.(op)}
     >
       <Icon n={n} size={15} />
     </button>

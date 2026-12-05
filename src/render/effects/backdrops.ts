@@ -185,7 +185,7 @@ register({
   draw(g, f, a) {
     const low = renderLiquid(f, a.bd.Ev, a.bd.ox, a.bd.oy, { cols: themeCols(f) });
     g.imageSmoothingEnabled = true;
-    (g as any).imageSmoothingQuality = 'high';
+    g.imageSmoothingQuality = 'high';
     g.drawImage(low, -a.bd.Ev, -a.bd.Ev, f.W + 2 * a.bd.Ev, f.H + 2 * a.bd.Ev);
   },
 });
@@ -239,7 +239,7 @@ register({
     }
     c.globalCompositeOperation = 'source-over';
     g.imageSmoothingEnabled = true;
-    (g as any).imageSmoothingQuality = 'high';
+    g.imageSmoothingQuality = 'high';
     g.drawImage(bk, -E, -E, f.W + 2 * E, f.H + 2 * E);
   },
 });
@@ -497,7 +497,21 @@ register({
 });
 
 /* ---------- gothic: deep red; papercut vines and roses, foreground chains, drifting petals ---------- */
-let GOTH: any = null;
+interface Gothic {
+  key: string;
+  vines: {
+    runs: { p: Path2D; w: number }[];
+    fill: Path2D;
+    roses: [number, number, number, number, number][];
+    col: RGB;
+    sprites: ReturnType<typeof shadowed>[];
+  };
+  rose: ReturnType<typeof shadowed>;
+  petal: HTMLCanvasElement;
+  chain: RGB;
+  rim: RGB;
+}
+let GOTH: Gothic | null = null;
 function roseSil(g: Ctx, x: number, y: number, r: number, rot: number, col: RGB) {
   g.save();
   g.translate(x, y);
@@ -645,7 +659,7 @@ export function gothicSprites(f: RenderFrame) {
   return GOTH;
 }
 /** The vines, as vector paths (in their 1024-unit square). */
-function drawVines(g: Ctx, V: any) {
+function drawVines(g: Ctx, V: Gothic['vines']) {
   g.lineCap = 'round';
   g.lineJoin = 'round';
   g.strokeStyle = g.fillStyle = rgba(V.col, 1);
@@ -935,7 +949,7 @@ export function drawVideo(
   g.fillStyle = hexOf(mix(B, K3, 0.4));
   g.fillRect(Math.min(dx, -E), Math.min(dy, -E), Math.max(dw, w + 2 * E), Math.max(dh, h + 2 * E));
   g.imageSmoothingEnabled = true;
-  (g as any).imageSmoothingQuality = 'high';
+  g.imageSmoothingQuality = 'high';
   if (ok) {
     g.drawImage(v!, dx, dy, dw, dh);
     if (grade.blur > 0) {

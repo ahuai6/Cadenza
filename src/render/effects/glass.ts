@@ -10,7 +10,28 @@ import { C2 } from './sprite';
 
 /* ---------- shattered glass: cracks on the backdrop, shards carrying the finished frame ---------- */
 type Glass = RenderFrame['plan']['cues']['glass'][number];
-const GEO = new Map<number, any>();
+/** A point of the pane (x, y, and on a ray its distance from the impact). */
+type Pt = number[];
+interface Ray {
+  len: number;
+  pts: Pt[];
+}
+interface Shard {
+  poly: Pt[];
+  c: [number, number];
+  r0: number;
+  vr: number;
+  delay: number;
+  fly: boolean;
+}
+interface GlassGeo {
+  rays: Ray[];
+  segs: Pt[][];
+  shards: Shard[];
+  branches: { r: number; pts: Pt[] }[];
+  crush: Pt[][];
+}
+const GEO = new Map<number, GlassGeo>();
 function glassGeom(ev: Glass) {
   let geo = GEO.get(ev.seed);
   if (geo) return geo;
@@ -25,7 +46,7 @@ function glassGeom(ev: Glass) {
   }
   const sc = 6.283 / (a - angs[0]);
   for (let i = 0; i < n; i++) angs[i] = angs[0] + (angs[i] - angs[0]) * sc;
-  const rays = angs.map((a0) => {
+  const rays = angs.map((a0): Ray => {
     const len = 0.75 + R() * 0.45,
       pts: number[][] = [];
     let aa = a0;
@@ -35,7 +56,7 @@ function glassGeom(ev: Glass) {
     }
     return { len, pts };
   });
-  const at = (ray: any, r: number) => {
+  const at = (ray: Ray, r: number): Pt => {
     const p = ray.pts;
     if (r >= p[p.length - 1][2]) return p[p.length - 1];
     for (let k = 1; k < p.length; k++)
@@ -45,9 +66,9 @@ function glassGeom(ev: Glass) {
       }
     return p[p.length - 1];
   };
-  const segs: any[] = [],
-    shards: any[] = [],
-    branches: any[] = [];
+  const segs: GlassGeo['segs'] = [],
+    shards: Shard[] = [],
+    branches: GlassGeo['branches'] = [];
   for (let i = 0; i < n; i++) {
     const A = rays[i],
       B = rays[(i + 1) % n],
@@ -136,7 +157,7 @@ function glassGeom(ev: Glass) {
   if (GEO.size > 64) GEO.delete(GEO.keys().next().value!);
   return geo;
 }
-function crackPaths(g: Ctx, G: any, Rr: number, reach: number, fade: number, pass: number) {
+function crackPaths(g: Ctx, G: GlassGeo, Rr: number, reach: number, fade: number, pass: number) {
   const LW = pass === 2 ? [5, 4, 3] : pass ? [0.8, 0.7, 0.5] : [1.6, 1.3, 1];
   for (const ray of G.rays) {
     g.globalAlpha = (pass ? 0.42 : 0.5) * fade;
@@ -366,7 +387,7 @@ register({
     }
     const kx = SW / w,
       ky = SH / h,
-      BOX = new Map<any, number[]>();
+      BOX = new Map<Shard, number[]>();
     let U = [Infinity, Infinity, -Infinity, -Infinity];
     for (const ev of act) {
       const dt = t - ev.t,

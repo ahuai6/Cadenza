@@ -23,6 +23,16 @@
 - **高保真输出**是独立的 Rust 进程 `native/cadenza-audio`。它管理 WASAPI 独占和共享流、自适应采样率及设备恢复，主进程通过管道发送命令并接收带代次的观测结果。
 - **神经网络节奏**在桌面版由 ONNX Runtime 在 utility process 执行（`electron/infer*.cjs`；Windows 用 DirectML），没有时退回浏览器 WebGPU，再退回内置的信号分析。HTDemucs 在 DirectML 上跑一份截断在反短时傅里叶变换之前的图，逆变换在推理进程里用 FFT 完成，并关掉 DirectML 的图融合（融合后结果会出错）；每台设备第一次与 CPU 对照一次。GPU 跑不动或对照不上时改在 CPU 上用少量线程运行，并在模型旁记下，换推理设备时重新尝试。
 
+### 平台边界
+
+界面层只通过 `src/app/bridge.ts` 使用宿主的能力，宿主能给什么写在 `electron/ipc.contract.cjs` 这一份契约里。安卓移植时另写一个宿主，只要实现同一份契约，界面层不用改（4.0.0 深度代码审计时划定）。
+
+- **每个平台都要给的**（契约里的默认范围）：曲库（`cadenzaLib`）、用户自己做的东西（`cadenzaKept`）、在线来源（`cadenzaOnline`）、AI 翻译（`cadenzaLyricAI`），以及 `cadenzaDesktop` 里的设置、编辑状态、媒体键、播放状态、导出的写入。导出的「路径」在桌面上是文件路径，在别的平台上可以是宿主自己的文件句柄，页面只把它原样交回去。
+- **只有桌面有的**（契约里标 `desktop`）：窗口按钮（`win`、`onWin`）、桌面歌词（`desk*`）、在文件夹中显示（`showItem`），以及整个 Hi-Fi 输出（`cadenzaAudio`）和本机推理（`cadenzaInfer`）。`bridge.ts` 把这些声明为可选，类型检查因此要求每一处使用都先判断有没有；窗口按钮统一经过 `winOp`（没有窗口时为 null，按钮不出现），全屏经过 `toggleFullscreen`（没有窗口按钮时用页面自己的全屏）。
+- `tests/unit/ipc-contract.test.ts` 检查范围与可选标记一致：桌面专有的必须可选，其余必须必有，每个全局都按可能缺席读取。
+- 与平台无关、可以原样带走的：播放协调器（只依赖 `Output` 接口）、节奏、歌词、导演、渲染与 Session。标准输出（`PcmOutput`，经 `cadenza://pcm` 读本机解码的 PCM）和协议处理（`cadenza://`）由宿主提供，安卓需要自己的实现。
+- 还要在安卓上重新测量再定路线的：合成层是 Canvas2D 加一个共享 WebGL2 设备拷回（桌面上各风格 p95 不超过 9 毫秒）；神经网络节奏在安卓只有 WebGPU worker 一条路，完整 PCM 目前经渲染进程主线程中转。
+
 ## 分层
 
 ```
@@ -141,7 +151,8 @@ G5 将条目、完整音频内容与文件快照分开，持久化分析用主�
 - `audio.cjs`：与 Rust 高保真播放核心的管道（页面只给歌曲 id，看不到路径）。
 - `desk.cjs`：桌面歌词的独立窗口。
 - `infer.cjs`／`inferHost.cjs`：原生推理的 utility process。
-- `ipc.contract.cjs`：页面可以向桌面要的全部能力（每个全局、每个方法和它走的通道）只写在这里；`preload.cjs` 由它生成（`npm run gen:ipc`），页面只经过 `src/app/bridge.ts` 使用。`tests/unit/ipc-contract.test.ts` 核对契约、主进程的 `ipcMain.handle`／`ipcMain.on` 与 `bridge.ts` 的接口三方一致。
+- `ipc.contract.cjs`：页面可以向桌面要的全部能力（每个全局、每个方法和它走的通道）只写在这里；`preload.cjs` 由它生成（`npm run gen:ipc`），页面只经过 `src/app/bridge.ts` 使用。`tests/unit/ipc-contract.test.ts` 核对契约、主进程的 `ipcMain.handle`／`ipcMain.on` 与 `bridge.ts` 的接口三方一致，也核对每项能力的平台范围（见上文「平台边界」）。Hi-Fi 输出的消息在 `bridge.ts` 里有完整的类型（`HifiEvent`），与 `native/cadenza-audio/src/player.rs` 发出的字段一一对应。
+- `settings.json` 与曲库、`kept` 一样整份替换写入（临时文件同步到磁盘后再改名）；写入合并，退出前等最后一次写完。
 
 受平台保护的文件（`.ncm`、`.qmc*`、`.kgm` 等）只列出并标示，绝不解密、不播放。
 

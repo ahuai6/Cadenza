@@ -58,7 +58,7 @@ let worker: Worker | null = null,
 const pending = new Map<
   number,
   {
-    res: (v: any) => void;
+    res: (v: unknown) => void;
     rej: (e: Error) => void;
     prog?: (k: number) => void;
     checkpoint?: (value: NeuralRhythm) => void;
@@ -147,7 +147,7 @@ function call<T>(
   const id = nextId++,
     w = getWorker();
   return new Promise<T>((res, rej) => {
-    pending.set(id, { res, rej, prog, checkpoint });
+    pending.set(id, { res: res as (v: unknown) => void, rej, prog, checkpoint });
     w.postMessage({ ...msg, id }, transfer);
   });
 }

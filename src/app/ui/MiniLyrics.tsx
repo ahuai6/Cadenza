@@ -2,7 +2,7 @@
 // line to say what is playing, play / pause, and the way back to the full window. The window is dragged by its edges and
 // its bottom line; the lyrics stay clickable (a line plays from itself).
 import { tx } from '../../i18n';
-import { D } from '../bridge';
+import { winOp } from '../bridge';
 import { useStore, trackOf, lib } from '../state';
 import { Icon } from './icons';
 import { NpLyrics } from './NpLyrics';
@@ -49,7 +49,7 @@ export function MiniLyrics() {
       <button
         type="button"
         className={s.back}
-        onClick={() => D?.win('mini')}
+        onClick={() => winOp?.('mini')}
         title={tx('s.unmini')}
         aria-label={tx('s.unmini')}
       >

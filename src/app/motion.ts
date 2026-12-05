@@ -90,14 +90,6 @@ export const rectOf = (el: Element): Box => {
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 };
-/** Where an element sits without the transform it wears right now. */
-export function restRect(el: HTMLElement): Box {
-  const t = el.style.transform;
-  el.style.transform = 'none';
-  const r = rectOf(el);
-  el.style.transform = t;
-  return r;
-}
 /** A sub-range of a progress value, eased (smoothstep) — how each part of a move reads the one progress. */
 export const part = (p: number, a: number, b: number) => {
   const u = clamp((p - a) / (b - a));

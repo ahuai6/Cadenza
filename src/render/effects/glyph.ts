@@ -36,7 +36,7 @@ export function glyphPaneWarm(f: Pick<RenderFrame, 'plan' | 'style'>) {
 }
 function keyChar(P: PLine) {
   if (KEYCH.has(P)) return KEYCH.get(P)!;
-  let best: any = null;
+  let best: PLine['words'][number] | null = null;
   for (const S of P.words) if (!best || S.lw * S.lh > best.lw * best.lh) best = S;
   const cands = best ? graphemes(best.w.text).filter((ch: string) => !/[\p{P}\p{S}\s]/u.test(ch)) : [];
   const c = cands.length

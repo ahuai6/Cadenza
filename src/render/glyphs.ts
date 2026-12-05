@@ -83,7 +83,8 @@ function level(font: string, col: string, txt: string, k: number, grad?: InkGrad
     w = Math.ceil(tw + pad * 2),
     h = Math.ceil(S * 1.35 + pad * 2);
   // drawn straight into a canvas of exactly its size (a filter costs as much as the canvas it draws on)
-  const oc: any = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : makeCanvas(w, h),
+  const oc: OffscreenCanvas | HTMLCanvasElement =
+      typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : makeCanvas(w, h),
     c = oc.getContext('2d', CPU) as CanvasRenderingContext2D;
   c.font = font;
   c.textAlign = 'center';
@@ -108,7 +109,7 @@ function level(font: string, col: string, txt: string, k: number, grad?: InkGrad
     c.shadowOffsetY = 0;
     c.fillText(txt, -D, 0);
   }
-  const bm: any = oc.transferToImageBitmap ? oc.transferToImageBitmap() : oc;
+  const bm = 'transferToImageBitmap' in oc ? oc.transferToImageBitmap() : oc;
   e = { bm, w, h, s: EM / S };
   CACHE.set(key, e);
   PIX += w * h;
@@ -305,7 +306,8 @@ export function sharpBm(font: string, txt: string, G: number, fill: Paint): Bm {
   FRAME_MADE += w * h;
   STATS.miss++;
   STATS.keys?.push('sharp|' + S + '|' + txt);
-  const oc: any = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : makeCanvas(w, h),
+  const oc: OffscreenCanvas | HTMLCanvasElement =
+      typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : makeCanvas(w, h),
     c = oc.getContext('2d', CPU) as CanvasRenderingContext2D;
   c.font = font;
   c.textAlign = 'center';
@@ -338,7 +340,7 @@ export function sharpBm(font: string, txt: string, G: number, fill: Paint): Bm {
     c.fillStyle = fill.stroke;
     c.fillRect(0, 0, w, h);
   }
-  const bm: any = oc.transferToImageBitmap ? oc.transferToImageBitmap() : oc;
+  const bm = 'transferToImageBitmap' in oc ? oc.transferToImageBitmap() : oc;
   e = { bm, w, h, s: EM / S };
   CACHE.set(key, e);
   PIX += w * h;
@@ -486,7 +488,8 @@ function sdfMask(font: string, txt: string, k: SdfTier) {
     w = Math.ceil(Math.max(E, wem * E) + pad * 2),
     h = Math.ceil(E * 1.4 + pad * 2);
   const ss = SDF_FINE[k],
-    oc: any = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w * ss, h * ss) : makeCanvas(w * ss, h * ss),
+    oc: OffscreenCanvas | HTMLCanvasElement =
+      typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w * ss, h * ss) : makeCanvas(w * ss, h * ss),
     c = oc.getContext('2d', CPU) as CanvasRenderingContext2D;
   c.font = font;
   c.textAlign = 'center';

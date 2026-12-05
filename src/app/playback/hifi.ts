@@ -1,7 +1,7 @@
 // Renderer side of the native output. Load and run identities are separate: a seek or
 // resume on the same decoder must not accept reports about samples queued before it.
 import { createStore } from '../../core/emitter';
-import { AudioOut as A } from '../bridge';
+import { AudioOut as A, type HifiCaps, type HifiDevice, type HifiFormat, type HifiSource } from '../bridge';
 import { settings } from '../state';
 import type { OutputEvent } from './coordinator';
 import { HifiClock, type NativeObservation } from './hifi-clock';
@@ -10,9 +10,9 @@ export interface HifiState {
   supported: boolean;
   running: boolean;
   devices: { id: string; name: string }[];
-  caps: any;
-  device: any;
-  track: any;
+  caps: HifiCaps | null;
+  device: HifiDevice | null;
+  track: { src: HifiSource; out: HifiFormat } | null;
   error: string | null;
   fallback: boolean;
   exact: boolean;
@@ -36,8 +36,8 @@ const cmd = (o: Record<string, unknown>) => A?.cmd(o).catch(() => false) ?? Prom
 type Ready = {
   seq: number;
   dur: number | null;
-  src: { rate: number; ch: number; bits: number; codec: string };
-  out: any;
+  src: HifiSource;
+  out: HifiFormat;
 };
 let seq = 0,
   selected = 0,
@@ -68,7 +68,9 @@ const hold = (t: number) => {
 export function nativeMusic() {
   return active && meter && performance.now() - meter.at < 120 ? meter.level : null;
 }
-const matches = (e: { seq: number; runId: number }) => active?.seq === e.seq && active.runId === e.runId;
+/** Whether a report is about the run playing now (one about no load, seq null, never is). */
+const matches = (e: { seq?: number | null; runId?: number }) =>
+  !!active && e.seq != null && active.seq === e.seq && active.runId === e.runId;
 
 /* The native core stamps each position report with the performance counter at the moment it was read. The page's own
    clock rests on the same counter: once their offset is measured (the smallest round trip wins), a report is anchored to
@@ -101,7 +103,7 @@ function readAt(e: { at100ns?: number | null }, arrived: number) {
 }
 
 function onPos(
-  e: NativeObservation & { seq: number; runId: number; exact: boolean; pcmDb?: number; at100ns?: number },
+  e: NativeObservation & { seq: number; runId: number; exact: boolean; pcmDb?: number | null; at100ns?: number },
 ) {
   const now = performance.now();
   void syncQpc();
@@ -291,7 +293,7 @@ if (A) {
         hifi.set({ running: true, error: null, hw: null, exact: false });
         break;
       case 'hwvol':
-        hifi.set({ hw: { supported: !!e.supported, db: e.supported ? +e.db || 0 : 0 } });
+        hifi.set({ hw: { supported: !!e.supported, db: e.supported ? (e.db ?? 0) : 0 } });
         break;
       case 'devices':
         hifi.set({ devices: e.list || [] });
@@ -339,9 +341,10 @@ if (A) {
         } else active?.notify({ error: e.msg || 'hifi-device' });
         break;
       case 'error':
-        if (e.code === 'decode' && waiting.has(e.seq)) waiting.get(e.seq)!.rej(new Error('hifi-decode'));
-        else if (e.code === 'decode' && e.seq === active?.seq) active?.notify({ error: 'hifi-decode' });
-        else if (e.code === 'device' && matches(e) && clock.accepts(e.epoch)) {
+        if (e.code === 'decode' && e.seq != null && waiting.has(e.seq))
+          waiting.get(e.seq)!.rej(new Error('hifi-decode'));
+        else if (e.code === 'decode' && e.seq != null && e.seq === active?.seq) active.notify({ error: 'hifi-decode' });
+        else if (e.code === 'device' && matches(e) && e.epoch !== undefined && clock.accepts(e.epoch)) {
           hifi.set({ error: e.msg });
           active?.notify({ error: e.msg || 'hifi-device' });
         }

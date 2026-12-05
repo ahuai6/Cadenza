@@ -2,7 +2,7 @@
 // the library and its live updates, the last song (paused), the background analysis; the keys; moving between pages.
 // And the hooks the desktop tests read (window.__cadenza): a new interface keeps them by keeping this module.
 import { detectLang, setLang as setI18n, LANGS, words, type Lang } from '../../i18n';
-import { D, Lib, Online } from '../bridge';
+import { D, Lib, Online, toggleFullscreen } from '../bridge';
 import { ui, lib, settings, patchLibrary, type Page } from '../state';
 import * as playerApi from '../playback/player';
 import * as songData from '../playback/song-data';
@@ -74,7 +74,7 @@ export function boot(ready: () => void): () => void {
     l.onPatch((p) => lib.set(patchLibrary(lib.get(), p))),
     l.onProgress((p) => lib.set({ progress: p })),
     l.onAnalysis((a) => lib.set({ analysis: a })),
-    d.onWin((win) => ui.set({ win })),
+    ...(d.onWin ? [d.onWin((win) => ui.set({ win }))] : []),
     // (the media keys and the taskbar's buttons, in either interface: the player's commands)
     d.onMedia((op) => void run('player.' + op, PLAYER)),
     bindOnline(),
@@ -117,7 +117,7 @@ export function bindKeys(): () => void {
       run(key, PLAYER);
     } else if (e.key === 'F11') {
       e.preventDefault();
-      D?.win('full');
+      toggleFullscreen();
     } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && u.layer !== 'none' && !u.modal) {
       e.preventDefault();
       seekBy(e.key === 'ArrowRight' ? 5 : -5);
@@ -147,7 +147,7 @@ export function go(page: Page) {
 }
 
 // read by the desktop tests
-Object.assign((window as any).__cadenza, {
+Object.assign((window.__cadenza ??= {}), {
   ui,
   lib,
   settings,

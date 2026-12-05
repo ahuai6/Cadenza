@@ -343,7 +343,7 @@ export function repairAnalysis(a: RhythmAnalysis): { a: RhythmAnalysis; fixes: s
     for (let i = 0; i < S.length; i++) if (!fin(S[i])) bad++;
     if (bad) {
       const f = Array.from(S, (v, i) => (fin(v) ? v : i && fin(S[i - 1]) ? S[i - 1] : 0));
-      (edit() as any)[name] = f;
+      (edit() as Record<typeof name, unknown>)[name] = f;
       fixes.push(`${name}: ${bad} not finite`);
     }
   };

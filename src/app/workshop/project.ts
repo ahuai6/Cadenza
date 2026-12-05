@@ -320,7 +320,8 @@ export function clearVideo() {
 }
 export function setVideoOpt(k: 'start' | 'loop', v: string | boolean) {
   if (!canEdit()) return;
-  (engine.video as any)[k] = v;
+  if (k === 'start') engine.video.start = String(v);
+  else engine.video.loop = !!v;
   ws.set({ video: { ...ws.get().video, [k]: v } });
   engine.invalidate();
 }

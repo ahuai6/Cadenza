@@ -41,11 +41,11 @@ const post = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker)
    the page, answered as a message of its own. Everything around the passes (the mel spectrogram, the windows, the
    segments, what is read from the answers) is this worker's either way. */
 let nextRpc = 1;
-const rpcs = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
+const rpcs = new Map<number, { res: (v: unknown) => void; rej: (e: Error) => void }>();
 function native<T>(op: 'beat' | 'separate', args: Record<string, Float32Array>): Promise<T> {
   const rpc = nextRpc++;
   return new Promise<T>((res, rej) => {
-    rpcs.set(rpc, { res, rej });
+    rpcs.set(rpc, { res: res as (v: unknown) => void, rej });
     post({ rpc, op, args });
   });
 }

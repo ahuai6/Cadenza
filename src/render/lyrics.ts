@@ -4,7 +4,7 @@
    rest pose. */
 import { cameraProgram } from '../director/cameras';
 import { clamp, D2R } from '../core/math';
-import { mix, rgba } from '../core/color';
+import { mix, rgba, type RGB } from '../core/color';
 import { rnd } from '../core/rng';
 import { project, onScreen, depthFeel, type Projected } from '../director/project';
 import { harmBox } from '../director/layout';
@@ -134,7 +134,7 @@ export function drawLyrics(
   g: Ctx,
   f: RenderFrame,
   vis: VisWord[],
-  o: { ink: number[]; split: number; trail?: { k: number; dx: number; dy: number } },
+  o: { ink: RGB; split: number; trail?: { k: number; dx: number; dy: number } },
 ) {
   const st = f.style,
     M = st.m,
@@ -154,7 +154,7 @@ export function drawLyrics(
   const font = `${fc.w} ${EM}px ${fc.stack}`;
   const g1 = rgba(pal.accent, 1),
     g2 = rgba(pal.flash, 1),
-    inkC = rgba(o.ink as any, 1);
+    inkC = rgba(o.ink, 1);
   const glowC = glowOf(st, pal),
     glowB = M.glow * 26 * f.px;
   const lean = clamp((M.depth ?? 1) * 0.6, 0, 1.4) * f.motion;
@@ -167,12 +167,12 @@ export function drawLyrics(
   // the finish of a sharp glyph: lit from above (a soft gradient from the ink to a touch of the theme's light below, so the
   // type reads as translucent light rather than flat paint), a thin edge of thickness that leans against the camera's turn
   // (the plane of the words has depth), and a soft two-layer shadow (a contact shadow and a wide ambient one)
-  const grad = inkGrad(o.ink as any, pal),
+  const grad = inkGrad(o.ink, pal),
     inkG = g.createLinearGradient(0, -EM * 0.55, 0, EM * 0.6);
   inkG.addColorStop(0, grad[0]);
   inkG.addColorStop(0.55, grad[1]);
   inkG.addColorStop(1, grad[2]);
-  const edgeC = rgba(mix(pal.bg, o.ink as any, 0.25), 1),
+  const edgeC = rgba(mix(pal.bg, o.ink, 0.25), 1),
     yaw = f.cam.cam.yaw ?? 0,
     pitch = f.cam.cam.pitch ?? 0;
   const ex = clamp(0.35 - yaw * 0.12, -0.6, 0.9),

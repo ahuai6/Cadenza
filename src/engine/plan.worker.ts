@@ -30,22 +30,22 @@ function mapOf(m: MapSpec): RhythmMap | null {
   const a = analyses.get(m.key);
   return a ? new RhythmMap(a, m.offset) : null;
 }
+// (a dedicated worker's own postMessage: the project's types are the window's, whose postMessage takes an origin)
+const reply = (r: PlanReply) => (self as unknown as { postMessage(r: PlanReply): void }).postMessage(r);
 self.onmessage = (ev: MessageEvent<PlanRequest>) => {
   const { id, input, measures } = ev.data;
   try {
     const map = mapOf(ev.data.map);
     if (!map) {
-      (self as any).postMessage({ id, missing: true } satisfies PlanReply);
+      reply({ id, missing: true });
       return;
     }
     let miss = 0;
     const t0 = performance.now();
-    const p = plan({ ...input, map, measure: tableMeasurer(measures, () => miss++) }) as any;
+    const p = plan({ ...input, map, measure: tableMeasurer(measures, () => miss++) });
     // (the map and the style go back as the page's own: they are not sent)
-    p.map = null;
-    p.style = null;
-    (self as any).postMessage({ id, plan: p, miss, ms: performance.now() - t0 } satisfies PlanReply);
+    reply({ id, plan: { ...p, map: null, style: null }, miss, ms: performance.now() - t0 });
   } catch (e) {
-    (self as any).postMessage({ id, error: String((e as Error)?.stack || e) } satisfies PlanReply);
+    reply({ id, error: String((e as Error)?.stack || e) });
   }
 };

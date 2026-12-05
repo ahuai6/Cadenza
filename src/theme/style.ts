@@ -517,13 +517,16 @@ const LOOK_FIELDS = [
 /** A style with a look taken in (a preset's), its motion style, knobs and project's settings as they were. */
 export function withLook(st: Style, id: string): Style {
   const p = PRESETS[id] ? id : DEFAULT_THEME,
-    L = PRESETS[p] as any,
-    out: any = { ...st, from: p, fx: { ...L.fx }, fxp: { ...(st.fxp || {}), ...clone(L.fxp || {}) } };
+    L = PRESETS[p],
+    out: Style = { ...st, from: p, fx: { ...L.fx }, fxp: { ...(st.fxp || {}), ...clone(L.fxp || {}) } };
+  // (field by field, through one loose view of both: each takes the preset's value of its own key)
+  const from = L as Record<(typeof LOOK_FIELDS)[number], unknown>,
+    to = out as unknown as Record<string, unknown>;
   for (const k of LOOK_FIELDS) {
-    if (L[k] !== undefined) out[k] = clone(L[k]);
-    else if (k !== 'flashMode') delete out[k];
+    if (from[k] !== undefined) to[k] = clone(from[k]);
+    else if (k !== 'flashMode') delete to[k];
   }
-  return out as Style;
+  return out;
 }
 /** The five knobs offered first (微調): each turns a few of the detailed ones together (KNOBS, in 進階) — a detailed
  *  knob's value is its own times its macro's, kept within its own range. [key, min, max, step, the detailed ones]. */
@@ -627,7 +630,7 @@ export function knobbed(m0: Motion, k: Record<string, number>): Motion {
     ['punch', 0.6],
     ['impk', 0.5],
   ] as const)
-    (m as any)[x] = up((m0 as any)[x], e, r);
+    m[x] = up(m0[x], e, r);
   const gv = K('groove');
   m.pulse = up(m0.pulse, gv, 0.9);
   m.groove = gv <= 1 ? gv : 1 + (gv - 1) * 1.6;
@@ -693,16 +696,21 @@ export function normalizeStyle(s: Partial<Style>): Style {
 export const isCustom = (s: Style) => s.preset === 'custom';
 /** A style saved by this app or by Lyric Motion 1.x/2.x: presets are rebuilt from their tuning (keeping the project's
  *  own settings); older custom styles become custom themes with their values kept. */
-export function styleFromStored(st: any): Style {
-  if (!st || typeof st !== 'object') return presetStyle(DEFAULT_THEME);
+export function styleFromStored(stored: unknown): Style {
+  if (!stored || typeof stored !== 'object') return presetStyle(DEFAULT_THEME);
+  // (what an older version kept: a style's fields, the motion's under `m` with names since renamed, a size knob there)
+  let st = stored as Partial<Style> & { m?: Record<string, number> };
   if (st.coverBlur === 0.55) st = { ...st, coverBlur: 0 };
   // (the close-up's entrance as it was before 2.17, untouched: its new, quicker one)
   if (st.motion === 'close' && st.m0 && st.m0.enter === 0.24) st = { ...st, m0: { ...st.m0, enter: 0.12 } };
-  const own: any = {};
-  for (const k of PROJECT_KEYS) if (st[k] != null) own[k] = st[k];
-  if (st.m0) return st.preset === 'custom' ? normalizeStyle({ ...st }) : { ...presetStyle(st.preset, st), ...own };
-  if (PRESETS[st.preset])
-    return { ...presetStyle(st.preset, { ...st, k: { size: st.m && st.m.tsize != null ? st.m.tsize : 1 } }), ...own };
+  const own: Record<string, unknown> = {};
+  for (const k of PROJECT_KEYS)
+    if ((st as Record<string, unknown>)[k] != null) own[k] = (st as Record<string, unknown>)[k];
+  // (none named: presetStyle takes the default theme for a name it does not know)
+  const preset = st.preset ?? '';
+  if (st.m0) return preset === 'custom' ? normalizeStyle({ ...st }) : { ...presetStyle(preset, st), ...own };
+  if (PRESETS[preset])
+    return { ...presetStyle(preset, { ...st, k: { size: st.m && st.m.tsize != null ? st.m.tsize : 1 } }), ...own };
   const m = { ...(st.m || {}) };
   if (m.flashk == null && m.flash != null) {
     m.flashk = m.flash;

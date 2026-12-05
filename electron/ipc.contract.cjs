@@ -10,11 +10,19 @@
 //   on(channel)               a subscription to what the main process sends; returns the function that ends it
 //   value(expression)         a constant read in the preload itself
 // `pass` replaces what is sent for the args (a guard on the page's side, such as a flag forced to a boolean).
+//
+// Each global and method has a scope: what every platform's host gives (the default), or what only the desktop does
+// (`desktop`: the window's own buttons, the lyrics on the desktop, a file shown in its folder, the Hi-Fi output, the
+// networks run natively). This is the line a port draws (docs/ARCHITECTURE.md, 平台边界): another host gives every
+// method of the default scope, and the page works without the desktop's, which bridge.ts declares optional and the
+// unit test holds so.
 
 const invoke = (channel, ...args) => ({ kind: 'invoke', channel, args });
 const send = (channel, ...args) => ({ kind: 'send', channel, args });
 const on = (channel) => ({ kind: 'on', channel });
 const value = (expression) => ({ kind: 'value', expression });
+/** only the desktop gives it */
+const desktop = (method) => ({ ...method, scope: 'desktop' });
 
 const globals = {
   cadenzaDesktop: {
@@ -27,10 +35,10 @@ const globals = {
       close: invoke('close', 'id'),
       abort: invoke('abort', 'id'),
       saveText: invoke('save-text', 'path', 'text'),
-      showItem: invoke('show-item', 'path'),
+      showItem: desktop(invoke('show-item', 'path')),
       platform: value('process.platform'),
-      win: invoke('win:op', 'op'),
-      onWin: on('win:state'),
+      win: desktop(invoke('win:op', 'op')),
+      onWin: desktop(on('win:state')),
       onMedia: on('media'),
       settings: invoke('settings:get'),
       setSettings: invoke('settings:set', 'patch'),
@@ -38,11 +46,11 @@ const globals = {
       playing: invoke('win:playing', 'on'),
       onSettings: on('settings:pushed'),
       // (the lyrics on the desktop, electron/desk.cjs: fed by the main window, read by their own)
-      deskFeed: send('desk:feed', 'd'),
-      onDeskFeed: on('desk:feed'),
-      onDeskState: on('desk:state'),
-      deskState: invoke('desk:state'),
-      deskOp: invoke('desk:op', 'op'),
+      deskFeed: desktop(send('desk:feed', 'd')),
+      onDeskFeed: desktop(on('desk:feed')),
+      onDeskState: desktop(on('desk:state')),
+      deskState: desktop(invoke('desk:state')),
+      deskOp: desktop(invoke('desk:op', 'op')),
     },
   },
   cadenzaLib: {
@@ -112,6 +120,7 @@ const globals = {
   },
   cadenzaInfer: {
     type: 'InferApi',
+    scope: 'desktop',
     note: "the rhythm engine's networks run natively (electron/infer.cjs): their state, the models' download, one pass",
     api: {
       status: invoke('infer:status'),
@@ -123,6 +132,7 @@ const globals = {
   },
   cadenzaAudio: {
     type: 'AudioApi',
+    scope: 'desktop',
     note: 'the Hi-Fi output (electron/audio.cjs and native/cadenza-audio)',
     api: {
       state: invoke('audio:state'),

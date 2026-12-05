@@ -456,6 +456,8 @@ const sora = {
   failed: false,
 };
 function soraGl() {
+  // (a context the driver took away — a reset, a sleep — draws nothing ever after: it is made anew, as engine/ssaa.ts does)
+  if (sora.gl?.isContextLost()) sora.gl = sora.canvas = sora.prog = null;
   if (sora.gl || sora.failed) return sora.gl;
   try {
     const c = document.createElement('canvas');
