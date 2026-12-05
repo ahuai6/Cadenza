@@ -166,7 +166,7 @@ export interface DesktopApi {
   /** the settings as the main process has them, when they change from elsewhere (the desktop lyrics' own buttons) */
   onSettings(f: (s: Settings) => void): Off;
   /** the lyrics outside the main window, fed by it: on the desktop their own window reads the feed back
-   *  (electron/desk.cjs); another host shows it on the surfaces its platform has (a floating window, an island) */
+   *  (electron/desk.cjs); another host shows it its own way (on a phone, a floating window over other apps) */
   deskFeed(d: DeskFeed): void;
   onDeskFeed(f: (d: DeskFeed) => void): Off;
   onDeskState(f: (s: DeskState) => void): Off;

@@ -17,8 +17,8 @@
 // the desktop's, which bridge.ts declares optional and the unit test holds so. A capability every host gives may still
 // be out of reach on one device (no bit-perfect path to this DAC, the overlay permission not granted, no models yet):
 // the host says so in its state (AudioApi.state, InferApi.status), never by leaving the method out.
-// The lyrics feed (deskFeed) is the host's to show wherever the platform lets it: a window over the desktop, a
-// floating one over other apps, the system's own lyric surfaces (an island, a back screen, the media session).
+// The lyrics feed (deskFeed) is the host's to show: on the desktop a window of its own, on a phone a floating window
+// over other apps.
 
 const invoke = (channel, ...args) => ({ kind: 'invoke', channel, args });
 const send = (channel, ...args) => ({ kind: 'send', channel, args });
