@@ -167,6 +167,12 @@ export class Session {
   ): Promise<Session> {
     const s = new Session(spec, env);
     const tc = performance.now();
+    // (the lyrics' face asked for beside the cover, not after it: the face does not depend on the cover's colours, and
+    // a cover from an online source not kept yet can take a while — the build waits for the face again, at once then)
+    {
+      const font = (spec.style ? styleFromStored(spec.style) : presetStyle(spec.preset || 'cover')).font;
+      if (font) void ensureFontSoon(font, (spec.lyrics || '').slice(0, 2000) + spec.song.title, env.lang, 1200);
+    }
     s.cover = await loadImage(spec.coverUrl || '', signal);
     signal?.throwIfAborted();
     s.coverKey = spec.coverUrl || '';

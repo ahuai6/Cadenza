@@ -70,6 +70,19 @@ const SWITCH = {
 const songKey = (source, song) =>
   crypto.createHash('sha256').update(`online\0${source}\0${song}`).digest('hex').slice(0, 32);
 
+/** how long a song arriving waits, once it can start, for its lyrics and its cover asked for beside it (ms): what comes
+ *  later is laid in when it comes (play) */
+const EXTRAS_GRACE_MS = 350;
+/** a promise's value if it settles within ms ({ done: false } otherwise; a rejection counts as settled with null) */
+const within = (promise, ms) =>
+  Promise.race([
+    promise.then(
+      (value) => ({ done: true, value }),
+      () => ({ done: true, value: null }),
+    ),
+    new Promise((resolve) => setTimeout(() => resolve({ done: false, value: null }), ms)),
+  ]);
+
 /** how long the catalogue waits for more changes before it is written */
 const CATALOGUE_SAVE_MS = 400;
 
@@ -720,8 +733,10 @@ function onlineHost({
       while (streams.size >= STREAMS) stopStream(streams.keys().next().value);
       streams.set(key, { stream, fetch: fetchId, source: entry.source });
       await headerReady(stream);
-      await lyrics;
-      const picture_ = await cover;
+      // (the song starts with its opening: its lyrics and its cover, asked for beside it, are waited for a moment only —
+      // both were waited for whole, and a slow lyrics request or cover held the song back seconds, 4.0.0. What comes
+      // later is laid in when it comes: the lyrics told to the page, the cover given to the song)
+      const [lyricsIn, coverIn] = await Promise.all([within(lyrics, EXTRAS_GRACE_MS), within(cover, EXTRAS_GRACE_MS)]);
       signal.throwIfAborted();
       refusals.delete(key);
       await library.adoptOnline({
@@ -729,10 +744,12 @@ function onlineHost({
         file,
         origin,
         meta: entry.meta,
-        cover: picture_,
+        cover: coverIn.value,
         fetch: fetchId,
         arriving: true,
       });
+      if (!lyricsIn.done) void lyrics.then(() => send('online:lyrics', { id: key }));
+      if (!coverIn.done) void cover.then((data) => data && library.onlineCover(key, data)).catch(() => {});
     } catch (error) {
       if (stream && streams.get(key)?.stream === stream) streams.delete(key);
       controller.abort();
