@@ -79,7 +79,7 @@ export function PlayerExtras({
       {btn(iconOf('player.mode', PLAYER), label('player.mode', PLAYER), mode !== 'stop', () =>
         run('player.mode', PLAYER),
       )}
-      {!!D?.deskFeed && btn('lyrics', tx('s.desk'), deskOn, () => void setSettings({ deskLyrics: !deskOn }))}
+      {!!D?.deskFeed && btn('desk', tx('s.desk'), deskOn, () => void setSettings({ deskLyrics: !deskOn }))}
       {/* the app's music volume, the same one the classic player sets (4.0.0-alpha.33) */}
       <Volume className={s.vol} fixedClassName={s.volFixed} size={16} />
       {/* Hi-Fi passthrough in one press, where this machine has it (the same setting as Settings → Audio → Output) */}

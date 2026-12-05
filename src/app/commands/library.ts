@@ -83,7 +83,7 @@ define({
   sub: (t, h) => {
     const pls = lib.get().playlists;
     return [
-      ...pls.map((p) => ({ label: p.name, icon: 'lyrics', run: () => void addToPlaylist([t.track.id], p) })),
+      ...pls.map((p) => ({ label: p.name, icon: 'playlist', run: () => void addToPlaylist([t.track.id], p) })),
       ...(pls.length ? ['-' as const] : []),
       {
         label: tx('s.newPlaylist') + '…',
@@ -282,7 +282,7 @@ define({
   id: 'playlist.rename',
   on: 'playlist',
   section: 'collect',
-  icon: 'lyrics',
+  icon: 'type',
   label: () => tx('s.rename'),
   // (the favourites are not a playlist of the user's making: neither renamed nor deleted)
   when: (t, h) => t.id !== 'favorites' && !!h.ask,

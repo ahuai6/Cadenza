@@ -21,6 +21,7 @@ import { Icon } from '../ui/icons';
 import { Button, Cover, Empty, Seg, Turn } from '../ui/kit';
 import { connectSource } from '../ui/OnlineSignIn';
 import { ShelfBase, ShelfPills, ShelfHead, PlayButtons, TrackList } from './Library';
+import { PageBack } from './PageBack';
 import L from './Library.module.css';
 import s from './Online.module.css';
 
@@ -233,10 +234,7 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
   const facts = page ? [kicker, tx('s.tracks', { n: page.total })] : [kicker];
   return (
     <>
-      <button type="button" className={s.back} onClick={() => setView({ list: null })}>
-        <Icon n="chevronLeft" size={16} />
-        {tx('s.ol.lists')}
-      </button>
+      <PageBack label={tx('s.ol.lists')} onBack={() => setView({ list: null })} />
       <ShelfHead kicker={facts.join(' · ')} title={list.name} actions={<PlayButtons ids={playable(tracks)} />} alone />
       {tracks.length > 0 && <TrackList tracks={tracks} />}
       <More

@@ -75,33 +75,31 @@
   backdrop-filter: blur(22px) saturate(1.6);
   pointer-events: none;
   transition: opacity var(--t-out) var(--ease);
-  /* (the rule's colour, eased when the song changes: a registered colour, so it can be — Shell.module.css's @property) */
-  --rule-c: var(--song-tint, var(--line-2));
-  transition:
-    opacity var(--t-out) var(--ease),
-    --rule-c var(--t-slow) var(--ease);
+  /* (its foot: the paper's plain light line, the listener's wish of 2026-12-05 — the song's colour lives in the mark
+     and the wash beneath it, not in a rule) */
+  border-bottom: 1px solid var(--line);
 }
-/* and the rule along its foot, one line through the whole bar: the song's colour at the left, fading into the paper's
-   line and out at the page's edge (the bar's thread; without a song, the line alone). 2 px and fainter, the listener's
-   wish (4.0.0-alpha.35): a broader, lighter thread rather than a sharp hairline */
-.tbGround::after {
-  content: '';
+/* the wash beneath the bar: the mark's colour, spreading from the mark over most of the page and fading out before
+   the player bar's block (the listener's wish, 2026-12-05). Without a song there is none. */
+.halo {
   position: absolute;
-  inset: auto 0 0;
-  height: 2px;
-  opacity: 0.55;
-  background: linear-gradient(
-    90deg,
-    var(--rule-c),
-    color-mix(in srgb, var(--rule-c) 45%, var(--line)) 24%,
-    var(--line) 60%,
-    transparent
+  inset: 0 var(--float-end, 0px) 0 0;
+  --halo-c: var(--song-tint, transparent);
+  background: radial-gradient(
+    ellipse 78% 82% at calc(var(--gutter) + 14px) calc(var(--tb-h) / 2),
+    color-mix(in srgb, var(--halo-c) var(--halo-a), transparent),
+    color-mix(in srgb, var(--halo-c) calc(var(--halo-a) * 0.45), transparent) 38%,
+    transparent 100%
   );
+  transition: --halo-c var(--t-slow) var(--ease);
+  --halo-a: 16%;
 }
-@property --rule-c {
+:global(html[data-theme='light']) .halo {
+  --halo-a: 12%;
+}
+@property --halo-c {
   syntax: '<color>';
-  /* (inherited: the rule is drawn by the ground's ::after — not inherited, it had none and the rule went, alpha.24) */
-  inherits: true;
+  inherits: false;
   initial-value: transparent;
 }
 @property --mark-c {
@@ -122,6 +120,9 @@
   display: flex;
   align-items: baseline;
   flex: none;
+  /* (the C's own side bearing taken back: what is seen of it stands on the page's line, the gutter, as the settings'
+     contents and the album cards below do) */
+  margin-inline-start: calc(var(--brand-size) * -0.13);
 }
 /* (the mark is the name's C: as tall as the face's capitals, set on its baseline and kerned into the a — in the playing
    song's colour, as the rule under the bar is) */
@@ -249,14 +250,17 @@
 .round[aria-current] {
   background: var(--surface-2);
 }
-.busy {
-  width: 24px;
+/* (the pointer's target stays --hit wide; what is seen of it, the grey under the pointer or under the page it opens,
+   is a 36 px circle — as tall as the mode's pill beside it) */
+.round {
+  padding: calc((var(--hit) - 36px) / 2);
+  background-clip: content-box;
 }
-.busy i {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--r-dot);
-  background: var(--accent);
+/* (a narrow target, as tall as the others; what is seen of it pressed or open is a 32 px circle) */
+.busy {
+  width: 32px;
+  padding: calc((var(--hit) - 32px) / 2) 0;
+  background-clip: content-box;
 }
 .winbtns {
   display: flex;

@@ -1,0 +1,28 @@
+import { useEffect, useRef, useState } from 'react';
+import { Icon } from '../ui/icons';
+import s from './PageBack.module.css';
+
+/** A secondary page's way back (an album, a playlist, an online source's list): a glass capsule at the top of the page,
+ *  "‹ the page above", held under the title bar while the page scrolls, and sinking a little once the page runs under
+ *  it. Esc and the mouse's back button step back too (actions/boot.ts, stepBack). */
+export function PageBack({ label, onBack }: { label: string; onBack: () => void }) {
+  const box = useRef<HTMLDivElement>(null),
+    [under, setUnder] = useState(false);
+  useEffect(() => {
+    const sheet = box.current?.closest<HTMLElement>('[data-scroll]');
+    if (!sheet) return;
+    // (a state change only when it flips: the scroll itself renders nothing)
+    const on = () => setUnder(sheet.scrollTop > 2);
+    on();
+    sheet.addEventListener('scroll', on, { passive: true });
+    return () => sheet.removeEventListener('scroll', on);
+  }, []);
+  return (
+    <div ref={box} className={s.slot}>
+      <button type="button" className={s.back} data-under={under || undefined} data-test="page-back" onClick={onBack}>
+        <Icon n="chevronLeft" size={16} />
+        <span>{label}</span>
+      </button>
+    </div>
+  );
+}

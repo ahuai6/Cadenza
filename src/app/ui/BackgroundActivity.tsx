@@ -3,6 +3,7 @@ import { Infer, Lib, type BackgroundTasks } from '../bridge';
 import { tx } from '../../i18n';
 import { lib, trackOf, useStore } from '../state';
 import s from './BackgroundActivity.module.css';
+import { Icon } from './icons';
 
 // (what each piece of the background work is called, in the dictionary: act.* in words.ts)
 const phaseLabel = (phase: string) => (phase === 'idle' ? '' : tx('act.phase.' + phase));
@@ -150,7 +151,7 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
               button.current?.focus();
             }}
           >
-            ×
+            <Icon n="close" size={16} />
           </button>
         </header>
         <p role="status">{work || tx('act.none')}</p>

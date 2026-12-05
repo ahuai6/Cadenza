@@ -168,7 +168,7 @@ export function DeskButton() {
   const on = useStore(settings, (x) => !!x.deskLyrics);
   if (!D?.deskFeed) return null;
   return (
-    <IconButton n="lyrics" label={tx('s.desk')} pressed={on} onClick={() => void setSettings({ deskLyrics: !on })} />
+    <IconButton n="desk" label={tx('s.desk')} pressed={on} onClick={() => void setSettings({ deskLyrics: !on })} />
   );
 }
 /** How the queue moves on; one click steps to the next mode. */

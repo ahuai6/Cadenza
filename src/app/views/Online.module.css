@@ -13,20 +13,6 @@
 .foot > .note {
   margin: 0;
 }
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--fg-2);
-  font-size: 13px;
-  padding: 4px 8px 4px 2px;
-  margin: 0 0 6px -2px;
-  border-radius: var(--r-sm);
-  transition: color var(--t-fast) var(--ease);
-}
-.back:hover {
-  color: var(--fg);
-}
 /* the sources turned on, one at a time (more than one on), over the source's own shelves */
 .sources {
   display: flex;

@@ -1,0 +1,62 @@
+/* the way back: held at the top of the page's column (sticky in the page's scroller), just under the title bar */
+.slot {
+  position: sticky;
+  z-index: 4;
+  top: calc(var(--tb-h) + var(--s-3));
+  height: 36px;
+  /* (only the capsule takes the pointer: the slot is as wide as the column) */
+  pointer-events: none;
+}
+/* the capsule: the title bar's frosted glass, as the playing page's own buttons are glass over its picture */
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 36px;
+  padding-inline: var(--s-2) var(--s-4);
+  border-radius: var(--r-pill);
+  pointer-events: auto;
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: 0 0 0 transparent;
+  transition:
+    background var(--t-fast) var(--ease),
+    transform var(--t-med) var(--ease),
+    box-shadow var(--t-med) var(--ease);
+}
+.back svg {
+  color: var(--fg-2);
+  transition: color var(--t-fast) var(--ease);
+}
+.back:hover {
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+}
+.back:hover svg {
+  color: var(--fg);
+}
+.back:active {
+  transform: scale(0.97);
+}
+.back:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+/* the page running under it: it sinks a little and lifts off the page with a soft shadow */
+.back[data-under] {
+  transform: translateY(var(--s-1));
+  background: color-mix(in srgb, var(--float) 82%, transparent);
+  box-shadow: var(--shadow-2);
+}
+.back[data-under]:active {
+  transform: translateY(var(--s-1)) scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .back,
+  .back[data-under] {
+    transform: none;
+  }
+}

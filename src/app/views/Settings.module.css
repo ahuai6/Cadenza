@@ -2,6 +2,9 @@
 /* (third round) the parts numbered down a sticky index on the left; each part its number, its name set in the display
    face, what it is for under it, and its rows ruled below */
 .settings {
+  /* (a group's card pads its rows this far in; the group's number hangs in the same width, so its title stands on the
+     rows' line) */
+  --card-pad: var(--s-5);
   display: grid;
   grid-template-columns: minmax(160px, 1fr) minmax(0, 3fr);
   gap: clamp(22px, 4vw, 56px);
@@ -13,7 +16,9 @@
   /* (below the title bar: the page scrolls under it) */
   top: var(--tb-h);
   align-self: start;
-  padding-top: 112px;
+  /* (its first part level with the first group's title: the title's height, the head's foot and the group's top —
+     .head h1, .head, .group below) */
+  padding-top: calc(var(--type-chapter) * 1.05 + 22px + 40px);
 }
 .index ol {
   list-style: none;
@@ -84,9 +89,9 @@
 }
 .group > header {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: var(--card-pad) 1fr;
   align-items: baseline;
-  column-gap: 14px;
+  column-gap: 0;
   row-gap: 6px;
   padding-bottom: 14px;
 }
@@ -112,7 +117,7 @@
   display: grid;
   gap: 6px;
   min-width: 0;
-  padding: 6px clamp(12px, 2vw, 24px);
+  padding: 6px var(--card-pad);
   background: var(--hover);
   border-radius: var(--r-3);
 }

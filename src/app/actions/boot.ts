@@ -88,17 +88,29 @@ export function boot(ready: () => void): () => void {
     offW.forEach((f) => f());
   };
 }
+/** One step back, as Esc and the mouse's back button take it: a dialog, then the queue, then the effect view and the
+ *  playing page, then a secondary page (an album, a playlist, an online source's list) back to the page above it.
+ *  False when there was nowhere to go back to. */
+export function stepBack(): boolean {
+  const u = ui.get();
+  if (u.modal) ui.set({ modal: null });
+  else if (u.queue) ui.set({ queue: false });
+  else if (u.layer !== 'none') back();
+  else if (u.page === 'library' && u.detail) ui.set({ detail: null });
+  else if (u.page === 'online' && online.get().view.list) online.set({ view: { ...online.get().view, list: null } });
+  else return false;
+  return true;
+}
 /** The keys: the player's own (space plays or pauses: commands/playback.ts) wherever no page takes the key for itself,
- *  Esc steps back out of the effect view and the now-playing page, arrows seek there. */
+ *  Esc steps back (stepBack), arrows seek in the playing page and the effect view. The mouse's back button steps back
+ *  as Esc does. */
 export function bindKeys(): () => void {
   const k = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
     const u = ui.get();
     let key: string | null = null;
     if (e.key === 'Escape') {
-      if (u.modal) ui.set({ modal: null });
-      else if (u.queue) ui.set({ queue: false });
-      else if (u.layer !== 'none') back();
+      stepBack();
     } else if ((key = commandForKey(e.code, PLAYER)) && (u.page !== 'workshop' || u.layer !== 'none')) {
       // (the workshop page takes space for its own preview; over it, a layer gives it back to the player)
       e.preventDefault();
@@ -111,11 +123,18 @@ export function bindKeys(): () => void {
       seekBy(e.key === 'ArrowRight' ? 5 : -5);
     }
   };
+  // (the back button is button 3; taken on its press, and its own default — none in an app's page — kept from it)
+  const mouse = (e: MouseEvent) => {
+    if (e.button !== 3) return;
+    if (stepBack()) e.preventDefault();
+  };
   addEventListener('keydown', k);
+  addEventListener('mousedown', mouse);
   const offEdit = bindEditingKey();
   return () => {
     offEdit();
     removeEventListener('keydown', k);
+    removeEventListener('mousedown', mouse);
   };
 }
 /** Go to a page (closing the now-playing and effect layers). */

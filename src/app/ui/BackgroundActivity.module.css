@@ -14,17 +14,26 @@
 .button[aria-expanded='true'] {
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
+/* a status light: quiet when nothing is under way (a small solid dot of the faint ink — a hollow ring read as a stray
+   letter in the bar), the ink with a soft halo while something is */
 .button span {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--r-pill);
-  border: 1px solid currentColor;
-  opacity: 0.53;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-dot);
+  background: var(--fg-3);
+  opacity: 0.55;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    background var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+.button:hover span,
+.button[aria-expanded='true'] span {
+  opacity: 1;
 }
 .button[data-active='true'] span {
   opacity: 1;
   background: var(--fg);
-  border-color: var(--fg);
   box-shadow: 0 0 0 3px var(--line);
 }
 .popup {
@@ -36,11 +45,34 @@
   overflow: auto;
   border: 0;
   border-radius: var(--r-3);
-  padding: 15px;
-  color: var(--ink, #222);
-  background: var(--surface, #faf8f4);
-  box-shadow: 0 12px 45px #0003;
+  padding: var(--s-4);
+  color: var(--fg);
+  background: var(--float);
+  box-shadow: var(--shadow-2);
+  font-size: 13px;
   -webkit-app-region: no-drag;
+}
+.popup header b {
+  font-size: 14px;
+}
+.popup > p {
+  margin: var(--s-2) 0;
+  color: var(--fg-2);
+}
+/* (its close: the interface's own quiet round button) */
+.popup header button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--fg-2);
+}
+.popup header button:hover {
+  background: var(--hover);
+  color: var(--fg);
 }
 .popup header,
 .popup dl > div {
@@ -53,7 +85,7 @@
   display: grid;
   gap: 4px;
   padding: 8px;
-  background: color-mix(in srgb, currentColor 5%, transparent);
+  background: var(--hover);
   border-radius: var(--r-2);
 }
 .popup dd {

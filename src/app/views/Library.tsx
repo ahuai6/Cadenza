@@ -32,11 +32,12 @@ import { PlaylistCover } from '../ui/PlaylistCover';
 import { Marquee } from '../ui/Marquee';
 import { sourceName, whyText } from '../online';
 import { SourceTag } from '../ui/SourceTag';
+import { PageBack } from './PageBack';
 import s from './Library.module.css';
 
 export const SECTIONS: [string, string, string][] = [
   ['favorites', 's.favorites', 'heart'],
-  ['playlists', 's.playlists', 'lyrics'],
+  ['playlists', 's.playlists', 'playlist'],
   ['songs', 's.songs', 'note'],
   ['albums', 's.albums', 'disc'],
   ['artists', 's.artists', 'user'],
@@ -92,7 +93,12 @@ export function LibraryView() {
                   kicker={[tx('s.library'), ...shelfFacts(section, idx, tracks, favorites, pls.length)].join(' · ')}
                 />
               )}
-              {section === 'albums' && <Albums items={idx.albums.filter((a) => match(search, a.name, a.artist))} />}
+              {section === 'albums' && (
+                <Albums
+                  items={idx.albums.filter((a) => match(search, a.name, a.artist))}
+                  kicker={[tx('s.library'), ...shelfFacts(section, idx, tracks, favorites, pls.length)].join(' · ')}
+                />
+              )}
               {section === 'artists' && (
                 <CardGrid items={idx.artists.filter((a) => match(search, a.name))} kind="artist" />
               )}
@@ -595,6 +601,34 @@ const TrackRow = memo(function TrackRow({
     </div>
   );
 });
+/** Where the page's foot cuts a list, as --cut on it (how far down the list the foot falls): the list rounds its cut
+ *  there (Library.module.css, .tracks). Set on scrolling and resizing, a frame at most. */
+function useFootCut(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current,
+      scroller = el?.closest<HTMLElement>('[data-scroll]');
+    if (!el || !scroller) return;
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      const cut = scroller.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+      el.style.setProperty('--cut', Math.round(cut) + 'px');
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(place);
+    };
+    place();
+    scroller.addEventListener('scroll', later, { passive: true });
+    const ro = new ResizeObserver(later);
+    ro.observe(scroller);
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      scroller.removeEventListener('scroll', later);
+      ro.disconnect();
+    };
+  }, [ref]);
+}
 /** the lists that draw only part of their rows: asked whether they hold a song, and to bring it into view when it is
  *  not drawn */
 const locators = new Set<{ has(id: string): boolean; reveal(id: string): boolean }>();
@@ -626,6 +660,7 @@ export const TrackList = memo(function TrackList({
   });
   // (a list being reordered keeps every row drawn: the drag moves the rows it passes)
   const win = useRowsWindow(shown.length, !onReorder, listProps.ref);
+  useFootCut(listProps.ref);
   const [entering, setEntering] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setEntering(false), ENTRANCE_MS);
@@ -702,7 +737,6 @@ export const TrackList = memo(function TrackList({
       {...listProps}
     >
       {rows}
-      <i className={s.cutBottom} aria-hidden="true" />
     </div>
   );
   if (!letters || !lettered) return list;
@@ -819,13 +853,13 @@ function CardPlay({ ids }: { ids: string[] }) {
   );
 }
 /* ---------- albums, artists, genres ---------- */
-function Albums({ items }: { items: Idx['albums'] }) {
+function Albums({ items, kicker }: { items: Idx['albums']; kicker: string }) {
   const [view, setView] = useState<'grid' | 'line'>(() => remember('albumView', 'grid'));
   return (
     <>
       <ShelfHead
         title={tx('s.albums')}
-        kicker={tx('s.tracks', { n: items.reduce((count, album) => count + album.tracks.length, 0) })}
+        kicker={kicker}
         actions={
           <Seg
             label={tx('s.wall.layout')}
@@ -925,6 +959,8 @@ function Detail({
   search: string;
 }) {
   const pls = useStore(lib, (x) => x.playlists);
+  // (the way back names the shelf it was opened from, which it returns to)
+  const shelf = useStore(ui, (x) => x.section);
   // (an order chosen for a playlist is kept with the page's conveniences; choosing one draws the page again)
   const [, chose] = useState(0);
   let title = '',
@@ -966,11 +1002,10 @@ function Detail({
     dur = tracks.reduce((a, t) => a + (t.duration || 0), 0);
   return (
     <div className={s.detail}>
-      <div className={s.back}>
-        <Button kind="ghost" size="sm" icon="chevronLeft" onClick={() => ui.set({ detail: null })}>
-          {tx('s.back')}
-        </Button>
-      </div>
+      <PageBack
+        label={tx(SECTIONS.find((x) => x[0] === shelf)?.[1] || 's.library')}
+        onBack={() => ui.set({ detail: null })}
+      />
       <header className={s.detailHead}>
         {detail.kind === 'playlist' ? (
           <PlaylistCover
@@ -1047,7 +1082,10 @@ function Detail({
             onReorder={pl && own && !search ? (ids) => Lib!.playlist('order', detail.key, ids) : null}
           />
         ) : (
-          <Empty title={tx(detail.kind === 'playlist' ? 's.empty.pl' : 's.empty.results')} icon="lyrics" />
+          <Empty
+            title={tx(detail.kind === 'playlist' ? 's.empty.pl' : 's.empty.results')}
+            icon={detail.kind === 'playlist' ? 'playlist' : 'search'}
+          />
         )}
         {detail.kind === 'album' && <AlbumFacts tracks={tracks} />}
       </div>

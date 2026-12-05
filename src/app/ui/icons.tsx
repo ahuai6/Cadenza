@@ -28,12 +28,14 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
       </>
     ),
   },
+  // (the workshop: a lyric's lines over a timeline with a key on it — making the effect lyrics, not the pencil of the
+  // editing mode)
   workshop: {
     d: (
       <>
-        {P('M4.6 19.4l1.1-4.3L15.7 5.1a2.1 2.1 0 0 1 3 3L8.8 18.2z')}
-        {P('M13.6 7.2l3 3')}
-        {P('M13.5 19.5h6')}
+        {P('M4.5 6.5h10M4.5 10.2h6.5')}
+        {P('M3.5 17h9.6M18.9 17h1.6')}
+        {P('M16 14.1l2.9 2.9-2.9 2.9-2.9-2.9z')}
       </>
     ),
   },
@@ -207,14 +209,8 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
       'M16.8 3.6l2.6 2.5-2.6 2.5M19.4 6.1H8.2a3.6 3.6 0 0 0-3.6 3.6V11M7.2 20.4l-2.6-2.5 2.6-2.5M4.6 17.9h11.2a3.6 3.6 0 0 0 3.6-3.6V13M11.2 10.2l1.4-.9v5.6',
     ),
   },
-  once: {
-    d: (
-      <>
-        {P(LIST)}
-        {R(14.2, 14, 5.8, 5.8, 1.7)}
-      </>
-    ),
-  },
+  // (play through once and stop: the arrow of the play modes' family, run into a stop)
+  once: { d: P('M3.5 12h12.8M12.3 7.6l4.4 4.4-4.4 4.4M20.5 6.5v11') },
   queue: {
     d: (
       <>
@@ -224,11 +220,31 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
     ),
   },
   lyrics: { d: P('M4.5 6.5h15M4.5 10.8h10M4.5 15.1h15M4.5 19.4h7') },
+  // (a playlist: the list of the queue's family, with a note where the queue has its play mark)
+  playlist: {
+    d: (
+      <>
+        {P(LIST)}
+        <circle cx="15.9" cy="18" r="2" />
+        {P('M17.9 18v-6.6c1 .2 2 .9 2.5 1.8')}
+      </>
+    ),
+  },
+  // (the desktop lyrics: a line of words on a screen)
+  desk: {
+    d: (
+      <>
+        {R(3.5, 4.5, 17, 11.5, 2.6)}
+        {P('M7.5 10.2h9M12 16v3.5M8.8 19.5h6.4')}
+      </>
+    ),
+  },
+  // (the lyric list: lines with the one being sung marked)
   quote: {
     d: (
       <>
-        {P('M4.5 6.5h15M4.5 11h9M4.5 15.5h9')}
-        {R(15.6, 12.8, 4.4, 6.4, 1.6)}
+        {P('M9.5 6.5h10M9.5 12h10M9.5 17.5h7')}
+        <circle cx="5.2" cy="12" r="1.9" fill="currentColor" stroke="none" />
       </>
     ),
   },
@@ -262,11 +278,13 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
       </>
     ),
   },
+  // (a record: its edge, its label, a glint across its grooves)
   disc: {
     d: (
       <>
-        {R(3.5, 3.5, 17, 17, 4.6)}
-        <circle cx="12" cy="12" r="3" />
+        <circle cx="12" cy="12" r="8.5" />
+        <circle cx="12" cy="12" r="2.5" />
+        {P('M6.4 10.5A5.8 5.8 0 0 1 10.5 6.4')}
       </>
     ),
   },
@@ -278,14 +296,13 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
       </>
     ),
   },
+  // (covers left where they fell: two tilted above, one straight below, none touching)
   drift: {
     d: (
       <>
-        {R(4, 3.5, 4.6, 7, 1.6)}
-        {R(4, 13, 4.6, 7.5, 1.6)}
-        {R(9.7, 6, 4.6, 7.5, 1.6)}
-        {R(15.4, 3.5, 4.6, 6, 1.6)}
-        {R(15.4, 12, 4.6, 8.5, 1.6)}
+        {R(4, 3.5, 6.5, 7.5, 1.8, { transform: 'rotate(-7 7.25 7.25)' })}
+        {R(13.5, 3.5, 6.5, 7.5, 1.8, { transform: 'rotate(7 16.75 7.25)' })}
+        {R(8.75, 13.6, 6.5, 7, 1.8)}
       </>
     ),
   },
@@ -340,9 +357,16 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
     ),
   },
   wave: { d: P('M4 11v2M8 8v8M12 5v14M16 9v6M20 11v2') },
-  // (a liquid surface; a pointed arch with its rose — the looks' own marks)
+  // (a liquid surface; a pointed arch, a lancet inside it — the looks' own marks)
   liquid: { d: P('M3 9c3-3 6 3 9 0s6-3 9 0M3 15c3-3 6 3 9 0s6-3 9 0') },
-  arch: { d: P('M6 20V11a6 6 0 0 1 12 0v9M12 13.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.5 20v-3.5h5V20') },
+  arch: {
+    d: (
+      <>
+        {P('M6 20.5v-9c0-3.6 2.6-6.6 6-8 3.4 1.4 6 4.4 6 8v9')}
+        {P('M9.6 20.5v-6.2c0-1.9 1-3.5 2.4-4.4 1.4.9 2.4 2.5 2.4 4.4v6.2')}
+      </>
+    ),
+  },
   locate: {
     d: (
       <>
@@ -356,14 +380,25 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
     d: P('M12 4.5v10M7.8 10.6L12 14.8l4.2-4.2M5 15.5v1.8A2.7 2.7 0 0 0 7.7 20h8.6a2.7 2.7 0 0 0 2.7-2.7v-1.8'),
   },
   type: { d: P('M5 19L11 5h2l6 14M8 13.5h8') },
-  motion: { d: P('M3 16.5c3-5.5 6-5.5 9 0s6 5.5 9 0M3 8.5c3-3.6 6-3.6 9 0s6 3.6 9 0') },
+  // (motion: a mark in flight, its trail behind it — not the liquid's waves)
+  motion: {
+    d: (
+      <>
+        <circle cx="16" cy="12" r="4.2" />
+        {P('M4.5 8.6h5.2M3 12h6.8M5.5 15.4h4.2')}
+      </>
+    ),
+  },
+  // (a painter's palette: its thumb hole on the right, three colours on it)
   palette: {
     d: (
       <>
-        {R(3.5, 3.5, 17, 17, 5)}
-        {R(7, 7, 3.2, 3.2, 1.2)}
-        {R(13.8, 7, 3.2, 3.2, 1.2)}
-        {R(7, 13.8, 3.2, 3.2, 1.2)}
+        {P(
+          'M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.9-.8 1.9-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8h2.2a3.6 3.6 0 0 0 3.6-3.6C20.5 6.9 16.7 3.5 12 3.5z',
+        )}
+        <circle cx="7.7" cy="11.6" r="1.25" fill="currentColor" stroke="none" />
+        <circle cx="9.9" cy="7.6" r="1.25" fill="currentColor" stroke="none" />
+        <circle cx="14.4" cy="7.6" r="1.25" fill="currentColor" stroke="none" />
       </>
     ),
   },

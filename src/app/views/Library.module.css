@@ -105,10 +105,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: var(--s-3);
-  /* (the rail's right edge where the grey base's is above: the base and the list stand a padding's width out from the
-     page's column, 4.0.0-alpha.30) */
-  margin-inline-end: calc(-1 * var(--s-2));
+  gap: var(--s-4);
+  /* (the list's right edge stays where it was; the rail stands half a unit past the grey base above — set flush with
+     it, as in 4.0.0-alpha.30, the narrow rail beside a broad rounded block read as sitting left of it. The listener's
+     wish of 2026-12-04: placed by the grid, not by eye) */
+  margin-inline-end: calc(-1 * (var(--s-2) + var(--s-1)));
 }
 .tracks {
   display: grid;
@@ -118,48 +119,12 @@
   border-radius: var(--r-3);
   background: var(--block);
 }
-/* Where the window's foot cuts the list, the cut is rounded too, as the list's own end is: a pair of corners in the
-   page's ground, held to the edge (sticky) while the list runs past it, and resting on the list's own end once it is in
-   view, where they fall on its own rounding (4.0.0-alpha.28). Under the title bar the list runs on square: the bar
-   lies over it, it is not cut there (4.0.0-alpha.29). */
-.cutBottom {
-  position: sticky;
-  z-index: 3;
-  display: block;
-  height: 0;
-  /* (no room in the list: the grid's gap taken back) */
-  margin-block: -1px;
-  pointer-events: none;
-}
-/* (it rests on the list's padding, its corners drawn out at the list's edge: held a padding's width inside the cut,
-   so the corners fall on the cut itself) */
-.cutBottom {
-  bottom: var(--s-2);
-}
-.cutBottom::before,
-.cutBottom::after {
-  content: '';
-  position: absolute;
-  width: var(--r-3);
-  height: var(--r-3);
-  /* (from the list's padding out to its own edge) */
-  --edge: calc(-1 * var(--s-2));
-}
-.cutBottom::before,
-.cutBottom::after {
-  bottom: calc(1px - var(--s-2));
-}
-.cutBottom::before {
-  left: var(--edge);
-}
-.cutBottom::after {
-  right: var(--edge);
-}
-.cutBottom::before {
-  background: radial-gradient(circle var(--r-3) at 100% 0, transparent calc(100% - 0.6px), var(--bg) 100%);
-}
-.cutBottom::after {
-  background: radial-gradient(circle var(--r-3) at 0 0, transparent calc(100% - 0.6px), var(--bg) 100%);
+/* Where the window's foot cuts the list, the cut is rounded too, as the list's own end is (4.0.0-alpha.28): the list
+   clips itself there, --cut being how far down it the page's foot falls (useFootCut). Clipped, not painted over — the
+   corners were once drawn in the page's ground and showed as pale squares over a wash behind the page. Under the title
+   bar the list runs on square: the bar lies over it, it is not cut there (4.0.0-alpha.29). */
+.tracks {
+  clip-path: inset(0 0 max(0px, calc(100% - var(--cut, 100%))) 0 round var(--r-3));
 }
 .row {
   display: grid;
@@ -476,9 +441,6 @@
 .by {
   font-size: 17px;
   color: var(--fg) !important;
-}
-.back {
-  margin: -10px 0 -10px -10px;
 }
 .detailHead {
   display: grid;
