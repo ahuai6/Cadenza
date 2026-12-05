@@ -15,6 +15,7 @@ import { startAnalysis, pauseAnalysis } from '../playback/analysis';
 import { applyEngineConfig } from '../engineConfig';
 import { loadSegmenter } from '../../engine';
 import { bindEditingKey } from '../editing';
+import { trackInputMode } from '../input-mode';
 import * as layers from '../layers';
 import { back } from '../layers';
 import { applyUiFont } from '../uifont';
@@ -130,9 +131,11 @@ export function bindKeys(): () => void {
   };
   addEventListener('keydown', k);
   addEventListener('mousedown', mouse);
-  const offEdit = bindEditingKey();
+  const offEdit = bindEditingKey(),
+    offInput = trackInputMode();
   return () => {
     offEdit();
+    offInput();
     removeEventListener('keydown', k);
     removeEventListener('mousedown', mouse);
   };

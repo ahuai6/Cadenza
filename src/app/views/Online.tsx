@@ -41,23 +41,32 @@ export function OnlineView() {
   return (
     <div className={L.libWrap} data-test="online">
       {/* (more than one source on: one at a time, chosen here — each with its own search, lists and sign-in;
-          4.0.0-alpha.30.1, the page showed the first source only. The pills of the library's shelves, as this is a
-          choice of page too; not over a playlist opened, whose way back stands at the page's top as an album's does) */}
-      {sources.length > 1 && !view.list && (
+          4.0.0-alpha.30.1, the page showed the first source only. Over a playlist opened they stand beside its way
+          back, at the page's top as an album's way back does — ListSongs) */}
+      {!view.list && sources.length > 1 && (
         <div className={s.sources}>
-          <Pills
-            label={tx('s.ol.sources')}
-            items={sources.map((x) => [x.id, sourceName(x.id)] as const)}
-            current={src.id}
-            choose={(id) => setView({ source: id, list: null })}
-            test="online-sources"
-          />
+          <SourcePills current={src.id} />
         </div>
       )}
       <Turn k={src.id}>
         <SourcePage src={src} />
       </Turn>
     </div>
+  );
+}
+
+/** The sources turned on, as the library's shelves are chosen (a choice of page too); choosing one closes a playlist. */
+function SourcePills({ current }: { current: string }) {
+  const sources = sourcesOn(useStore(online, (x) => x.sources));
+  if (sources.length < 2) return null;
+  return (
+    <Pills
+      label={tx('s.ol.sources')}
+      items={sources.map((x) => [x.id, sourceName(x.id)] as const)}
+      current={current}
+      choose={(id) => setView({ source: id, list: null })}
+      test="online-sources"
+    />
   );
 }
 
@@ -216,7 +225,8 @@ function Lists({ source, kicker }: { source: string; kicker: string }) {
 function ListSongs({ source, list, kicker }: { source: string; list: { id: string; name: string }; kicker: string }) {
   const [page, setPage] = useState<{ songs: OnlineSong[]; total: number; next: number | null } | null>(null);
   const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: true, why: null });
-  const at = useRef(0);
+  const at = useRef(0),
+    several = sourcesOn(useStore(online, (x) => x.sources)).length > 1;
   const load = (offset: number) => {
     const run = ++at.current;
     setState({ busy: true, why: null });
@@ -235,7 +245,9 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
   const facts = page ? [kicker, tx('s.tracks', { n: page.total })] : [kicker];
   return (
     <>
-      <PageBack label={tx('s.ol.lists')} onBack={() => setView({ list: null })} />
+      <PageBack label={tx('s.ol.lists')} onBack={() => setView({ list: null })}>
+        {several && <SourcePills current={source} />}
+      </PageBack>
       <ShelfHead kicker={facts.join(' · ')} title={list.name} actions={<PlayButtons ids={playable(tracks)} />} alone />
       {tracks.length > 0 && <TrackList tracks={tracks} primary />}
       <More

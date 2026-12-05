@@ -46,6 +46,8 @@ type Grow = {
   r: number;
   b: number;
   rad: number;
+  /** the block's right corners (none where it meets the window's edge) */
+  radR: number;
   x0: number;
   bound: boolean;
   /** what is written on the sheet, each with the strength it has at rest (the picture is faint on the page) */
@@ -103,6 +105,7 @@ function measureGrow() {
     r: W - d.right,
     b: H - d.bottom,
     rad: parseFloat(getComputedStyle(dock).borderTopLeftRadius) || 0,
+    radR: parseFloat(getComputedStyle(dock).borderTopRightRadius) || 0,
     x0,
     bound,
     fade,
@@ -141,9 +144,10 @@ function applyNp(value: number) {
     if (g) {
       const kt = 1 - tall,
         kw = 1 - wide,
-        rad = g.rad * (1 - p) + winCorner() * p;
+        rad = g.rad * (1 - p) + winCorner() * p,
+        radR = g.radR * (1 - p) + winCorner() * p;
       // (in the sheet's own coordinates: it stands x to the right)
-      panel.style.clipPath = `inset(${(g.t * kt).toFixed(1)}px ${(x + g.r * kw).toFixed(1)}px ${(g.b * kt).toFixed(1)}px ${(left - x).toFixed(1)}px round ${rad.toFixed(1)}px)`;
+      panel.style.clipPath = `inset(${(g.t * kt).toFixed(1)}px ${(x + g.r * kw).toFixed(1)}px ${(g.b * kt).toFixed(1)}px ${(left - x).toFixed(1)}px round ${rad.toFixed(1)}px ${radR.toFixed(1)}px ${radR.toFixed(1)}px ${rad.toFixed(1)}px)`;
     } else if (panel.style.clipPath) panel.style.clipPath = '';
     // the grounds and what is written on them, both ways the same: the bar's own content (lifted over the sheet while
     // it grows — the sheet's grey stands in for the bar's own ground, the same block) fades out as the block starts to

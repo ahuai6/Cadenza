@@ -7,7 +7,7 @@
    What it saves: the 2D canvas records and replays each of those hundreds of image draws and state changes one by one
    on the page's thread; here they are a few numbers each in one buffer.
    Whenever WebGL2 is not there, or its context is lost, the lyric pass draws onto the frame as before. */
-import { setAllBitmap, sharpBm, sdfGlyph, sdfTier, SDF_SPREAD, SDF_MAX, type Sdf, type Paint } from './glyphs';
+import { setAllBitmap, sharpBm, sdfGlyph, standIn, sdfTier, SDF_SPREAD, SDF_MAX, type Sdf, type Paint } from './glyphs';
 import { EM } from '../text/metrics';
 import { makeCanvas } from './palette';
 import type { Ctx } from './effects/registry';
@@ -186,6 +186,8 @@ class Rec {
    *  (glyphs.ts sharpGlyph, strokeGlyph). */
   sdf(txt: string, G: number, paint: Paint, x: number, y: number, font = this._font, k = 1) {
     if (G >= SDF_MAX) return false;
+    // (a face still loading: drawn from a bitmap kept for this frame only, never a field of its stand-in — glyphs.ts)
+    if (standIn(font, txt)) return false;
     const e = sdfGlyph(font, txt, sdfTier(G));
     if (!e) return true; // (a pass ahead past its budget: made by its next slice)
     const s = e.s * k,

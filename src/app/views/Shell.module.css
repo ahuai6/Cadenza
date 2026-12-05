@@ -80,26 +80,31 @@
   border-bottom: 1px solid var(--line);
 }
 /* the wash beneath the bar: the mark's colour, spreading from the mark over most of the page and fading out before
-   the player bar's block (the listener's wish, 2026-12-05). Without a song there is none. */
+   the player bar's block (the listener's wish, 2026-12-05). Without a song there is none. Its own lightness, brighter
+   than the mark's (which keeps the ink's for reading): over the page only light is laid, never a dim colour — the
+   mark's own lightness read as a muddy patch (4.0.0, the listener's wish: larger, wider over the page, light, not
+   strong). It falls off slowly from the mark, over most of the window. */
 .halo {
   position: absolute;
   inset: 0 var(--float-end, 0px) 0 0;
-  --halo-c: var(--song-tint, transparent);
+  --halo-c: oklch(from var(--song-tint, transparent) var(--halo-l) c h);
   background: radial-gradient(
-    ellipse 78% 82% at calc(var(--gutter) + 14px) calc(var(--tb-h) / 2),
+    ellipse 125% 135% at calc(var(--gutter) + 14px) calc(var(--tb-h) / 2),
     color-mix(in srgb, var(--halo-c) var(--halo-a), transparent),
-    color-mix(in srgb, var(--halo-c) calc(var(--halo-a) * 0.45), transparent) 38%,
+    color-mix(in srgb, var(--halo-c) calc(var(--halo-a) * 0.62), transparent) 30%,
+    color-mix(in srgb, var(--halo-c) calc(var(--halo-a) * 0.28), transparent) 62%,
     transparent 100%
   );
   transition: --halo-c var(--t-slow) var(--ease);
-  --halo-a: 16%;
+  --halo-l: 0.8;
+  --halo-a: 15%;
 }
 :global(html[data-theme='light']) .halo {
-  /* (on a light paper the wash only tints it, never darkens it: the song's colour at its theme lightness is darker than
-     the paper and brought the page down to the blocks' grey, whose edges went — the listener, 2026-12-05. A fifth of
-     the colour toward white, laid lightly: the page stays a step brighter than the blocks on it) */
-  --halo-c: color-mix(in oklab, var(--song-tint, transparent) 22%, #fff);
-  --halo-a: 24%;
+  /* (on a light paper the wash only tints it, never darkens it: a colour darker than the paper brought the page down to
+     the blocks' grey, whose edges went — the listener, 2026-12-05. Lighter than the paper's blocks, laid lightly: the
+     page stays a step brighter than the blocks on it) */
+  --halo-l: 0.9;
+  --halo-a: 30%;
 }
 @property --halo-c {
   syntax: '<color>';
@@ -184,12 +189,12 @@
   padding-inline-end: var(--tb-end);
 }
 .shell[data-card='true'] .tb {
-  --tb-end: calc(var(--dock-w) + var(--dock-inset) + var(--gutter) - 8px);
-  --tb-ground-end: calc(var(--dock-w) + var(--dock-inset));
+  --tb-end: calc(var(--dock-w) + var(--dock-edge) + var(--gutter) - 8px);
+  --tb-ground-end: calc(var(--dock-w) + var(--dock-edge));
 }
 /* (the page's floating buttons stand clear of the player bar's block) */
 .shell[data-card='true'] {
-  --float-end: calc(var(--dock-w) + var(--dock-inset));
+  --float-end: calc(var(--dock-w) + var(--dock-edge));
 }
 .tbWin {
   position: absolute;
@@ -341,7 +346,7 @@
   margin-top: var(--tb-h);
 }
 .shell[data-card='true'] .page {
-  inset-inline-end: calc(var(--dock-w) + var(--dock-inset));
+  inset-inline-end: calc(var(--dock-w) + var(--dock-edge));
 }
 .pageInner {
   max-width: var(--chapter-width);

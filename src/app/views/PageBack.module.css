@@ -3,9 +3,29 @@
   position: sticky;
   z-index: 4;
   top: calc(var(--tb-h) + var(--s-3));
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
   height: 36px;
   /* (only the capsule takes the pointer: the slot is as wide as the column) */
   pointer-events: none;
+}
+/* what stays beside the way back (the online page's sources): on the page as it is, and on the capsule's glass once the
+   page runs under them */
+.aside {
+  border-radius: var(--r-pill);
+  pointer-events: auto;
+  transition:
+    background var(--t-fast) var(--ease),
+    transform var(--t-med) var(--ease),
+    box-shadow var(--t-med) var(--ease);
+}
+.aside[data-under] {
+  transform: translateY(var(--s-1));
+  background: color-mix(in srgb, var(--float) 82%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: var(--shadow-2);
 }
 /* the capsule: the title bar's frosted glass, as the playing page's own buttons are glass over its picture */
 .back {
@@ -56,7 +76,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .back,
-  .back[data-under] {
+  .back[data-under],
+  .aside[data-under] {
     transform: none;
   }
 }

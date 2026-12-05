@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../ui/icons';
 import s from './PageBack.module.css';
 
 /** A secondary page's way back (an album, a playlist, an online source's list): a glass capsule at the top of the page,
  *  "‹ the page above", held under the title bar while the page scrolls, and sinking a little once the page runs under
- *  it. Esc and the mouse's back button step back too (actions/boot.ts, stepBack). */
-export function PageBack({ label, onBack }: { label: string; onBack: () => void }) {
+ *  it. Esc and the mouse's back button step back too (actions/boot.ts, stepBack). `children`: what stays in reach beside
+ *  it at the page's top (the online page's choice of source), held there with it on the same glass. */
+export function PageBack({ label, onBack, children }: { label: string; onBack: () => void; children?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null),
     [under, setUnder] = useState(false);
   useEffect(() => {
@@ -23,6 +24,11 @@ export function PageBack({ label, onBack }: { label: string; onBack: () => void 
         <Icon n="chevronLeft" size={16} />
         <span>{label}</span>
       </button>
+      {children && (
+        <div className={s.aside} data-under={under || undefined}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }

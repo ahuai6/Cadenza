@@ -148,12 +148,12 @@
 .dock {
   position: fixed;
   z-index: var(--z-dock);
-  inset: var(--dock-inset) var(--dock-inset) var(--dock-inset) auto;
+  inset: var(--dock-edge) var(--dock-edge) var(--dock-edge) auto;
   /* (its first row starts where the page does, at the title bar's foot: the content's own margin is taken back from
      here — under the window's buttons it began a margin lower, and the top of the bar stood empty, 4.0.0-alpha.29) */
-  padding-top: max(0px, calc(var(--tb-h) - var(--dock-inset) - var(--dock-block)));
+  padding-top: max(0px, calc(var(--tb-h) - var(--dock-edge) - var(--dock-block)));
   width: var(--dock-w);
-  border-radius: var(--r-3);
+  border-radius: var(--r-3) 0 0 var(--r-3);
   background: var(--dock-ground);
   box-shadow: var(--dock-shadow);
   overflow: hidden;
@@ -265,7 +265,7 @@
   --wash-a: 0.6;
   /* (how slowly it comes back once the cover rests, the playing page gone: a breath, not a blink — 4.0.0, the
      listener found the slow transition's 420 ms hasty) */
-  --wash-return: 1200ms;
+  --wash-return: var(--t-song);
   opacity: calc(var(--wash-a) * var(--wash-on) * (0.86 + 0.14 * var(--pulse, 0)));
   -webkit-mask-image: linear-gradient(#000 30%, transparent 92%);
   mask-image: linear-gradient(#000 30%, transparent 92%);
@@ -295,38 +295,57 @@
   border-radius: 50%;
   will-change: transform;
   --o: 0;
-  --rx: 16%;
-  --ry: 10%;
+  --rx: 12%;
+  --ry: 8%;
   transform: translate(
       calc(cos(calc((var(--ph, 0) + var(--o)) * 1turn)) * var(--rx)),
       calc(sin(calc((var(--ph, 0) + var(--o)) * 1turn)) * var(--ry))
     )
     scale(calc(1 + 0.05 * var(--pulse, 0)));
 }
+/* (each pool full to well past its middle and fading late — a plain fall-off from the centre left each one a ball with
+   a thin rim, and three of them read as three balls, 4.0.0 — and large enough that they always overlap. Under them a
+   wide ground of all three, so the space between the pools is never bare) */
+.dockWash::before {
+  content: '';
+  position: absolute;
+  left: 6%;
+  top: 2%;
+  width: 82%;
+  height: 74%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, color-mix(in srgb, var(--w1), var(--w2)) 50%, var(--w3)),
+    color-mix(in srgb, color-mix(in srgb, var(--w1), var(--w2)) 50%, transparent) 60%,
+    transparent
+  );
+  opacity: 0.7;
+}
 .dockWash > i:nth-child(1) {
-  left: 12%;
-  top: 4%;
-  width: 62%;
+  left: 6%;
+  top: 0%;
+  width: 72%;
   aspect-ratio: 1;
-  background: radial-gradient(closest-side, var(--w1), transparent);
+  background: radial-gradient(closest-side, var(--w1), color-mix(in srgb, var(--w1) 62%, transparent) 52%, transparent);
 }
 .dockWash > i:nth-child(2) {
-  left: 34%;
-  top: 14%;
-  width: 54%;
+  left: 28%;
+  top: 10%;
+  width: 66%;
   aspect-ratio: 1;
   --o: 0.33;
-  --rx: 13%;
-  background: radial-gradient(closest-side, var(--w2), transparent);
+  --rx: 11%;
+  background: radial-gradient(closest-side, var(--w2), color-mix(in srgb, var(--w2) 62%, transparent) 52%, transparent);
 }
 .dockWash > i:nth-child(3) {
-  left: 22%;
-  top: 30%;
-  width: 50%;
+  left: 16%;
+  top: 24%;
+  width: 64%;
   aspect-ratio: 1;
   --o: 0.66;
-  --ry: 14%;
-  background: radial-gradient(closest-side, var(--w3), transparent);
+  --ry: 11%;
+  background: radial-gradient(closest-side, var(--w3), color-mix(in srgb, var(--w3) 62%, transparent) 52%, transparent);
 }
 /* (their lightness on each paper: light pools on the light grey, deeper ones on the dark) */
 :global(html) {
@@ -459,6 +478,7 @@
   .dock {
     inset: auto var(--dock-inset) var(--dock-inset);
     width: auto;
+    border-radius: var(--r-3);
     height: var(--dock-compact);
     /* (the tall dock starts under the title bar; the bar at the foot has nothing above it) */
     padding-top: 0;

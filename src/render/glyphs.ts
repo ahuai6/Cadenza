@@ -64,15 +64,57 @@ export function withMakeBudget(ms: number, fn: () => void): boolean {
   }
   return SKIPPED === 0;
 }
+/* A glyph is kept only once it is drawn in its own face. While a face is still loading, the canvas draws a stand-in under
+   the same name; a blur or a bitmap kept from then stayed after the face came, under text drawn in the face — the
+   letters of two faces over each other (a one-storey g over a two-storey one). The session clears every kept glyph when
+   a face comes later than it waits for (clearGlyphCache), but not one that comes sooner, after frames already used it.
+   So a glyph made meanwhile is drawn and not kept, and the face is asked for. A face that never settles is given up on
+   after STAND_IN_MS (kept as it is, as before). */
+const STAND_IN_MS = 4000;
+const asked = new Map<string, number>();
+export function standIn(font: string, txt: string): boolean {
+  if (typeof document === 'undefined' || !document.fonts) return false;
+  let ready = true;
+  try {
+    ready = document.fonts.check(font, txt);
+  } catch {
+    return false;
+  }
+  if (ready) return false;
+  const k = font + '|' + txt,
+    since = asked.get(k);
+  if (since === undefined) {
+    if (asked.size > 4096) asked.clear();
+    asked.set(k, performance.now());
+    document.fonts.load(font, txt).catch(() => {});
+    return true;
+  }
+  return performance.now() - since < STAND_IN_MS;
+}
+/** Keep a glyph just made, unless it was made in a stand-in face (standIn): then it serves this frame only. */
+function keep(key: string, e: Bm, font: string, txt: string) {
+  if (standIn(font, txt)) return e;
+  CACHE.set(key, e);
+  PIX += e.w * e.h;
+  while (PIX > MAX && CACHE.size > 1) {
+    const [k0, o] = CACHE.entries().next().value!;
+    CACHE.delete(k0);
+    PIX -= o.w * o.h;
+    (o.bm as ImageBitmap).close?.();
+  }
+  return e;
+}
 function level(font: string, col: string, txt: string, k: number, grad?: InkGrad | null): Bm {
   const key = font + '|' + (grad ? grad.join('>') : col) + '|' + k + '|' + txt;
-  let e = CACHE.get(key);
+  const e = CACHE.get(key);
   if (e) {
     CACHE.delete(key);
     CACHE.set(key, e);
     return e;
   }
   if (late()) return EMPTY;
+  // (made ahead, in a face not there yet: nothing now, made in the face by a later slice or frame)
+  if (DEADLINE !== Infinity && standIn(font, txt)) return EMPTY;
   STATS.miss++;
   STATS.keys?.push(col + '|' + k + '|' + txt);
   const S = TOP >> k,
@@ -110,16 +152,7 @@ function level(font: string, col: string, txt: string, k: number, grad?: InkGrad
     c.fillText(txt, -D, 0);
   }
   const bm = 'transferToImageBitmap' in oc ? oc.transferToImageBitmap() : oc;
-  e = { bm, w, h, s: EM / S };
-  CACHE.set(key, e);
-  PIX += w * h;
-  while (PIX > MAX && CACHE.size > 1) {
-    const [k0, o] = CACHE.entries().next().value!;
-    CACHE.delete(k0);
-    PIX -= o.w * o.h;
-    (o.bm as ImageBitmap).close?.();
-  }
-  return e;
+  return keep(key, { bm, w, h, s: EM / S }, font, txt);
 }
 const put = (g: Ctx, e: Bm) =>
   g.drawImage(e.bm, 0, 0, e.w, e.h, (-e.w / 2) * e.s, (-e.h / 2) * e.s, e.w * e.s, e.h * e.s);
@@ -282,7 +315,7 @@ export function sharpBm(font: string, txt: string, G: number, fill: Paint): Bm {
   const S = Math.max(8, Math.min(ladder(G), Smax)),
     pre = 'S|' + font + '|' + paintKey(fill) + '|',
     key = pre + S + '|' + txt;
-  let e = CACHE.get(key);
+  const e = CACHE.get(key);
   if (e) {
     CACHE.delete(key);
     CACHE.set(key, e);
@@ -341,16 +374,7 @@ export function sharpBm(font: string, txt: string, G: number, fill: Paint): Bm {
     c.fillRect(0, 0, w, h);
   }
   const bm = 'transferToImageBitmap' in oc ? oc.transferToImageBitmap() : oc;
-  e = { bm, w, h, s: EM / S };
-  CACHE.set(key, e);
-  PIX += w * h;
-  while (PIX > MAX && CACHE.size > 1) {
-    const [k0, o] = CACHE.entries().next().value!;
-    CACHE.delete(k0);
-    PIX -= o.w * o.h;
-    (o.bm as ImageBitmap).close?.();
-  }
-  return e;
+  return keep(key, { bm, w, h, s: EM / S }, font, txt);
 }
 /** The outline of `txt` round its silhouette (line width w in EM units), from a bitmap. */
 export function strokeGlyph(g: Ctx, txt: string, G: number, w: number, x = 0, y = 0) {
@@ -542,6 +566,8 @@ function sdfWorker(): Worker | null {
 function sdfAhead(font: string, txt: string, k: SdfTier): boolean {
   const key = k + '|' + font + '|' + txt;
   if (SDFS.has(key)) return true;
+  // (a face not there yet: its field is made when a frame first needs it, in the face — standIn)
+  if (standIn(font, txt)) return true;
   const wk = sdfWorker();
   if (!wk) return false;
   const m = sdfMask(font, txt, k),
