@@ -130,13 +130,25 @@ const CHECKS = {
   // pixel by pixel — the sharp glyphs come from bitmaps there (a hair softer at a size between two of their steps), so
   // a few edge pixels may differ a little, nothing more
   async gpu(p) {
-    const r = await p.evaluate(async () => {
+    // (DUMP=<folder>: each look's worst frame written there, canvas | GPU | where they differ, to look at)
+    const r = await p.evaluate(async (dump) => {
       const out = [];
+      const png = (data) => {
+        const c = document.createElement('canvas');
+        c.width = 1280;
+        c.height = 720;
+        c.getContext('2d').putImageData(new ImageData(data, 1280, 720), 0, 0);
+        return c.toDataURL('image/png');
+      };
       for (const th of ['liquid', 'gothic', 'cover', 'c:punch:stage', 'c:waltz:geo']) {
         const s = th.startsWith('c:')
             ? { theme: 'liquid', cut: th.split(':')[1], bg: th.split(':')[2] }
             : { theme: th },
           ses = await H.open({ ...s, coverUrl: 'cover.jpg' });
+        // (the first look opened may plan before its face has loaded — in the app the late face replans it at the next
+        // frame, forgetting the stand-in face's glyphs: done here before comparing, as nothing here ticks the session)
+        await document.fonts.ready;
+        await ses.flush();
         const cv = document.createElement('canvas');
         cv.width = 1280;
         cv.height = 720;
@@ -174,6 +186,18 @@ const CHECKS = {
             sum += d;
             if (d > 60) big++;
           }
+          if (dump && big / (a.length / 4) >= worst) {
+            const diff = new Uint8ClampedArray(a.length);
+            for (let i = 0; i < a.length; i += 4) {
+              const d = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+              diff[i] = d > 60 ? 255 : d * 3;
+              diff[i + 3] = 255;
+            }
+            out.dumps = {
+              ...out.dumps,
+              [th]: { t, canvas: png(new Uint8ClampedArray(a)), gpu: png(new Uint8ClampedArray(b)), diff: png(diff) },
+            };
+          }
           worst = Math.max(worst, big / (a.length / 4));
           mean += sum / (a.length / 4) / 3;
           n++;
@@ -189,13 +213,21 @@ const CHECKS = {
           msOff: Math.round(msOff / n),
         });
       }
-      return out;
-    });
+      return dump ? { out, dumps: out.dumps } : out;
+    }, !!process.env.DUMP);
+    if (process.env.DUMP) {
+      for (const [th, d] of Object.entries(r.dumps || {}))
+        for (const k of ['canvas', 'gpu', 'diff'])
+          fs.writeFileSync(
+            path.join(process.env.DUMP, `gpu-${th.replace(/:/g, '-')}-${d.t}-${k}.png`),
+            Buffer.from(d[k].split(',')[1], 'base64'),
+          );
+    }
     // (since 2.22 the GPU layer draws its sharp glyphs from distance fields: their edges are worked out per pixel, the
     // canvas's are rasterised — the thin outline of an unsung character differs by a fraction of a pixel along its whole
     // length, about 1 % of the picture's pixels at most. A glyph drawn wrong — an outline drawn as a fill, a glyph from
     // the wrong place in the atlas — is 3 % and more, and raises the mean past 1)
-    for (const x of r)
+    for (const x of process.env.DUMP ? r.out : r)
       ok(
         `gpu: the lyric layer on the GPU draws what the canvas does (${x.th})`,
         x.on && x.quads > 0 && x.worst < 2 && x.mean < 1,
@@ -592,6 +624,44 @@ const CHECKS = {
       'export matches the preview: the soundtrack where the song puts it (within 1 ms)',
       !r.error && r.offs.length > 8 && r.offs.every((x) => x != null && Math.abs(x) <= 1),
       JSON.stringify(r.offs),
+    );
+  },
+  // (4.0.0 phase 7) a Folia world exported and let go leaves Pixi nothing to complain of: its renderer used to go with
+  // the last filter's input still bound, and Pixi warned of a texture "destroyed while still bound to a shader"
+  async foliaRelease(p) {
+    const r = await p.evaluate(async () => {
+      const warned = [],
+        was = console.warn,
+        out = {};
+      console.warn = (...a) => {
+        warned.push(a.join(' '));
+        was(...a);
+      };
+      try {
+        for (const m of ['sonnet', 'tempera']) {
+          const ses = await H.open({ theme: 'cover', cut: 'glide', coverUrl: 'cover.jpg' });
+          ses.applyMotion(m);
+          await ses.flush();
+          const res = await H.exportVideo(H.engine, ses, {
+            res: 144,
+            fps: 12,
+            quality: 'q1',
+            codec: 'avc',
+            audio: false,
+          });
+          await H.open({ theme: 'cover', coverUrl: 'cover.jpg' });
+          await new Promise((r) => setTimeout(r, 300));
+          out[m] = res.ok;
+        }
+      } finally {
+        console.warn = was;
+      }
+      return { out, bound: warned.filter((w) => w.includes('still bound')) };
+    });
+    ok(
+      'Folia worlds exported and let go, with no texture left bound',
+      r.out.sonnet && r.out.tempera && !r.bound.length,
+      JSON.stringify(r),
     );
   },
   async exportCancel(p) {

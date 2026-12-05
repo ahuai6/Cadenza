@@ -109,6 +109,30 @@ if ((pixi.VERSION as string) === '8.21.0') {
   };
 }
 
+/* Pixi 8.21's FilterSystem keeps the last filter's input — a texture from the shared pool — bound in a bind group of its
+   own after the filter has run, and lets go of it on no destroy. A renderer that goes prunes the pool's screen-sized
+   textures (TexturePool.removeScreen), and each one still bound so warns that it "was destroyed while still bound to a
+   shader" — at the end of every export and every Folia world retired. Before a renderer goes, every renderer's filter
+   inputs are unbound, as Pixi itself does with a resource destroyed under it; the next filter binds its own again. */
+type FilterBinding = {
+  resources: Record<number, { off?(e: string, fn: unknown, ctx: unknown): void } | null>;
+  onResourceChange: unknown;
+  _dirty: boolean;
+};
+function destroyRenderer(renderer: pixi.Renderer) {
+  for (const r of [renderer, ...[...hosts.values()].map((h) => h.renderer)]) {
+    const g = (r?.filter as unknown as { _globalFilterBindGroup?: FilterBinding } | undefined)?._globalFilterBindGroup;
+    if (!g?.resources) continue;
+    // (1-3: the input texture, its sampler and the back texture; 0 is the filter's uniforms, which are not pooled)
+    for (const i of [1, 2, 3]) {
+      g.resources[i]?.off?.('change', g.onResourceChange, g);
+      if (g.resources[i]) g.resources[i] = null;
+    }
+    g._dirty = true;
+  }
+  renderer.destroy();
+}
+
 /** A handle on a renderer for `purpose` with `options`: made on first use, gone when its last handle is released. */
 export class HostHandle {
   private host: Host;
@@ -124,7 +148,7 @@ export class HostHandle {
       made.made = make(options).then((renderer) => {
         // (let go before it was made: it goes at once)
         if (!made.users) {
-          renderer?.destroy();
+          if (renderer) destroyRenderer(renderer);
           return null;
         }
         made.renderer = renderer;
@@ -207,7 +231,7 @@ export class HostHandle {
     const host = this.host;
     if (--host.users > 0) return;
     hosts.delete(host.key);
-    host.renderer?.destroy();
+    if (host.renderer) destroyRenderer(host.renderer);
     host.renderer = null;
   }
 }

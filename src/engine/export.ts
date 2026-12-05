@@ -6,6 +6,7 @@
 import { drawFrame, type DrawOptions } from '../render/renderer';
 import { hostsReady, releaseEffectHost } from '../folia/host';
 import { prepareWorld } from '../render/engines';
+import { captionFacesReady } from '../render/post';
 import { ssDown, ssFactor } from './ssaa';
 import { Engine } from './engine';
 import type { Session } from './session';
@@ -362,6 +363,8 @@ async function renderVideo(
       withGfx('default', () => drawFrame(big ? big.getContext('2d')! : c, f, { sig: s.sig }));
       await hostsReady();
       await prepareWorld(f);
+      // (and for the captions' faces: frames drawn before they came had their captions in a stand-in face)
+      if (s.plan.hasSubs) await captionFacesReady(s.plan.doc.lines);
     }
     for (let i = 0; i < total; i++) {
       if (sig?.aborted || encErr || sinkErr) break;

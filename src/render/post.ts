@@ -274,6 +274,7 @@ function capSprite(
   const key = [txt, font, ls, maxW, fill, shadow, dpr].join('|');
   let e = CAPS.get(key);
   if (e) return e;
+  const keep = faceIn(font, txt);
   const cv = makeCanvas(8, 8) as HTMLCanvasElement,
     g = cv.getContext('2d')!;
   g.font = font;
@@ -295,9 +296,53 @@ function capSprite(
   g.fillStyle = fill;
   g.fillText(txt, w / 2 + ls / 2, base, maxW);
   e = { cv, w, h, base };
+  if (!keep) return e;
   CAPS.set(key, e);
   if (CAPS.size > 160) CAPS.delete(CAPS.keys().next().value!);
   return e;
+}
+/* A caption drawn while its face is still coming is drawn in a stand-in face: such a sprite is not kept (it stayed
+   for the rest of the song — and an export's first frames had their captions a pixel off the preview's), and the face
+   is asked for. Once asking has settled, found or not, the sprite is kept whatever it is drawn in (a face that never
+   comes must not cost a new sprite every frame). */
+const SETTLED = new Set<string>();
+function faceIn(font: string, txt: string): boolean {
+  const fonts = typeof document !== 'undefined' ? document.fonts : undefined,
+    k = font + '|' + txt;
+  if (!fonts || SETTLED.has(k)) return true;
+  let ok = true;
+  try {
+    ok = fonts.check(font, txt);
+  } catch {
+    /* (a font string the browser cannot read: nothing to wait for) */
+  }
+  if (ok) return true;
+  void fonts.load(font, txt).then(
+    () => SETTLED.add(k),
+    () => SETTLED.add(k),
+  );
+  return false;
+}
+/** The faces of these lines' captions, loaded (an export waits on it before its first frame; at most `ms`). */
+export function captionFacesReady(
+  lines: readonly { text: string; subs: string[]; reads?: string[] }[],
+  ms = 4000,
+): Promise<void> {
+  const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+  if (!fonts) return Promise.resolve();
+  // (one load per face — weight and family list — with every character it shows: what drawCaptions asks for)
+  const want = new Map<string, string>();
+  const add = (s: string) => {
+    if (!s) return;
+    const font = `${isLatin(s) ? 600 : 500} 16px ${captionStack(s)}`;
+    want.set(font, (want.get(font) || '') + s);
+  };
+  for (const L of lines) {
+    add(L.text.trim());
+    for (const sub of subLines(L)) add(sub.s);
+  }
+  const loads = [...want].map(([font, txt]) => fonts.load(font, [...new Set(txt)].join('')).catch(() => []));
+  return Promise.race([Promise.all(loads).then(() => {}), new Promise<void>((r) => setTimeout(r, ms))]);
 }
 /** Where the captions of these sub-lines sit (centre y, size, face), bottom up as drawCaptions stacks them. */
 export function captionLayout(f: Pick<RenderFrame, 'W' | 'H'>, subs: (string | SubLine)[], bottom: number) {

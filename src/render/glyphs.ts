@@ -217,10 +217,16 @@ export function prewarmSharp(font: string, items: [string, number][], fills: Pai
     return i < todo.length;
   };
 }
+/** Forget every glyph made so far — the bitmaps and the distance fields alike (a face that arrived late: the ones made
+ *  before then are of a stand-in face under the same name). Fields still being worked out off the page are dropped
+ *  when they come back. */
 export function clearGlyphCache() {
   for (const o of CACHE.values()) (o.bm as ImageBitmap).close?.();
   CACHE.clear();
   PIX = 0;
+  SDFS.clear();
+  SDF_PIX = 0;
+  waiting.clear();
 }
 
 /** The last 1.6 px of a focus pull: the sharp glyph takes over from the blurred one smoothly. Both are drawn straight
