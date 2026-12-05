@@ -578,6 +578,11 @@
   background: var(--hover);
   color: var(--fg);
 }
+/* (while the chosen pill slides, no hover ground: gone at once, not faded, or it reads as a second pill) */
+.pills[data-moving] button {
+  background: transparent;
+  transition: color var(--t-stage) var(--ease);
+}
 .pills button[aria-current='page'] {
   color: var(--fg);
   font-weight: 720;

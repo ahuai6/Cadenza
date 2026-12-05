@@ -232,9 +232,10 @@ function AudioGroup({ st }: { st: Settings }) {
     </Group>
   );
 }
-// a group: its title and what it is for on the left, its controls on the right, a hairline above
-const Group = ({ title, help, children }: { title: string; help?: string; children: ReactNode }) => (
-  <section className={s.group} data-group>
+// a group: its title and what it is for on the left, its controls on the right, a hairline above (`id`: a group the
+// app may open the settings at, showGroup)
+const Group = ({ title, help, id, children }: { title: string; help?: string; id?: string; children: ReactNode }) => (
+  <section className={s.group} data-group={id ?? ''}>
     <header>
       <h2>{title}</h2>
       {help && <Note>{help}</Note>}
@@ -249,7 +250,7 @@ function OnlineGroup() {
   const st = useStore(settings);
   if (!sources.length) return null;
   return (
-    <Group title={tx('s.ol.group')} help={tx('s.ol.group.d')}>
+    <Group title={tx('s.ol.group')} help={tx('s.ol.group.d')} id="online">
       {sources.map((src) => {
         const name = sourceName(src.id);
         const key = ('src' + src.id[0].toUpperCase() + src.id.slice(1)) as SettingKey;

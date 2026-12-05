@@ -185,28 +185,29 @@ function Shelves({ section }: { section: string }) {
     </ShelfPills>
   );
 }
-/** A page's shelves as a row of pills, the chosen one in reverse (one pill that slides to it), and what goes beside
- *  them (a search). The online page has its own. */
-export function ShelfPills({
+/** A row of pills to choose one of — a page's shelves, the online page's sources —, the chosen one in reverse: one pill
+ *  that slides to it. While it slides, the pills' hover grounds are off: one left under the pointer by the click looked
+ *  like a second pill, the slide seeming to jerk (the listener, 4.0.0). */
+export function Pills({
   label,
   items,
   current,
   choose,
-  children,
+  test,
 }: {
   label: string;
-  /** each shelf: its key and its name's dictionary key */
-  items: readonly (readonly [string, string, ...unknown[]])[];
+  /** each: its key and its name, as shown */
+  items: readonly (readonly [string, string])[];
   current: string;
   choose(k: string): void;
-  children?: React.ReactNode;
+  test?: string;
 }) {
-  const section = current,
-    nav = useRef<HTMLElement>(null),
+  const nav = useRef<HTMLElement>(null),
     [pick, setPick] = useState<CSSProperties | null>(null),
     // (the pill slides only once it has been placed: shown again, it is where the shelf chosen is at once — it used to
     // come from the first shelf every time the library was opened, 4.0.0-alpha.24)
-    [ready, setReady] = useState(false);
+    [ready, setReady] = useState(false),
+    [moving, setMoving] = useState(false);
   useEffect(() => {
     if (!pick || ready) return;
     const f = requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)));
@@ -228,10 +229,10 @@ export function ShelfPills({
         });
     };
     const place = () => {
-      const k = boxes.current.get(section);
+      const k = boxes.current.get(current);
       if (k) setPick(k);
     };
-    if (!boxes.current.has(section)) measure();
+    if (!boxes.current.has(current)) measure();
     place();
     const ro = new ResizeObserver(() => {
       measure();
@@ -239,30 +240,71 @@ export function ShelfPills({
     });
     ro.observe(row);
     return () => ro.disconnect();
-  }, [section]);
+  }, [current]);
+  // (moving from the choice until the pill has arrived; a slide cut short by another choice runs on to the new one)
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (!ready) return;
+    setMoving(true);
+    // (in case the slide never runs: reduced motion, or the pill already there)
+    const t = setTimeout(() => setMoving(false), PILL_SLIDE_MAX_MS);
+    return () => clearTimeout(t);
+  }, [current]);
+  return (
+    <nav className={s.pills} aria-label={label} data-test={test} data-moving={moving || undefined} ref={nav}>
+      {/* the chosen one's reverse: one pill that slides to the one chosen */}
+      <i
+        className={s.pick}
+        style={pick ?? undefined}
+        data-placed={!!pick || undefined}
+        data-ready={ready || undefined}
+        aria-hidden
+        onTransitionEnd={(e) => e.propertyName === 'transform' && setMoving(false)}
+      />
+      {items.map(([k, name]) => (
+        <button
+          key={k}
+          type="button"
+          data-section={k}
+          aria-current={current === k ? 'page' : undefined}
+          onClick={() => choose(k)}
+        >
+          {name}
+        </button>
+      ))}
+    </nav>
+  );
+}
+/** the longest a pill's slide is waited for (--t-stage and then some) */
+const PILL_SLIDE_MAX_MS = 900;
+/** A page's shelves as a row of pills (Pills) and what goes beside them (a search). */
+export function ShelfPills({
+  label,
+  items,
+  current,
+  choose,
+  children,
+}: {
+  label: string;
+  /** each shelf: its key and its name's dictionary key */
+  items: readonly (readonly [string, string, ...unknown[]])[];
+  current: string;
+  choose(k: string): void;
+  children?: React.ReactNode;
+}) {
   return (
     <div className={s.shelves}>
-      <nav className={s.pills} aria-label={label} data-test="shelves" ref={nav}>
-        {/* the chosen one's reverse: one pill that slides to the shelf chosen */}
-        <i
-          className={s.pick}
-          style={pick ?? undefined}
-          data-placed={!!pick || undefined}
-          data-ready={ready || undefined}
-          aria-hidden
-        />
-        {items.map(([k, name]) => (
-          <button
-            key={k}
-            type="button"
-            data-section={k}
-            aria-current={section === k ? 'page' : undefined}
-            onClick={() => choose(k)}
-          >
-            {tx(name)}
-          </button>
-        ))}
-      </nav>
+      <Pills
+        label={label}
+        items={items.map(([k, name]) => [k, tx(name)] as const)}
+        current={current}
+        choose={choose}
+        test="shelves"
+      />
       {children}
     </div>
   );

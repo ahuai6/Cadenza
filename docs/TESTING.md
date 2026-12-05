@@ -107,6 +107,7 @@
 - **Rust**：原生程序用 `stable-x86_64-pc-windows-gnu`；`npm run check` 会把 `~/.cargo/bin` 加进 PATH。构建前提见 [开发交接](HANDOVER.md#在-windows-开发与验证)。
 - **神经网络模型**：`node scripts/models.mjs`（`npm run fetch:models`）下载并校验到 `models/`，本机加速的两个 ONNX 模型在 `models/native`（`npm run check` 在 `neural` 需要时自己跑）。桌面测试在隔离用户目录下会用到 `models/native`；没有它时本机推理那一项检查跳过。
 - **节奏读取的固定**：读取方式不再是用户设置（4.0.0 阶段 7），桌面测试在隔离用户目录的 `settings.json` 里写内部设置 `rhythmEngine: 'dsp'`，只用内置引擎，结果稳定、速度快；要测神经网络时在运行中设回 `'auto'`。普通用户目录会丢弃这个值。
+- **第一次启动的引导**：隔离用户目录（`CADENZA_USER_DATA`）下不出现「在线来源」这类只出现一次的引导卡片，免得它挡住各套件的点击；要看它时加 `CADENZA_HINTS=1`。
 
 ### 桌面测试素材
 

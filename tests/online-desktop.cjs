@@ -172,12 +172,13 @@ async function main() {
     // (4.0.0-alpha.30.1) a second source on: the page chooses between them, each with its own sign-in; the first
     // keeps its search
     await get(() => window.__cadenza.setSettings({ srcQq: true }));
-    const tabs = page.locator('[data-test=online] [role=tablist]');
+    // (4.0.0: the sources are the shelves' pills, buttons in a nav, no longer a tab list)
+    const tabs = page.locator('[data-test=online-sources]');
     await tabs.waitFor();
-    await tabs.getByRole('tab', { name: 'QQ 音乐' }).click();
+    await tabs.getByRole('button', { name: 'QQ 音乐' }).click();
     await page.locator('[data-test=online-connect]').waitFor();
     await shot('sources-qq');
-    await tabs.getByRole('tab', { name: '网易云音乐' }).click();
+    await tabs.getByRole('button', { name: '网易云音乐' }).click();
     await page.locator('[data-test=online] [role=listitem]').nth(4).waitFor();
     assert.equal(await page.locator('[data-test=online-search]').inputValue(), 'ids:1,2,3,601,701');
     await get(() => window.__cadenza.setSettings({ srcQq: false }));

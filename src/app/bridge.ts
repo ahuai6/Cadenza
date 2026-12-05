@@ -141,7 +141,9 @@ export interface LyricsFound {
   warnings: string[];
   delta: number | null;
 }
-export type Settings = SettingValues & { platform?: string; version?: string };
+/** The settings, and what the host says beside them: its platform, the app's version, and whether the one-time hints
+ *  are shown (`hints`: not in a test's isolated profile, electron/main.cjs). */
+export type Settings = SettingValues & { platform?: string; version?: string; hints?: boolean };
 type Off = () => void;
 export type WinOp = 'min' | 'max' | 'close' | 'full' | 'mini';
 /** What the host gives the page (electron/ipc.contract.cjs). Members marked optional are the desktop's own — the window's

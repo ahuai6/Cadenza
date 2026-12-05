@@ -27,6 +27,7 @@ import { MiniLyrics } from '../ui/MiniLyrics';
 import { EditModeButton } from '../ui/EditModeButton';
 import { WindowButtons } from './WindowButtons';
 import { PageFloat, toTop } from './PageFloat';
+import { OnlineHint } from './OnlineHint';
 import { useEditing } from '../editing';
 import { songHsl } from '../ui/songColor';
 import s from './Shell.module.css';
@@ -318,7 +319,8 @@ function useSongTint() {
 }
 
 function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
-  const bar = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLElement>(null),
+    settingsButton = useRef<HTMLButtonElement>(null);
   const page = useStore(ui, (x) => x.page),
     editing = useEditing(),
     anyOnline = useStore(online, (x) => x.sources.some((src) => src.on));
@@ -383,6 +385,7 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
           {/* (where the way to the playing page was: it is on the player bar's head now — 4.0.0-alpha.23) */}
           <EditModeButton className={s.modeEntry} />
           <button
+            ref={settingsButton}
             type="button"
             className={s.round}
             data-page="settings"
@@ -402,6 +405,7 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
           >
             <Icon n="settings" size={18} />
           </button>
+          <OnlineHint anchor={settingsButton} />
         </div>
         {/* (the window's buttons sit at the window's corner — over the player bar's block when it is there — and the
           title bar's own controls end at the page's edge, never across the two) */}

@@ -565,7 +565,14 @@ ipcMain.handle('lib:resetAll', () => {
   app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== '--reset-data'), '--reset-data'] });
   app.quit();
 });
-ipcMain.handle('settings:get', () => ({ ...settings, platform: process.platform, version: app.getVersion() }));
+// What the page reads beside the settings. `hints`: the one-time hints (the online sources' place) — off in an isolated
+// profile, a test's or a diagnosis's, where one would stand over what the test clicks; CADENZA_HINTS=1 turns them on.
+const hostFacts = () => ({
+  platform: process.platform,
+  version: app.getVersion(),
+  hints: !isolatedProfile || process.env.CADENZA_HINTS === '1',
+});
+ipcMain.handle('settings:get', () => ({ ...settings, ...hostFacts() }));
 // The settings file is replaced whole (a temporary file synced, then renamed over it: a crash or a power cut mid-write
 // leaves the old file, never half of one, which read back as no settings at all). One write at a time; changes made
 // while it runs — a slider dragged — are taken by the next, which writes only the latest.
@@ -606,7 +613,7 @@ ipcMain.handle('settings:set', (_e, patch) => {
   saveSettings(patch);
   if (win) win.setBackgroundColor(bgColor());
   if (hifi && ['audioOut', 'audioDevice'].some((k) => k in (patch || {}))) hifi.apply();
-  return { ...settings, platform: process.platform, version: app.getVersion() };
+  return { ...settings, ...hostFacts() };
 });
 
 /* ---------- exports: the user picks a path, then the page streams positional writes to it ---------- */

@@ -18,9 +18,9 @@ import {
   OnlineError,
 } from '../online';
 import { Icon } from '../ui/icons';
-import { Button, Cover, Empty, Seg, Turn } from '../ui/kit';
+import { Button, Cover, Empty, Turn } from '../ui/kit';
 import { connectSource } from '../ui/OnlineSignIn';
-import { ShelfBase, ShelfPills, ShelfHead, PlayButtons, TrackList } from './Library';
+import { Pills, ShelfBase, ShelfPills, ShelfHead, PlayButtons, TrackList } from './Library';
 import { PageBack } from './PageBack';
 import L from './Library.module.css';
 import s from './Online.module.css';
@@ -41,15 +41,16 @@ export function OnlineView() {
   return (
     <div className={L.libWrap} data-test="online">
       {/* (more than one source on: one at a time, chosen here — each with its own search, lists and sign-in;
-          4.0.0-alpha.30.1, the page showed the first source only) */}
-      {sources.length > 1 && (
+          4.0.0-alpha.30.1, the page showed the first source only. The pills of the library's shelves, as this is a
+          choice of page too; not over a playlist opened, whose way back stands at the page's top as an album's does) */}
+      {sources.length > 1 && !view.list && (
         <div className={s.sources}>
-          <Seg
-            role="tablist"
+          <Pills
             label={tx('s.ol.sources')}
-            value={src.id}
-            options={sources.map((x) => [x.id, sourceName(x.id)] as [string, string])}
-            onChange={(id) => setView({ source: id, list: null })}
+            items={sources.map((x) => [x.id, sourceName(x.id)] as const)}
+            current={src.id}
+            choose={(id) => setView({ source: id, list: null })}
+            test="online-sources"
           />
         </div>
       )}

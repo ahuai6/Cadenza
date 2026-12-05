@@ -2042,7 +2042,7 @@ export function createWorld(
               : h.kind === 'playlist'
                 ? [PLAYLISTS[h.i]?.name || '', withPage(PLAYLISTS[h.i]?.note || '', listPg, listPages())]
                 : h.kind === 'setting'
-                  ? [SECTIONS.find((s) => s[0] === h.key)?.[1] ?? '', ts('tip.settings')]
+                  ? [SECTIONS.find((s) => s[0] === h.key)?.[1] ?? '', tx('s.openSettings')]
                   : ['', ''];
   canvas.addEventListener('pointermove', (e) => {
     if (looking || locked) {

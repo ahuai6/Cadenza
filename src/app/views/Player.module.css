@@ -263,16 +263,29 @@
   inset: -34% -58% -125%;
   pointer-events: none;
   --wash-a: 0.6;
-  opacity: calc(var(--wash-a) * (0.86 + 0.14 * var(--pulse, 0)));
+  opacity: calc(var(--wash-a) * var(--wash-on) * (0.86 + 0.14 * var(--pulse, 0)));
   -webkit-mask-image: linear-gradient(#000 30%, transparent 92%);
   mask-image: linear-gradient(#000 30%, transparent 92%);
   transition:
     --w1 var(--t-slow) var(--ease),
     --w2 var(--t-slow) var(--ease),
-    --w3 var(--t-slow) var(--ease);
+    --w3 var(--t-slow) var(--ease),
+    --wash-on var(--t-slow) var(--ease);
 }
 :global(html[data-theme='light']) .dockWash {
   --wash-a: 0.5;
+}
+/* While the playing page grows out of the bar or goes back into it, the bar's own cover is hidden and the page's cover
+   (on the sheet, under the bar's content) moves in its place; the wash would lie over it all the way. It goes quickly
+   as the move starts and comes back once the cover rests (a hole where the cover rests did not follow it: closing, the
+   cover still on its way came out from under the hole, 4.0.0). */
+.dock[data-riding='true'] .dockWash {
+  --wash-on: 0;
+  transition:
+    --w1 var(--t-slow) var(--ease),
+    --w2 var(--t-slow) var(--ease),
+    --w3 var(--t-slow) var(--ease),
+    --wash-on var(--t-fast) linear;
 }
 .dockWash > i {
   position: absolute;
@@ -318,6 +331,11 @@
 }
 :global(html[data-theme='light']) {
   --wash-l: 64%;
+}
+@property --wash-on {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
 }
 @property --w1 {
   syntax: '<color>';
