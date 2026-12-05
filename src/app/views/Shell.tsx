@@ -51,6 +51,12 @@ function useTheme() {
   }, [t, tone]);
 }
 
+/** how long the pointer rests before the bars over the picture go (ms) */
+const IDLE_MS = 2600;
+/** how long the pointer, moving away from the bars that just went, rests before a move brings them back (ms) */
+const QUIET_MS = 450;
+/** the bars over the picture: the top bar and the player bar it shares with the playing page */
+const BARS = '[data-test="np-bar"], [data-test="card"]';
 export function Shell() {
   const page = useStore(ui, (x) => x.page),
     layer = useStore(ui, (x) => x.layer),
@@ -104,24 +110,67 @@ export function Shell() {
       setIdle(false);
       return;
     }
-    let tm = 0;
+    let tm = 0,
+      quietTm = 0,
+      // a control of the bars was used (played, paused, sought…): the pointer leaving the bars then means done
+      used = false,
+      // the bars just went away so: the pointer still moving away does not bring them back until it rests a moment
+      quiet = false;
+    // (not while something has the keyboard's focus or a menu is open: what is being used stays)
+    const busy = () => {
+      const u = ui.get(),
+        parts = fxParts.get();
+      return (
+        !!(u.queue || u.modal || u.menu || parts.panel || parts.list) ||
+        !!document.querySelector(':focus-visible, [aria-expanded="true"]')
+      );
+    };
     const wake = () => {
       setIdle(false);
       clearTimeout(tm);
-      // (not while something has the keyboard's focus or a menu is open: what is being used stays)
-      tm = window.setTimeout(() => {
-        const u = ui.get(),
-          parts = fxParts.get();
-        if (u.queue || u.modal || u.menu || parts.panel || parts.list) return;
-        if (!document.querySelector(':focus-visible, [aria-expanded="true"]')) setIdle(true);
-      }, 2600);
+      tm = window.setTimeout(() => !busy() && setIdle(true), IDLE_MS);
     };
-    const evs = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const;
-    evs.forEach((e) => addEventListener(e, wake, { passive: true }));
+    const inBars = (t: EventTarget | null) => t instanceof Element && !!t.closest(BARS);
+    const onMove = (e: PointerEvent) => {
+      // (the listener's wish, 4.0.0: once a control was used and the pointer leaves the bars, they go at once — the
+      // still moment still hides them when nothing was used)
+      if (used && !inBars(e.target) && !busy()) {
+        used = false;
+        quiet = true;
+        clearTimeout(tm);
+        setIdle(true);
+      }
+      if (quiet) {
+        if (!inBars(e.target)) {
+          clearTimeout(quietTm);
+          quietTm = window.setTimeout(() => (quiet = false), QUIET_MS);
+          return;
+        }
+        quiet = false;
+      }
+      wake();
+    };
+    const onUse = (e: Event) => {
+      const t = e.target;
+      if (t instanceof Element && inBars(t) && t.closest('button, input, [role="slider"]')) used = true;
+    };
+    const onOther = () => {
+      quiet = false;
+      wake();
+    };
+    const evs = ['pointerdown', 'keydown', 'wheel'] as const;
+    evs.forEach((e) => addEventListener(e, onOther, { passive: true }));
+    addEventListener('pointermove', onMove, { passive: true });
+    addEventListener('pointerup', onUse, { passive: true, capture: true });
+    addEventListener('change', onUse, { passive: true, capture: true });
     wake();
     return () => {
       clearTimeout(tm);
-      evs.forEach((e) => removeEventListener(e, wake));
+      clearTimeout(quietTm);
+      evs.forEach((e) => removeEventListener(e, onOther));
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerup', onUse, { capture: true });
+      removeEventListener('change', onUse, { capture: true });
       setIdle(false);
     };
   }, [full, layer]);
