@@ -28,6 +28,7 @@ import { EditModeButton } from '../ui/EditModeButton';
 import { WindowButtons } from './WindowButtons';
 import { PageFloat, toTop } from './PageFloat';
 import { useEditing } from '../editing';
+import { songHsl } from '../ui/songColor';
 import s from './Shell.module.css';
 
 function resolveTheme(t: string) {
@@ -309,19 +310,10 @@ function useSongTint() {
       if (!between) root.style.removeProperty('--song-tint');
       return;
     }
-    const [r, g, b] = c.map((v) => v / 255),
-      max = Math.max(r, g, b),
-      min = Math.min(r, g, b),
-      d = max - min;
-    let h = 0;
-    if (d > 1e-4) h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    const l0 = (max + min) / 2,
-      s0 = d < 1e-4 ? 0 : d / (1 - Math.abs(2 * l0 - 1));
     // (a grey cover stays grey; a coloured one is held between these, calmer than the cover itself — the listener's
     // wish of 2026-12-05. The lightness is the theme's, --song-l, set with the theme in Shell.module.css, so a change
     // of the system's theme needs nothing from here)
-    const sat = s0 < 0.08 ? s0 : Math.max(0.3, Math.min(0.56, s0 * 0.75));
-    root.style.setProperty('--song-tint', `hsl(${Math.round(h * 60)} ${Math.round(sat * 100)}% var(--song-l))`);
+    root.style.setProperty('--song-tint', songHsl(c, 0.3, 0.56, 'var(--song-l)', 0.75));
   }, [ambient, between]);
 }
 

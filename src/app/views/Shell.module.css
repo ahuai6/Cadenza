@@ -95,7 +95,11 @@
   --halo-a: 16%;
 }
 :global(html[data-theme='light']) .halo {
-  --halo-a: 12%;
+  /* (on a light paper the wash only tints it, never darkens it: the song's colour at its theme lightness is darker than
+     the paper and brought the page down to the blocks' grey, whose edges went — the listener, 2026-12-05. A fifth of
+     the colour toward white, laid lightly: the page stays a step brighter than the blocks on it) */
+  --halo-c: color-mix(in oklab, var(--song-tint, transparent) 22%, #fff);
+  --halo-a: 24%;
 }
 @property --halo-c {
   syntax: '<color>';

@@ -22,6 +22,7 @@
   height: calc(var(--shelves-h, 0px) + var(--head-h, 0px));
   border-radius: var(--r-5);
   background: var(--block);
+  box-shadow: var(--block-edge);
 }
 .baseBlock[data-placed] {
   transition: height var(--t-enter) var(--ease);
@@ -42,6 +43,7 @@
   padding-top: var(--base-pad);
   border-radius: var(--r-5);
   background: var(--block);
+  box-shadow: var(--block-edge);
 }
 .headText {
   display: grid;
@@ -118,6 +120,7 @@
   margin-inline: calc(-1 * var(--s-2));
   border-radius: var(--r-3);
   background: var(--block);
+  box-shadow: var(--block-edge);
 }
 /* Where the window's foot cuts the list, the cut is rounded too, as the list's own end is (4.0.0-alpha.28): the list
    clips itself there, --cut being how far down it the page's foot falls (useFootCut). Clipped, not painted over — the

@@ -2098,12 +2098,13 @@ const ok = (name, pass, detail) => {
       'settings: the light theme neutral (white pages, a grey dock) or paper',
       white.tone === 'white' &&
         ['#fff', '#ffffff'].includes(white.bg) &&
-        white.dock === 'rgb(244, 244, 244)' &&
+        // (4.0.0-alpha.41: the light blocks a step darker, #efefef and #e7e2d8, so a base reads against the page)
+        white.dock === 'rgb(239, 239, 239)' &&
         paper.tone === 'paper' &&
         paper.bg === '#faf8f3' &&
         // (4.0.0-alpha.18: the paper tone's player bar is a block of its own on the page, as the neutral one is; the
         // queue keeps its floating ground)
-        paper.dock === 'rgb(235, 231, 223)' &&
+        paper.dock === 'rgb(231, 226, 216)' &&
         queueFill === 'rgb(243, 241, 236)',
       JSON.stringify({ white, paper, queueFill }),
     );

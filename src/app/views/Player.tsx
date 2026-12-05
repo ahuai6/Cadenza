@@ -31,6 +31,7 @@ import { Marquee } from '../ui/Marquee';
 import { NpLyrics } from '../ui/NpLyrics';
 import { EditModeButton } from '../ui/EditModeButton';
 import { PLAYER, iconOf, label, run } from '../commands';
+import { songHsl } from '../ui/songColor';
 import s from './Player.module.css';
 
 /* ---------- progress: written straight to the DOM on every tick ---------- */
@@ -293,6 +294,7 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
           </button>
         </header>
         <button type="button" className={s.dockArtwork} aria-label={tx('s.expand')} onClick={openNp}>
+          <DockWash />
           <span ref={artwork} data-test="dock-cover">
             <Swap k={track.cover || ''} dir={dir} fill>
               <Cover k={track.cover} full eager />
@@ -331,6 +333,63 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
         {corner}
       </div>
     </aside>
+  );
+}
+
+/** how many beats one slow turn of the dock's wash takes */
+const WASH_BEATS = 32;
+/** The cover's colours spread under it in the player bar, flowing slowly in time with the song (the listener's wish,
+ *  2026-12-05). Part of the bar's content, behind all of it: it fades with the content as the playing page grows out
+ *  of the bar (layers.ts, --dock-content) and stays while the cover itself is carried across (--dock-cover). Its turn
+ *  is the song's beat count (one turn a WASH_BEATS), its breath the beat's own pulse: read off the engine's tick, so a
+ *  paused song holds it still and a seek eases it to its new place. Nothing is written while the bar is not shown as
+ *  itself — the playing page over it, the compact bar, reduced motion. */
+function DockWash() {
+  const ambient = useStore(player, (x) => x.session?.ambient),
+    // (between two songs there is no palette for a moment: the colours stay and then ease to the next song's)
+    between = useStore(player, (x) => !!x.id && !x.session),
+    box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const cols = ambient ? (ambient.cols.length ? ambient.cols : [ambient.base]) : null;
+    for (let i = 0; i < 3; i++) {
+      if (cols) el.style.setProperty('--w' + (i + 1), songHsl(cols[i % cols.length], 0.4, 0.8, 'var(--wash-l)'));
+      else if (!between) el.style.removeProperty('--w' + (i + 1));
+    }
+  }, [ambient, between]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const still = matchMedia('(prefers-reduced-motion: reduce)'),
+      compact = matchMedia('(max-width: 1000px), (max-height: 675px)');
+    let shown = 0,
+      pulse = 0,
+      fresh = true,
+      last = performance.now();
+    return engine.on('tick', (p) => {
+      if (still.matches || compact.matches || ui.get().layer !== 'none') {
+        fresh = true;
+        return;
+      }
+      const now = performance.now(),
+        dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      // (without a rhythm map yet, a beat of half a second)
+      const turn = (p.rs ? p.rs.bt : p.t * 2) / WASH_BEATS;
+      if (fresh) (shown = turn), (fresh = false);
+      shown += (turn - shown) * (1 - Math.exp(-dt * 4));
+      pulse += ((p.rs?.pulse ?? 0) - pulse) * (1 - Math.exp(-dt * 10));
+      el.style.setProperty('--ph', shown.toFixed(4));
+      el.style.setProperty('--pulse', pulse.toFixed(3));
+    });
+  }, []);
+  return (
+    <div ref={box} className={s.dockWash} aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </div>
   );
 }
 

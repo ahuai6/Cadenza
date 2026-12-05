@@ -132,6 +132,8 @@
   /* Dark, neutral (the default tone, white): black, greys and white in large blocks */
   --bg: #0e0e0e;
   --block: #171717; /* the player bar, a side index, a group: blocks of ground, not lines */
+  /* (a block's own edge: none on the dark paper, where the block reads by itself) */
+  --block-edge: 0 0 #0000;
   --bg-side: var(--block);
   --surface: #171717;
   --surface-2: #222222;
@@ -212,6 +214,9 @@
   /* (a block a step darker than the paper, as plain as the dark theme's: at #f4 it all but vanished on white, the more
      once the title bar's wash tints the paper — the listener, 2026-12-05) */
   --block: #efefef;
+  /* (on white a block's edge also gets a faint line of its own, inside it: whatever lies behind the page — the title
+     bar's wash — its outline holds, the listener, 2026-12-05) */
+  --block-edge: inset 0 0 0 1px rgb(0 0 0 / 0.055);
   --surface: #ffffff;
   --surface-2: #e5e5e5;
   --surface-3: #d9d9d9;
@@ -246,6 +251,7 @@
 :root[data-theme='light'][data-tone='paper'] {
   --bg: #f3f1ec;
   --block: #e7e2d8;
+  --block-edge: inset 0 0 0 1px rgb(29 27 24 / 0.06);
   --surface: #faf8f3;
   /* (the element grey reads on the block: it was a shade lighter than the block itself) */
   --surface-2: #ded8cc;
