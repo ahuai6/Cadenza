@@ -241,6 +241,23 @@ function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
     dragged = useRef(0);
   const n = list.length,
     target = useRef(i);
+  // (one ref callback per poster, kept: made anew on each render, every drawn poster was let go and taken again — and
+  // placed again, the whole shelf each time — on every render, which the moving position asks for as it passes a poster)
+  const refs = useRef(new Map<number, (el: HTMLButtonElement | null) => void>());
+  const refOf = (k: number) => {
+    let f = refs.current.get(k);
+    if (!f) {
+      f = (el) => {
+        if (el) {
+          els.current.set(k, el);
+          // (placed as it is drawn: a poster coming into reach never shows a frame at the middle)
+          placeNow.current();
+        } else els.current.delete(k);
+      };
+      refs.current.set(k, f);
+    }
+    return f;
+  };
   const wake = useRef(() => {});
   const placeNow = useRef(() => {});
   const go = (k: number) => {
@@ -311,7 +328,9 @@ function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   });
-  const t = list[i];
+  const t = list[i],
+    lo = Math.max(0, Math.min(i, near) - GALLERY_REACH),
+    hi = Math.min(n - 1, Math.max(i, near) + GALLERY_REACH);
   return (
     <div
       className={s.gallery}
@@ -354,24 +373,27 @@ function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
       }}
     >
       <div className={s.shelf}>
-        {list.map((x, k) => {
+        {/* (only the posters within reach are gone through, not the whole list, on each render) */}
+        {list.slice(lo, hi + 1).map((x, j) => {
+          const k = lo + j;
           if (Math.abs(k - i) > GALLERY_REACH && Math.abs(k - near) > GALLERY_REACH) return null;
           return (
             <button
               key={x.id}
               type="button"
               className={s.gpost}
-              ref={(el) => {
-                if (el) {
-                  els.current.set(k, el);
-                  // (placed as it is drawn: a poster coming into reach never shows a frame at the middle)
-                  placeNow.current();
-                } else els.current.delete(k);
-              }}
+              ref={refOf(k)}
               onClick={() => (k === i ? play(x) : go(k))}
             >
               {x.cover ? (
-                <img src={coverUrl(x.cover, Math.abs(k - i) < 3)} alt="" draggable={false} />
+                <>
+                  {/* (every poster its small picture, which never changes as the shelf moves; the chosen one's full
+                      picture laid over it once the shelf rests there — each step along the shelf used to swap the
+                      posters near the middle to their full pictures, often thousands of pixels a side, decoded while
+                      the shelf moved: the stutter) */}
+                  <img src={coverUrl(x.cover)} alt="" draggable={false} decoding="async" />
+                  {k === i && <FullPicture k={x.cover} />}
+                </>
               ) : (
                 <span className={s.ph}>
                   <Icon n="note" size={40} />
@@ -391,6 +413,30 @@ function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
         </div>
       )}
     </div>
+  );
+}
+/** how long the gallery rests on a poster before its full picture is asked for (ms): passing over posters asks none */
+const FULL_AFTER_MS = 260;
+/** The chosen poster's full picture, over its small one: asked for once the shelf rests on it, decoded off the page's
+ *  thread, faded in when it is ready. */
+function FullPicture({ k }: { k: string }) {
+  const [asked, setAsked] = useState(false),
+    [ready, setReady] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(true), FULL_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!asked) return null;
+  return (
+    <img
+      className={s.full}
+      data-ready={ready || undefined}
+      src={coverUrl(k, true)}
+      alt=""
+      draggable={false}
+      decoding="async"
+      onLoad={() => setReady(true)}
+    />
   );
 }
 // drift: five columns, each a loop of posters moving at its own pace; hovering pauses the column under the pointer

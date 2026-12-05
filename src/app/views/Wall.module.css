@@ -202,6 +202,16 @@
   object-fit: cover;
   display: block;
 }
+/* (the chosen poster's full picture over its small one, faded in once it is decoded) */
+.gpost img.full {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity var(--t-med) var(--ease);
+}
+.gpost img.full[data-ready] {
+  opacity: 1;
+}
 .gcap {
   position: absolute;
   left: 0;
