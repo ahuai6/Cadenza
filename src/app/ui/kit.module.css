@@ -631,10 +631,12 @@
   font-size: 26px;
   color: var(--fg);
 }
+/* (centred, so its lines are balanced: `pretty` alone still broke 同名 and left 名歌词。 by itself) */
 .empty p {
   margin: 0;
   max-width: 420px;
   color: var(--fg-3);
+  text-wrap: balance;
 }
 .emptyArt {
   width: 64px;

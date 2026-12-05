@@ -1,6 +1,7 @@
 // Launch an extracted installer payload against an isolated Windows profile: an older profile reset on the first start,
 // the listener's data kept across starts, --reset-data clearing what the app keeps and nothing else. (4.0.0 phase 7: the
-// portable build is no longer made; this once also opened it on the same profile.)
+// portable build is no longer made; this once also opened it on the same profile. From 4.0.0 the first start shows the
+// official release's notice before clearing: closed here through UI Automation.)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -68,6 +69,58 @@ async function open(exe, args = []) {
   }
 }
 
+/** The official release's first start on an older profile (4.0.0 phase 7, electron/start.cjs): a native notice is shown
+ *  first, the profile cleared once it is closed, and the app started again. The notice is closed by its one button
+ *  (tests/fixtures/accept-notice.ps1), then the restarted instance is ended so the test opens its own. Only this
+ *  payload's processes are touched. Returns the notice's text. */
+function acceptNotice(exe) {
+  const child = spawn(exe, ['--no-sandbox'], { env, stdio: 'ignore', windowsHide: false });
+  const script = path.join(__dirname, 'fixtures', 'accept-notice.ps1');
+  let said;
+  try {
+    said = execFileSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Exe', path.resolve(exe)],
+      {
+        encoding: 'utf8',
+        windowsHide: true,
+      },
+    );
+  } catch (e) {
+    child.kill();
+    throw new Error('The notice did not appear: ' + (e.stderr || e.message));
+  }
+  // (the notice's instance exits on its own once the profile is cleared; it must not hold this test open)
+  child.unref();
+  return said;
+}
+async function endRestarted(exe) {
+  // (the restarted instance is not this test's child: found by its path, once the clearing has recorded the release in
+  // the profile and the new instance has had time to take it)
+  const current = path.join(profile, '.cadenza-data', 'current.json');
+  const recorded = () => {
+    try {
+      return JSON.parse(fs.readFileSync(current, 'utf8')).identity.version === require('../package.json').version;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 300 && !recorded(); i++) await wait(100);
+  assert.ok(recorded(), 'the clearing recorded the release');
+  await wait(3000);
+  execFileSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `Get-Process Cadenza -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${path.resolve(exe).replace(/'/g, "''")}' } | Stop-Process -Force`,
+    ],
+    { windowsHide: true },
+  );
+  for (let i = 0; i < 50 && fs.existsSync(path.join(profile, 'lockfile')); i++) await wait(100);
+}
+
 test(
   'the installed app resets an older profile, keeps its data, and resets on request',
   { timeout: 240_000 },
@@ -81,6 +134,10 @@ test(
     const output = path.join(profile, 'user-export.mp4');
     fs.writeFileSync(output, 'external export');
     fs.writeFileSync(settings, JSON.stringify({ theme: 'dark', userSentinel: 'legacy' }));
+    const said = acceptNotice(payload);
+    assert.match(said, /Cadenza 4\.0/);
+    await endRestarted(payload);
+    assert.equal(fs.existsSync(settings), false);
     assert.equal((await open(payload)).version, require('../package.json').version);
     assert.equal(fs.existsSync(settings), false);
     fs.writeFileSync(settings, JSON.stringify({ theme: 'light', closeToTray: false }));
