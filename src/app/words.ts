@@ -316,4 +316,20 @@ add({
     '가사 초안을 이 컴퓨터에 저장하지 못했습니다. 종료하기 전에 저장하거나 내보내세요.',
     'No se pudo guardar el borrador en este equipo. Guárdalo o expórtalo antes de salir.',
   ],
+  'pl.deleteAsk': [
+    '刪除歌單「{name}」？',
+    '删除歌单「{name}」？',
+    'Delete the playlist “{name}”?',
+    'プレイリスト「{name}」を削除しますか？',
+    '플레이리스트 「{name}」을(를) 삭제할까요?',
+    '¿Eliminar la lista «{name}»?',
+  ],
+  'pl.deleteText': [
+    '歌單裡的歌曲仍留在音樂庫中。刪除後無法復原。',
+    '歌单里的歌曲仍留在音乐库中。删除后无法恢复。',
+    'Its songs stay in your library. This can’t be undone.',
+    '曲はライブラリに残ります。削除すると元に戻せません。',
+    '노래는 보관함에 그대로 남습니다. 삭제하면 되돌릴 수 없습니다.',
+    'Las canciones siguen en tu biblioteca. No se puede deshacer.',
+  ],
 });

@@ -1029,7 +1029,7 @@ function Detail({
               ),
               year,
               tx('s.tracks', { n: tracks.length }),
-              durText(dur),
+              dur ? durText(dur) : '',
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -1054,24 +1054,26 @@ function Detail({
                 }
               />
             )}
+            {/* (a playlist's order at the row's far end, on the page's edge: on a row of its own under the head it
+                pushed the list below the fold of a short window) */}
+            {pl && tracks.length > 1 && (
+              <span className={s.opsEnd}>
+                <SortPick
+                  value={plSort}
+                  options={PL_SORTS}
+                  choose={(v) => {
+                    keep('plSort:' + pl.id, v);
+                    chose((n) => n + 1);
+                  }}
+                />
+              </span>
+            )}
           </div>
           {detail.kind === 'playlist' && own && tracks.length > 1 && (
             <small className="muted">{tx('s.dragHint')}</small>
           )}
         </div>
       </header>
-      {pl && tracks.length > 1 && (
-        <div className={s.tools}>
-          <SortPick
-            value={plSort}
-            options={PL_SORTS}
-            choose={(v) => {
-              keep('plSort:' + pl.id, v);
-              chose((n) => n + 1);
-            }}
-          />
-        </div>
-      )}
       {/* (an album: its tracks three quarters, its facts the last quarter — the grid of the page head above) */}
       <div className={detail.kind === 'album' ? s.detailBody : undefined}>
         {shown.length ? (
@@ -1082,9 +1084,12 @@ function Detail({
             onReorder={pl && own && !search ? (ids) => Lib!.playlist('order', detail.key, ids) : null}
           />
         ) : (
+          // (a playlist with no songs says how songs come into it; one whose songs the search left out, that nothing
+          // matched — it said there were no playlists, 4.0.0-alpha.41)
           <Empty
-            title={tx(detail.kind === 'playlist' ? 's.empty.pl' : 's.empty.results')}
-            icon={detail.kind === 'playlist' ? 'playlist' : 'search'}
+            title={tx(pl && !tracks.length ? 's.empty.pl' : 's.empty.results')}
+            help={pl && !tracks.length && !pl.link ? tx('s.empty.plHelp') : undefined}
+            icon={pl && !tracks.length ? 'playlist' : 'search'}
           />
         )}
         {detail.kind === 'album' && <AlbumFacts tracks={tracks} />}

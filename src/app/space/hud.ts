@@ -23,7 +23,7 @@ export const hudHtml = () => `
     <button class="btn hp" id="hp" aria-pressed="true" title="${esc(ts('phones.onHelp'))}">${esc(ts('phones.on'))}</button>
     <span class="extras" id="p-extra"></span>
     <button class="btn mini" id="rest" title="${esc(tip('rest'))}" aria-label="${esc(ts('rest'))}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.2A7.8 7.8 0 0 1 9.8 4.5 7.8 7.8 0 1 0 19.5 14.2z"/></svg></button>
-    <button class="btn mini" id="mini" aria-pressed="false" title="${esc(tip('mini'))}" aria-label="${esc(ts('mini'))}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><rect x="4" y="5.5" width="16" height="13" rx="3"/><rect x="11.5" y="11" width="6.5" height="5" rx="1.4"/></svg></button>
+    <button class="btn mini" id="mini" aria-pressed="false" title="${esc(tip('mini'))}" aria-label="${esc(ts('mini'))}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><rect x="4.5" y="6" width="15" height="12" rx="2.8"/><rect x="11.75" y="11.25" width="5" height="4" rx="1.1" fill="currentColor" stroke="none"/></svg></button>
 </div>
 <header class="hud top card" data-mosaic>
   <span class="mark">Cadenza</span>
@@ -36,8 +36,9 @@ export const hudHtml = () => `
       <ul class="results card" id="results" data-mosaic data-presence hidden></ul>
     </div>
     <button class="cfg" id="leave" aria-label="${esc(tx('s.space.leave'))}" title="${esc(tx('s.space.leave'))}">${leave}</button>
-    <span class="winbtns" id="win-btns"></span>
+    <span class="winbtns" id="hud-acts"></span>
     <button class="cfg" id="cfg" aria-label="${esc(ts('settings'))}" title="${esc(ts('settings'))} ( , )">${gear}</button>
+    <span class="winbtns" id="win-btns"></span>
   </div>
 </header>
 <div class="hud sign" id="sign" style="opacity:0"><i>The Gallery</i><b>${esc(ts('room.gallery'))} · ${esc(ts('room.gallery.sub'))}</b><u></u></div>

@@ -322,7 +322,14 @@ define({
   danger: true,
   label: () => tx('s.delete'),
   when: (t) => t.id !== 'favorites',
-  run: (t) => {
+  // (asked first, where the interface can ask: a playlist is the listener's own work and nothing brings it back —
+  // deleted at one press, a slip of the menu lost it, 4.0.0-alpha.41)
+  run: async (t, h) => {
+    if (
+      h.confirm &&
+      !(await h.confirm(tx('pl.deleteAsk', { name: t.name }), tx('pl.deleteText'), tx('s.delete'), true))
+    )
+      return;
     // (from its own page: the page goes back to the playlists)
     if (ui.get().detail?.key === t.id) ui.set({ detail: null });
     return Lib?.playlist('delete', t.id);

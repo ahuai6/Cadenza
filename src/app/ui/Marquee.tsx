@@ -13,7 +13,7 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
     if (!b || !i) return;
     // (not laid out — a page not shown, display: none — measures nothing: what was measured stands. Measured then as
     // all overflow, the text was set scrolling and set back the moment the page showed, a flash every time it opened)
-    // (measured against the box's content, its padding left out: running, the box takes 14 px each side for the faded
+    // (measured against the box's content, its padding left out: running, the box takes 14 px or more each side for the faded
     // edges, and a text a little longer than its place — half a character — measured as fitting once it ran, stopped,
     // and was never set running at all, 4.0.0-alpha.30. Layout widths, which a sheet's scale while it slides leaves be)
     const f = () => {

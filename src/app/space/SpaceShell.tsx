@@ -38,7 +38,7 @@ export function SpaceShell() {
     [panel, setPanel] = useState<Panel>(null),
     [extra, setExtra] = useState<HTMLElement | null>(null),
     [detail, setDetail] = useState<Detail>(null),
-    [winHost, setWinHost] = useState<HTMLElement | null>(null);
+    [winHost, setWinHost] = useState<{ acts: HTMLElement | null; win: HTMLElement | null }>({ acts: null, win: null });
   const world = useRef<ReturnType<typeof createWorld> | null>(null);
   const lang = useStore(langStore, (x) => x.lang),
     lite = useStore(settings, (x) => x.gfx === 'lite'),
@@ -82,7 +82,7 @@ export function SpaceShell() {
       setExtra(document.getElementById('p-extra'));
       // the way back to the classic pages (the scene knows nothing of it)
       document.getElementById('leave')?.addEventListener('click', () => switchShell('classic'));
-      setWinHost(document.getElementById('win-btns'));
+      setWinHost({ acts: document.getElementById('hud-acts'), win: document.getElementById('win-btns') });
       world.current = createWorld(createBind(), {
         openSettings: (section) => {
           setPanel(null);
@@ -192,7 +192,7 @@ export function SpaceShell() {
       <ContextMenu />
       <ModalHost />
       <Toast />
-      <WinButtons host={winHost} />
+      <WinButtons acts={winHost.acts} host={winHost.win} />
       {mini && <MiniLyrics />}
       <SpacePanel
         panel={cfg.open ? null : panel}

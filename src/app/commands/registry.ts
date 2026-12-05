@@ -27,8 +27,8 @@ type Of<K extends Kind> = Extract<Target, { kind: K }>;
 export interface Host {
   /** ask for a line of text (null: cancelled) */
   ask?(title: string, label: string, value: string): Promise<string | null | undefined>;
-  /** ask for a yes or no (false: no, or cancelled) */
-  confirm?(title: string, text: string, yes: string): Promise<boolean | null | undefined>;
+  /** ask for a yes or no (false: no, or cancelled); `danger`: the yes undoes nothing (drawn as a warning) */
+  confirm?(title: string, text: string, yes: string, danger?: boolean): Promise<boolean | null | undefined>;
   editTags?(t: Track): void;
   exportVideo?(t: Track, list: Track[]): void;
   toWorkshop?(t: Track): void;

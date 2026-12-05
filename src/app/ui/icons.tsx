@@ -107,11 +107,13 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
   check: { d: P('M5.5 12.5l4.2 4.2 8.8-9') },
   min: { d: P('M6.5 12h11') },
   max: { d: R(5.5, 5.5, 13, 13, 3.2) },
+  // the small window: a frame as wide as the full screen's corners (4.5–19.5) and the window inside it solid, well
+  // clear of the frame — drawn as two strokes 1.5 apart, they ran together into one heavy corner (4.0.0-alpha.41)
   pip: {
     d: (
       <>
-        {R(4, 5.5, 16, 13, 3)}
-        {R(11.5, 11, 6.5, 5, 1.4)}
+        {R(4.5, 6, 15, 12, 2.8)}
+        {R(11.75, 11.25, 5, 4, 1.1, { fill: 'currentColor', stroke: 'none' })}
       </>
     ),
   },

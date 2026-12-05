@@ -2414,19 +2414,7 @@ function register(ipcMain, getWin, canEdit) {
     return true;
   });
   ipcMain.handle('lib:playlist', async (_e, op, a, b) => {
-    if (op === 'create') {
-      const p = {
-        id: 'p' + Date.now().toString(36),
-        name: String(a || '').slice(0, 80) || 'Playlist',
-        created: Date.now(),
-        tracks: (b || []).filter(isSong),
-      };
-      online.pin(p.tracks);
-      db.playlists.push(p);
-      touchList('playlists');
-      changed();
-      return p.id;
-    }
+    if (op === 'create') return addPlaylist(a, b || []);
     if (op === 'cover') return playlistCover(a, b === 'pick', getWin);
     const p = db.playlists.find((x) => x.id === a);
     if (!p) return false;
@@ -2832,8 +2820,16 @@ function playlistView({ link, ...p }) {
 /** A source's playlist taken into the library (playlist-sync.cjs): followed (`link`) or copied. Answers its id. */
 function keepPlaylist({ name, tracks, twins, link }) {
   pairTwins(twins);
+  return addPlaylist(name, tracks, link);
+}
+/** A new playlist of the library's own (or followed, with `link`). Answers its id. */
+function addPlaylist(name, tracks, link) {
+  // the id is its creation time, moved on past any taken one: two made in the same millisecond (a batch, a follow of
+  // several lists) were one id, so deleting either took the other's place on the page
+  let at = Date.now();
+  while (db.playlists.some((x) => x.id === 'p' + at.toString(36))) at++;
   const p = {
-    id: 'p' + Date.now().toString(36),
+    id: 'p' + at.toString(36),
     name: String(name || '').slice(0, 80) || 'Playlist',
     created: Date.now(),
     tracks: tracks.filter(isSong),

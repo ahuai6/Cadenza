@@ -12,11 +12,14 @@
   display: inline-block;
   white-space: nowrap;
 }
+/* (the faded edge grows with the type: 14 px reads as a fade on a song's name, but on a page's display title it was a
+   hard cut through a glyph) */
 .mq[data-run] {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
-  padding-inline: 14px;
-  margin-inline: -14px;
+  --mq-f: max(14px, 0.4em);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--mq-f), #000 calc(100% - var(--mq-f)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--mq-f), #000 calc(100% - var(--mq-f)), transparent);
+  padding-inline: var(--mq-f);
+  margin-inline: calc(-1 * var(--mq-f));
 }
 .mq[data-run] .in {
   animation: mq var(--mq-t, 8s) var(--ease-io) infinite alternate;

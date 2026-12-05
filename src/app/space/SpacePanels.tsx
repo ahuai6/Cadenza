@@ -102,9 +102,12 @@ export function PlayerExtras({
 }
 
 /** The window's own buttons (the window has no frame): minimise, maximise or restore, full screen, close. */
-export function WinButtons({ host }: { host: HTMLElement | null }) {
+/** The top bar's right end, as the classic title bar's: the background activity and the edit mode (`acts`), the
+ *  settings button between (the scene's own), then the window's buttons with close at the far end (`host`) — the
+ *  settings had stood past close, a slip from closing the window, 4.0.0-alpha.41. */
+export function WinButtons({ acts, host }: { acts: HTMLElement | null; host: HTMLElement | null }) {
   const st = useStore(ui, (x) => x.win);
-  if (!host || !D) return null;
+  if (!host || !acts || !D) return null;
   const b = (n: string, label: string, op: 'min' | 'max' | 'full' | 'close', close = false) => (
     <button
       type="button"
@@ -117,16 +120,25 @@ export function WinButtons({ host }: { host: HTMLElement | null }) {
       <Icon n={n} size={15} />
     </button>
   );
-  return createPortal(
+  return (
     <>
-      <BackgroundActivity />
-      <EditModeButton className={s.wb + ' ' + s.modeEntry} compact />
-      {!st.full && b('min', tx('s.min'), 'min')}
-      {!st.full && b(st.max ? 'restore' : 'max', tx(st.max ? 's.restore' : 's.max'), 'max')}
-      {b(st.full ? 'unfull' : 'full', tx(st.full ? 's.unfullscreen' : 's.fullscreen'), 'full')}
-      {b('close', tx('s.quit'), 'close', true)}
-    </>,
-    host,
+      {createPortal(
+        <>
+          <BackgroundActivity />
+          <EditModeButton className={s.wb + ' ' + s.modeEntry} compact />
+        </>,
+        acts,
+      )}
+      {createPortal(
+        <>
+          {!st.full && b('min', tx('s.min'), 'min')}
+          {!st.full && b(st.max ? 'restore' : 'max', tx(st.max ? 's.restore' : 's.max'), 'max')}
+          {b(st.full ? 'unfull' : 'full', tx(st.full ? 's.unfullscreen' : 's.fullscreen'), 'full')}
+          {b('close', tx('s.quit'), 'close', true)}
+        </>,
+        host,
+      )}
+    </>
   );
 }
 

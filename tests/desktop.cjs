@@ -1780,6 +1780,23 @@ const ok = (name, pass, detail) => {
     );
   }
 
+  /* ---------- playlists made together are apart (4.0.0-alpha.41: ids were the millisecond) ---------- */
+  {
+    const r = await C(async () => {
+      const L = window.cadenzaLib;
+      const [a, b] = await Promise.all([L.playlist('create', 'Twin A', []), L.playlist('create', 'Twin B', [])]);
+      await L.playlist('delete', a);
+      const left = (await L.get()).playlists.filter((p) => p.name.startsWith('Twin '));
+      await L.playlist('delete', b);
+      return { apart: a !== b, left: left.map((p) => p.name) };
+    });
+    ok(
+      'playlists: two made at once have their own ids; deleting one keeps the other',
+      r.apart && r.left.join() === 'Twin B',
+      JSON.stringify(r),
+    );
+  }
+
   /* ---------- a playlist reordered by dragging ---------- */
   {
     const pid = await C(
@@ -1849,8 +1866,18 @@ const ok = (name, pass, detail) => {
       JSON.stringify(items),
     );
     await shot('playlist-more');
-    await win.keyboard.press('Escape');
-    await W(300);
+    // deleting asks first, and cancelling keeps it (4.0.0-alpha.41: one press deleted it)
+    await win.getByRole('menuitem', { name: '刪除' }).click();
+    await W(400);
+    const ask = await C(() => document.querySelector('[data-test=modal]')?.textContent || '');
+    await win.locator('[data-test=modal]').getByRole('button', { name: '取消' }).click();
+    await W(400);
+    const kept = await C((pid) => window.cadenzaLib.get().then((v) => v.playlists.some((p) => p.id === pid)), pid);
+    ok(
+      'playlist: deleting asks first; cancelling keeps it',
+      /刪除歌單/.test(ask) && kept,
+      JSON.stringify({ ask, kept }),
+    );
     await C((pid) => window.cadenzaLib.playlist('delete', pid), pid);
     await C(() => window.__cadenza.ui.set({ detail: null }));
     await W(300);

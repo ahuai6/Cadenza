@@ -200,19 +200,22 @@ const SONG = `(() => {
     Math.hypot(framed[0] - walked[0], framed[2] - walked[2]) > 10 && (await eye()).join() === walked.join(),
     JSON.stringify([walked, framed]),
   );
-  await p.waitForSelector('#win-btns [data-test=edit-mode]');
+  await p.waitForSelector('#hud-acts [data-test=edit-mode]');
   const windowControls = await p.evaluate(() => ({
     actions: Array.from(
       document.querySelectorAll('#win-btns [data-window-action]'),
       (button) => button.dataset.windowAction,
     ),
-    editing: document.querySelector('#win-btns [data-test=edit-mode]')?.getAttribute('aria-pressed'),
-    retired: !!document.querySelector('#win-btns [data-test=open-hall]'),
+    editing: document.querySelector('#hud-acts [data-test=edit-mode]')?.getAttribute('aria-pressed'),
+    retired: !!document.querySelector('#hud-acts [data-test=open-hall]'),
+    // (close at the far end, settings before the window's buttons — 4.0.0-alpha.41)
+    last: document.querySelector('.hud.top .tools')?.lastElementChild?.lastElementChild?.dataset.windowAction,
   }));
   ok(
     'window buttons: minimise, maximise, full screen, close, plus the editing entry points',
     ['min', 'max', 'full', 'close'].every((action) => windowControls.actions.includes(action)) &&
       windowControls.actions.length === 4 &&
+      windowControls.last === 'close' &&
       windowControls.editing === 'false' &&
       !windowControls.retired,
     JSON.stringify(windowControls),

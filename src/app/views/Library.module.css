@@ -447,8 +447,10 @@
 }
 .detailHead {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr);
-  gap: 44px; /* (the cover a quarter of the page's width) */
+  /* (the cover a quarter of the page's width, and no taller than a short window can spare: at 640 high it stood 216 and
+     left one song in sight) */
+  grid-template-columns: min(max(180px, calc((100% - 44px) / 4)), max(144px, calc(100vh - 520px))) minmax(0, 1fr);
+  gap: 44px;
   align-items: end;
   padding-bottom: 8px;
 }
@@ -481,9 +483,15 @@
 }
 .ops {
   display: flex;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 8px;
+  justify-self: stretch;
+}
+/* (the playlist's sort, at the end of the play row: its right edge on the page's line, as the shelves' tools are) */
+.opsEnd {
+  margin-inline-start: auto;
 }
 
 /* an album: its tracks and, beside them, its facts — three quarters and one (the page head's own split) */
