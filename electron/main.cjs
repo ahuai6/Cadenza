@@ -1,6 +1,7 @@
-// Cadenza desktop shell. The window is frameless (the page draws its own title bar and window buttons); this process adds
-// what a page cannot do itself: the music library on disk (library.cjs), save dialogs and streamed writes for exports of
-// any size, the app's own settings (start at login, the tray), media keys, and the Hi-Fi output (audio.cjs).
+// Cadenza desktop shell, started by start.cjs once the profile is ready. The window is frameless (the page draws its
+// own title bar and window buttons); this process adds what a page cannot do itself: the music library on disk
+// (library.cjs), save dialogs and streamed writes for exports of any size, the app's own settings (start at login, the
+// tray), media keys, and the Hi-Fi output (audio.cjs).
 const {
   app,
   BrowserWindow,
@@ -19,9 +20,7 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 const { openExport, stamp: exportStamp } = require('./export-file.cjs');
-const { profileRoot, identifyBuild, initializeProfile } = require('./profile.cjs');
 
-app.setName('Cadenza');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('enable-features', 'PlatformHEVCEncoderSupport'); // H.265 export where the GPU can encode it
 // no HTTP/3: the lookup services sit behind a CDN that offers it after the first answer, and on networks that block or
@@ -36,27 +35,6 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 const isolatedProfile = !!process.env.CADENZA_USER_DATA;
-try {
-  const root = profileRoot(app);
-  app.setPath('userData', root);
-  app.setPath('sessionData', root);
-  // Use the legacy profile root as the lock namespace too, so a running 3.6.0 also prevents a reset.
-  if (!app.requestSingleInstanceLock()) {
-    app.quit();
-    process.exit(0);
-  }
-  initializeProfile(root, identifyBuild(app.getVersion()), {
-    reset: process.argv.includes('--reset-data'),
-    externalModels: process.env.CADENZA_NATIVE_MODELS,
-  });
-} catch (error) {
-  console.error('Cadenza profile initialization:', error);
-  dialog.showErrorBox(
-    'Cadenza 无法初始化应用数据',
-    '请关闭正在占用资料的程序，处理提示中的路径或文件，然后重新启动。\n\n' + error.message,
-  );
-  process.exit(1);
-}
 const library = require('./library.cjs');
 const keptStore = require('./kept.cjs');
 let kept = null;

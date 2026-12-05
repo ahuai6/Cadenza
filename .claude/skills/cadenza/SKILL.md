@@ -79,7 +79,7 @@ define({
 
 画面组件只做两件事：`menuFor(target)` 取得菜单，`run('track.favorite', target)` 执行。不在 `onClick` 里重写逻辑、名称或提示。需要界面配合的动作（问一个名字、开标签编辑器）通过 `host`：每个界面启动时用 `setHost` 说自己能做什么，做不到的指令在那个界面自动不出现。
 
-现况：歌曲、一组歌、歌单的指令已登记；经典界面的右键菜单与空间界面的卡片按钮都从登记表取。空间的准星右键菜单也从登记表取（3.1.4）。还没接上的：播放控制（上一首、循环方式）、快捷键。**新增一个歌曲库动作：在 `commands/library.ts` 加一个 `define`，两种界面的菜单就都有了。**
+现况：歌曲、一组歌、歌单的指令已登记；经典界面的右键菜单与空间界面的卡片按钮都从登记表取。空间的准星右键菜单也从登记表取（3.1.4）。播放器本身也是一个对象（`{ kind: 'player' }`，`commands/playback.ts`）：播放与暂停、上一首、下一首、循环方式都登记在那里，两种界面的播放按钮、空间的玩家卡、媒体键都执行它们。图标可以是函数（播放键随状态变成暂停）；`keys` 写这个指令的快捷键（`KeyboardEvent.code`），界面用 `commandForKey` 查。哪个键在哪里生效（例如工坊页把空格留给自己的预听）仍由界面决定；没有名称的界面内操作（在歌词页用方向键快退快进、空间里的走动与收音机）不进登记表。**新增一个歌曲库动作：在 `commands/library.ts` 加一个 `define`，两种界面的菜单就都有了。**
 
 **设置纲要 `src/app/settings/schema.ts`**：每个设置声明一次（键、默认值、类型、分组、是否高级、作用范围）。主进程的默认值、`Settings` 类型、两种界面的设置页都由它产生。`advanced: true` 的设置只在「高级」里出现。
 
@@ -88,9 +88,9 @@ define({
 **空间的场景是数据 `src/app/space/`**（格局在 `plan.ts`，纯数字、有单元测试；墙的形状在 `shapes.ts`；新增房间或改格局先改这两个；声音的来源——扬声器、收音机、声场——都是 `systems/audio.ts` 的 `SoundSource`，加一个就是在 `SPEAKERS` 放一笔）：
 
 ```
-scene/      场景描述：房间、对象、光源、可站立区域（纯数据＋建造函数）
+scene/      场景描述：房间、对象、光源、可站立区域（纯数据＋建造函数；现况：配色、材质、画布、几何、家具、墙饰、光柱与全部歌曲那面墙已拆出）
 render/     后制：墨线、光束、曝光与雾、界面玻璃（现况：已拆出，`render/passes.ts`）
-systems/    input、audio、camera、lyrics、interact —— 各自一个档，有类型（现况：`systems/audio.ts`、`systems/lyrics.ts` 已拆出；镜头在 `rigs/`：`walk.ts` 自由行走、`shots.ts` 定点镜位，场景只读取目前控制器的姿态）
+systems/    input、audio、camera、lyrics、interact —— 各自一个档，有类型（现况：`systems/audio.ts`、`lyrics.ts`、`tint.ts`、`sight.ts`、`glare.ts`、`captions.ts` 已拆出；镜头在 `rigs/`：`walk.ts` 自由行走、`shots.ts` 定点镜位，场景只读取目前控制器的姿态）
 entities/   可交互对象：统一接口 { hover, use, hold?, sound? }
 rigs/       镜头控制器：walk（自由行走）、director（固定视角／自动运镜）
 ```
@@ -121,11 +121,11 @@ rigs/       镜头控制器：walk（自由行走）、director（固定视角�
 
 **新增一种外观**（现况）：在 `PRESETS` 加一笔。颜色默认取自封面（`render/palette.ts`）。
 
-**新增主进程能力**：`electron/*.cjs` 加 `ipcMain.handle` → `preload.cjs` 暴露 → `bridge.ts` 加类型。三处缺一不可（目标：由一份契约产生）。
+**新增主进程能力**：在 `electron/ipc.contract.cjs` 的对应全局里加一笔（`invoke`、`send`、`on` 或 `value`），跑 `npm run gen:ipc` 重写 `preload.cjs`（它在沙箱里跑，引用不了契约，所以由契约生成，不手改）；再在 `electron/*.cjs` 加 `ipcMain.handle`，在 `bridge.ts` 的接口里加类型。单元测试 `tests/unit/ipc-contract.test.ts` 核对预加载与契约一致、每个通道都有处理者且没有契约之外的处理者、每个全局的方法与 `bridge.ts` 的接口一一对应。
 
 ## 5. 代码规范
 
-现况的债：`space/world.ts` 没有类型检查、仍是单一闭包；许多函数过长、区域变量名过短（全项目在 3.0.3 之后做过一次纯格式化，但只改了排版，没有改结构）。这不是风格，是债，不要模仿。
+现况的债：许多函数过长、区域变量名过短（全项目在 3.0.3 之后做过一次纯格式化，但只改了排版，没有改结构）。`space/world.ts` 已有完整类型（4.0.0 第 7 阶段），但各房间的建造、输入和每帧循环仍在一个闭包里。这不是风格，是债，不要模仿。
 
 新写与改到的代码：
 
@@ -192,7 +192,7 @@ npm run check -- render space   # 指定套件；--list 列出全部
 
 ## 10. 已知的债与不要重蹈的坑
 
-- `space/world.ts`：仍然很大、没有完整类型（声音、歌词、镜头、后制已拆出）。要改它，先在这份文档第 3 节的结构里找到它将来的位置，照那个边界写。
+- `space/world.ts`：已有完整类型，场景模块（`scene/`）、系统（`systems/`）、全部歌曲那面墙（`scene/songWall.ts`）、镜头与后制已拆出，但仍有约 3200 行。要改它，先在这份文档第 3 节的结构里找到它将来的位置，照那个边界写；新东西不往闭包里加。
 - `src/folia/vendor/` 是同步脚本产生的，不手改；要改上游的行为写 shim 或在 `upstream.json` 加注明原因的修补。
 - 对照 Folia 时，两边都要固定乱数；只比一边的截图不算数。
 - 云端容器没有显卡、磁盘有配额：性能只看相对变化；浏览器莫名崩溃先查磁盘（`docs/MAINTENANCE.md`）。

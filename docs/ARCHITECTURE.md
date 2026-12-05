@@ -132,7 +132,7 @@ G5 将条目、完整音频内容与文件快照分开，持久化分析用主�
 
 ## 主进程（`electron/`）
 
-应用进程在加载主服务前由 `profile.cjs` 按构建阶段、程序版本与数据代次检查资料。Windows 先验证路径，再在原有用户资料根上取得 Electron 单实例锁。清理或迁移成功后才读设置、连接曲库与启动窗口。已知旧资料的退役与清理由持久化的事务记录恢复，Chromium 单实例锁与应用控制记录独立于被处理的数据条目。发行阶段和测试入口见 [维护](MAINTENANCE.md#400-启动与数据断代)。
+应用进程的入口是 `start.cjs`：它在加载主服务（`main.cjs`）前由 `profile.cjs` 按构建阶段、程序版本与数据代次检查资料；正式版第一次启动先显示一次说明，关掉后清除并重新启动。Windows 先验证路径，再在原有用户资料根上取得 Electron 单实例锁。清理或迁移成功后才读设置、连接曲库与启动窗口。已知旧资料的退役与清理由持久化的事务记录恢复，Chromium 单实例锁与应用控制记录独立于被处理的数据条目。发行阶段和测试入口见 [维护](MAINTENANCE.md#400-启动与数据断代)。
 
 - `main.cjs`：窗口、托盘、协定（`cadenza://` 提供封面、音频、字体、模型）、媒体键、程序自己的设置（`settings.json`，默认值档 `settings.defaults.json` 由纲要产生）。
 - `library.cjs`：扫描、标签（node-taglib-sharp）、封面、歌单、`audioKey`（略过标签区块的音频哈希，改标签不会重新分析）、歌词写回标签（临时副本再改名）。每处修改曲库的代码都标出改了什么（一首歌、它的用户修改、一份录音内容的记录或一个列表）。文件夹监视忽略内容未变的音频文件（Windows 把读取也报告为变化，否则读标签、算身份和播放都会触发重扫）；重扫范围与歌曲归属按目录集合逐级向上查，不再两两比较路径。
@@ -141,7 +141,7 @@ G5 将条目、完整音频内容与文件快照分开，持久化分析用主�
 - `audio.cjs`：与 Rust 高保真播放核心的管道（页面只给歌曲 id，看不到路径）。
 - `desk.cjs`：桌面歌词的独立窗口。
 - `infer.cjs`／`inferHost.cjs`：原生推理的 utility process。
-- `preload.cjs`：暴露给页面的 API；页面只经过 `src/app/bridge.ts` 使用。新增能力三处都要改：`ipcMain.handle` → `preload.cjs` → `bridge.ts`。
+- `ipc.contract.cjs`：页面可以向桌面要的全部能力（每个全局、每个方法和它走的通道）只写在这里；`preload.cjs` 由它生成（`npm run gen:ipc`），页面只经过 `src/app/bridge.ts` 使用。`tests/unit/ipc-contract.test.ts` 核对契约、主进程的 `ipcMain.handle`／`ipcMain.on` 与 `bridge.ts` 的接口三方一致。
 
 受平台保护的文件（`.ncm`、`.qmc*`、`.kgm` 等）只列出并标示，绝不解密、不播放。
 

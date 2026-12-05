@@ -32,7 +32,7 @@ const SUITES = [
     id: 'profile',
     cmd: 'node --test tests/profile.cjs',
     lane: 'logic',
-    on: ['electron/profile', 'electron/main.cjs'],
+    on: ['electron/profile', 'electron/start.cjs', 'electron/main.cjs'],
     what: 'profile versions, data generations, cleanup and recovery, junctions, file locks',
   },
   {
@@ -292,8 +292,8 @@ const SUITES = [
     cmd: 'node --test tests/profile-desktop.cjs',
     lane: 'desktop',
     needs: ['app'],
-    on: ['electron/profile', 'electron/main.cjs'],
-    what: 'version update, same-version restart, single-instance lock, --reset-data in real Electron',
+    on: ['electron/profile', 'electron/start.cjs', 'electron/main.cjs'],
+    what: 'version update, same-version restart, single-instance lock, --reset-data, the official first start in real Electron',
   },
   {
     id: 'rhythm-opening',

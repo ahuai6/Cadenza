@@ -81,6 +81,7 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 - G8 的设置诊断分别展示 Beat This! 和 HTDemucs 的完整性及推理错误。升级仍使用同一内容缓存。GPU 帧捕获、曲库吞吐与导出问题使用隔离资料复核，记录应用构建、设备、实际后端和素材授权。 [G8 验证记录](records/G8.md)
 - 字体全部 SIL OFL 1.1，`npm run build:app` 时由 `scripts/fonts.mjs` 复制进 `dist-app/fonts`；收录表用 `npm run fonts:coverage` 重烤，菜单预览图用 `npm run fonts:previews`。
 - 设置纲要改了要跑 `npm run gen:settings`（单元测试会检查默认值档是否过期）。
+- 桌面能力契约（`electron/ipc.contract.cjs`）改了要跑 `npm run gen:ipc`（单元测试会检查 `preload.cjs` 是否过期）。
 
 ## 数据、缓存与兼容
 
@@ -89,7 +90,8 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 - `electron/profile-build.json` 记录发行阶段、数据代次和持久化结构版本。自 `4.0.0-alpha.5` 起，4.0.0 开发版只在数据代次变化时清空已知受管数据，程序版本变化保留资料，试用者可以带着曲库换装下一个本地构建。持久化内容一旦变化就必须递增数据代次（结构版本变化而代次不变会直接报错）。曲库索引等内部格式另有各自的迁移，旧构建遇到未知的索引版本会报错并保留原件。旧构建能原样读取、只是不认识的新增存储也按内部迁移处理，不递增代次：`alpha.7` 起曲库索引在 `db.json` 之外多了 `db.journal`（正常关闭时合并回 `db.json`），创作数据从页面的 localStorage 搬到 `library/kept/`（旧副本保留）。退回更早的构建时，曲库完整可用，但在 `alpha.7` 之后改过的外观、我的风格、工坊项目、收听选择和队列不会出现在旧构建里。`alpha.4` 及更早的开发版仍按旧规则在版本变化时清空。正式版将阶段从 `development` 改为 `stable`，即使显示版本号与候选版相同，也会执行一次正式断代。
 - 中断事务恢复也检查外部模型目录的配置路径与实际路径。若与待清理的原位置或事务隔离目录重叠，保留事务和文件，报告冲突并等待修正配置。
 - 安装版与本地构建都使用同一个 Cadenza 应用数据根和旧版使用的单实例锁。先取得锁，再处理 `.cadenza-data/pending.json`。重置把已知受管项移入同卷的暂存目录，清理完成后才发布当前代次并打开应用服务。占用、链接、Windows 重解析点或中断时显示错误并停止，解决问题后重新启动会继续未完成的事务。
-- 清理范围为已知的设置、曲库、应用内曲目资料、模型缓存和 Chromium 存储等。启动不会访问曲库索引指向的音乐目录来执行清理。根目录中未认领的项目、外部音乐、歌词、MV、导出和独立前代应用目录保留。发现冲突的外部模型目录或受管目录内的媒体文件时先停止。旧 Lyric Motion 自动导入已关闭。
+- 清理范围为已知的设置、曲库、应用内曲目资料、在线歌曲缓存（`online-cache`）、模型缓存和 Chromium 存储等。启动不会访问曲库索引指向的音乐目录来执行清理。根目录中未认领的项目、外部音乐、歌词、MV 和导出保留。发现冲突的外部模型目录或受管目录内的媒体文件时先停止；应用自己的歌曲与歌词（`online-cache`、`library/online-lyrics`、`library/auto-lyrics`）不算，与其他受管数据一起清除。旧 Lyric Motion 自动导入已关闭。
+- 正式断代（4.0.0 正式版第一次启动，用户 2026-12-04 决定从头开始）：`electron/start.cjs` 先判断这次会不会清除（`profile.cjs` 的 `clearingAhead`）。有旧资料或前代应用目录时，先单独显示一次说明（六种语言，按旧设置的语言，没有就按系统语言），关掉后才清除，然后重新启动。除应用数据根之外，同时清除安装程序的更新缓存 `%LOCALAPPDATA%\cadenza-updater` 和前代应用 Lyric Motion 的目录 `%APPDATA%\Lyric Motion`（`clearOutside`：整个目录先检查一遍，有链接、重解析点或媒体文件就原样保留并记一条警告，不阻止启动）。根目录外的清除排在资料清除之前，中途中断时下次启动仍处于断代之前，会重做。测试用的隔离资料（`CADENZA_USER_DATA`）不碰根目录外的东西。
 - 4.0.1 起，从已完成正式断代的资料继续升级。程序版本变化保留设置、库和有效缓存。变更数据结构时登记明确且可重试的逐级迁移。存在旧资料且从未完成正式断代的用户必须先运行 4.0.0 正式版。全新安装可直接初始化。已初始化的正式资料拒绝被旧 4.0.0 开发版覆盖。
 - `CADENZA_USER_DATA` 仅用于系统临时目录内的隔离测试资料，仍执行相同版本策略，并跳过开机启动和全局快捷键等系统集成。手动「清除所有数据」继续通过 `--reset-data` 走同一个安全流程。
 
@@ -121,8 +123,7 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 
 ## 已知的债
 
-- `src/app/space/world.ts` 仍然很大、没有完整类型；改它之前先看 `SKILL.md` 第 3 节的结构，照将来的边界写。
-- 主进程能力要改三处（`ipcMain.handle`、`preload.cjs`、`bridge.ts`），还没有由一份契约产生。
-- 播放控制（上一首、循环方式）与快捷键还没进指令登记表。
+- `src/app/space/world.ts` 已有完整类型，但仍然很大（约 3200 行）；改它之前先看 `SKILL.md` 第 3 节的结构，照将来的边界写。
+- 主进程能力写在 `electron/ipc.contract.cjs`，`preload.cjs` 由它生成（`npm run gen:ipc`）；处理者和 `bridge.ts` 的类型仍要手写，单元测试核对三方一致。
 - 以上三笔由用户 2026-12-04 决定在 4.0.0 阶段 7 处理（[剩余路线](records/ROADMAP-4.0.md)）。
 - 旧的审查与核对（`docs/records/` 里的 2.9.2 审查与 2.22.1 核对）只作纪录，不代表现况。

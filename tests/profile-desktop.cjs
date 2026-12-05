@@ -40,11 +40,18 @@ function appFolder(label, version, stage, generation = 1) {
     path.join(dir, 'launch.cjs'),
     `
     const { app, dialog, globalShortcut } = require('electron');
+    const fs = require('node:fs');
+    const path = require('node:path');
     app.setPath('appData', process.env.CADENZA_G1_APP_DATA);
     app.setLoginItemSettings = () => {};
     globalShortcut.register = () => false;
     dialog.showErrorBox = (title, body) => console.error(title + ' ' + body);
-    require('./electron/main.cjs');
+    // (the official release's notice is read and closed at once; its restart is noted instead of done, so the test
+    // starts the app again itself)
+    const noted = (what) => fs.appendFileSync(path.join(process.env.CADENZA_G1_APP_DATA, 'notice.log'), what + '\\n');
+    dialog.showMessageBox = async (o) => (noted('notice ' + o.message), { response: 0 });
+    app.relaunch = () => noted('relaunch');
+    require('./electron/start.cjs');
   `,
   );
   return dir;
@@ -86,6 +93,25 @@ function scenario(name) {
   function record() {
     return JSON.parse(fs.readFileSync(file(control + '/current.json'), 'utf8')).identity;
   }
+  /** a start that only tells the listener and clears (the official release's first): it shows no window */
+  function notice(dir) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(executablePath, [dir, '--no-sandbox'], {
+        env: childEnv,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        windowsHide: true,
+      });
+      let errors = '';
+      child.stderr.on('data', (chunk) => (errors += chunk));
+      child.once('error', reject);
+      child.once('exit', (code) => {
+        const log = path.join(appData, 'notice.log');
+        const said = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+        if (fs.existsSync(log)) fs.unlinkSync(log);
+        resolve({ code, said, errors });
+      });
+    });
+  }
   async function run(dir, args = []) {
     const app = await electron.launch({ ...options, args: [dir, '--no-sandbox', ...args], env: childEnv });
     try {
@@ -100,7 +126,7 @@ function scenario(name) {
       await app.close();
     }
   }
-  return { appData, profile, childEnv, file, put, seed, record, run };
+  return { appData, profile, childEnv, file, put, seed, record, run, notice };
 }
 
 test('real desktop opens after legacy, generation and release-stage resets, then preserves formal user data', async () => {
@@ -109,6 +135,10 @@ test('real desktop opens after legacy, generation and release-stage resets, then
   fs.mkdirSync(predecessor, { recursive: true });
   const predecessorDb = path.join(predecessor, 'db.json');
   fs.writeFileSync(predecessorDb, JSON.stringify({ playlists: [{ name: 'Do not adopt' }] }));
+  // (the installer's update cache, beside the app data folder as %LOCALAPPDATA% is beside %APPDATA%)
+  const updater = path.join(path.dirname(f.appData), 'Local', 'cadenza-updater');
+  fs.mkdirSync(path.join(updater, 'pending'), { recursive: true });
+  fs.writeFileSync(path.join(updater, 'pending', 'Cadenza-Setup-4.0.0-alpha.39.exe'), 'installer');
   const seedExport = Buffer.from('external export');
   fs.writeFileSync(f.file('user-output.mp4'), seedExport);
   f.seed('legacy');
@@ -135,6 +165,19 @@ test('real desktop opens after legacy, generation and release-stage resets, then
   // (the release candidate is still a development build of the same generation: it keeps the profile too)
   assert.deepEqual(await f.run(candidate), { version: '4.0.0', empty: false, theme: 'light' });
   f.seed('candidate');
+  // (the predecessor app's directory and the update cache are kept by every development build)
+  assert.match(fs.readFileSync(predecessorDb, 'utf8'), /Do not adopt/);
+  assert.equal(fs.existsSync(updater), true);
+  // 4.0.0 phase 7 (user decision, 2026-12-04): the official release tells the listener first, clears everything earlier
+  // builds kept once the notice is closed — the profile, the predecessor's directory, the update cache — and starts
+  // again; music and exports outside them stay
+  const first = await f.notice(formal);
+  assert.equal(first.code, 0, first.errors);
+  assert.match(first.said, /^notice Cadenza 4\.0 .+\nrelaunch\n$/);
+  assert.equal(f.record().stage, 'boundary');
+  assert.equal(fs.existsSync(f.file('library/songs/abc.json')), false);
+  assert.equal(fs.existsSync(path.join(f.appData, 'Lyric Motion')), false);
+  assert.equal(fs.existsSync(updater), false);
   assert.equal((await f.run(formal)).empty, true);
   assert.equal(f.record().stage, 'boundary');
   f.seed('formal');
@@ -143,7 +186,6 @@ test('real desktop opens after legacy, generation and release-stage resets, then
   assert.equal(JSON.parse(fs.readFileSync(f.file('library/songs/abc.json'))).style, 'formal');
   assert.equal(JSON.parse(fs.readFileSync(f.file('library/rhythm/abc.json.gz'))).cache, 'formal');
   assert.deepEqual(fs.readFileSync(f.file('user-output.mp4')), seedExport);
-  assert.match(fs.readFileSync(predecessorDb, 'utf8'), /Do not adopt/);
 });
 
 test('the shared Electron lock prevents a secondary reset, even with the legacy lock caller', async () => {

@@ -5,7 +5,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { identifyBuild, initializeProfile, profileRoot } = require('../electron/profile.cjs');
+const {
+  identifyBuild,
+  initializeProfile,
+  profileRoot,
+  clearingAhead,
+  clearOutside,
+} = require('../electron/profile.cjs');
 
 const dev = (version = '4.0.0-alpha.1', generation = 1) =>
   identifyBuild(version, { stage: 'development', generation, schema: 1 });
@@ -179,6 +185,80 @@ test('a linked or misclassified tree fails before a reset and leaves external me
     /external model/,
   );
   f.preserved('keep during failure');
+});
+
+// 4.0.0 phase 7 (the official release's clean install): the app's own songs and lyrics — online songs fetched for
+// playing, the listener's lyrics of them, lyrics found by themselves — are cleared with the rest, not taken for the
+// listener's media; the stores Chromium and the online sources added during the alphas are known too.
+test("the app's own songs and lyrics, and the stores added in the alphas, are cleared, not taken for the listener's", () => {
+  const f = fixture();
+  f.seed('alpha');
+  const own = [
+    'online-cache/netease/1234.m4a',
+    'online-cache/netease/1234.yrc',
+    'library/online-lyrics/abc/song.lrc',
+    'library/auto-lyrics/def/lyrics.ttml',
+    'library/auto-lyrics/def/translation.lrc',
+    'DIPS-wal',
+    'DIPS-shm',
+  ];
+  for (const name of own) f.put(name);
+  assert.equal(initializeProfile(f.profile, dev('4.0.0-alpha.9', 2)), 'reset');
+  f.cleared();
+  for (const name of own) assert.equal(fs.existsSync(f.file(name)), false, name);
+  assert.equal(fs.existsSync(f.file('online-cache')), false);
+  // (a media file anywhere else in a managed store still stops the clearing, as before)
+  f.seed('again');
+  f.put('library/songs/clip.mp4', 'the listener put it here');
+  assert.throws(() => initializeProfile(f.profile, dev('4.0.0-alpha.9', 3)), /media found/i);
+  assert.equal(fs.readFileSync(f.file('library/songs/clip.mp4'), 'utf8'), 'the listener put it here');
+});
+
+test('what the official 4.0.0 will clear is known before anything is cleared', () => {
+  const f = fixture();
+  assert.deepEqual(clearingAhead(f.profile, stable()), { boundary: true, data: false });
+  assert.deepEqual(clearingAhead(f.profile, dev()), { boundary: false, data: false });
+  initializeProfile(f.profile, dev());
+  f.seed('alpha');
+  assert.deepEqual(clearingAhead(f.profile, stable()), { boundary: true, data: true });
+  f.preserved('alpha');
+  assert.equal(initializeProfile(f.profile, stable()), 'reset');
+  assert.deepEqual(clearingAhead(f.profile, stable()), { boundary: false, data: false });
+  assert.deepEqual(clearingAhead(f.profile, stable('4.0.1')), { boundary: false, data: false });
+  // (a legacy profile with no record of its own is data too)
+  const g = fixture();
+  g.seed('3.6.0');
+  assert.deepEqual(clearingAhead(g.profile, stable()), { boundary: true, data: true });
+});
+
+test('what earlier builds left outside the profile is cleared whole, or left whole', () => {
+  const f = fixture();
+  const updater = path.join(f.base, 'Local', 'cadenza-updater');
+  const predecessor = path.join(f.base, 'Lyric Motion');
+  const withMedia = path.join(f.base, 'with-media');
+  const linked = path.join(f.base, 'linked');
+  for (const [dir, name] of [
+    [updater, 'pending/Cadenza-Setup.exe'],
+    [predecessor, 'Local Storage/leveldb/000003.log'],
+    [withMedia, 'kept/song.flac'],
+  ]) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), 'x');
+  }
+  const outside = path.join(f.base, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'keep.txt'), 'outside');
+  fs.symlinkSync(outside, linked, 'junction');
+  const warned = [];
+  const cleared = clearOutside([updater, predecessor, withMedia, linked, path.join(f.base, 'absent')], (...a) =>
+    warned.push(a.join(' ')),
+  );
+  assert.deepEqual(cleared, [updater, predecessor]);
+  assert.equal(fs.existsSync(updater), false);
+  assert.equal(fs.existsSync(predecessor), false);
+  assert.equal(fs.readFileSync(path.join(withMedia, 'kept/song.flac'), 'utf8'), 'x');
+  assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'outside');
+  assert.equal(warned.length, 2);
 });
 
 test('profile selection rejects an outside override and a linked canonical root', () => {

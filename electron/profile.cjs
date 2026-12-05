@@ -15,6 +15,8 @@ const OWNED = [
   'settings.json',
   'library',
   'models',
+  // (the online songs kept for playing, since 4.0.0-alpha.26: the app's own download, never the listener's music)
+  'online-cache',
   'blob_storage',
   'Cache',
   'Code Cache',
@@ -50,11 +52,18 @@ const OWNED = [
   'declarative_performance_observer.db-journal',
   'DIPS',
   'DIPS-journal',
+  'DIPS-wal',
+  'DIPS-shm',
   'Crashpad',
   'logs',
   'DevToolsActivePort',
 ];
 const owned = new Set(OWNED.map((name) => name.toLowerCase()));
+// Inside these the app keeps songs and lyrics of its own (online songs fetched for playing, the listener's lyrics of
+// them, lyrics found for songs by themselves): media there are expected, not a sign of the listener's files in the
+// wrong place. Paths are relative to a profile root, or to the retirement directory that mirrors it.
+const OWN_MEDIA = ['online-cache', 'library/online-lyrics', 'library/auto-lyrics'];
+const ownIn = (base) => OWN_MEDIA.map((p) => path.join(base, ...p.split('/')));
 const media =
   '\\.(mp3|m4a|m4p|aac|flac|ogg|oga|opus|wav|aiff|ape|wma|alac|mka|dsf|dff|ncm|mflac|mgg|kgm|lrc|ttml|srt|mp4|mkv|webm|mov|avi|m4v|wmv|flv|mpg|mpeg|ts|m2ts)$';
 const mediaName = new RegExp(media, 'i');
@@ -83,7 +92,8 @@ function plain(p, expectDirectory) {
   return entry;
 }
 
-function visit(base, items, walk = false, remove = false) {
+// `own`: directories (absolute) whose media are the app's own (OWN_MEDIA, as placed under `base`).
+function visit(base, items, walk = false, remove = false, own = []) {
   for (const p of items) {
     if (p === base || !inDir(base, p)) throw new Error(`Profile path outside its directory: ${p}`);
   }
@@ -98,7 +108,7 @@ function visit(base, items, walk = false, remove = false) {
       powershell,
       ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
       {
-        input: JSON.stringify({ base, items, walk, remove, media }),
+        input: JSON.stringify({ base, items, walk, remove, media, own }),
         encoding: 'utf8',
         windowsHide: true,
         timeout: 60_000,
@@ -118,7 +128,8 @@ function visit(base, items, walk = false, remove = false) {
       if (walk) for (const name of fs.readdirSync(p)) inspect(path.join(p, name));
       if (remove) fs.rmdirSync(p);
     } else {
-      if (walk && mediaName.test(p)) throw new Error(`Media found in a managed profile directory: ${p}`);
+      if (walk && mediaName.test(p) && !own.some((dir) => inDir(dir, p)))
+        throw new Error(`Media found in a managed profile directory: ${p}`);
       if (remove) fs.unlinkSync(p);
     }
   }
@@ -276,7 +287,7 @@ function initializeProfile(root, next, { reset = false, externalModels, migratio
         }
       }
       visit(root, [retired]);
-      if (moving.length) visit(root, moving, true);
+      if (moving.length) visit(root, moving, true, false, ownIn(root));
       for (const from of moving) fs.renameSync(from, path.join(retired, path.basename(from)));
       pending = { ...pending, phase: 'purge' };
       write(pendingFile, pending);
@@ -286,7 +297,7 @@ function initializeProfile(root, next, { reset = false, externalModels, migratio
       const allowed = new Set(pending.entries.map((name) => name.toLowerCase()));
       if (fs.readdirSync(retired).some((name) => !allowed.has(name.toLowerCase())))
         throw new Error('Unexpected data in the retirement directory');
-      visit(control, [retired], true, true);
+      visit(control, [retired], true, true, ownIn(retired));
     }
     write(currentFile, { owner: OWNER, identity: pending.target });
     fs.unlinkSync(pendingFile);
@@ -322,6 +333,8 @@ function initializeProfile(root, next, { reset = false, externalModels, migratio
         root,
         entries.map((name) => path.join(root, name)),
         true,
+        false,
+        ownIn(root),
       );
     const journal = { owner: OWNER, target: next, phase: 'retire', entries };
     write(pendingFile, journal);
@@ -340,4 +353,35 @@ function initializeProfile(root, next, { reset = false, externalModels, migratio
   return operation;
 }
 
-module.exports = { profileRoot, identifyBuild, initializeProfile };
+/** What starting `next` on this profile will clear, without clearing anything: `boundary` — the official 4.0.0's one
+ *  clearing of everything before it is ahead; `data` — there is something of an earlier build's to clear (what the
+ *  listener is told first). A transaction left half done is not a boundary: it is finished as it was begun. */
+function clearingAhead(root, next) {
+  const control = path.join(root, CONTROL);
+  const current = read(path.join(control, CURRENT));
+  if (stat(path.join(control, PENDING)) || next.stage !== 'boundary') return { boundary: false, data: false };
+  const previous = current && current.owner === OWNER && validIdentity(current.identity) ? current.identity : null;
+  const boundary = action(previous, next, false) === 'reset';
+  return { boundary, data: boundary && managed(root).length > 0 };
+}
+
+/** Clear what earlier builds left outside the profile root (the installer's update cache, the predecessor app's own
+ *  directory), once, at the official boundary. Each is looked over whole first — no links or reparse points, no media
+ *  — and left as it is if anything is wrong; one left behind never stops the app starting. Returns what was cleared. */
+function clearOutside(dirs, warn = console.warn) {
+  const cleared = [];
+  for (const dir of dirs) {
+    if (!dir || !path.isAbsolute(dir) || !stat(dir)) continue;
+    const parent = path.dirname(dir);
+    try {
+      visit(parent, [dir], true, false);
+      visit(parent, [dir], true, true);
+      cleared.push(dir);
+    } catch (e) {
+      warn('[profile] left in place:', dir, e.message);
+    }
+  }
+  return cleared;
+}
+
+module.exports = { profileRoot, identifyBuild, initializeProfile, clearingAhead, clearOutside };
