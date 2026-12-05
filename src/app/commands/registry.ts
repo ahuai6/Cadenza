@@ -34,7 +34,12 @@ export interface Host {
   editTags?(t: Track): void;
   exportVideo?(t: Track, list: Track[]): void;
   toWorkshop?(t: Track): void;
+  /** go to where a song belongs: an album's or an artist's page of the library, or a search of an online source */
+  show?(w: Where): void;
 }
+/** Where a song's album or artist is: its page in the library (`key`: the library's key for the name), or a search of
+ *  the song's online source for it. */
+export type Where = { kind: 'album' | 'artist'; key: string } | { source: string; q: string };
 let host: Host = {};
 export function setHost(h: Host) {
   host = h;
@@ -44,7 +49,7 @@ export interface Command<K extends Kind = Kind> {
   id: string;
   on: K;
   /** commands of one section stay together (a menu draws a line between sections); within it, in the order defined */
-  section: 'play' | 'collect' | 'make' | 'remove';
+  section: 'play' | 'go' | 'collect' | 'make' | 'remove';
   /** its icon (one that changes with what it would do now — play or pause — is a function) */
   icon: string | ((t: Of<K>) => string);
   /** the keys that take it (KeyboardEvent.code), where the interface listens for them */
@@ -55,10 +60,10 @@ export interface Command<K extends Kind = Kind> {
   /** does it apply to this, in this interface? (always, if not said) */
   when?(t: Of<K>, h: Host): boolean;
   run?(t: Of<K>, h: Host): unknown;
-  /** in place of `run`: the choices it opens into */
-  sub?(t: Of<K>, h: Host): (MenuItem | '-')[];
+  /** in place of `run`: the choices it opens into (null: none to choose between here — it runs) */
+  sub?(t: Of<K>, h: Host): (MenuItem | '-')[] | null;
 }
-const SECTIONS: Command['section'][] = ['play', 'collect', 'make', 'remove'];
+const SECTIONS: Command['section'][] = ['play', 'go', 'collect', 'make', 'remove'];
 const all: Command[] = [];
 export function define<K extends Kind>(c: Command<K>) {
   if (all.some((x) => x.id === c.id)) throw new Error(`command defined twice: ${c.id}`);
@@ -106,11 +111,12 @@ export function menuFor(t: Target, omit: readonly string[] = []): (MenuItem | '-
     if (omit.includes(c.id)) continue;
     if (last && last !== c.section) out.push('-');
     last = c.section;
+    const sub = c.sub?.(t as never, host);
     out.push({
       label: c.label(t as never),
       icon: typeof c.icon === 'function' ? c.icon(t as never) : c.icon,
       danger: c.danger,
-      ...(c.sub ? { sub: c.sub(t as never, host) } : { run: () => void run(c.id, t) }),
+      ...(sub ? { sub } : { run: () => void run(c.id, t) }),
     });
   }
   return out;

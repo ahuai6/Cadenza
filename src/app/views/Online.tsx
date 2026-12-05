@@ -119,6 +119,11 @@ function SearchBox({ source }: { source: string }) {
   const found = useStore(online, (x) => x.found);
   const [q, setQ] = useState(found.source === source ? found.q : '');
   const timer = useRef(0);
+  // (a search asked from a song's menu while the box is here: its words in the box)
+  const asked = useStore(online, (x) => x.asked);
+  useEffect(() => {
+    if (asked) setQ(online.get().found.q);
+  }, [asked]);
   useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <label className={L.search}>

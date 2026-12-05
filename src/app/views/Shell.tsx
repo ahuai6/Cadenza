@@ -13,7 +13,8 @@ import { PosterWall } from './Wall';
 import { SettingsView } from './Settings';
 import { bindKeys, go } from '../actions/boot';
 import { shellShown, switchShell } from '../actions/shell';
-import { online } from '../online';
+import { findOnline, online } from '../online';
+import type { Where } from '../commands';
 import { OnlineView } from './Online';
 import { ListeningDock, PlayerCard, QueuePanel } from './Player';
 import { Stage, NowPlaying, NpDisplay } from './NowPlaying';
@@ -95,6 +96,7 @@ export function Shell() {
         editTags: editMeta,
         exportVideo: exportTrack,
         toWorkshop: sendToWorkshop,
+        show: showWhere,
       }),
     [],
   );
@@ -344,6 +346,23 @@ const NAV: [Page, string][] = [
   ['workshop', 's.workshop'],
 ];
 let beforeSettings: Page = 'library';
+
+/** Where a song's menu leads (commands/library.ts, track.goAlbum / goArtist): an album's or an artist's page of the
+ *  library, on its shelf (whose name its way back shows), or the online page searching the song's source. */
+function showWhere(w: Where) {
+  if ('key' in w)
+    ui.set({
+      page: 'library',
+      section: w.kind === 'album' ? 'albums' : 'artists',
+      detail: { kind: w.kind, key: w.key },
+      layer: 'none',
+      queue: false,
+    });
+  else {
+    findOnline(w.source, w.q);
+    ui.set({ page: 'online', detail: null, layer: 'none', queue: false });
+  }
+}
 
 /** The playing song's colour (its cover's ambient palette), as --song-tint on the window: the title bar's one touch of
  *  colour comes from the music, as every colour of the interface does (docs/DESIGN.md). Kept readable on the paper:

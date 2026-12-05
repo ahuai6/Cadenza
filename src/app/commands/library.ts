@@ -1,12 +1,12 @@
 // The library's commands: what can be done with a song, with several songs, with a playlist.
 import { tx } from '../../i18n';
 import { Lib, Online, type Track } from '../bridge';
-import { asKept } from '../online';
-import { lib, toast, inLibrary, trackOf, ui } from '../state';
+import { asKept, sourceName } from '../online';
+import { lib, toast, inLibrary, trackOf, ui, artistNames, libraryIndex, libraryTracks } from '../state';
 import { startSelect } from '../selection';
 import { enqueue, forgetPrepared, playIds, playNext } from '../playback/player';
 import { setInstrumental } from '../playback/song-data';
-import { define } from './registry';
+import { define, type Where } from './registry';
 import { editingOn } from '../editing';
 
 const isFav = (id: string) => lib.get().favorites.includes(id);
@@ -211,6 +211,68 @@ define({
     const on = !t.track.origin?.offline;
     const r = await Online?.keepOffline(t.track.id, on).catch(() => null);
     toast(tx(r?.ok && r.value ? (on ? 's.ol.offline.kept' : 's.ol.offline.let') : 's.ol.why.service'));
+  },
+});
+
+/* ---------- where a song belongs: its album, its artists (4.0.0, the listener's wish) ---------- */
+/** Where one of a song's names leads: its page in the library when the library files the song under it; for an online
+ *  song the library does not hold, a search of its source (an album asked for with its artist). */
+function whereOf(t: Track, kind: 'album' | 'artist', name: string): Where | null {
+  if (!name.trim()) return null;
+  const L = lib.get(),
+    idx = libraryIndex(libraryTracks(L), L.favorites),
+    key = name.trim().toLowerCase();
+  const filed = (kind === 'album' ? idx.albums : idx.artists).find((g) => g.key === key);
+  if (filed?.tracks.some((x) => x.id === t.id)) {
+    // (none from the page it would lead to: an album's songs, listed on the album's page)
+    const u = ui.get();
+    return u.page === 'library' && u.layer === 'none' && u.detail?.kind === kind && u.detail.key === key
+      ? null
+      : { kind, key };
+  }
+  if (t.origin)
+    return { source: t.origin.source, q: kind === 'album' ? [name, artistNames(t.artist)[0]].join(' ').trim() : name };
+  return null;
+}
+/** the label of a way to a song's album or artist: its page, or its source searched for it */
+const goLabel = (w: Where | null, kind: 'album' | 'artist') =>
+  !w || 'key' in w
+    ? tx(kind === 'album' ? 's.goAlbum' : 's.goArtist')
+    : tx(kind === 'album' ? 's.findAlbumOn' : 's.findArtistOn', { name: sourceName(w.source) });
+const goIcon = (w: Where | null, kind: 'album' | 'artist') =>
+  w && 'source' in w ? 'search' : kind === 'album' ? 'disc' : 'user';
+/** a song's artists, each with where it leads */
+const artistWays = (t: Track) =>
+  artistNames(t.artist)
+    .map((name) => ({ name, w: whereOf(t, 'artist', name) }))
+    .filter((x): x is { name: string; w: Where } => !!x.w);
+define({
+  id: 'track.goAlbum',
+  on: 'track',
+  section: 'go',
+  icon: (t) => goIcon(whereOf(t.track, 'album', t.track.album), 'album'),
+  label: (t) => goLabel(whereOf(t.track, 'album', t.track.album), 'album'),
+  when: (t, h) => !!h.show && !!whereOf(t.track, 'album', t.track.album),
+  run: (t, h) => {
+    const w = whereOf(t.track, 'album', t.track.album);
+    if (w) h.show?.(w);
+  },
+});
+define({
+  id: 'track.goArtist',
+  on: 'track',
+  section: 'go',
+  icon: (t) => goIcon(artistWays(t.track)[0]?.w ?? null, 'artist'),
+  label: (t) => goLabel(artistWays(t.track)[0]?.w ?? null, 'artist'),
+  when: (t, h) => !!h.show && artistWays(t.track).length > 0,
+  run: (t, h) => {
+    const w = artistWays(t.track)[0]?.w;
+    if (w) h.show?.(w);
+  },
+  // (a song of several artists: a choice of each, by name)
+  sub: (t, h) => {
+    const ways = artistWays(t.track);
+    return ways.length > 1 ? ways.map(({ name, w }) => ({ label: name, run: () => h.show?.(w) })) : null;
   },
 });
 

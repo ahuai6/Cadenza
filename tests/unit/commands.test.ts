@@ -81,6 +81,28 @@ describe('commands', () => {
     expect(ran).toEqual(['play 2', 'drop']);
     expect(label('t.name', some)).toBe('Name 2');
   });
+  it('a command with choices only where there is more than one runs itself otherwise (4.0.0: a song of one artist)', () => {
+    const went: string[] = [];
+    define({
+      id: 'p.go',
+      on: 'playlist',
+      section: 'go',
+      icon: 'user',
+      label: () => 'Go',
+      run: (t) => went.push(t.name),
+      sub: (t) => (t.ids.length > 1 ? t.ids.map((id) => ({ label: id, run: () => went.push(id) })) : null),
+    });
+    const one = menuFor({ kind: 'playlist', id: 'p', name: 'One', ids: ['a'] }).find(
+      (m) => m !== '-' && m.label === 'Go',
+    );
+    expect(one !== '-' && !one?.sub && one?.run).toBeTruthy();
+    if (one && one !== '-') one.run?.();
+    const two = menuFor({ kind: 'playlist', id: 'p', name: 'Two', ids: ['a', 'b'] }).find(
+      (m) => m !== '-' && m.label === 'Go',
+    );
+    expect(two !== '-' && two?.sub?.length).toBe(2);
+    expect(went).toEqual(['One']);
+  });
   it('an id is defined once', () => {
     expect(() => define({ id: 't.play', on: 'tracks', section: 'play', icon: 'x', label: () => '' })).toThrow(/twice/);
   });

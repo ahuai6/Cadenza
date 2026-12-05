@@ -13,6 +13,7 @@ export {
   setHost,
   type Host,
   type Target,
+  type Where,
 } from './registry';
 export { PLAYER } from './playback';
 export { addToPlaylist, renamePlaylist } from './library';

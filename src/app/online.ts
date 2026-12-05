@@ -29,6 +29,9 @@ export const online = createStore({
   },
   /** the last search, and what it found so far */
   found: { source: '', q: '', songs: [] as OnlineSong[], more: false, busy: false, why: null as OnlineWhy | null },
+  /** counts the searches asked from elsewhere (a song's menu: its album or artist on its source) — the search box takes
+   *  their words when it changes */
+  asked: 0,
 });
 
 /** the sources turned on (the online page and its title-bar entry show only when there is one) */
@@ -114,6 +117,12 @@ let searchRun = 0;
  * Search a source, as either interface asks: the found songs go into the store (`online.found`), a later search wins
  * over one still under way, and `page` past 0 adds the next page to what was found.
  */
+/** A search of a source asked from elsewhere than its search box (a song's menu): the online page at that source's
+ *  search, with these words in its box. */
+export function findOnline(source: string, q: string) {
+  online.set({ view: { ...online.get().view, source, shelf: 'search', list: null }, asked: online.get().asked + 1 });
+  void searchOnline(source, q, 0);
+}
 export async function searchOnline(source: string, q: string, page: number) {
   const run = ++searchRun;
   const f = online.get().found;

@@ -115,6 +115,12 @@ const keyOf = (s: string) => s.trim().toLowerCase();
 /** names in a natural order (2 before 10), case and accents aside */
 export const byNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
 const byTitle = new Intl.Collator().compare;
+/** The artists a credit names, as the library files them (its first three: "A, B & C", "A feat. B"). */
+export const artistNames = (credit: string) =>
+  (credit || '')
+    .split(/\s*(?:,|;|、|&|\/| feat\.? | ft\.? )\s*/i)
+    .filter(Boolean)
+    .slice(0, 3);
 export function indexOf(tracks: Track[], favorites: string[]) {
   const byId = new Map(tracks.map((t) => [t.id, t])),
     fav = new Set(favorites);
@@ -143,10 +149,7 @@ export function indexOf(tracks: Track[], favorites: string[]) {
     return g;
   });
   const artists = group((t) => {
-    const a = (t.albumArtist || t.artist || '')
-      .split(/\s*(?:,|;|、|&|\/| feat\.? | ft\.? )\s*/i)
-      .filter(Boolean)
-      .slice(0, 3);
+    const a = artistNames(t.albumArtist || t.artist);
     return a.length ? a : [''];
   });
   const genres = group((t) => (t.genre && t.genre.length ? t.genre : ['']));
