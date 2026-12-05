@@ -39,7 +39,7 @@
 }
 .veil[data-veil='on'] .wait {
   opacity: 1;
-  transition-delay: 600ms;
+  transition-delay: var(--t-reveal);
 }
 .wait > i {
   width: 6px;
