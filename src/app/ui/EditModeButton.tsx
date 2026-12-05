@@ -1,7 +1,7 @@
 import { tx } from '../../i18n';
 import { toggleEditing, useEditing, useEditSwitch } from '../editing';
 import { Icon } from './icons';
-import { iconButtonLook, usePresence } from './kit';
+import { Button, Note, iconButtonLook, usePresence } from './kit';
 import type { ReactNode } from 'react';
 import s from './EditModeButton.module.css';
 
@@ -37,6 +37,21 @@ export function EditModeButton({
   );
 }
 
+/** Where a page's settings are held until the edit mode is on: says so, and turns it on from there (the switch itself
+ *  is at the panel's foot and on the player bar, out of sight of the words that asked for it). */
+export function EditRequired() {
+  const on = useEditing(),
+    switching = useEditSwitch();
+  if (on) return null;
+  return (
+    <div className={s.required}>
+      <Note>{tx('edit.required')}</Note>
+      <Button size="sm" icon="pencil" disabled={switching} onClick={() => void toggleEditing()}>
+        {tx('edit.turnOn')}
+      </Button>
+    </div>
+  );
+}
 export function EditControls({ children, inline = false }: { children: ReactNode; inline?: boolean }) {
   const enabled = useEditing();
   const { shown } = usePresence(enabled, '--t-med');

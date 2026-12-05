@@ -51,7 +51,7 @@ export function PosterWall() {
       <header className={s.head}>
         <div className={s.title} title={tx('s.wall.help')}>
           <h1 className="display">{tx('s.wall')}</h1>
-          <span className="kicker">
+          <p className={s.facts}>
             {[
               source === 'all'
                 ? tx('s.wall.all')
@@ -62,7 +62,7 @@ export function PosterWall() {
             ]
               .filter(Boolean)
               .join(' · ')}
-          </span>
+          </p>
         </div>
         <label className={s.sel}>
           <span className="kicker">{tx('s.wall.source')}</span>

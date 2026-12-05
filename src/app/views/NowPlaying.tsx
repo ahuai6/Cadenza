@@ -12,8 +12,8 @@ import { QualityTag } from '../ui/quality';
 import { SourceTag } from '../ui/SourceTag';
 import { Marquee } from '../ui/Marquee';
 import { HifiBadge, Heart } from './Player';
-import { pickPlaylist, editMeta, npLyrics, NpViewOptions } from './Modals';
-import { canEdit } from '../editing';
+import { npLyrics, NpViewOptions } from './Modals';
+import { menuFor } from '../commands';
 import s from './NowPlaying.module.css';
 
 export function Stage() {
@@ -70,13 +70,10 @@ export function NowPlaying() {
   // one idle the whole window shares (Shell keeps it), so the player bar goes with them
   const idle = useStore(ui, (x) => x.idle) && layer === 'np';
   if (!t) return null;
+  // (the song's own menu, as in the library; its lyrics have their own button beside it, and the song playing is not
+  // played again)
   const more = (e: React.MouseEvent) =>
-    openMenu(e, [
-      { label: tx('np.lyrics') + '…', icon: 'lyrics', run: () => npLyrics() },
-      '-',
-      { label: tx('s.addToPl'), icon: 'plus', run: () => pickPlaylist([t.id]) },
-      canEdit() && { label: tx('s.meta.menu'), icon: 'tag', run: () => editMeta(t) },
-    ]);
+    openMenu(e, menuFor({ kind: 'track', track: t, list: [t] }, ['track.play', 'track.playNext']));
   const live = layer === 'np';
   // above the title: the album, its year and the track's place on it
   const kicker = [t.album, t.year, t.track ? tx('np.trackNo', { n: t.track }) : ''].filter(Boolean).join(' · ');

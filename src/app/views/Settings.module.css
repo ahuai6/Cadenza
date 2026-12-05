@@ -118,7 +118,8 @@
   gap: 6px;
   min-width: 0;
   padding: 6px var(--card-pad);
-  background: var(--hover);
+  /* (the same block as the library's: a tint over the paper took on the title bar's wash) */
+  background: var(--block);
   border-radius: var(--r-3);
 }
 .field {

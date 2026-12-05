@@ -71,3 +71,10 @@
     transition: none;
   }
 }
+
+/* the edit mode asked for: its words, and the way to turn it on under them */
+.required {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-2);
+}

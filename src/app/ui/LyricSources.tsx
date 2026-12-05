@@ -47,7 +47,7 @@ import { WordTimeBar, lrcTimeText, ttmlTimeText } from './WordTimeBar';
 import { player } from '../playback/projection';
 import { lib, openMenu, trackOf, useStore } from '../state';
 import { AiLyricTranslation } from './AiLyricTranslation';
-import { EditModeButton } from './EditModeButton';
+import { EditModeButton, EditRequired } from './EditModeButton';
 import { LyricTextEditor } from './LyricTextEditor';
 import { Button, Note, Row, Dropdown, Input, Seg, Check, IconButton, Badge, TextArea, type Opt } from './kit';
 import { sourceName } from '../online';
@@ -306,10 +306,7 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
       {page !== 'choose' &&
         (!editing ? (
           <>
-            <Note>{tx('edit.required')}</Note>
-            <Row>
-              <EditModeButton />
-            </Row>
+            <EditRequired />
           </>
         ) : (
           <>

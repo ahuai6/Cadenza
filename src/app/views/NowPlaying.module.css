@@ -56,7 +56,7 @@
   display: grid;
   align-content: start;
   justify-items: center;
-  gap: clamp(16px, 3vh, 28px);
+  gap: clamp(24px, 4vh, 40px);
   min-width: 0;
   min-height: 0;
 }
@@ -86,17 +86,31 @@
 }
 .info {
 }
-.infoIn,
+/* the info in three groups, spaced by what belongs together (the listener, 2026-12-05: one 7 px gap throughout read
+   as crowded): the song's words close together; its tags a step below them; what can be done with it further down */
+.infoIn {
+  display: grid;
+  min-width: 0;
+}
 .meta > div {
   display: grid;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
+}
+.infoIn > .qrow {
+  margin-top: var(--s-3);
+}
+.infoIn > .acts {
+  margin-top: var(--s-5);
 }
 .meta {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
+  /* (the heart drawn on the cover's right edge: the info is the cover and 32 px wide, and the heart's button pads it
+     by about 9 — 7 of the button, 2 of the heart's own outline) */
+  margin-inline-end: 23px;
 }
 .kicker {
   color: var(--fg-2);
@@ -125,7 +139,10 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--s-2);
+}
+.acts {
+  gap: var(--s-3);
 }
 .qrow:empty {
   display: none;

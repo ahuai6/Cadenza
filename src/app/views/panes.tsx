@@ -40,7 +40,7 @@ import { useThemes, saveTheme, deleteTheme } from '../themes';
 import { useMotions, saveMotion, deleteMotion } from '../motions';
 import { pauseAnalysis } from '../playback/analysis';
 import { canEdit, useEditing, useEditingDraft } from '../editing';
-import { EditControls } from '../ui/EditModeButton';
+import { EditControls, EditRequired } from '../ui/EditModeButton';
 import type { PresetChoice } from '../preset-choice';
 import s from './panes.module.css';
 
@@ -499,6 +499,7 @@ export function MotionPane({
         {part === 'pick' && (
           <Section title={tx('mo.style')} note={tx('mo.pickHelp')}>
             <Select
+              bare
               label={tx('mo.style')}
               value={own ? 'mine:' + own.id : cur}
               options={[
@@ -761,7 +762,6 @@ export function PairingPane({ s: ss, choose }: PaneProps) {
 export const STYLE_PARTS = ['theme', 'look', 'motion', 'fx'] as const;
 export type StylePartId = (typeof STYLE_PARTS)[number];
 export function StylePart({ part, media, ...p }: PaneProps & { part: StylePartId; media?: React.ReactNode }) {
-  const editing = useEditing();
   // (the theme as it comes is not changed in place: adjusting it starts one's own copy of it. Said once, at the head of
   // what it locks, with the way out beside it — 4.0.0 phase 7: a bare button sat against the next heading on one page,
   // halfway down another, and over its own note on a third)
@@ -777,7 +777,7 @@ export function StylePart({ part, media, ...p }: PaneProps & { part: StylePartId
   );
   return (
     <>
-      {part !== 'theme' && !editing && <Note>{tx('edit.required')}</Note>}
+      {part !== 'theme' && <EditRequired />}
       {part === 'theme' && (
         <>
           {p.ctx === 'song' && <PairingPane {...p} />}

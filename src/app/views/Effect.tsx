@@ -25,7 +25,7 @@ import { askMv, askMvOffset } from './Modals';
 import s from './Effect.module.css';
 import { PerfHud } from './PerfHud';
 import { canEdit, useEditing, useEditingDraft } from '../editing';
-import { EditControls, EditModeButton } from '../ui/EditModeButton';
+import { EditControls, EditModeButton, EditRequired } from '../ui/EditModeButton';
 
 /** The effect view's own floating parts — the song's settings panel and the lyric list. They are opened from the
  *  bars the view shares with the playing page (its top bar and its player bar), so their state lives here. */
@@ -259,10 +259,9 @@ const pc = (v: number | string) => Math.round(+v * 100) + '%';
  *  phase 7 took it off the settings page, and its "less crop" is now how it is always drawn). */
 function MvLook() {
   const st = useStore(settings);
-  const editing = useEditing();
   return (
     <>
-      {!editing && <Note>{tx('edit.required')}</Note>}
+      <EditRequired />
       <EditControls>
         <Slider
           label={tx('vd.dark')}

@@ -383,7 +383,8 @@ export function PlayerCard({ tools }: { tools?: React.ReactNode }) {
             <QueueButton />
             {/* (the edit mode, where the page's and the effect lyrics' own settings are: 4.0.0-alpha.20) */}
             <EditModeButton bar />
-            <Heart id={t.id} />
+            {/* (on the playing page the song's heart is by its title; over the effect lyrics, here) */}
+            {tools && <Heart id={t.id} />}
           </div>
         </div>
       </div>

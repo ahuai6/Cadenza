@@ -82,6 +82,12 @@ h1,
 h2,
 h3 {
   font-weight: inherit;
+  text-wrap: balance;
+}
+/* running text never leaves a word or two alone on its last line (an empty state's "…同名歌词。" ended with two
+   characters by themselves; the workshop's note with one) */
+:where(p, li, dd, dt, figcaption, small, label) {
+  text-wrap: pretty;
 }
 /* the display face: titles of pages, albums, the song on the play page */
 .display {

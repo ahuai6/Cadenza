@@ -209,12 +209,14 @@
 /* Light, neutral (the default tone, white) */
 :root[data-theme='light'] {
   --bg: #ffffff;
-  --block: #f4f4f4;
+  /* (a block a step darker than the paper, as plain as the dark theme's: at #f4 it all but vanished on white, the more
+     once the title bar's wash tints the paper — the listener, 2026-12-05) */
+  --block: #efefef;
   --surface: #ffffff;
-  --surface-2: #ebebeb;
-  --surface-3: #e0e0e0;
+  --surface-2: #e5e5e5;
+  --surface-3: #d9d9d9;
   --float: #ffffff;
-  --float-2: #f4f4f4;
+  --float-2: #efefef;
   --pick: #111111;
   --on-pick: #ffffff;
   --fg: #111111;
@@ -243,10 +245,11 @@
 /* Light paper */
 :root[data-theme='light'][data-tone='paper'] {
   --bg: #f3f1ec;
-  --block: #ebe7df;
+  --block: #e7e2d8;
   --surface: #faf8f3;
-  --surface-2: #eae5dc;
-  --surface-3: #ded8cc;
+  /* (the element grey reads on the block: it was a shade lighter than the block itself) */
+  --surface-2: #ded8cc;
+  --surface-3: #d3ccbe;
   --float: var(--bg);
   --float-2: #ede9e0;
   --dock-ground: var(--block);

@@ -95,11 +95,13 @@ export function iconOf(id: string, t: Target): string {
 export function commandForKey(code: string, t: Target): string | null {
   return commandsFor(t).find((c) => c.keys?.includes(code))?.id ?? null;
 }
-/** A target's context menu: its commands, a line between sections. */
-export function menuFor(t: Target): (MenuItem | '-')[] {
+/** A target's context menu: its commands, a line between sections. `omit`: commands a place has no use for (the playing
+ *  page's own song is not played again). */
+export function menuFor(t: Target, omit: readonly string[] = []): (MenuItem | '-')[] {
   const out: (MenuItem | '-')[] = [];
   let last: string | null = null;
   for (const c of commandsFor(t)) {
+    if (omit.includes(c.id)) continue;
     if (last && last !== c.section) out.push('-');
     last = c.section;
     out.push({

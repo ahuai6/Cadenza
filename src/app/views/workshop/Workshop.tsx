@@ -48,7 +48,7 @@ import {
 } from '../../workshop/project';
 import s from './Workshop.module.css';
 import { canEdit, editTask, useEditing, useEditingDraft } from '../../editing';
-import { EditControls } from '../../ui/EditModeButton';
+import { EditControls, EditRequired } from '../../ui/EditModeButton';
 
 // (one page a rail tab, as a song's panel has them: no tabs within a page)
 const TABS: [string, string, string][] = [
@@ -471,10 +471,9 @@ function Timeline({ s: ss }: { s: Session }) {
 }
 
 function EndingControls({ children }: { children: React.ReactNode }) {
-  const editing = useEditing();
   return (
     <>
-      {!editing && <Note>{tx('edit.required')}</Note>}
+      <EditRequired />
       <EditControls>{children}</EditControls>
     </>
   );
@@ -517,7 +516,7 @@ function LyricsPane({ s: ss, draftKey }: { s: Session; draftKey: string }) {
   };
   return (
     <>
-      {!editing && <Note>{tx('edit.required')}</Note>}
+      <EditRequired />
       <EditControls>
         <Section>
           <Note>{tx('lyr.intro')}</Note>

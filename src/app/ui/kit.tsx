@@ -502,21 +502,25 @@ function DropList({
     document.body,
   );
 }
+/** `bare`: no label drawn above it — its section's title already says it (the menu still carries the label as its
+ *  name). */
 export function Select({
   label,
   value,
   options,
   onChange,
+  bare,
 }: {
   label: string;
   value: string;
   options: (Opt | [string, string])[];
   onChange: (v: string) => void;
+  bare?: boolean;
 }) {
   const id = useId();
   return (
     <div className={s.field}>
-      <label htmlFor={id}>{label}</label>
+      {!bare && <label htmlFor={id}>{label}</label>}
       <Dropdown id={id} label={label} value={value} options={options as Opt[]} onChange={onChange} />
     </div>
   );

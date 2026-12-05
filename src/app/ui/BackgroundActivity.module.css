@@ -1,9 +1,12 @@
+/* a --hit square to point at; what is seen of it under the pointer or while it is open is a 36 px circle, as the title
+   bar's other round button is (padded and clipped to its content: a circle whatever the target's size) */
 .button {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
+  width: var(--hit, 44px);
+  height: var(--hit, 44px);
+  padding: calc((var(--hit, 44px) - 36px) / 2);
+  background-clip: content-box;
   border: 0;
   border-radius: var(--r-pill);
   color: inherit;

@@ -21,16 +21,17 @@
   overflow: hidden;
   background: var(--spread-bg);
 }
+/* the stage's two labels, the note at its top left and the count at its top right: a unit in from its corners */
 .note {
   position: absolute;
-  left: 14px;
-  top: 12px;
+  left: var(--s-4);
+  top: var(--s-4);
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: min(560px, 70%);
-  padding: 7px 12px;
+  max-width: min(640px, 64%);
+  padding: var(--s-2) var(--s-3);
   border-radius: var(--r-md);
   font-size: 12px;
   color: rgba(255, 255, 255, 0.85);
@@ -38,13 +39,13 @@
 }
 .hud {
   position: absolute;
-  right: 14px;
-  top: 12px;
+  right: var(--s-4);
+  top: var(--s-4);
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 7px 12px;
+  padding: var(--s-2) var(--s-3);
   border-radius: var(--r-md);
   font-size: 12px;
   color: rgba(255, 255, 255, 0.85);

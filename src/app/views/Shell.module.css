@@ -236,7 +236,6 @@
   background: var(--hover);
 }
 .round,
-.busy,
 .winbtns button {
   width: var(--hit);
   height: var(--hit);
@@ -256,11 +255,10 @@
   padding: calc((var(--hit) - 36px) / 2);
   background-clip: content-box;
 }
-/* (a narrow target, as tall as the others; what is seen of it pressed or open is a 32 px circle) */
+/* (the activity light draws its own circle, BackgroundActivity.module.css; set apart from the mode's pill, which it
+   is not a part of) */
 .busy {
-  width: 32px;
-  padding: calc((var(--hit) - 32px) / 2) 0;
-  background-clip: content-box;
+  margin-inline-end: var(--s-2);
 }
 .winbtns {
   display: flex;
