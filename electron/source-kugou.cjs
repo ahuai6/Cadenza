@@ -198,6 +198,8 @@ const randomString = (n) => {
   return s;
 };
 
+/** how long after a refused song made the membership be read again another refusal may (ms) */
+const REREAD_MS = 10 * 60_000;
 /** today as KuGou's calendar has it (China time), YYYY-MM-DD */
 function kugouDay(ms) {
   const d = new Date(ms + 8 * 3600_000);
@@ -234,6 +236,10 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
   const members = new Map();
   /** the days a listening membership was asked for, per account (once a day at most) */
   const asked = new Set();
+  /** the KuGou day each account's membership was last read on (read again once that day is over) */
+  const readOn = new Map();
+  /** when a refused song last made an account's membership be read again (at most once in REREAD_MS) */
+  const reread = new Map();
   /** the devices being registered (one registration at a time each), and the renewals asked this run */
   const registering = new WeakMap();
   const renewed = new Set();
@@ -494,6 +500,42 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
     }
   }
 
+  /**
+   * The account's membership read now, today's listening membership asked for where it has none, and the sign-in
+   * renewed for a fresh membership credential once one is granted. KuGou's day membership ends with KuGou's day: an
+   * app left open past midnight kept yesterday's, and its songs came back as previews until it was started again.
+   * Returns whether anything a song's address depends on changed (a membership granted, the credential renewed, the
+   * membership read otherwise than it was known).
+   */
+  async function readDay(session, signal) {
+    const c = session.cookies,
+      uid = String(c.userid);
+    readOn.set(uid, kugouDay(now()));
+    let member = await membership(session, signal);
+    const took = member === false && (await takeDay(session, signal));
+    if (took) member = (await membership(session, signal)) ?? false;
+    const was = members.get(uid);
+    if (member !== null) members.set(uid, member);
+    let fresh = false;
+    if (took) {
+      const before = c.vip_token;
+      await renewSignIn(session, signal).catch((error) => {
+        if (error?.code === 'canceled') throw error;
+        console.warn('[kugou] sign-in renewal', error?.code || error?.message);
+      });
+      fresh = c.vip_token !== before;
+    }
+    return took || fresh || (member !== null && member !== was);
+  }
+  /** the membership read again once the KuGou day it was read on is over */
+  async function dayChecked(session, signal) {
+    const uid = String(session.cookies.userid);
+    if (readOn.get(uid) === kugouDay(now())) return;
+    await readDay(session, signal).catch((error) => {
+      if (error?.code === 'signed-out' || error?.code === 'canceled') throw error;
+    });
+  }
+
   /** the tracker's address answer for one tier (upstream module/song_url.js, the concept client's page ids) */
   function trackerUrl(session, s, { t, hash, album, page }, signal) {
     const c = session.cookies;
@@ -640,6 +682,119 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
     renewed.add(c.token);
   }
 
+  /**
+   * The address of one song at the best tier up to `tier` the account may play: the full song only (its preview part
+   * is never asked for). A song no tier gives an address for is one this account may not play.
+   */
+  async function leaseOnce(session, id, tier, expected, signal, meta) {
+    const s = known.get(id) || meta || { id, hashes: { standard: id }, albumId: '', albumAudioId: '' };
+    const c = session.cookies;
+    const top = Math.max(0, TIERS.indexOf(TIERS.includes(tier) ? tier : 'exhigh'));
+    const wanted = TIERS.slice(0, top + 1).reverse();
+    const hashOf = (t) => (s.hashes?.[t] || (t === 'standard' ? s.id : '')).toLowerCase();
+    /** an answer's length in seconds, and whether it is a part of the song where the whole was asked for */
+    const partOf = (seconds) => expected > 0 && seconds > 0 && seconds < Math.min(expected * 0.9, expected - 5);
+    let preview = false,
+      answered = false;
+
+    // 1. the members' route, with the sign-in's membership credential (Folia: song_url_new first)
+    if (c.vip_token) {
+      const got = await membersRoute(session, s, signal).catch((error) => {
+        if (error?.code === 'signed-out' || error?.code === 'canceled' || error?.code === 'verify') throw error;
+        console.warn('[kugou] members route', error?.code || error?.message);
+        return null;
+      });
+      if (got) {
+        const at = Math.min(TIERS.indexOf(wanted[0]), got.urls.length - 1);
+        for (let i = got.urls.length > 1 ? at : 0; i >= 0; i--) {
+          const url = got.urls[i];
+          if (!url || ENCRYPTED.test(url)) continue;
+          const t = got.urls.length > 1 ? TIERS[i] : wanted[wanted.length - 1];
+          return {
+            url,
+            tier: t,
+            format: /\.flac(?:$|[?#])/i.test(url) ? 'flac' : 'mp3',
+            size: 0,
+            md5: '',
+            length: expected || 0,
+          };
+        }
+      }
+    }
+    // 2. each tier, best first; with the song's album, then by its hash alone (a search's album can be another
+    // recording's); 3. the collection page's context for the standard tier
+    const asks = [];
+    for (const t of wanted) {
+      const hash = hashOf(t);
+      if (!hash) continue;
+      asks.push({ t, hash, album: true });
+      if (s.albumId || s.albumAudioId) asks.push({ t, hash, album: false });
+    }
+    if (hashOf('standard')) asks.push({ t: 'standard', hash: hashOf('standard'), album: true, page: COLLECTION_PAGE });
+    for (const ask of asks) {
+      const json = await trackerUrl(session, s, ask, signal);
+      answered = true;
+      const urls = [
+        ...(Array.isArray(json?.url) ? json.url : [json?.url]),
+        ...(Array.isArray(json?.backupUrl) ? json.backupUrl : []),
+      ];
+      const url = urls.find((u) => typeof u === 'string' && /^https?:\/\//.test(u) && !ENCRYPTED.test(u));
+      if (Number(json?.status) !== 1 || !url) continue;
+      const length = Number(json.timeLength || 0);
+      const seconds = length > 10000 ? length / 1000 : length;
+      const size = Number(json.fileSize || 0);
+      // (a part of the song where the whole was asked for, or a file too small for a song: a preview, not played;
+      // a lower tier may still be the whole song)
+      if (partOf(seconds) || (size > 0 && size < PREVIEW_MAX_BYTES) || json.fail_process === 'buy') {
+        preview = true;
+        continue;
+      }
+      return {
+        url,
+        tier: ask.t,
+        format: String(json.extName || (QUALITY[ask.t] === 'flac' || ask.t === 'hires' ? 'flac' : 'mp3')).toLowerCase(),
+        size,
+        md5: '',
+        length: seconds || expected || 0,
+      };
+    }
+    // 4. the old mobile route, the last (Folia: it still gives some hashes the current route marks unavailable); its
+    // answer is checked for a preview by its length too
+    if (hashOf('standard')) {
+      const legacy = await send(
+        fetch,
+        `${hosts.mobile}/app/i/getSongInfo.php?${new URLSearchParams({ cmd: 'playInfo', hash: hashOf('standard') })}`,
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36',
+          },
+        },
+        signal,
+      )
+        .then((r) => r.json())
+        .catch((error) => {
+          if (error?.code === 'canceled') throw error;
+          return null;
+        });
+      const url = [legacy?.url, legacy?.backup_url, legacy?.data?.url]
+        .flat()
+        .find((u) => typeof u === 'string' && /^https?:\/\//.test(u) && !ENCRYPTED.test(u));
+      const seconds = Number(legacy?.timeLength || 0);
+      if (url && !partOf(seconds))
+        return {
+          url,
+          tier: 'standard',
+          format: 'mp3',
+          size: Number(legacy?.fileSize || 0),
+          md5: '',
+          length: seconds || expected || 0,
+        };
+      if (url) preview = true;
+    }
+    // (no whole song at any tier: one only a membership or a purchase plays, or one KuGou no longer offers)
+    throw new SourceError(preview ? 'preview' : answered ? 'locked' : 'gone');
+  }
+
   return {
     id: 'kugou',
     caps: { signIn: 'qr', search: true, playlists: true, lyrics: true, tiers: TIERS },
@@ -755,6 +910,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
       // (the concept client's membership, now that the songs are asked for as the concept client too — 4.0.0-alpha.31:
       // before, its membership was read while the songs were asked for as the standard client, which does not honour
       // it; none: today's listening membership is asked for, and read again)
+      readOn.set(String(c.userid), kugouDay(now()));
       let member = await membership(session, signal);
       if (member === false && (await takeDay(session, signal))) member = (await membership(session, signal)) ?? false;
       if (member !== null) members.set(String(c.userid), member);
@@ -874,120 +1030,26 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
         .map((r) => shown(session, r));
     },
 
-    /**
-     * The address of one song at the best tier up to `tier` the account may play: the full song only (its preview part
-     * is never asked for). A song no tier gives an address for is one this account may not play.
-     */
+    /** What a song's playability depends on besides the song: the KuGou day (its listening membership is a day's) —
+     *  refusals remembered under another day are asked again (online.cjs). */
+    epoch() {
+      return kugouDay(now());
+    },
+    /** The address of one song (leaseOnce), the membership read again first once KuGou's day is over; a song refused
+     *  as a preview or locked has the membership read again (today's asked for), and is asked once more if that
+     *  changed anything. */
     async lease(session, id, tier, expected, signal, meta) {
-      const s = known.get(id) || meta || { id, hashes: { standard: id }, albumId: '', albumAudioId: '' };
-      const c = session.cookies;
-      const top = Math.max(0, TIERS.indexOf(TIERS.includes(tier) ? tier : 'exhigh'));
-      const wanted = TIERS.slice(0, top + 1).reverse();
-      const hashOf = (t) => (s.hashes?.[t] || (t === 'standard' ? s.id : '')).toLowerCase();
-      /** an answer's length in seconds, and whether it is a part of the song where the whole was asked for */
-      const partOf = (seconds) => expected > 0 && seconds > 0 && seconds < Math.min(expected * 0.9, expected - 5);
-      let preview = false,
-        answered = false;
-
-      // 1. the members' route, with the sign-in's membership credential (Folia: song_url_new first)
-      if (c.vip_token) {
-        const got = await membersRoute(session, s, signal).catch((error) => {
-          if (error?.code === 'signed-out' || error?.code === 'canceled' || error?.code === 'verify') throw error;
-          console.warn('[kugou] members route', error?.code || error?.message);
-          return null;
-        });
-        if (got) {
-          const at = Math.min(TIERS.indexOf(wanted[0]), got.urls.length - 1);
-          for (let i = got.urls.length > 1 ? at : 0; i >= 0; i--) {
-            const url = got.urls[i];
-            if (!url || ENCRYPTED.test(url)) continue;
-            const t = got.urls.length > 1 ? TIERS[i] : wanted[wanted.length - 1];
-            return {
-              url,
-              tier: t,
-              format: /\.flac(?:$|[?#])/i.test(url) ? 'flac' : 'mp3',
-              size: 0,
-              md5: '',
-              length: expected || 0,
-            };
-          }
-        }
+      await dayChecked(session, signal);
+      try {
+        return await leaseOnce(session, id, tier, expected, signal, meta);
+      } catch (error) {
+        if (error?.code !== 'preview' && error?.code !== 'locked') throw error;
+        const uid = String(session.cookies.userid);
+        if (now() - (reread.get(uid) || 0) < REREAD_MS) throw error;
+        reread.set(uid, now());
+        if (!(await readDay(session, signal))) throw error;
+        return leaseOnce(session, id, tier, expected, signal, meta);
       }
-      // 2. each tier, best first; with the song's album, then by its hash alone (a search's album can be another
-      // recording's); 3. the collection page's context for the standard tier
-      const asks = [];
-      for (const t of wanted) {
-        const hash = hashOf(t);
-        if (!hash) continue;
-        asks.push({ t, hash, album: true });
-        if (s.albumId || s.albumAudioId) asks.push({ t, hash, album: false });
-      }
-      if (hashOf('standard'))
-        asks.push({ t: 'standard', hash: hashOf('standard'), album: true, page: COLLECTION_PAGE });
-      for (const ask of asks) {
-        const json = await trackerUrl(session, s, ask, signal);
-        answered = true;
-        const urls = [
-          ...(Array.isArray(json?.url) ? json.url : [json?.url]),
-          ...(Array.isArray(json?.backupUrl) ? json.backupUrl : []),
-        ];
-        const url = urls.find((u) => typeof u === 'string' && /^https?:\/\//.test(u) && !ENCRYPTED.test(u));
-        if (Number(json?.status) !== 1 || !url) continue;
-        const length = Number(json.timeLength || 0);
-        const seconds = length > 10000 ? length / 1000 : length;
-        const size = Number(json.fileSize || 0);
-        // (a part of the song where the whole was asked for, or a file too small for a song: a preview, not played;
-        // a lower tier may still be the whole song)
-        if (partOf(seconds) || (size > 0 && size < PREVIEW_MAX_BYTES) || json.fail_process === 'buy') {
-          preview = true;
-          continue;
-        }
-        return {
-          url,
-          tier: ask.t,
-          format: String(
-            json.extName || (QUALITY[ask.t] === 'flac' || ask.t === 'hires' ? 'flac' : 'mp3'),
-          ).toLowerCase(),
-          size,
-          md5: '',
-          length: seconds || expected || 0,
-        };
-      }
-      // 4. the old mobile route, the last (Folia: it still gives some hashes the current route marks unavailable); its
-      // answer is checked for a preview by its length too
-      if (hashOf('standard')) {
-        const legacy = await send(
-          fetch,
-          `${hosts.mobile}/app/i/getSongInfo.php?${new URLSearchParams({ cmd: 'playInfo', hash: hashOf('standard') })}`,
-          {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36',
-            },
-          },
-          signal,
-        )
-          .then((r) => r.json())
-          .catch((error) => {
-            if (error?.code === 'canceled') throw error;
-            return null;
-          });
-        const url = [legacy?.url, legacy?.backup_url, legacy?.data?.url]
-          .flat()
-          .find((u) => typeof u === 'string' && /^https?:\/\//.test(u) && !ENCRYPTED.test(u));
-        const seconds = Number(legacy?.timeLength || 0);
-        if (url && !partOf(seconds))
-          return {
-            url,
-            tier: 'standard',
-            format: 'mp3',
-            size: Number(legacy?.fileSize || 0),
-            md5: '',
-            length: seconds || expected || 0,
-          };
-        if (url) preview = true;
-      }
-      // (no whole song at any tier: one only a membership or a purchase plays, or one KuGou no longer offers)
-      throw new SourceError(preview ? 'preview' : answered ? 'locked' : 'gone');
     },
     /** What KuGou's verification asks for an event (upstream module/get_verify_info.js): `{ vtype, txappid, url }`. */
     async verifyInfo(session, eventid, signal) {

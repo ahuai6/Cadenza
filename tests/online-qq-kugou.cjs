@@ -901,6 +901,33 @@ test("KuGou: the verification window serves KuGou's own script and takes only it
   assert.match(page.html, /KugooID=/);
 });
 
+test('KuGou: the day of listening membership asked for again once the day is over, without a restart', async () => {
+  // (the membership granted on the 5th ends with that day in China; the app stays open past midnight)
+  const fake = fakeKugou({
+    vip: () => ({ is_vip: 0, busi_vip: [{ is_vip: 1, vip_end_time: '2026-12-05 23:59:59' }] }),
+    url: {},
+  });
+  let clock = Date.UTC(2026, 11, 5, 15, 0); // 23:00 on the 5th in China
+  const src = kugouOf(fake, { now: () => clock });
+  const session = { device: src.newDevice(), cookies: { token: 'TOKEN', userid: '4242' } };
+  assert.equal((await src.account(session)).member, true);
+  assert.equal(fake.st.claims.length, 0);
+  assert.equal(src.epoch(), '2026-12-05');
+  await src.search(session, '晴天', 0);
+  // (past midnight: yesterday's membership has ended; the next song asks for today's before its address)
+  clock += 2 * 3600_000;
+  assert.equal(src.epoch(), '2026-12-06');
+  fake.st.grant = true;
+  await assert.rejects(src.lease(session, 'AAAA', 'lossless', 269), { code: 'locked' });
+  assert.deepEqual(
+    fake.st.claims.map((c) => c.q.receive_day),
+    ['2026-12-06'],
+  );
+  // (asked once that day: another song does not ask again)
+  await assert.rejects(src.lease(session, 'AAAA', 'lossless', 269), { code: 'locked' });
+  assert.equal(fake.st.claims.length, 1);
+});
+
 test('KuGou: the members route with the membership credential, the collection page, the old mobile route', async () => {
   const fake = fakeKugou({
     url: {},

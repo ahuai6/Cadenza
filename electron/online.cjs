@@ -131,7 +131,8 @@ function onlineHost({
   let catalogueRead = null,
     catalogueTimer = 0;
   const lists = new Map();
-  /** songs a fetch found this account may not play (or the platform no longer has), by id: their state */
+  /** songs a fetch found this account may not play (or the platform no longer has), by id: their state, their source,
+   *  the source's epoch then (what else their playing depended on — sweepRefusals) and their state before */
   const refusals = new Map();
   const jobs = new Map();
   const tokens = new Map();
@@ -398,6 +399,7 @@ function onlineHost({
   }
   /** what fetching a song needs: listed now, catalogued, or what its kept copy recorded */
   function entryOf(id) {
+    sweepRefusals();
     const found = known.get(id) || catalogue.get(id);
     if (found) return found;
     const was = library.onlineOrigin(id);
@@ -411,6 +413,7 @@ function onlineHost({
   }
   /** the catalogue's songs as the page lists them (at start: the lists' online songs, before any is fetched) */
   async function catalogued() {
+    sweepRefusals();
     await readCatalogue();
     return [...catalogue].map(([id, e]) => pageRecord(id, e.source, e.meta));
   }
@@ -430,7 +433,8 @@ function onlineHost({
   function record(source, given) {
     const id = songKey(source, given.id);
     // (what playing it found, where the list could not tell)
-    const s = given.state === 'ok' && refusals.has(id) ? { ...given, state: refusals.get(id) } : given;
+    sweepRefusals();
+    const s = given.state === 'ok' && refusals.has(id) ? { ...given, state: refusals.get(id).state } : given;
     known.delete(id);
     known.set(id, { source, song: s.id, meta: s });
     if (known.size > KNOWN_MAX) known.delete(known.keys().next().value);
@@ -543,7 +547,7 @@ function onlineHost({
       job = { source: entry.source, controller, waiters: new Set(), promise: null };
       job.promise = download(key, entry, controller.signal)
         .catch((error) => {
-          refused(key, error);
+          refused(key, error, entry.source);
           throw error;
         })
         .finally(() => {
@@ -566,18 +570,37 @@ function onlineHost({
   }
   /** A song the platform would not give this account (or no longer has): listed so from now on — the lists cannot
    *  always tell beforehand (4.0.0-alpha.31) — until the account signs in again or the song is given after all. */
-  function refused(key, error) {
+  function refused(key, error, source) {
     const state =
       error?.code === 'gone' ? 'gone' : error?.code === 'locked' || error?.code === 'preview' ? 'locked' : '';
     if (!state) return;
+    const prev = refusals.get(key)?.prev ?? (known.get(key) || catalogue.get(key))?.meta?.state ?? 'ok';
     refusals.delete(key);
-    refusals.set(key, state);
+    refusals.set(key, { state, source, epoch: epochOf(source), prev });
     if (refusals.size > KNOWN_MAX) refusals.delete(refusals.keys().next().value);
     for (const map of [known, catalogue]) {
       const e = map.get(key);
       if (e) map.set(key, { ...e, meta: { ...e.meta, state } });
     }
     if (catalogue.has(key)) saveCatalogue();
+  }
+  /** what a source's songs' playing depends on besides the songs (KuGou: its day, whose listening membership is a
+   *  day's); a source without one: '' */
+  const epochOf = (source) => String(sources[source]?.epoch?.() ?? '');
+  /** Refusals made under another epoch of their source are forgotten, their songs listed as they were: a song KuGou
+   *  gave only as a preview once the day's membership had ended plays again the next day, without a restart. */
+  function sweepRefusals() {
+    let changed = false;
+    for (const [key, r] of refusals) {
+      if (r.epoch === epochOf(r.source)) continue;
+      refusals.delete(key);
+      for (const map of [known, catalogue]) {
+        const e = map.get(key);
+        if (e && e.meta.state === r.state) map.set(key, { ...e, meta: { ...e.meta, state: r.prev } });
+      }
+      changed ||= catalogue.has(key);
+    }
+    if (changed) saveCatalogue();
   }
   function cancel(token) {
     const key = tokens.get(token);
