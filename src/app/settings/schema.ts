@@ -118,14 +118,15 @@ export const SCHEMA = {
     label: 's.set.gfx',
     optionHelp: (o) => 's.set.gfx.' + o + 'Help',
   }),
-  scale: choice(['auto', 1, 0.85, 0.7, 0.55], 'auto', {
+  // (full resolution by default, no frame cap: the listener's wish, 4.0.0 — 'auto' lowered the resolution under load
+  // and the cap of 120 held fast displays back; both stay to choose)
+  scale: choice(['auto', 1, 0.85, 0.7, 0.55], 1, {
     group: 'picture',
     only: 'classic',
     label: 's.set.scale',
     optionLabel: (o) => (o === 'auto' ? ['s.set.scale.auto'] : ['s.set.scale.p', { n: Math.round(+o * 100) }]),
   }),
-  // (a cap by default: past 120 frames the picture looks no smoother, and the graphics card keeps working flat out)
-  fps: choice([0, 120, 60, 30], 120, {
+  fps: choice([0, 120, 60, 30], 0, {
     group: 'picture',
     only: 'classic',
     label: 's.set.fps',
