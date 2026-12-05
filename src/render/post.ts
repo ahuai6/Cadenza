@@ -316,7 +316,11 @@ function faceIn(font: string, txt: string): boolean {
   } catch {
     /* (a font string the browser cannot read: nothing to wait for) */
   }
-  if (ok) return true;
+  // (found: settled too — not asked again for every sprite made, 4.0.0)
+  if (ok) {
+    SETTLED.add(k);
+    return true;
+  }
   void fonts.load(font, txt).then(
     () => SETTLED.add(k),
     () => SETTLED.add(k),

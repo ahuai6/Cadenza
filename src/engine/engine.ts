@@ -15,7 +15,7 @@ import { drawFrame, PROFILE } from '../render/renderer';
 import { ENGINE_WAIT, drawsSame, prepareWorld, releaseWorld, retainWorld } from '../render/engines';
 import { hostsReady } from '../folia/host';
 import { layoutOf, worldOf } from '../render/worlds';
-import { observeWebgl } from '../core/webgl';
+import { observeWebgl, webglDevice } from '../core/webgl';
 import { setGpuLyrics, gpuLyrics } from '../render/gfx';
 import { MV_LOOK, type RenderFrame, type MvLook, type BackdropPose } from '../render/frame';
 import { makeCanvas } from '../render/palette';
@@ -38,6 +38,8 @@ import { GPU_STATS } from '../render/lyrics';
 import { DEBUG, r3 } from './debug';
 import { EM } from '../text/metrics';
 
+/** how far past the size its framing gives a word is baked a distance field for (a word comes in and swells larger) */
+const SDF_REACH = 1.6;
 /** Work for a moment the page is not busy: within 400 ms whatever happens (urgent), or only when there is idle time —
  *  never forced into a frame that has none (at 144 Hz and over, forced work is a stutter in whatever is on screen). */
 const idle = (fn: (d?: { timeRemaining(): number }) => void, urgent = true) =>
@@ -312,8 +314,11 @@ export class Engine extends Emitter<EngineEvents> {
     this.ro.observe(host);
     this.fit();
   }
+  /** where the canvas is in the window, as last read (null: to be read again — coverWindowRect) */
+  private canvasRect: DOMRect | null = null;
   private fit() {
     const h = this.host;
+    this.canvasRect = null;
     if (!h) return;
     const r = h.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return;
@@ -410,8 +415,11 @@ export class Engine extends Emitter<EngineEvents> {
     const s = this.session!;
     if (s.style.bgStyle !== 'cover') return null;
     const { coverTarget } = require_handoff();
+    // (the canvas's place read once until it is fitted again or the view changes: asked in every frame of the cover's
+    // flight, after the flight had moved the page's copy, it laid the page out each frame — 143 ms of the effect
+    // lyrics' first second, 4.0.0)
     const tg = coverTarget(f),
-      c = this.canvas.getBoundingClientRect(),
+      c = (this.canvasRect ??= this.canvas.getBoundingClientRect()),
       k = this.box.h / s.plan.H;
     return {
       left: c.left + (tg.cx - tg.S / 2) * k,
@@ -620,6 +628,7 @@ export class Engine extends Emitter<EngineEvents> {
     const prev = this.view;
     this.view = v;
     this.dirty = true;
+    this.canvasRect = null;
     DEBUG.event('view', { from: prev, to: v });
     // (the effect lyrics come up with a bake still waiting for idle time: it is urgent from now on)
     if (v === 'effect' && prev !== 'effect' && this.bake) idle(this.runBake, true);
@@ -1334,7 +1343,15 @@ export class Engine extends Emitter<EngineEvents> {
      character in its lyrics (in the colours the lyric pass blurs), then one full frame drawn off screen at each moment
      that first uses something costly — each transition's blur, each glyph contour, the start of the words, and a frame
      half-way through the hand-over (its layer, the cover's layers) — so no transition is slow the first time it plays. */
-  private bake: { plan: unknown; steps: (() => boolean)[]; i: number; heavy: boolean[]; since: number } | null = null;
+  private bake: {
+    plan: unknown;
+    steps: (() => boolean)[];
+    i: number;
+    heavy: boolean[];
+    /** steps whose work is done off the page (a slice only hands it over): taken in any idle moment with a little room */
+    light: Set<number>;
+    since: number;
+  } | null = null;
   private probeCv: HTMLCanvasElement | null = null;
   private startBake(s: Session) {
     const f0 = this.frameAt(0);
@@ -1344,7 +1361,32 @@ export class Engine extends Emitter<EngineEvents> {
       spec = lyricBake(f0);
     const glyphs = prewarmGlyphs(spec.font, spec.cols, spec.chars, [1, 2, 3, 4, 5], spec.grad),
       steps: (() => boolean)[] = [],
-      heavy: boolean[] = [];
+      heavy: boolean[] = [],
+      light = new Set<number>();
+    const pxK = this.canvas.height / plan.H,
+      gpu = gpuLyrics();
+    // (the lyric layer's GPU context, made once a run: in a quiet moment now, not in the effect lyrics' first frame,
+    // where its making was 137 ms, 4.0.0)
+    if (gpu) idle(() => void webglDevice(), false);
+    // (on the GPU lyric layer the words are drawn from distance fields: those first, as they are made off the page —
+    // only their masks are drawn here. Last in line, behind the blur levels, they were not ready when the effect lyrics
+    // came up a few seconds into a song, and the first frames made them on the page: half a second, 4.0.0)
+    if (gpu) {
+      const all: [string, number][] = [];
+      for (const st of plan.camera.stops)
+        for (const S of st.words) {
+          const G = EM * S.s * st.z * pxK;
+          // (and at a little over its size: the words come in and swell larger than their framing says — the entry and
+          // the emphasis — and a field of the next tier up was made on the page in the frames that showed it, 4.0.0)
+          for (const u of S.units) all.push([u.c, G], [u.c, G * SDF_REACH]);
+        }
+      if (all.length) {
+        const sdf = prewarmSdf(spec.font, all);
+        light.add(steps.length);
+        steps.push(() => sdf(this.bakeSlice()));
+        heavy.push(false);
+      }
+    }
     steps.push(() => glyphs(3));
     heavy.push(false);
     // the glyph panes (the large frosted character): each made once, ahead, never in the frame its slot comes in
@@ -1354,8 +1396,7 @@ export class Engine extends Emitter<EngineEvents> {
       heavy.push(false);
     }
     // the large levels only for the glyphs the camera will frame large (the plan knows each framing's closeness)
-    const pxK = this.canvas.height / plan.H,
-      big = new Set<string>();
+    const big = new Set<string>();
     for (const st of plan.camera.stops)
       for (const S of st.words) if (EM * S.s * st.z * pxK > 150) for (const u of S.units) big.add(u.c);
     if (big.size) {
@@ -1383,22 +1424,9 @@ export class Engine extends Emitter<EngineEvents> {
         }
       // (on the GPU lyric layer a sharp glyph under SDF_MAX is drawn from its distance field — one per character, whatever
       // its size and paint: those are made instead; the bitmaps only for the closest close-ups)
-      const gpu = gpuLyrics(),
-        bigItems = gpu ? items.filter(([, G]) => G >= SDF_MAX) : items;
-      // (every character of the song at the sizes it is seen, the small ones too: on the GPU those are fields as well)
-      if (gpu) {
-        const all: [string, number][] = [];
-        for (const st of plan.camera.stops)
-          for (const S of st.words) {
-            const G = EM * S.s * st.z * pxK;
-            for (const u of S.units) all.push([u.c, G]);
-          }
-        if (all.length) {
-          const sdf = prewarmSdf(spec.font, all);
-          steps.push(() => sdf(this.bakeSlice()));
-          heavy.push(false);
-        }
-      }
+      // (every character of the song at the sizes it is seen, the small ones too, is a field on the GPU: made first,
+      // above)
+      const bigItems = gpu ? items.filter(([, G]) => G >= SDF_MAX) : items;
       if (bigItems.length) {
         const sharp = prewarmSharp(spec.font, bigItems.slice(0, 600), [
           spec.grad,
@@ -1449,7 +1477,7 @@ export class Engine extends Emitter<EngineEvents> {
       return false;
     });
     heavy.push(true);
-    this.bake = { plan, steps, i: 0, heavy, since: performance.now() };
+    this.bake = { plan, steps, i: 0, heavy, light, since: performance.now() };
     idle(this.runBake, this.view === 'effect');
   }
   /* The bake is for the effect lyrics' first moments. While they are not on screen (the library, the playing page) it is
@@ -1477,7 +1505,10 @@ export class Engine extends Emitter<EngineEvents> {
       if (b.heavy[b.i] && (this.playing || !shown) && budget() < room && !overdue) break;
       // (one small slice at least, each call, while the effect lyrics are up; off screen, only with room for one: a
       // glyph's distance field takes a few ms, and one made in the last millisecond of an idle moment ran into the frame)
-      if (!b.heavy[b.i] && (shown ? budget() < 1 && n : budget() < 3)) break;
+      // (a step whose work is done off the page needs only a millisecond: at 144 Hz and more an idle moment of three
+      // seldom comes while the playing page moves, and none of the bake was done before the effect lyrics came up)
+      const need = b.light.has(b.i) ? 1 : 3;
+      if (!b.heavy[b.i] && (shown ? budget() < 1 && n : budget() < need)) break;
       const h = b.heavy[b.i];
       n++;
       try {

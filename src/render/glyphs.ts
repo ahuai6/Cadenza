@@ -72,24 +72,37 @@ export function withMakeBudget(ms: number, fn: () => void): boolean {
    after STAND_IN_MS (kept as it is, as before). */
 const STAND_IN_MS = 4000;
 const asked = new Map<string, number>();
+/** text known drawn in its own face (a face once loaded stays): not asked of the page again — asked for every glyph of
+ *  every frame, the check was 155 ms of the effect lyrics' first second, 4.0.0 */
+const settled = new Set<string>();
+const SETTLED_MAX = 20000;
 export function standIn(font: string, txt: string): boolean {
   if (typeof document === 'undefined' || !document.fonts) return false;
+  const k = font + '|' + txt;
+  if (settled.has(k)) return false;
   let ready = true;
   try {
     ready = document.fonts.check(font, txt);
   } catch {
     return false;
   }
-  if (ready) return false;
-  const k = font + '|' + txt,
-    since = asked.get(k);
+  if (ready) {
+    if (settled.size > SETTLED_MAX) settled.clear();
+    settled.add(k);
+    return false;
+  }
+  const since = asked.get(k);
   if (since === undefined) {
     if (asked.size > 4096) asked.clear();
     asked.set(k, performance.now());
     document.fonts.load(font, txt).catch(() => {});
     return true;
   }
-  return performance.now() - since < STAND_IN_MS;
+  if (performance.now() - since < STAND_IN_MS) return true;
+  // (given up on: taken as it is from now on, and not asked again)
+  asked.delete(k);
+  settled.add(k);
+  return false;
 }
 /** Keep a glyph just made, unless it was made in a stand-in face (standIn): then it serves this frame only. */
 function keep(key: string, e: Bm, font: string, txt: string) {
@@ -512,9 +525,9 @@ function sdfMask(font: string, txt: string, k: SdfTier) {
     w = Math.ceil(Math.max(E, wem * E) + pad * 2),
     h = Math.ceil(E * 1.4 + pad * 2);
   const ss = SDF_FINE[k],
-    oc: OffscreenCanvas | HTMLCanvasElement =
-      typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w * ss, h * ss) : makeCanvas(w * ss, h * ss),
-    c = oc.getContext('2d', CPU) as CanvasRenderingContext2D;
+    c = maskCtx(w * ss, h * ss);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, w * ss, h * ss);
   c.font = font;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
@@ -522,6 +535,20 @@ function sdfMask(font: string, txt: string, k: SdfTier) {
   c.fillStyle = '#fff';
   c.fillText(txt, 0, 0);
   return { a: c.getImageData(0, 0, w * ss, h * ss).data, w, h, ss };
+}
+/** One canvas every mask is drawn on, grown as a larger one is asked for (its pixels are copied out by getImageData):
+ *  a canvas and a context made for each character were 148 ms of the effect lyrics' first second, 4.0.0. */
+let mask: CanvasRenderingContext2D | null = null;
+function maskCtx(w: number, h: number): CanvasRenderingContext2D {
+  const cv = mask?.canvas as OffscreenCanvas | HTMLCanvasElement | undefined;
+  if (!mask || !cv || cv.width < w || cv.height < h) {
+    const W = Math.max(w, cv?.width ?? 0),
+      H = Math.max(h, cv?.height ?? 0);
+    const oc: OffscreenCanvas | HTMLCanvasElement =
+      typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : makeCanvas(W, H);
+    mask = oc.getContext('2d', CPU) as CanvasRenderingContext2D;
+  }
+  return mask;
 }
 function keepSdf(key: string, e: Sdf) {
   SDFS.set(key, e);
