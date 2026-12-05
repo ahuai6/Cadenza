@@ -670,6 +670,7 @@ const ok = (name, pass, detail) => {
             mid: document.querySelector('[data-test=np-panel]').dataset.mid || '',
             stage: +getComputedStyle(stage).opacity,
             still: !!document.querySelector('[data-test=stage-still]'),
+            carried: !!document.querySelector('[data-test=cover-carried]'),
             card: +getComputedStyle(card).opacity,
             cardY: Math.round(card.getBoundingClientRect().top),
             bar: +getComputedStyle(bar).opacity,
@@ -681,6 +682,7 @@ const ok = (name, pass, detail) => {
               out: seen.some((x) => x.mid === 'out'),
               low: Math.min(...seen.map((x) => x.stage)),
               still: seen.some((x) => x.still),
+              carried: seen.some((x) => x.carried),
               cardMin: Math.min(...seen.map((x) => x.card)),
               cardMoved: new Set(seen.map((x) => x.cardY)).size,
               barMin: Math.min(...seen.map((x) => x.bar)),
@@ -693,13 +695,16 @@ const ok = (name, pass, detail) => {
   await shot('fx-opening');
   // (4.0.0-alpha.29: the picture no longer fades with the words — that went through the page's dark ground, almost a
   // black screen; a still of it is laid over the change and crosses into the new picture: the stage stays at its
-  // strength, a still is seen, and none is left at the end)
+  // strength, a still is seen, and none is left at the end; 4.0.0 phase 7: the cover is carried across, a copy flown from
+  // the page to the picture's own cover, and none is left at the end either)
   ok(
-    'into the effect lyrics: only the words and controls fade out and back, the picture crossing through a still; the player bar and the top bar stay',
+    'into the effect lyrics: only the words and controls fade out and back, the picture crossing through a still and the cover carried across; the player bar and the top bar stay',
     ho.out &&
       ho.low > 0.75 &&
       ho.still &&
       !ho.last.still &&
+      ho.carried &&
+      !ho.last.carried &&
       ho.cardMin > 0.99 &&
       ho.cardMoved === 1 &&
       ho.barMin > 0.99 &&

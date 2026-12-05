@@ -360,6 +360,138 @@ async function midSwap(swap: () => void, my: number) {
   if (done) delete panel.dataset.mid;
   return done;
 }
+/* Between the playing page and the effect lyrics, where the picture draws the cover too (its cover backdrop), the cover
+   is carried across rather than faded out and in (4.0.0 phase 7): a copy of the page's cover flies on a spring between
+   its place on the page and the place the picture gives it — its size, its turn and its corners — while a still holds
+   the picture it leaves, so the two covers never show at once. In: the copy flies out over a still of the page's
+   picture, lands on the picture's own cover, and fades as the still crosses into the effect lyrics. Out: the copy
+   appears on the picture's cover, the still of the effect lyrics crosses into the page's picture under it, and it flies
+   home as the page comes back. Elsewhere (no cover in the picture, reduced motion) the middle swaps as before. */
+type CarriedBox = Box & { rot: number; radius: number };
+let carried: HTMLElement | null = null;
+function dropCarried() {
+  carried?.remove();
+  carried = null;
+  if (refs.npCover) refs.npCover.style.visibility = '';
+}
+function pageCover(): CarriedBox | null {
+  const el = refs.npCover;
+  if (!el) return null;
+  const b = boxOf(el);
+  return b.width < 8 ? null : { ...b, rot: 0, radius: parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0 };
+}
+function pictureCover(): CarriedBox | null {
+  const r = engine.coverWindowRect();
+  return r && r.width >= 8 ? r : null;
+}
+/** The copy at progress p from the page's cover `a` (0) to the picture's `b` (1): laid out at `a`, moved by transform. */
+function placeCarried(a: CarriedBox, b: CarriedBox, p: number) {
+  if (!carried) return;
+  const mix = (x: number, y: number) => x + (y - x) * p,
+    k = mix(a.width, b.width) / a.width,
+    dx = mix(a.left + a.width / 2, b.left + b.width / 2) - (a.left + a.width / 2),
+    dy = mix(a.top + a.height / 2, b.top + b.height / 2) - (a.top + a.height / 2);
+  carried.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) rotate(${mix(a.rot, b.rot).toFixed(3)}deg) scale(${k.toFixed(4)})`;
+  // (the corners in the copy's own px: it is scaled as a whole)
+  carried.style.borderRadius = (mix(a.radius, b.radius) / k).toFixed(2) + 'px';
+}
+function carry(home: CarriedBox) {
+  dropCarried();
+  const cover = refs.npCover!,
+    el = cover.cloneNode(true) as HTMLElement;
+  el.dataset.test = 'cover-carried';
+  Object.assign(el.style, {
+    position: 'fixed',
+    left: home.left + 'px',
+    top: home.top + 'px',
+    width: home.width + 'px',
+    height: home.height + 'px',
+    margin: '0',
+    zIndex: 'calc(var(--z-np) + 1)',
+    transformOrigin: '50% 50%',
+    pointerEvents: 'none',
+    opacity: '1',
+    willChange: 'transform, opacity',
+  });
+  document.body.appendChild(el);
+  cover.style.visibility = 'hidden';
+  carried = el;
+  return el;
+}
+/** The flight of the copy on the sheet's spring (it lands without passing its mark), toward 1 (the picture) or 0
+ *  (home): `near` once it is all but there (what follows it starts then — the spring's last few per cent are a slow
+ *  tail), `done` when it has landed (false when sent elsewhere first). */
+const NEAR = 0.97;
+function flyCarried(home: CarriedBox, there: () => CarriedBox, to: 0 | 1) {
+  let near: (ok: boolean) => void = () => {};
+  const nearly = new Promise<boolean>((r) => (near = r)),
+    d = new Drive(
+      1 - to,
+      (p) => {
+        placeCarried(home, there(), p);
+        if (Math.abs(p - (1 - to)) >= NEAR) near(true);
+      },
+      { stiffness: 210, damping: 29 },
+    ),
+    done = d.to(to);
+  void done.then((ok) => near(ok));
+  return { near: nearly, done };
+}
+async function coverSwap(into: boolean, my: number) {
+  const swap = into ? toFx : toNp,
+    panel = refs.panel,
+    home = pageCover(),
+    leaving = into ? null : pictureCover();
+  if (!panel || !home || !duration('--t-enter') || (!into && !leaving)) return midSwap(swap, my);
+  const el = carry(home),
+    tSwap = duration('--t-swap'),
+    stop = () => {
+      dropStill(0);
+      dropCarried();
+      return false;
+    };
+  if (leaving) placeCarried(home, leaving, 1);
+  panel.dataset.mid = 'out';
+  // (out: the effect lyrics' controls are gone before the page is shown again under them — shown at once, it showed
+  // through for the length of its own fade)
+  if (!into && !(await after(duration('--t-menu'), my))) return stop();
+  holdStill();
+  swap();
+  await frame();
+  await frame();
+  document.documentElement.dataset.fxbar = document.documentElement.dataset.fxmode;
+  if (my !== tok) return stop();
+  if (into) {
+    const there = pictureCover();
+    if (there) {
+      // (measured each frame: the picture's camera moves its cover a little while the copy flies)
+      const flight = flyCarried(home, () => pictureCover() ?? there, 1);
+      if (!(await flight.near) || my !== tok) return stop();
+    } else {
+      el.style.transition = `opacity ${duration('--t-menu')}ms var(--ease)`;
+      el.style.opacity = '0';
+    }
+    // (the still crosses into the effect lyrics, their cover under the copy, which fades as it lands)
+    panel.dataset.mid = 'in';
+    dropStill(tSwap);
+    el.style.transition = `opacity ${tSwap}ms var(--ease)`;
+    el.style.opacity = '0';
+    const done = await after(tSwap, my);
+    dropCarried();
+    if (done) delete panel.dataset.mid;
+    return done;
+  }
+  // (the still of the effect lyrics crosses into the page's picture under the copy; the copy leaves once the still's
+  // own cover is mostly gone, and the page comes back as it flies — its own cover hidden until the copy is on it)
+  dropStill(tSwap);
+  if (!(await after(tSwap * 0.6, my))) return stop();
+  panel.dataset.mid = 'in';
+  const flight = flyCarried(home, () => leaving!, 0);
+  if (!(await flight.done) || my !== tok) return stop();
+  dropCarried();
+  delete panel.dataset.mid;
+  return true;
+}
 /** The effect lyrics' frame shape (Settings: 16:9, 16:10, 9:16, 1:1), as a ratio. */
 const fxRatio = () => ASPECTS[fxAspect()] || ASPECTS[DEFAULT_LYRIC_ASPECT];
 const toFx = () => {
@@ -406,6 +538,7 @@ async function go(target: 'none' | 'np' | 'fx') {
   // (a request that interrupts a swap of the middle brings the middle back at once: nothing stays faded out)
   if (refs.panel?.dataset.mid) delete refs.panel.dataset.mid;
   dropStill(0);
+  dropCarried();
   if (target === 'none') {
     if (engine.view === 'effect') {
       if (!(await midSwap(toNp, my))) return;
@@ -443,10 +576,10 @@ async function go(target: 'none' | 'np' | 'fx') {
     if (!(await done) || my !== tok) return;
   }
   if (target === 'np') {
-    if (engine.view === 'effect') await midSwap(toNp, my);
+    if (engine.view === 'effect') await coverSwap(false, my);
     return;
   }
-  if (engine.view !== 'effect') await midSwap(toFx, my);
+  if (engine.view !== 'effect') await coverSwap(true, my);
 }
 /* The sheet's first picture is drawn before it moves. Shown for the first time, the whole page — the large lyric type,
    the cover, the shadows, the faded edges of the lyric column — is rasterised by the graphics card in the first frames,
