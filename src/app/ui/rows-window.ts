@@ -2,9 +2,14 @@
 // so a library of thousands of songs costs what one screen of it costs. The row height is read from a drawn row (and
 // again when the window or the text size changes it).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 
 /** rows drawn beyond each edge of the view, so a quick scroll does not show blank space before they are drawn */
-const OVERSCAN = 12;
+const OVERSCAN = 16;
+/** the drawn rows are kept while the view stays this many rows inside them; past that, drawn again OVERSCAN past the
+ *  view each way. A scroll redraws the rows every dozen rows or so, not at every row (4.0.0: drawn at every row, a frame
+ *  late each time, the list lagged behind the scroll) */
+const MARGIN = 4;
 /** fewer rows than this are always all drawn (cheap, and every row stays reachable by find-in-page and tabbing) */
 export const WINDOW_MIN = 160;
 /** the height assumed for a row before one is measured (px; the songs' rows: 72 px and 4 px padding) */
@@ -26,38 +31,54 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
   const on = enabled && count >= WINDOW_MIN;
   const [range, setRange] = useState({ from: 0, to: on ? Math.min(count, 2 * OVERSCAN) : count });
   const height = useRef(FIRST_GUESS);
-  const update = useCallback(() => {
-    const el = box.current;
-    if (!el || !on) return;
-    const scroller = el.closest<HTMLElement>('[data-scroll]') || document.documentElement;
-    height.current = strideOf(el, height.current);
-    const h = height.current;
-    const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    const start = Math.max(0, -top),
-      end = start + scroller.clientHeight;
-    const from = Math.max(0, Math.floor(start / h) - OVERSCAN),
-      to = Math.min(count, Math.ceil(end / h) + OVERSCAN);
-    setRange((r) => (r.from === from && r.to === to ? r : { from, to }));
-  }, [box, count, on]);
+  /** where the view is now, and the rows drawn changed only when it nears their edge (MARGIN); `measure`: the row's
+   *  height read again (a layout read: only when a size changed, never on a scroll) */
+  const update = useCallback(
+    (measure = false) => {
+      const el = box.current;
+      if (!el || !on) return;
+      const scroller = el.closest<HTMLElement>('[data-scroll]') || document.documentElement;
+      if (measure) height.current = strideOf(el, height.current);
+      const h = height.current;
+      const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      const start = Math.max(0, -top),
+        end = start + scroller.clientHeight;
+      const first = Math.floor(start / h),
+        last = Math.min(count, Math.ceil(end / h));
+      setRange((r) => {
+        const held =
+          r.to <= count &&
+          (r.from === 0 || first - r.from >= MARGIN) &&
+          (r.to === count || r.to - last >= MARGIN) &&
+          first >= r.from &&
+          last <= r.to;
+        return held && !measure ? r : { from: Math.max(0, first - OVERSCAN), to: Math.min(count, last + OVERSCAN) };
+      });
+    },
+    [box, count, on],
+  );
   useLayoutEffect(() => {
     if (!on) setRange((r) => (r.from === 0 && r.to === count ? r : { from: 0, to: count }));
-    else update();
+    else update(true);
   }, [on, count, update]);
   useEffect(() => {
     const el = box.current;
     if (!el || !on) return;
     const scroller = el.closest<HTMLElement>('[data-scroll]') || window;
+    // (on the scroll itself, drawn before the frame is painted: the rows the view moves to are there in the same frame —
+    // only when they change, which MARGIN keeps to every dozen rows or so)
+    const onScroll = () => flushSync(() => update());
     let frame = 0;
-    const later = () => {
+    const resized = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(update);
+      frame = requestAnimationFrame(() => update(true));
     };
-    scroller.addEventListener('scroll', later, { passive: true });
-    const resize = new ResizeObserver(later);
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    const resize = new ResizeObserver(resized);
     resize.observe(el);
     return () => {
       cancelAnimationFrame(frame);
-      scroller.removeEventListener('scroll', later);
+      scroller.removeEventListener('scroll', onScroll);
       resize.disconnect();
     };
   }, [box, on, update]);

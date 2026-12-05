@@ -479,7 +479,17 @@ export function PlayButtons({ ids, album }: { ids: string[]; album?: boolean }) 
       >
         {tx('s.shuffle')}
       </Button>
-      {here && <IconButton n="locate" label={tx('s.locate')} onClick={locatePlaying} />}
+      {/* (always in its place, hidden while the song playing is not in the list: put in as a song of it began, it widened
+          the buttons and a long title beside them was set again — the page jumped under the click, 4.0.0) */}
+      <IconButton
+        n="locate"
+        label={tx('s.locate')}
+        onClick={locatePlaying}
+        className={here ? undefined : s.away}
+        disabled={!here}
+        aria-hidden={!here || undefined}
+        tabIndex={here ? undefined : -1}
+      />
       {/* (choosing several of the page's songs: selection.ts, the page's own list) */}
       {ids.length > 1 && (
         <IconButton n="select" label={tx('s.select')} data-test="select-start" onClick={() => startSelect()} />
@@ -690,34 +700,6 @@ const TrackRow = memo(function TrackRow({
     </div>
   );
 });
-/** Where the page's foot cuts a list, as --cut on it (how far down the list the foot falls): the list rounds its cut
- *  there (Library.module.css, .tracks). Set on scrolling and resizing, a frame at most. */
-function useFootCut(ref: React.RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const el = ref.current,
-      scroller = el?.closest<HTMLElement>('[data-scroll]');
-    if (!el || !scroller) return;
-    let frame = 0;
-    const place = () => {
-      frame = 0;
-      const cut = scroller.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
-      el.style.setProperty('--cut', Math.round(cut) + 'px');
-    };
-    const later = () => {
-      if (!frame) frame = requestAnimationFrame(place);
-    };
-    place();
-    scroller.addEventListener('scroll', later, { passive: true });
-    const ro = new ResizeObserver(later);
-    ro.observe(scroller);
-    ro.observe(el);
-    return () => {
-      cancelAnimationFrame(frame);
-      scroller.removeEventListener('scroll', later);
-      ro.disconnect();
-    };
-  }, [ref]);
-}
 /** the lists that draw only part of their rows: asked whether they hold a song, and to bring it into view when it is
  *  not drawn */
 const locators = new Set<{ has(id: string): boolean; reveal(id: string): boolean }>();
@@ -782,7 +764,6 @@ export const TrackList = memo(function TrackList({
   });
   // (a list being reordered keeps every row drawn: the drag moves the rows it passes)
   const win = useRowsWindow(shown.length, !onReorder, listProps.ref);
-  useFootCut(listProps.ref);
   const [entering, setEntering] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setEntering(false), ENTRANCE_MS);

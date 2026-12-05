@@ -123,11 +123,32 @@
   box-shadow: var(--block-edge);
 }
 /* Where the window's foot cuts the list, the cut is rounded too, as the list's own end is (4.0.0-alpha.28): the list
-   clips itself there, --cut being how far down it the page's foot falls (useFootCut). Clipped, not painted over — the
-   corners were once drawn in the page's ground and showed as pale squares over a wash behind the page. Under the title
-   bar the list runs on square: the bar lies over it, it is not cut there (4.0.0-alpha.29). */
+   clips itself there. Clipped, not painted over — the corners were once drawn in the page's ground and showed as pale
+   squares over a wash behind the page. Under the title bar the list runs on square: the bar lies over it, it is not cut
+   there (4.0.0-alpha.29).
+   The cut follows the scroll in the browser itself, as an animation on the list's way through the page's view (a view
+   timeline, its inset none — not the scroller's padding under the title bar): from the list's top at the window's foot
+   (all of it cut) to its foot at the window's top (none of it), the cut moving down it exactly as the page scrolls
+   (--port: the page's view, the window's height). Set from script on each scroll, it came a frame late and, inherited
+   by every row, restyled them all (4.0.0, the listener: the list's update lagged behind the scroll). */
 .tracks {
-  clip-path: inset(0 0 max(0px, calc(100% - var(--cut, 100%))) 0 round var(--r-3));
+  --port: 100vh;
+  animation: foot-cut linear both;
+  animation-timeline: view(block 0px);
+}
+@keyframes foot-cut {
+  from {
+    clip-path: inset(0 0 100% 0 round var(--r-3));
+  }
+  to {
+    clip-path: inset(0 0 calc(-1 * var(--port)) 0 round var(--r-3));
+  }
+}
+/* (not a motion but where the page's foot is: kept to the scroll when motion is reduced — base.css shortens every animation then) */
+@media (prefers-reduced-motion: reduce) {
+  .tracks {
+    animation-duration: auto !important;
+  }
 }
 .row {
   display: grid;
@@ -698,4 +719,9 @@
    flush in the 24px column it sat 4px from the ground's edge) */
 .tracks[data-choosing] .row {
   padding-left: var(--s-2);
+}
+
+/* (a button kept in its place while it has nothing to do: the row beside it does not move when it comes) */
+.away {
+  visibility: hidden;
 }
