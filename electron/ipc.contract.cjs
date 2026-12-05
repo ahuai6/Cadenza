@@ -1,0 +1,206 @@
+// What the page may ask the desktop for, in one place: each global the preload script puts on the page, each of its
+// methods and the channel it goes over. electron/preload.cjs is written from this file (`npm run gen:ipc`: the preload
+// runs sandboxed and cannot require it), and a unit test (tests/unit/ipc-contract.test.ts) holds the other two ends to
+// it: every channel has its handler in the main process, every handler is here, and each global's methods are the ones
+// its type in src/app/bridge.ts declares.
+//
+// A method is one of:
+//   invoke(channel, ...args)  a request answered by ipcMain.handle (args are the names the page passes on)
+//   send(channel, ...args)    a message with no answer, to ipcMain.on
+//   on(channel)               a subscription to what the main process sends; returns the function that ends it
+//   value(expression)         a constant read in the preload itself
+// `pass` replaces what is sent for the args (a guard on the page's side, such as a flag forced to a boolean).
+
+const invoke = (channel, ...args) => ({ kind: 'invoke', channel, args });
+const send = (channel, ...args) => ({ kind: 'send', channel, args });
+const on = (channel) => ({ kind: 'on', channel });
+const value = (expression) => ({ kind: 'value', expression });
+
+const globals = {
+  cadenzaDesktop: {
+    type: 'DesktopApi',
+    note: "save paths and streamed writes (exports), the window's buttons, the app's settings, the lyrics on the desktop",
+    api: {
+      saveDialog: invoke('save-dialog', 'opts'),
+      openWrite: invoke('open-write', 'path'),
+      write: invoke('write', 'id', 'data', 'pos'),
+      close: invoke('close', 'id'),
+      abort: invoke('abort', 'id'),
+      saveText: invoke('save-text', 'path', 'text'),
+      showItem: invoke('show-item', 'path'),
+      platform: value('process.platform'),
+      win: invoke('win:op', 'op'),
+      onWin: on('win:state'),
+      onMedia: on('media'),
+      settings: invoke('settings:get'),
+      setSettings: invoke('settings:set', 'patch'),
+      setEditing: invoke('editing:set', 'on'),
+      playing: invoke('win:playing', 'on'),
+      onSettings: on('settings:pushed'),
+      // (the lyrics on the desktop, electron/desk.cjs: fed by the main window, read by their own)
+      deskFeed: send('desk:feed', 'd'),
+      onDeskFeed: on('desk:feed'),
+      onDeskState: on('desk:state'),
+      deskState: invoke('desk:state'),
+      deskOp: invoke('desk:op', 'op'),
+    },
+  },
+  cadenzaLib: {
+    type: 'LibApi',
+    note: 'the music library (electron/library.cjs), by id, never by path',
+    api: {
+      get: invoke('lib:get'),
+      openWorkshopAudio: invoke('lib:openWorkshopAudio'),
+      closeWorkshopAudio: invoke('lib:closeWorkshopAudio', 'id'),
+      addFolder: invoke('lib:addFolder'),
+      removeFolder: invoke('lib:removeFolder', 'd'),
+      rescan: invoke('lib:rescan'),
+      retryFailed: invoke('lib:retryFailed'),
+      favorite: invoke('lib:favorite', 'id', 'on'),
+      addToLibrary: invoke('lib:addToLibrary', 'id', 'on'),
+      playlist: invoke('lib:playlist', 'op', 'a', 'b'),
+      twin: invoke('lib:twin', 'id', 'op', 'value'),
+      played: invoke('lib:played', 'id'),
+      analysis: invoke('lib:analysis', 'id', 'version'),
+      analysisToken: invoke('lib:analysisToken', 'id'),
+      saveAnalysis: invoke('lib:saveAnalysis', 'id', 'a', 'token'),
+      saveLoudness: invoke('lib:saveLoudness', 'id', 'l', 'token'),
+      analysisFailed: invoke('lib:analysisFailed', 'id', 'why', 'token'),
+      reanalyze: invoke('lib:reanalyze', 'ids'),
+      verified: invoke('lib:verified', 'id', 'v', 'token'),
+      unverified: invoke('lib:unverified', 'v', 'quality'),
+      clearCaches: invoke('lib:clearCaches'),
+      resetAll: invoke('lib:resetAll'),
+      taskDetails: invoke('lib:taskDetails'),
+      nextAnalysis: invoke('lib:nextAnalysis', 'version', 'omit', 'capability'),
+      prioritize: invoke('lib:prioritize', 'ids'),
+      song: invoke('lib:song', 'id'),
+      setSong: invoke('lib:setSong', 'id', 'd'),
+      lyrics: invoke('lib:lyrics', 'id'),
+      lyricSources: invoke('lib:lyricSources', 'id'),
+      selectLyrics: invoke('lib:selectLyrics', 'id', 'source'),
+      mutateLyrics: invoke('lib:mutateLyrics', 'id', 'request'),
+      exportLyrics: invoke('lib:exportLyrics', 'id', 'text'),
+      clearFilled: invoke('lib:clearFilled', 'ids'),
+      writeLyrics: invoke('lib:writeLyrics', 'id', 't', 'target'),
+      importLyricsFile: invoke('lib:importLyricsFile'),
+      cancelLyricSearch: invoke('lib:cancelLyricSearch'),
+      searchLyrics: invoke('lib:searchLyrics', 'q'),
+      clearMeta: invoke('lib:clearMeta', 'id', 'part'),
+      instrumental: invoke('lib:instrumental', 'id', 'on'),
+      editMeta: invoke('lib:editMeta', 'id', 'f'),
+      setCover: invoke('lib:setCover', 'id', 'how'),
+      bindMv: invoke('lib:bindMv', 'id'),
+      onChanged: on('lib:changed'),
+      onPatch: on('lib:patch'),
+      onProgress: on('lib:progress'),
+      onAnalysis: on('lib:analysis'),
+      onWake: on('lib:wake'),
+      onAnalysisInvalidated: on('lib:analysisInvalidated'),
+      onLyricsFound: on('lib:lyricsFound'),
+    },
+  },
+  cadenzaKept: {
+    type: 'KeptApi',
+    note: 'what the listener makes and chooses, kept with the library (electron/kept.cjs)',
+    api: {
+      start: invoke('kept:start'),
+      get: invoke('kept:get', 'key'),
+      set: invoke('kept:set', 'key', 'value'),
+      move: invoke('kept:move', 'values'),
+    },
+  },
+  cadenzaInfer: {
+    type: 'InferApi',
+    note: "the rhythm engine's networks run natively (electron/infer.cjs): their state, the models' download, one pass",
+    api: {
+      status: invoke('infer:status'),
+      download: { ...invoke('infer:download', 'repair'), pass: ['repair === true'] },
+      cancelDownload: invoke('infer:cancel-download'),
+      onProgress: on('infer:progress'),
+      run: invoke('infer:run', 'op', 'args'),
+    },
+  },
+  cadenzaAudio: {
+    type: 'AudioApi',
+    note: 'the Hi-Fi output (electron/audio.cjs and native/cadenza-audio)',
+    api: {
+      state: invoke('audio:state'),
+      cmd: invoke('audio:cmd', 'o'),
+      qpc: invoke('audio:qpc'),
+      onEvent: on('audio:ev'),
+    },
+  },
+  cadenzaOnline: {
+    type: 'OnlineApi',
+    note: 'online sources (electron/online.cjs): sign-ins, lists and fetching songs; the page never sees a session or an address',
+    api: {
+      state: invoke('online:state'),
+      catalogue: invoke('online:catalogue'),
+      pin: invoke('online:pin', 'ids'),
+      signIn: invoke('online:signIn', 'source'),
+      cancelSignIn: invoke('online:cancelSignIn', 'source'),
+      signOut: invoke('online:signOut', 'source'),
+      search: invoke('online:search', 'source', 'q', 'page'),
+      playlists: invoke('online:playlists', 'source'),
+      playlist: invoke('online:playlist', 'source', 'list', 'offset'),
+      take: invoke('online:take', 'source', 'list', 'name', 'follow'),
+      syncPreview: invoke('online:syncPreview', 'id'),
+      syncApply: invoke('online:syncApply', 'id', 'token'),
+      fetch: invoke('online:fetch', 'id', 'token'),
+      cancel: invoke('online:cancel', 'token'),
+      cacheUsage: invoke('online:cacheUsage'),
+      clearCache: invoke('online:clearCache', 'keep'),
+      keepOffline: invoke('online:keepOffline', 'id', 'on'),
+      onChanged: on('online:changed'),
+      onSignIn: on('online:signIn'),
+      onProgress: on('online:progress'),
+      onLyrics: on('online:lyrics'),
+    },
+  },
+  cadenzaLyricAI: {
+    type: 'LyricAiApi',
+    note: 'AI translation of lyrics (electron/lyrics-ai): its credentials stay in the main process',
+    api: {
+      state: invoke('lyrics-ai:state'),
+      signIn: invoke('lyrics-ai:signIn'),
+      cancelSignIn: invoke('lyrics-ai:cancelSignIn'),
+      signOut: invoke('lyrics-ai:signOut'),
+      save: invoke('lyrics-ai:save', 'input'),
+      remove: invoke('lyrics-ai:remove', 'id'),
+      models: invoke('lyrics-ai:models', 'id'),
+      preferences: invoke('lyrics-ai:preferences', 'input'),
+      translate: invoke('lyrics-ai:translate', 'input'),
+      cancel: invoke('lyrics-ai:cancel'),
+    },
+  },
+};
+
+/** The preload script, as written from the contract. */
+function preloadSource() {
+  const out = [
+    '// Generated from electron/ipc.contract.cjs by `npm run gen:ipc`: edit the contract, not this file.',
+    "const { contextBridge, ipcRenderer } = require('electron');",
+    'const on = (ch) => (f) => {',
+    '  const h = (_e, d) => f(d);',
+    '  ipcRenderer.on(ch, h);',
+    '  return () => ipcRenderer.removeListener(ch, h);',
+    '};',
+    'const L = (...a) => ipcRenderer.invoke(...a);',
+  ];
+  for (const [name, g] of Object.entries(globals)) {
+    out.push(`// ${g.note}`, `contextBridge.exposeInMainWorld('${name}', {`);
+    for (const [key, m] of Object.entries(g.api)) {
+      const params = `(${(m.args || []).join(', ')})`,
+        sent = (m.pass || m.args || []).map((a) => ', ' + a).join('');
+      if (m.kind === 'invoke') out.push(`  ${key}: ${params} => L('${m.channel}'${sent}),`);
+      else if (m.kind === 'send') out.push(`  ${key}: ${params} => ipcRenderer.send('${m.channel}'${sent}),`);
+      else if (m.kind === 'on') out.push(`  ${key}: on('${m.channel}'),`);
+      else out.push(`  ${key}: ${m.expression},`);
+    }
+    out.push('});');
+  }
+  return out.join('\n') + '\n';
+}
+
+module.exports = { globals, preloadSource };

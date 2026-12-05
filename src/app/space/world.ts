@@ -1,37 +1,76 @@
-// @ts-nocheck
-// The cathedral (docs/SPACE.md): the scene, its render chain, input, the room audio and the scene lyrics, in one closure so
-// a second mount or a dispose leaves nothing behind. Everything it shows comes through bind.ts (the library, the song
-// playing, its lyrics); the rooms that show the library (the nave, the wall of songs, the playlists) rebuild when it
-// changes. Not yet typed: the split into world/, render/, input/, audio/ and rooms/ continues with steps 4 to 6.
+// The cathedral (docs/SPACE.md): the building, its render chain, input, the room audio and the scene lyrics, put
+// together in one closure so a second mount or a dispose leaves nothing behind. Everything it shows comes through
+// bind.ts (the library, the song playing, its lyrics); the rooms that show the library (the nave, the wall of songs,
+// the playlists) rebuild when it changes. The parts that stand on their own live beside it, typed: the palette,
+// materials, canvases, geometry, furniture, walls and light in scene/; the song wall in scene/songWall.ts; the tint,
+// the rooms in sight, the light looked into, the captions, the audio and the lyrics in the air in systems/; the
+// passes in render/; the ways of seeing in rigs/.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { InkPass, ShaftsPass, DreamPass, GlassPass, OneBlurBloomPass, programsAhead } from './render/passes';
-import { RoomAudio } from './systems/audio';
-import { AirLyrics } from './systems/lyrics';
-import { smooth } from './rigs/rig';
+import { RoomAudio, type SoundSource, type Feed } from './systems/audio';
+import { SceneTint } from './systems/tint';
+import { RoomCull, roomsInSight } from './systems/sight';
+import { LightsInView } from './systems/glare';
+import { CaptionBand } from './systems/captions';
+import { AirLyrics, type AirSong } from './systems/lyrics';
+import { smooth, type Rig } from './rigs/rig';
 import { ShotRig } from './rigs/shots';
 import { WalkRig } from './rigs/walk';
-import type { SpaceBind, SpaceNow } from './bind';
-import { navePage, navePages, letterSpan, NAVE_SLOTS, LIST_SLOTS } from './data';
+import type { SpaceBind, SpaceNow, SpaceSource } from './bind';
+import type { SpaceAlbum, SpacePlaylist } from './data';
+import { navePage, navePages, NAVE_SLOTS, LIST_SLOTS } from './data';
 import { CoverCache, CoverAtlas } from './covers';
 import { ts } from './i18n';
 import * as PL from './plan';
-import { wallShape, slab, wallPanels, doorTube, bendRound, alongRound, standFlat, floorShape } from './shapes';
+import { palette, roomAccents } from './scene/palette';
+import { materialKit } from './scene/materials';
+import { canvasKit } from './scene/canvases';
+import { rnd } from './scene/hash';
+import { archPts, box, rbox, cyl, extrude } from './scene/geometry';
+import { buildKit } from './scene/build';
+import { furnitureKit } from './scene/furniture';
+import { wallKit, onArc, onFlat } from './scene/walls';
+import { wallStars as makeWallStars } from './scene/stars';
+import { Shafts, makeMotes } from './scene/light';
+import { SongWall } from './scene/songWall';
+import {
+  wallShape,
+  slab,
+  wallPanels,
+  doorTube,
+  bendRound,
+  alongRound,
+  standFlat,
+  floorShape,
+  type Hole,
+} from './shapes';
 import AMBIENT from './ambient.ogg?url';
-import { frameLoop } from '../../core/frames';
+import { frameLoop, type FrameLoop } from '../../core/frames';
 
+/** what is opened where you stand */
+export interface SpaceShown {
+  kind: 'album' | 'playlist' | 'song' | 'source';
+  key: string;
+  from?: string[];
+}
+declare global {
+  interface Window {
+    /** the space's test hooks (tests/space.cjs), set while a scene is up */
+    __cad?: Record<string, unknown>;
+  }
+}
 export interface SpaceUi {
   openSettings(section?: string): void;
   closeSettings(): void;
   /** the settings button: opens them, or closes them when they are open */ toggleSettings(): void;
-  /** open what was clicked (an album, a playlist, a song, an online source) where you stand, or close it */ show(
-    d: { kind: 'album' | 'playlist' | 'song' | 'source'; key: string } | null,
-  ): void;
+  /** open what was clicked (an album, a playlist, a song, an online source) where you stand, or close it; a song
+   *  opened from the wall plays on through `from` */
+  show(d: SpaceShown | null): void;
   /** the graphics context was lost (a driver reset, memory): the shell builds the scene again */ lost(): void;
   /** what can be done with what the reticle is on, as a menu at (x, y) (the pointer is let out for it) */ menu(
     d: { kind: 'album' | 'playlist' | 'song'; key: string },
@@ -67,16 +106,19 @@ export function createWorld(
 } {
   const ac = new AbortController();
   let alive = true;
-  let loop = null;
-  const opt = (o) => ({ ...(typeof o === 'object' ? o : { capture: !!o }), signal: ac.signal });
-  const onW = (t, f, o) => window.addEventListener(t, f, opt(o)),
-    onD = (t, f, o) => document.addEventListener(t, f, opt(o));
-  const SYS_RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const $ = (id) => document.getElementById(id);
-  const rnd = (s) => {
-    const x = Math.sin(s * 127.1 + 311.7) * 43758.5453;
-    return x - Math.floor(x);
-  };
+  let loop: FrameLoop | null = null;
+  // (every listener is let go with the scene: the abort signal goes with each)
+  type ListenOpts = boolean | AddEventListenerOptions | undefined;
+  const opt = (o: ListenOpts): AddEventListenerOptions => ({
+    ...(typeof o === 'object' ? o : { capture: !!o }),
+    signal: ac.signal,
+  });
+  const onW = <K extends keyof WindowEventMap>(t: K, f: (e: WindowEventMap[K]) => void, o?: ListenOpts) =>
+      window.addEventListener(t, f, opt(o)),
+    onD = <K extends keyof DocumentEventMap>(t: K, f: (e: DocumentEventMap[K]) => void, o?: ListenOpts) =>
+      document.addEventListener(t, f, opt(o));
+  // (the shell's elements: SpaceShell renders every one of them before the scene is made)
+  const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
   const V2 = THREE.Vector2,
     V3 = THREE.Vector3;
   const EYE = 1.7;
@@ -98,62 +140,17 @@ export function createWorld(
     atlas = new CoverAtlas(128);
   // the song playing, read from bind once a frame
   let NOW: SpaceNow = bind.now(),
-    nowId = undefined,
+    nowId: string | null | undefined = undefined,
     nowGeneration: number | undefined,
     curLine = -1;
 
   /* ---------- palette: paper and shade make the space, ink makes the line, accents stay under 10% ---------- */
-  // (dusk with a light interface, midnight with a dark one — docs/SPACE.md: the same colours, at midnight darker and
-  // cooler; the lamps keep their warmth)
   const NIGHT = !!S.night;
-  const C = NIGHT
-    ? {
-        wheat: '#2A2F45',
-        oat: '#343A52',
-        ivory: '#474E68',
-        taupe: '#3D4259',
-        ink: '#0C0E17',
-        clay: '#A9604B',
-        kraft: '#94775D',
-        olive: '#67765A',
-        mist: '#62799B',
-        apricot: '#FFD9A8',
-        text: '#EAE4D8',
-        sub: '#A6A1B8',
-        sky0: '#1B2447',
-        sky1: '#060A1A',
-        ceil0: '#23283A',
-        ceil1: '#2E3449',
-        beam: '#A9BEE6',
-        // (each room's own colour, docs/SPACE.md 第 3 節: the atrium a sky blue-grey, the ring apricot, the collection
-        // room sage, the listening room dusk violet, the studio sand)
-        walls: { atrium: '#2B3347', gallery: '#3A3142', lists: '#2B3838', listening: '#2F2C48', settings: '#3A3530' },
-      }
-    : {
-        wheat: '#E8DCC4',
-        oat: '#D8C7A8',
-        ivory: '#F5EEE0',
-        taupe: '#BFAF97',
-        ink: '#29241F',
-        clay: '#D97757',
-        kraft: '#C99A6E',
-        olive: '#8C9A62',
-        mist: '#8BA2BD',
-        apricot: '#FFE3B8',
-        text: '#29241F',
-        sub: '#7a6f63',
-        sky0: '#F3C9A0',
-        sky1: '#9DBEEB',
-        ceil0: '#D4C5AA',
-        ceil1: '#E2D5BC',
-        beam: '#FFE3B8',
-        walls: { atrium: '#D9DEE0', gallery: '#EDD5BD', lists: '#D3DAC6', listening: '#D3CFDF', settings: '#E8DABF' },
-      };
-  C.paper = C.wheat;
-  const ROOM_COL = { gallery: C.clay, atrium: C.olive, lists: C.mist, settings: C.kraft, listening: C.clay };
+  const C = palette(NIGHT);
+  const ROOM_COL = roomAccents(C);
 
   /* ---------- renderer: no tone mapping, so a flat colour stays the colour it was chosen as ---------- */
-  const canvas = $('world');
+  const canvas = $<HTMLCanvasElement>('world');
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: false,
@@ -176,7 +173,7 @@ export function createWorld(
   // the one sun (at midnight, the moon): the shadows, every shaft of light through a window or a well and the patch it
   // lights on the floor all come from this one direction — no second, mirrored sun for the windows on the shaded side
   const SUN_DIR = new V3(0.42, 1, 0.18).normalize();
-  const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b);
+  const lin = (r: number, g: number, b: number) => new THREE.Color().setRGB(r, g, b);
   const ambLight = new THREE.AmbientLight(NIGHT ? lin(0.5, 0.52, 0.66) : lin(0.72, 0.68, 0.64), Math.PI);
   scene.add(ambLight); // a little lower: the room was too bright
   // (at dusk a low warm sun; at midnight the moon: cool and faint)
@@ -191,574 +188,18 @@ export function createWorld(
   fill.position.set(-SUN_DIR.x, 0.75, -SUN_DIR.z);
   scene.add(fill); // no shadow: gives round things a second tone
 
-  // two-tone ramp (shade | a narrow middle | light)
-  const ramp = new THREE.DataTexture(
-    new Uint8Array([
-      0, 0, 0, 255, 0, 0, 0, 255, 40, 40, 40, 255, 150, 150, 150, 255, 235, 235, 235, 255, 255, 255, 255, 255,
-    ]),
-    6,
-    1,
-  );
-  ramp.minFilter = ramp.magFilter = THREE.LinearFilter;
-  ramp.needsUpdate = true;
-  const toon = (c, o = {}) => new THREE.MeshToonMaterial({ color: c, gradientMap: ramp, ...o });
-  const flat = (c, o = {}) => new THREE.MeshBasicMaterial({ color: c, ...o });
-  // walls brighten from wheat at the floor to ivory under the vault: light comes from above
-  const WASH_TOP = { value: new THREE.Color(C.ivory) }; // the colour the walls lighten toward under the vault (tinted by the cover)
-  // the sconces' light on the walls, worked out on the walls themselves: each sconce a point a little above its dish, its
-  // glow an upright oval round it, fading to nothing (no square of texture laid on the wall, no sprite turning with the
-  // view — both showed their edges). xyz: where, w: how bright now (sconceTick)
-  const SC_MAX = 64,
-    SC = { value: Array.from({ length: SC_MAX }, () => new THREE.Vector4(0, -100, 0, 0)) },
-    SC_N = { value: 0 },
-    SC_COL = { value: NIGHT ? new THREE.Color(0.62, 0.5, 0.36) : new THREE.Color(0.5, 0.38, 0.24) };
-  // (where the wash starts and ends and how far it goes, as uniforms: one program for every washed wall — 4.0.0 phase 7,
-  // when each choice was written into its shader and built a program of its own)
-  const skyWash = (m, y0 = 1, y1 = 18, k = 0.55) => {
-    const wash = { value: new THREE.Vector3(y0, y1, k) };
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uWash = wash;
-      sh.uniforms.uSc = SC;
-      sh.uniforms.uScN = SC_N;
-      sh.uniforms.uScCol = SC_COL;
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying float vWY; varying vec3 vWP;')
-        .replace(
-          '#include <project_vertex>',
-          '#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.)).xyz; vWY = vWP.y;',
-        );
-      sh.fragmentShader = sh.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>\nvarying float vWY; varying vec3 vWP; uniform vec4 uSc[${SC_MAX}]; uniform int uScN; uniform vec3 uScCol;`,
-        )
-        .replace(
-          '#include <dithering_fragment>',
-          `float scG = 0.;
-          for (int i = 0; i < ${SC_MAX}; i++) { if (i >= uScN) break; vec4 q = uSc[i]; vec3 d = vWP - q.xyz;
-            float h2 = d.x*d.x + d.z*d.z; if (h2 > 9.) continue;
-            // (an upright oval, wider above the dish than below it: the light is thrown up the wall)
-            float dy = d.y > 0. ? d.y / 1.15 : d.y / .45;
-            scG += q.w * exp(-(h2 / .55 + dy*dy) * 1.6); }
-          gl_FragColor.rgb += uScCol * scG;
-          #include <dithering_fragment>`,
-        )
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uWashTop, smoothstep(uWash.x, uWash.y, vWY) * uWash.z);`,
-        )
-        .replace('#include <common>', '#include <common>\nuniform vec3 uWashTop; uniform vec3 uWash;');
-      sh.uniforms.uWashTop = WASH_TOP;
-    };
-    m.customProgramCacheKey = () => 'wash';
-    return m;
-  };
-  // a baked surface: no lighting at all, only a vertical gradient chosen by hand
-  const BAKED = [];
-  const skyBaked = (...a) => {
-    const m = baked(...a);
-    m.userData.sky = true;
-    return m;
-  };
-  function baked(lo, hi, y0, y1, o) {
-    const m = flat(lo, o),
-      top = { value: new THREE.Color(hi) },
-      span = { value: new THREE.Vector2(y0, y1) };
-    m.userData.top = top;
-    BAKED.push(m);
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uTop = top;
-      sh.uniforms.uSpan = span;
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying float vWY;')
-        .replace(
-          '#include <project_vertex>',
-          '#include <project_vertex>\nvWY = (modelMatrix * vec4(transformed, 1.)).y;',
-        );
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vWY; uniform vec3 uTop; uniform vec2 uSpan;')
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uTop, smoothstep(uSpan.x, uSpan.y, vWY));`,
-        );
-    };
-    // (its colours and heights are uniforms: one program for every baked surface)
-    m.customProgramCacheKey = () => 'baked';
-    return m;
-  }
-  const MAT = {
-    paper: skyWash(toon(C.wheat)),
-    oat: toon(C.oat),
-    ivory: toon(C.ivory),
-    taupe: toon(C.taupe),
-    clay: toon(C.clay),
-    kraft: toon(C.kraft),
-    olive: toon(C.olive),
-    mist: toon(C.mist),
-    ink: flat(C.ink),
-    atrium: baked('#D2C2A6', '#EFE5D2', 14, 30, { side: THREE.BackSide, shadowSide: THREE.DoubleSide }),
-    vault: baked('#D4C5AA', '#E2D5BC', 14, 21, {}),
-    tunnel: baked('#CDBEA2', '#D9CBB0', 0, 8, {}),
-    floor: toon(C.oat),
-    soil: toon(NIGHT ? '#2B2420' : '#5A4637'),
-  };
-  const roomMat = { gallery: MAT.clay, atrium: MAT.olive, lists: MAT.mist, settings: MAT.kraft, listening: MAT.clay };
+  const { toon, flat, WASH_TOP, SC, SC_N, BAKED, baked, MAT, biasDepth, decal, WALL, wallMat } = materialKit(C, NIGHT);
 
-  /* ---------- canvases: covers, text, glass compositions ---------- */
-  const mk = (w, h) => {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    return c;
-  };
-  const tex = (c) => {
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    return t;
-  };
-  const textTex = (w, h, draw) => {
-    const c = mk(w, h);
-    draw(c.getContext('2d'), w, h);
-    return tex(c);
-  };
-  const MORANDI = [
-    ['#c9b8a8', '#9aa597', '#e6ddd0'],
-    ['#a9b4bc', '#d3c4b4', '#7d8a93'],
-    ['#b99a8d', '#e4d8c8', '#8e9a8a'],
-    ['#cfc2ae', '#a39486', '#e9e2d6'],
-    ['#9fa8a0', '#c7b5a6', '#dcd3c3'],
-    ['#b3a3ab', '#d8cdbf', '#8f8a7d'],
-    ['#c4a99a', '#a9b0a3', '#ece4d8'],
-    ['#a7a49a', '#d6c2b4', '#80878a'],
-  ];
-  // text set in a width: the size it is drawn at shrinks until it fits (down to `min`); still too long, it ends in an
-  // ellipsis — never cut off at the edge of its texture (a long album title once lost its last letters)
-  const fitText = (g, text, maxW, font, px, min) => {
-    let p = px;
-    g.font = font(p);
-    while (p > min && g.measureText(text).width > maxW) g.font = font((p -= 2));
-    let t = text;
-    if (g.measureText(t).width > maxW) {
-      const cs = [...t];
-      while (cs.length > 1 && g.measureText(cs.join('') + '…').width > maxW) cs.pop();
-      t = cs.join('').trimEnd() + '…';
-    }
-    return t;
-  };
-  const labelTex = (title, sub, w = 512) =>
-    textTex(w, 140, (g, W, h) => {
-      g.fillStyle = C.text;
-      g.fillText(
-        fitText(g, title, W - 20, (p) => `500 ${p}px "Noto Serif TC", serif`, 46, 30),
-        8,
-        56,
-      );
-      g.fillStyle = C.sub;
-      g.fillText(
-        fitText(g, sub, W - 20, (p) => `italic 400 ${p}px "Source Serif 4", serif`, 30, 22),
-        8,
-        108,
-      );
-    });
-  // (the lyrics' face is the settings' lyric font: the one the lyrics in the air use)
-  // a line on the sanctuary's paper: one row when it fits, smaller if a little long, two rows (broken at a space where it can) if longer
-  const lyricTex = (t) =>
-    textTex(1600, 180, (g, w, h) => {
-      g.textBaseline = 'middle';
-      g.textAlign = 'center';
-      g.fillStyle = C.text;
-      // (a wide margin, and a little room on what the canvas measures: a face's own glyphs can run past its advance)
-      const maxW = (w - 200) * 0.94;
-      const fits = (px) => {
-        g.font = `${air.face.w} ${px}px ${air.face.stack}`;
-        return g.measureText(t).width <= maxW;
-      };
-      for (const px of [108, 96, 86])
-        if (fits(px)) {
-          g.fillText(t, w / 2, h / 2);
-          return;
-        }
-      const cs = [...t],
-        mid = cs.length / 2;
-      let cut = Math.round(mid);
-      for (let d = 0; d < cs.length / 3; d++) {
-        if (cs[Math.round(mid + d)] === ' ') {
-          cut = Math.round(mid + d);
-          break;
-        }
-        if (cs[Math.round(mid - d)] === ' ') {
-          cut = Math.round(mid - d);
-          break;
-        }
-      }
-      const rows = [cs.slice(0, cut).join('').trim(), cs.slice(cut).join('').trim()];
-      let px = 74;
-      g.font = `${air.face.w} ${px}px ${air.face.stack}`;
-      while (px > 30 && Math.max(...rows.map((r) => g.measureText(r).width)) > maxW) {
-        px -= 4;
-        g.font = `${air.face.w} ${px}px ${air.face.stack}`;
-      }
-      g.fillText(rows[0], w / 2, h / 2 - px * 0.55);
-      g.fillText(rows[1], w / 2, h / 2 + px * 0.55);
-    });
-  const titleTex = (zh, en) =>
-    textTex(1024, 260, (g, w, h) => {
-      g.textAlign = 'center';
-      g.fillStyle = C.text;
-      g.font = '700 132px "Noto Serif TC", serif';
-      g.fillText(zh, w / 2, 140);
-      g.fillStyle = C.sub;
-      g.font = 'italic 400 56px "Source Serif 4", serif';
-      g.fillText(en, w / 2, 222);
-    });
-  // a window is a small composition of flat shapes, never leaded glass
-  function glassTex(seed, cols) {
-    const W = 256,
-      H = 512,
-      c = mk(W, H),
-      g = c.getContext('2d');
-    g.fillStyle = '#FBF1DF';
-    g.fillRect(0, 0, W, H);
-    const pick = (k) => cols[Math.floor(rnd(seed * 7 + k) * cols.length)];
-    for (let k = 0; k < 5; k++) {
-      const kind = Math.floor(rnd(seed * 3 + k * 11) * 4),
-        x = rnd(seed + k * 5.1) * W,
-        y = 60 + rnd(seed * 2 + k * 3.7) * (H - 60),
-        r = 50 + rnd(seed + k) * 90;
-      g.fillStyle = pick(k);
-      g.beginPath();
-      if (kind === 0) g.arc(x, y, r, 0, 7);
-      else if (kind === 1) {
-        g.arc(x, y, r, Math.PI, 0);
-        g.closePath();
-      } else if (kind === 2) {
-        g.moveTo(x, y);
-        g.arc(x, y, r * 1.3, 0, Math.PI / 2);
-        g.closePath();
-      } else g.rect(x - r / 2, y - r / 2, r, r * 1.4);
-      g.fill();
-    }
-    // the wooden frame: a border, a centre mullion and two transoms, cut out of the glass (its alpha marks the wood)
-    g.globalCompositeOperation = 'destination-out';
-    g.strokeStyle = '#000';
-    g.lineWidth = 14;
-    g.strokeRect(7, 7, W - 14, H - 14);
-    g.fillRect(W / 2 - 7, 0, 14, H);
-    for (const y of [H * 0.36, H * 0.68]) g.fillRect(0, y - 6, W, 12);
-    g.globalCompositeOperation = 'source-over';
-    return tex(c);
-  }
-  function roseTex() {
-    const N = 1024,
-      c = mk(N, N),
-      g = c.getContext('2d'),
-      m = N / 2;
-    g.fillStyle = '#FBF1DF';
-    g.fillRect(0, 0, N, N);
-    const cols = [C.clay, C.kraft, C.olive, C.mist, '#FBF1DF'];
-    for (let s = 0; s < 12; s++) {
-      const a0 = (s / 12) * Math.PI * 2;
-      g.fillStyle = cols[s % 4];
-      g.beginPath();
-      g.moveTo(m, m);
-      g.arc(m, m, 500, a0, a0 + Math.PI / 12);
-      g.closePath();
-      g.fill();
-    }
-    for (const [r, k] of [
-      [330, 4],
-      [250, 2],
-      [170, 0],
-      [90, 4],
-      [40, 1],
-    ]) {
-      g.fillStyle = cols[k];
-      g.beginPath();
-      g.arc(m, m, r, 0, 7);
-      g.fill();
-    }
-    for (let s = 0; s < 6; s++) {
-      const a = (s / 6) * Math.PI * 2;
-      g.fillStyle = cols[(s + 1) % 4];
-      g.beginPath();
-      g.arc(m + Math.cos(a) * 250, m + Math.sin(a) * 250, 62, 0, 7);
-      g.fill();
-    }
-    // the rose's tracery: spokes and two rings of wood
-    g.globalCompositeOperation = 'destination-out';
-    g.strokeStyle = '#000';
-    g.lineWidth = 18;
-    for (let s = 0; s < 12; s++) {
-      const a = (s / 12) * Math.PI * 2;
-      g.beginPath();
-      g.moveTo(m + Math.cos(a) * 95, m + Math.sin(a) * 95);
-      g.lineTo(m + Math.cos(a) * 505, m + Math.sin(a) * 505);
-      g.stroke();
-    }
-    for (const r of [95, 335, 505]) {
-      g.beginPath();
-      g.arc(m, m, r, 0, 7);
-      g.stroke();
-    }
-    g.globalCompositeOperation = 'source-over';
-    return tex(c);
-  }
-
-  const softTex = (rgb, a0) =>
-    textTex(256, 256, (g, w, h) => {
-      const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-      r.addColorStop(0, `rgba(${rgb},${a0})`);
-      r.addColorStop(0.55, `rgba(${rgb},${a0 * 0.45})`);
-      r.addColorStop(1, `rgba(${rgb},0)`);
-      g.fillStyle = r;
-      g.fillRect(0, 0, w, h);
-    });
-  // (the setting sun's light, as a multiple of the beams' own colour)
-  const DUSK_COL = [1.15, 0.72, 0.48];
-  // (the dusk patch on the wall: a gaussian falloff, no edge anywhere — the low sun's light is diffuse, not a spot)
-  const DUSK = textTex(256, 256, (g, w, h) => {
-      const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-      for (let i = 0; i <= 12; i++) {
-        const x = i / 12;
-        r.addColorStop(x, `rgba(255,150,90,${(0.8 * Math.exp(-4.2 * x * x) * (1 - x)).toFixed(4)})`);
-      }
-      g.fillStyle = r;
-      g.fillRect(0, 0, w, h);
-    }),
-    GLOW = softTex('255,227,184', 1),
-    BLOB = softTex('110,92,70', 1);
-  const boxUV = (g) => g;
-  // a pointed arch outline from (-w/2,0) up over the apex to (w/2,0): two circular arcs meeting at the apex
-  // (a round arch: a semicircle on straight sides — docs/SPACE.md, no pointed arches)
-  function archPts(w, h, n = 14) {
-    const W = w / 2,
-      r = Math.min(h, W),
-      s = h - r,
-      c = (r * r - W * W) / (2 * W),
-      R = c + W,
-      pts = [new V2(-W, 0)];
-    if (s > 0.001) pts.push(new V2(-W, s));
-    const a1 = Math.atan2(r, -c);
-    for (let i = 1; i <= n; i++) {
-      const t = Math.PI + ((a1 - Math.PI) * i) / n;
-      pts.push(new V2(c + R * Math.cos(t), s + R * Math.sin(t)));
-    }
-    for (let i = pts.length - 2; i >= 0; i--) pts.push(new V2(-pts[i].x, pts[i].y));
-    return pts;
-  }
-  // a solid arch band (for ribs, tunnels, niche frames): outer arch, then the inner arch walked back
-  function bandShape(w, h, t) {
-    const o = archPts(w + 2 * t, h + t),
-      i = archPts(w, h).reverse();
-    return new THREE.Shape(o.concat(i));
-  }
-  // a wall panel in its own plane: x along, y up, thickness centred on z; inner face is -z
-  function panelGeo(W, H, t, door, wins = [], circles = []) {
-    const sh = new THREE.Shape();
-    sh.moveTo(-W / 2, 0);
-    if (door) for (const q of archPts(door.w, door.h)) sh.lineTo(q.x + (door.x || 0), q.y);
-    sh.lineTo(W / 2, 0);
-    sh.lineTo(W / 2, H);
-    sh.lineTo(-W / 2, H);
-    for (const w of wins) sh.holes.push(new THREE.Path(archPts(w.w, w.h).map((q) => new V2(q.x + w.x, q.y + w.y))));
-    for (const c of circles) {
-      const p = new THREE.Path();
-      p.absarc(c.x, c.y, c.r, 0, Math.PI * 2, true);
-      sh.holes.push(p);
-    }
-    const g = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false, curveSegments: 20 });
-    g.translate(0, 0, -t / 2);
-    return boxUV(g);
-  }
+  /* ---------- canvases: covers, text, glass compositions (scene/canvases.ts) ---------- */
+  const { textTex, labelTex, lyricTex, titleTex, DUSK_COL, DUSK, BLOB } = canvasKit(C, () => air.face);
   const world = new THREE.Group();
   scene.add(world);
-  const noLine = []; // things the ink pass leaves alone (text, light)
-  const mesh = (geo, mat, parent = world, cast = true) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.castShadow = cast;
-    m.receiveShadow = true;
-    parent.add(m);
-    return m;
-  };
-  const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-  const rbox = (w, h, d, r = 0.1) =>
-    new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 0.01, h / 2 - 0.01, d / 2 - 0.01));
-  const cyl = (r0, r1, h, n = 32) => new THREE.CylinderGeometry(r0, r1, h, n);
-  const extrude = (shape, depth) => new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 20 });
-  // one rule for everything lying on something else: pull it toward the eye by a fixed fraction of its distance.
-  // (with a logarithmic depth buffer, polygon offset does nothing, so the bias goes into the written depth itself)
-  // (the bias a uniform, as the ink's is: one program per kind of surface however many biases there are — 4.0.0 phase 7,
-  // when each bias was written into its shader and built a program of its own)
-  const biasDepth = (m, k) => {
-    const prev = m.onBeforeCompile,
-      key = m.customProgramCacheKey.bind(m),
-      bias = { value: k * 2e-5 };
-    m.onBeforeCompile = (sh, r) => {
-      prev && prev.call(m, sh, r);
-      sh.uniforms.uDepthBias = bias;
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uDepthBias;')
-        .replace('#include <logdepthbuf_fragment>', '#include <logdepthbuf_fragment>\n  gl_FragDepth -= uDepthBias;');
-    };
-    m.customProgramCacheKey = () => key() + '|bias';
-    m.userData.bias = k;
-    return m;
-  };
-  const DEC = new Map();
-  const decal = (m, k) => {
-    const key = m.uuid + k;
-    if (!DEC.has(key)) DEC.set(key, biasDepth(m.clone(), k));
-    return DEC.get(key);
-  };
-  const soft = (parent, tex, w, h, x, y, z, rx, ry, opacity, additive) => {
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, h),
-      flat('#fff', {
-        map: tex,
-        transparent: true,
-        opacity,
-        depthWrite: false,
-        // (what is all but clear is not drawn at all: a square of next to nothing still showed its edges on some GPUs)
-        alphaTest: 0.01,
-        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      }),
-    );
-    biasDepth(m.material, 8);
-    m.position.set(x, y, z);
-    m.rotation.set(rx, ry, 0);
-    m.renderOrder = 2;
-    parent.add(m);
-    noLine.push(m);
-    return m;
-  };
-  const glassList = [];
-  // glass lit from behind: brighter than white, hotter in the middle, and much hotter when seen straight on
-  // resting brightness falls with the window's size (a big rose glows softly); seen straight on, any window flares
-  const glassBase = (size) => Math.max(0.95, Math.min(1.45, 1.75 - 0.12 * size));
-  const glassFlare = (size) => Math.max(0.3, Math.min(1, 1.25 - 0.12 * size));
-  const glassMat = (map, size = 3) =>
-    new THREE.ShaderMaterial({
-      side: THREE.DoubleSide,
-      uniforms: {
-        map: { value: map },
-        warm: { value: new THREE.Color(C.apricot) },
-        base: { value: glassBase(size) },
-        flare: { value: glassFlare(size) },
-      },
-      vertexShader: `#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec2 vUv; varying vec3 vW, vN; void main(){ vUv = uv; vW = (modelMatrix*vec4(position,1.)).xyz; vN = normalize(mat3(modelMatrix)*vec3(0.,0.,1.)); gl_Position = projectionMatrix*viewMatrix*vec4(vW,1.);\n#include <logdepthbuf_vertex>\n}`,
-      fragmentShader: `#include <common>\n#include <logdepthbuf_pars_fragment>\nuniform sampler2D map; uniform vec3 warm; uniform float base, flare; varying vec2 vUv; varying vec3 vW, vN; void main(){\n#include <logdepthbuf_fragment>\n float f = abs(dot(normalize(cameraPosition-vW), vN)); vec4 tx = texture2D(map, vUv); vec3 c = tx.rgb;
-      c = mix(mix(c, vec3(1.), .3), warm, .2) * (base + 2.8*flare*pow(f, 4.)) + warm * pow(f, 8.) * smoothstep(.75, .1, length(vUv-vec2(.5,.45))) * 1.6 * flare;
-      // the frame (where the texture is clear): dark wood, a little lit, never fully burnt out by the glare
-      c = mix(c, vec3(.26, .19, .13) * (.6 + .4 * base), (1. - tx.a) * .9); gl_FragColor = vec4(c, 1.); }`,
-    });
-  const glares = [];
-  const glare = (parent, x, y, z, size) => {
-    const s = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: GLOW,
-        color: new THREE.Color(1.6, 1.3, 0.9),
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    );
-    s.scale.setScalar(size);
-    s.position.set(x, y, z);
-    s.renderOrder = 7;
-    parent.add(s);
-    noLine.push(s);
-    glares.push(s);
-    return s;
-  };
-  function glassIn(panel, w, cols, seed, focal) {
-    const pts = archPts(w.w, w.h),
-      g = new THREE.ShapeGeometry(new THREE.Shape(pts), 20),
-      uv = g.attributes.uv,
-      p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) + w.w / 2) / w.w, p.getY(i) / w.h);
-    const m = new THREE.Mesh(g, glassMat(glassTex(seed, cols), Math.max(w.w, w.h)));
-    m.position.set(w.x, w.y, 0);
-    m.userData.outline = pts;
-    m.userData.focal = focal;
-    panel.add(m);
-    glassList.push(m);
-    // the window glows on the wall around it, on the inside only
-    soft(
-      panel,
-      GLOW,
-      w.w * 2.6,
-      w.h * 1.7,
-      w.x,
-      w.y + w.h * 0.5,
-      -T / 2 - 0.03,
-      0,
-      Math.PI,
-      0.55 * glassFlare(Math.max(w.w, w.h)) + 0.2,
-      true,
-    );
-    m.userData.size = Math.max(w.w, w.h);
-    m.userData.glare = glare(panel, w.x, w.y + w.h * 0.5, -T / 2 - 0.35, Math.max(w.w, w.h) * 1.6);
-    return m;
-  }
-  // a relief where a window would only look into another room: a raised arch (or ring) with a flat flower of colour inside
-  function relief(parent, w, cols, z, ry = 0) {
-    const g = new THREE.Group();
-    g.position.set(w.x, w.y, z);
-    g.rotation.y = ry;
-    parent.add(g);
-    const lay = (shape, mat, d, zz) => {
-      const m = mesh(extrude(shape, d), mat, g, false);
-      m.position.z = zz;
-      return m;
-    };
-    const circ = (r, x = 0, y = 0) => {
-      const s = new THREE.Shape();
-      s.absarc(x, y, r, 0, Math.PI * 2, false);
-      return s;
-    };
-    if (w.r) {
-      lay(circ(w.r + 0.25), MAT.oat, 0.08, 0);
-      lay(circ(w.r - 0.05), MAT.ivory, 0.04, 0.08);
-    } else {
-      lay(new THREE.Shape(archPts(w.w + 0.5, w.h + 0.3)), MAT.oat, 0.08, 0).position.y = -0.15;
-      const inner = new THREE.Shape(archPts(w.w - 0.1, w.h - 0.2));
-      lay(inner, MAT.ivory, 0.04, 0.08).position.y = 0.1;
-    }
-    const cy = w.r ? 0 : w.h * 0.52,
-      R = Math.min(w.r || w.w / 2, w.h ? w.h / 3 : 9) * 0.78,
-      mats = cols.map((k) => MAT[k]);
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2;
-      lay(
-        circ(R * 0.21, Math.cos(a) * R * 0.62, cy + Math.sin(a) * R * 0.62),
-        mats[k % 2],
-        0.03,
-        0.12 + (k % 2) * 0.012,
-      );
-    } // petals never touch, and alternate in depth
-    lay(circ(R * 0.34, 0, cy), MAT.ivory, 0.03, 0.12);
-    lay(circ(R * 0.18, 0, cy), mats[2 % mats.length], 0.03, 0.15);
-    if (!w.r) for (const s of [-1, 1]) lay(circ(0.16, s * (w.w / 2 - 0.35), 0.55), mats[1], 0.03, 0.12);
-    return g;
-  }
-  const label = (parent, texture, w, h, x, y, z, ry = 0) => {
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, h),
-      flat('#fff', { map: texture, transparent: true, depthWrite: false }),
-    );
-    m.position.set(x, y, z);
-    m.rotation.y = ry;
-    parent.add(m);
-    noLine.push(m);
-    return m;
-  };
+  const { noLine, mesh, soft, label } = buildKit(world, { flat, biasDepth });
 
   /* ---------- the plan (plan.ts): a round atrium open to the sky, a ring gallery round it, three rooms off the ring;
      every wall drawn flat and stood up or bent round (shapes.ts), every doorway round ---------- */
   const T = PL.T;
-  const v3 = (p, y = 0) => new V3(p.x, y, p.z);
+  const v3 = (p: PL.P2, y = 0) => new V3(p.x, y, p.z);
   const CROSS = { c: v3(PL.A), r: PL.ATRIUM.r, h: PL.ATRIUM.h };
   const LISTS = { c: v3(PL.centre('lists')), ...PL.ROOMS.lists };
   const SETS = { c: v3(PL.centre('settings')), ...PL.ROOMS.settings };
@@ -773,26 +214,24 @@ export function createWorld(
     f.position.set((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2);
   }
   // a round wall about c: its doorways and windows at compass ways
-  // (a room's walls: its own colour, lightening toward the ceiling as every wall does)
-  const WALL = {};
-  const wallMat = (room) => (WALL[room] ||= skyWash(toon(C.walls[room])));
   /* ---------- the rims of doorways and round windows, drawn as lines of their own ----------
      The ink pass finds edges in the picture, a pixel or two apart; seen at a slant, a doorway's rim and the step to
      its lining are slivers thinner than a pixel and their outline broke into dashes or went. So each rim is also a
      line in the world, the same width on screen at any angle (widened in the vertex shader, like the ink's own width)
      and faded with distance as the ink is: on both faces of the wall, and where a passage's lining starts inside it. */
-  const RIMS = [];
-  function rims(doors, wins, lined, place) {
-    const lines = [],
-      arc = (u, cy, r, z, a0, a1, n) => {
-        const pts = [];
+  /** each rim a run of points in the world */
+  const RIMS: THREE.Vector3[][] = [];
+  function rims(doors: number[], wins: Hole[], lined: boolean, place: (geo: THREE.BufferGeometry) => void) {
+    const lines: number[][] = [],
+      arc = (u: number, cy: number, r: number, z: number, a0: number, a1: number, n: number) => {
+        const pts: number[] = [];
         for (let k = 0; k <= n; k++) {
           const a = a0 + ((a1 - a0) * k) / n;
           pts.push(u + r * Math.cos(a), cy + r * Math.sin(a), z);
         }
         return pts;
       },
-      door = (u, r, z) => {
+      door = (u: number, r: number, z: number) => {
         const f = Math.asin(Math.min(1, PL.DOOR.cy / r));
         return arc(u, PL.DOOR.cy, r, z, Math.PI + f, -f, 48);
       };
@@ -812,7 +251,7 @@ export function createWorld(
     const P = geo.attributes.position;
     let i = 0;
     for (const l of lines) {
-      const pts = [];
+      const pts: THREE.Vector3[] = [];
       for (let k = 0; k < l.length / 3; k++, i++) pts.push(new V3(P.getX(i), P.getY(i), P.getZ(i)));
       RIMS.push(pts);
     }
@@ -834,10 +273,10 @@ export function createWorld(
       gl_FragColor = vec4(col, .92*(1. - smoothstep(14., 40., vD)*.85)); }`,
   });
   function buildRims() {
-    const pos = [],
-      nb = [],
-      side = [],
-      idx = [];
+    const pos: number[] = [],
+      nb: number[] = [],
+      side: number[] = [],
+      idx: number[] = [];
     let base = 0;
     for (const pts of RIMS) {
       pts.forEach((p, k) => {
@@ -869,8 +308,24 @@ export function createWorld(
     world.add(m);
     noLine.push(m);
   }
-  function roundWall(c, r, h, doors, wins = [], mat = MAT.paper, lined = false) {
-    const U = (th) => alongRound(th, r, SEAM),
+  /** a round window in a round wall: at compass way th, its middle y high, r across */
+  interface RoundWin {
+    th: number;
+    y: number;
+    r: number;
+    sun?: boolean;
+    dusk?: boolean;
+  }
+  function roundWall(
+    c: THREE.Vector3,
+    r: number,
+    h: number,
+    doors: number[],
+    wins: RoundWin[] = [],
+    mat: THREE.Material = MAT.paper,
+    lined = false,
+  ) {
+    const U = (th: number) => alongRound(th, r, SEAM),
       // (drawn in panels: a doorway's arc never joined to corners metres away — see wallPanels)
       g = wallPanels(
         Math.PI * 2 * r,
@@ -885,7 +340,7 @@ export function createWorld(
       doors.map(U),
       wins.map((w) => ({ u: U(w.th), y: w.y, r: w.r })),
       lined,
-      (geo) => bendRound(geo, r, c.x, c.z, SEAM),
+      (geo: THREE.BufferGeometry) => bendRound(geo, r, c.x, c.z, SEAM),
     );
     const m = mesh(g, mat);
     // (what rays in the room test against instead: a plain cylinder of the wall's middle, a few hundred triangles — the
@@ -900,7 +355,7 @@ export function createWorld(
     return m;
   }
   // a flat ring (or a disc with a round hole) under a ceiling
-  function ringRoof(c, r0, r1, y) {
+  function ringRoof(c: THREE.Vector3, r0: number, r1: number, y: number) {
     const s = new THREE.Shape();
     s.absarc(c.x, c.z, r1, 0, Math.PI * 2, false);
     const hole = new THREE.Path();
@@ -917,9 +372,9 @@ export function createWorld(
     world.add(s);
     noLine.push(s);
   }
-  const domes = [];
+  const domes: { c: THREE.Vector3; r: number; y: number }[] = [];
   const deg = Math.PI / 180;
-  const RING_WINS = [
+  const RING_WINS: RoundWin[] = [
     { th: Math.PI, y: 2.85, r: 2.55 },
     { th: 22.5 * deg, y: 5.3, r: 0.8 },
     { th: 67.5 * deg, y: 5.3, r: 0.8 },
@@ -928,28 +383,10 @@ export function createWorld(
     { th: 256 * deg, y: 3.0, r: 0.85, dusk: true },
     { th: 284 * deg, y: 3.0, r: 0.85, dusk: true },
   ];
-  // (one clear-sky picture for every skylight: blue in the middle, paler at its rim)
-  let skyTexOnce = null;
-  const skyPanelTex = () =>
-    (skyTexOnce ||= textTex(256, 256, (g, w, h) => {
-      // (dusk: warm in the middle, cooling to its rim; midnight: deep blue with stars)
-      const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-      const stops = NIGHT ? ['#1C2A5A', '#121B3E', '#0A1028'] : ['#F6B98C', '#E9B3A0', '#9FB3D6'];
-      stops.forEach((c, k) => r.addColorStop(k / 2, c));
-      g.fillStyle = r;
-      g.fillRect(0, 0, w, h);
-      if (NIGHT)
-        for (let k = 0; k < 90; k++) {
-          g.fillStyle = `rgba(255,248,230,${0.35 + rnd(k * 1.3) * 0.6})`;
-          g.beginPath();
-          g.arc(rnd(k * 2.1) * w, rnd(k * 3.7) * h, 0.6 + rnd(k * 5.3) * 1.3, 0, 7);
-          g.fill();
-        }
-    }));
   // an open circle in a roof: a round shaft up through the roof's thickness, the far sky beyond it — seen through a
   // well, as the windows are seen through their walls, never a picture of sky laid just above the hole (its edge showed
   // as a circle)
-  const skylight = (c, r, y) => {
+  const skylight = (c: THREE.Vector3, r: number, y: number) => {
     const depth = r > 4 ? 2.4 : 1.2,
       shaft = mesh(new THREE.CylinderGeometry(r, r, depth, r > 4 ? 72 : 36, 1, true), MAT_CEIL);
     shaft.position.set(c.x, y + depth / 2, c.z);
@@ -962,7 +399,7 @@ export function createWorld(
       s.holes.push(hole);
       mesh(floorShape(s, y + depth, false), MAT_CEIL);
     }
-    domes.push({ c: c.clone(), r, y, sky: null });
+    domes.push({ c: c.clone(), r, y });
   };
   // far out in the sky: the sun (high, where the light through the windows and the wells comes from) — at midnight, the
   // moon — and, low in the west, a setting sun seen only through the ring's two western windows (dusk only)
@@ -979,7 +416,7 @@ export function createWorld(
       g.fillStyle = r;
       g.fillRect(0, 0, w, h);
     });
-    const disc = (dir, dist, size, col, glow, glowSize) => {
+    const disc = (dir: THREE.Vector3, dist: number, col: THREE.ColorRepresentation, glowSize: number) => {
       const p = new V3(CROSS.c.x, 0, CROSS.c.z).addScaledVector(dir, dist),
         m = new THREE.Mesh(
           new THREE.PlaneGeometry(glowSize, glowSize),
@@ -998,19 +435,20 @@ export function createWorld(
       return m;
     };
     const sun = SUN_DIR.clone();
-    disc(sun, 96, NIGHT ? 3.2 : 4.2, NIGHT ? '#E9E6DA' : '#FFF4DE', NIGHT ? '#8A93B8' : '#FFD9A6', NIGHT ? 26 : 40);
+    disc(sun, 96, NIGHT ? '#E9E6DA' : '#FFF4DE', NIGHT ? 26 : 40);
     if (!NIGHT) {
       const west = new V3(-1, Math.tan((4 * Math.PI) / 180), 0).normalize();
-      disc(west, 96, 5.5, '#FFB067', '#FF8A4C', 70);
+      disc(west, 96, '#FFB067', 70);
     }
     // far hills all round, two ranges in the haze: what the windows look out on (the sky alone gave them no distance)
-    for (const [R, h0, hv, col, seed] of [
+    const RANGES: [number, number, number, string, number][] = [
       [72, 2.5, 7, NIGHT ? '#1C2340' : '#B8A7B4', 3.1],
       [94, 4, 11, NIGHT ? '#242C4C' : '#CDBDC4', 7.7],
-    ]) {
+    ];
+    for (const [R, h0, hv, col, seed] of RANGES) {
       const N = 180,
-        pos = [];
-      const hAt = (a) =>
+        pos: number[] = [];
+      const hAt = (a: number) =>
         h0 +
         hv *
           (0.5 +
@@ -1020,7 +458,7 @@ export function createWorld(
       for (let k = 0; k < N; k++) {
         const a0 = (k / N) * Math.PI * 2,
           a1 = ((k + 1) / N) * Math.PI * 2,
-          p = (a, y) => [CROSS.c.x + Math.sin(a) * R, y, CROSS.c.z - Math.cos(a) * R];
+          p = (a: number, y: number) => [CROSS.c.x + Math.sin(a) * R, y, CROSS.c.z - Math.cos(a) * R];
         pos.push(...p(a0, -3), ...p(a1, -3), ...p(a1, hAt(a1)), ...p(a0, -3), ...p(a1, hAt(a1)), ...p(a0, hAt(a0)));
       }
       const g = new THREE.BufferGeometry();
@@ -1031,7 +469,7 @@ export function createWorld(
     }
     if (NIGHT) {
       // (the night sky's stars, far out over the roof: what the wells and the windows look into)
-      const pts = [];
+      const pts: number[] = [];
       for (let k = 0; k < 500; k++) {
         const az = rnd(k * 1.31) * Math.PI * 2,
           el = 0.08 + rnd(k * 2.77) * 1.4,
@@ -1061,7 +499,7 @@ export function createWorld(
   }
   // the atrium: one round wall, a doorway each way, round windows between them onto the ring; open to the sky
   {
-    const wins = [];
+    const wins: RoundWin[] = [];
     for (let q = 1; q < 8; q += 2)
       for (const o of [-0.27, 0, 0.27]) wins.push({ th: (q * Math.PI) / 4 + o, y: 4.3, r: 0.95 });
     roundWall(CROSS.c, PL.ATRIUM.r, PL.ATRIUM.h, PL.ATRIUM_DOORS, wins, wallMat('atrium'));
@@ -1077,13 +515,13 @@ export function createWorld(
   // joins, from the middle of the ring's wall to the middle of the room's — the two ends cut to each wall's own curve.
   // (It was a block with the doorway through it, its ends inside both walls: its lining and theirs lay on each other and
   // flickered, and against a round room's wall its flat end's corners came through.)
-  for (const id of ['lists', 'settings', 'listening']) {
-    const R = PL.ROOMS[id],
-      P = (al, la) => v3(PL.at(R.th, al, la));
+  for (const id of ['lists', 'settings', 'listening'] as const) {
+    const R: (typeof PL.ROOMS)[PL.SideRoom] = PL.ROOMS[id],
+      P = (al: number, la: number) => v3(PL.at(R.th, al, la));
     {
-      const ringMid = (la) => Math.sqrt((PL.RING.r1 + T / 2) ** 2 - la * la),
+      const ringMid = (la: number) => Math.sqrt((PL.RING.r1 + T / 2) ** 2 - la * la),
         alC = PL.ROOM_IN + (R.kind === 'rect' ? 0 : R.r),
-        roomMid = (la) =>
+        roomMid = (la: number) =>
           R.kind === 'rect' ? PL.ROOM_IN - T / 2 : alC - Math.sqrt(Math.max(0, (R.r + T / 2) ** 2 - la * la));
       const b0 = roomMid(0),
         g = doorTube(1);
@@ -1102,7 +540,7 @@ export function createWorld(
       const n0 = PL.ROOM_IN,
         n1 = n0 + R.d,
         hw = R.w / 2,
-        wall = (p0, p1, len, doors) => {
+        wall = (p0: THREE.Vector3, p1: THREE.Vector3, len: number, doors: number[]) => {
           rims(doors, [], true, (geo) => standFlat(geo, p0, p1));
           return mesh(standFlat(slab(wallShape(len, R.h, doors), T), p0, p1), wallMat(id));
         };
@@ -1126,310 +564,26 @@ export function createWorld(
   }
   const albumSlots = PL.ALBUM_SLOTS.map((s) => ({ x: s.x, z: s.z, ry: s.ry, side: 1 }));
 
-  /* ---------- branches: ink stems, flat leaves and berries (now in vases, and two hanging in the sanctuary) ---------- */
-  const leafShape = (() => {
-    const s = new THREE.Shape();
-    s.moveTo(0, 0);
-    s.quadraticCurveTo(0.2, 0.15, 0.42, 0);
-    s.quadraticCurveTo(0.2, -0.15, 0, 0);
-    return s;
-  })();
-  const leafGeo = new THREE.ShapeGeometry(leafShape, 8),
-    berryGeo = new THREE.CircleGeometry(0.07, 16);
-  const leafMats = [
-    toon(C.olive, { side: THREE.DoubleSide }),
-    toon(C.kraft, { side: THREE.DoubleSide }),
-    toon(C.clay, { side: THREE.DoubleSide }),
-    toon('#AEB98E', { side: THREE.DoubleSide }),
-  ];
-  const branches = [];
-  function branch(seed, len, density = 2.2) {
-    const g = new THREE.Group(),
-      pts = [];
-    for (let i = 0; i <= 12; i++) {
-      const t = i / 12;
-      // (the wave starts from nothing at the stem's foot: a foot off the axis came out through a vase's neck)
-      pts.push(new V3(-len / 2 + t * len, ((Math.sin(t * 3.2 + seed) - Math.sin(seed)) * 0.25 * len) / 4, 0));
-    }
-    const stem = new THREE.CatmullRomCurve3(pts);
-    mesh(new THREE.TubeGeometry(stem, 48, 0.026, 6), MAT.ink, g);
-    const n = Math.round(len * density);
-    for (let k = 0; k < n; k++) {
-      const t = 0.1 + (0.88 * k) / n,
-        p = stem.getPointAt(t),
-        up = k % 2 ? 1 : -1,
-        ang = up * (0.5 + rnd(seed * 9 + k) * 0.7);
-      if (rnd(seed + k * 3.3) < 0.25) {
-        const tip = p.clone().add(new V3(Math.cos(ang) * 0.4, Math.sin(ang) * 0.4, 0));
-        mesh(new THREE.TubeGeometry(new THREE.LineCurve3(p.clone(), tip), 2, 0.015, 5), MAT.ink, g);
-        for (let b = 0; b < 3; b++) {
-          const be = mesh(berryGeo, MAT.clay, g);
-          be.position.copy(tip).add(new V3((b - 1) * 0.1, (b % 2) * 0.1, 0.01));
-        }
-      } else {
-        const lf = mesh(leafGeo, leafMats[Math.floor(rnd(seed * 4 + k) * leafMats.length)], g);
-        lf.position.copy(p);
-        lf.rotation.z = ang;
-        lf.scale.setScalar(0.75 + rnd(seed + k) * 0.6);
-      }
-    }
-    g.traverse((o) => {
-      if (o.isMesh) o.userData.thin = true;
-    }); // twigs and leaves are not somewhere to land
-    branches.push({ g, seed });
-    return g;
-  }
-
-  /* ---------- furniture and ornaments: rounded geometry, the same flat colour and ink ---------- */
-  const sofas = [];
-  const blob = (x, z, w, d) => {
-    soft(world, BLOB, w, d, x, 0.012, z, -Math.PI / 2, 0, 0.3, false);
-    soft(world, BLOB, w * 0.55, d * 0.55, x, 0.012, z, -Math.PI / 2, 0, 0.35, false);
-  }; // two layers: a wide soft shade and a tighter contact
-  const furniture = [];
-  const put = (g, x, z, ry = 0) => {
-    g.position.set(x, 0, z);
-    g.rotation.y = ry;
-    world.add(g);
-    furniture.push(g);
-    return g;
-  };
-  // a sofa faces +z in its own frame; `look` is the yaw a seated visitor should face
-  function sofa(len, mat, x, z, ry) {
-    const g = new THREE.Group();
-    mesh(rbox(len, 0.44, 0.95, 0.14), mat, g).position.set(0, 0.22, 0);
-    mesh(rbox(len, 0.5, 0.26, 0.12), mat, g).position.set(0, 0.62, -0.36);
-    for (const s of [-1, 1]) mesh(rbox(0.24, 0.58, 0.95, 0.1), mat, g).position.set(s * (len / 2 - 0.12), 0.3, 0);
-    for (let k = 0; k < Math.round(len / 0.8); k++) {
-      const c = mesh(rbox(len / Math.round(len / 0.8) - 0.06, 0.12, 0.7, 0.05), MAT.ivory, g);
-      c.position.set(-len / 2 + ((k + 0.5) * len) / Math.round(len / 0.8), 0.5, 0.08);
-    }
-    put(g, x, z, ry);
-    blob(x, z, len + 1, 1.8);
-    g.traverse((o) => {
-      if (o.isMesh) {
-        o.userData = { kind: 'sofa', i: sofas.length };
-      }
-    });
-    sofas.push({
-      g,
-      seat: new V3(x, 1.15, z).add(new V3(Math.sin(ry), 0, Math.cos(ry)).multiplyScalar(0.1)),
-      yaw: ry + Math.PI,
-    });
-    return g;
-  }
-  // a single chair (docs/SPACE.md, 單人沙發): a low rounded shell — seat and arms in one — a loose seat cushion on it,
-  // a soft capsule leaning against its back. Faces +z in its own frame.
-  function armchair(mat, x, z, ry) {
-    const g = new THREE.Group();
-    // (the shell: a base, and arms and back rising from it, all with soft round edges)
-    mesh(rbox(1.08, 0.36, 0.96, 0.16), mat, g).position.y = 0.18;
-    for (const s of [-1, 1]) mesh(rbox(0.2, 0.6, 0.96, 0.1), mat, g).position.set(s * 0.44, 0.3, 0);
-    mesh(rbox(1.08, 0.72, 0.2, 0.1), mat, g).position.set(0, 0.36, -0.38);
-    // (the seat cushion: loose, a little dished)
-    const seat = mesh(rbox(0.68, 0.14, 0.74, 0.07), MAT.ivory, g);
-    seat.position.set(0, 0.43, 0.06);
-    seat.scale.set(1, 0.9, 1);
-    // (the back cushion: a capsule lying across, leaning back)
-    const back = mesh(new THREE.CapsuleGeometry(0.15, 0.5, 8, 16), MAT.ivory, g);
-    back.rotation.set(-0.35, 0, Math.PI / 2);
-    back.position.set(0, 0.68, -0.22);
-    put(g, x, z, ry);
-    blob(x, z, 1.6, 1.5);
-    g.traverse((o) => {
-      if (o.isMesh) o.userData = { kind: 'sofa', i: sofas.length };
-    });
-    sofas.push({ g, seat: new V3(x, 1.05, z), yaw: ry + Math.PI });
-    return g;
-  }
-  function ringSofa(x, z, r) {
-    const g = new THREE.Group();
-    const t = mesh(new THREE.TorusGeometry(r, 0.5, 16, 72), MAT.olive, g);
-    t.rotation.x = Math.PI / 2;
-    t.scale.set(1, 1, 0.55);
-    t.position.y = 0.3;
-    const c = mesh(new THREE.TorusGeometry(r, 0.34, 12, 72), MAT.ivory, g);
-    c.rotation.x = Math.PI / 2;
-    c.scale.set(1, 1, 0.4);
-    c.position.y = 0.52;
-    put(g, x, z);
-    g.traverse((o) => {
-      if (o.isMesh) o.userData = { kind: 'sofa', i: sofas.length, ring: true };
-    });
-    sofas.push({ g, ring: { x, z, r }, seat: new V3(x, 1.15, z + r), yaw: 0 });
-    return g;
-  }
-  function table(x, z) {
-    const g = new THREE.Group();
-    mesh(cyl(0.42, 0.42, 0.05), MAT.ivory, g).position.y = 0.58;
-    mesh(cyl(0.025, 0.025, 0.56, 8), MAT.ink, g).position.y = 0.29;
-    mesh(cyl(0.2, 0.22, 0.03), MAT.ink, g).position.y = 0.015;
-    put(g, x, z);
-    blob(x, z, 1.2, 1.2);
-    return g;
-  }
-  // three slender vases (docs/SPACE.md, 枝葉花瓶): a tall one, a bottle, a low round one
-  const VASES = [
-    [
-      [0, 0],
-      [0.13, 0.02],
-      [0.17, 0.22],
-      [0.15, 0.62],
-      [0.07, 0.92],
-      [0.065, 1.08],
-      [0.085, 1.14],
-    ],
-    [
-      [0, 0],
-      [0.15, 0.02],
-      [0.25, 0.18],
-      [0.25, 0.38],
-      [0.1, 0.58],
-      [0.065, 0.84],
-      [0.085, 0.9],
-    ],
-    [
-      [0, 0],
-      [0.22, 0.02],
-      [0.4, 0.16],
-      [0.46, 0.3],
-      [0.44, 0.34],
-    ],
-  ];
-  // (the branches move, very slightly, by themselves: never with the beat, never enough to catch the eye)
-  const swaying = [];
-  function vase(kind, mat, x, z, y = 0, stems = 3, s = 1) {
-    const g = new THREE.Group(),
-      prof = VASES[kind];
-    mesh(
-      new THREE.LatheGeometry(
-        prof.map(([a, b]) => new V2(a * s, b * s)),
-        40,
-      ),
-      mat,
-      g,
-    ).material = mat.clone();
-    g.children[0].material.side = THREE.DoubleSide;
-    const top = prof.at(-1)[1] * s,
-      // (an open bowl — wider at its mouth than at its waist — is filled with earth, the stems standing in it; a narrow
-      // neck hides its stems' feet)
-      open = prof.at(-1)[0] > 0.3;
-    let foot = top - 0.12 * s;
-    if (open) {
-      const h = top * 0.72,
-        r = prof.reduce((m, [a, b], i) => (i && b <= h / s ? a : m), prof[0][0]) * s;
-      const soil = mesh(new THREE.CylinderGeometry(r * 0.97, r * 0.9, 0.04, 40), MAT.soil, g);
-      soil.position.y = h;
-      foot = h - 0.02;
-    }
-    for (let k = 0; k < stems; k++) {
-      const len = 1.4 + rnd(x + k) * 1.1,
-        b = branch(x * 3 + z + k * 7, len, 2.6),
-        hold = new THREE.Group();
-      b.position.x = len / 2;
-      hold.add(b); // the stem starts inside the neck
-      hold.rotation.set(0, k * 1.9, Math.PI / 2 - (k - (stems - 1) / 2) * 0.22);
-      hold.position.y = foot;
-      hold.scale.setScalar(0.9);
-      g.add(hold);
-      swaying.push({ o: hold, x0: hold.rotation.x, ph: rnd(x * 7 + z * 3 + k) * 6.28 });
-    }
-    g.position.y = y;
-    put(g, x, z);
-    if (!y) blob(x, z, 0.9 * s + 0.3, 0.9 * s + 0.3);
-    g.position.y = y;
-    return g;
-  }
-  // (a rug's layers each a little above the one under it, as well as biased toward the eye: by the bias alone, layers in
-  // one plane fought along the edges of a circle's fan of triangles at some distances and angles — wedges of the ring
-  // under it showing through; seen 4.0.0 phase 7. RUG_LIFT is in metres, far below what the eye can tell)
-  const RUG_LIFT = 0.002;
-  function rugRound(x, z, rings) {
-    const g = new THREE.Group();
-    rings.forEach(([r, m], k) => {
-      const d = mesh(new THREE.CircleGeometry(r, 64), decal(m, k + 1), g, false);
-      d.rotation.x = -Math.PI / 2;
-      d.position.y = 0.003 + k * RUG_LIFT;
-    });
-    put(g, x, z);
-    return g;
-  }
-  function rugRect(x, z, w, d, base, edge, ry = 0) {
-    const g = new THREE.Group();
-    const rr = (W, D) => {
-      const s = new THREE.Shape(),
-        r = Math.min(0.5, W / 4, D / 4);
-      s.moveTo(-W / 2 + r, -D / 2);
-      s.lineTo(W / 2 - r, -D / 2);
-      s.quadraticCurveTo(W / 2, -D / 2, W / 2, -D / 2 + r);
-      s.lineTo(W / 2, D / 2 - r);
-      s.quadraticCurveTo(W / 2, D / 2, W / 2 - r, D / 2);
-      s.lineTo(-W / 2 + r, D / 2);
-      s.quadraticCurveTo(-W / 2, D / 2, -W / 2, D / 2 - r);
-      s.lineTo(-W / 2, -D / 2 + r);
-      s.quadraticCurveTo(-W / 2, -D / 2, -W / 2 + r, -D / 2);
-      return new THREE.ShapeGeometry(s, 6);
-    };
-    const a = mesh(rr(w, d), decal(edge, 1), g, false);
-    a.rotation.x = -Math.PI / 2;
-    a.position.y = 0.003;
-    const b = mesh(rr(w - 0.5, d - 0.5), decal(base, 2), g, false);
-    b.rotation.x = -Math.PI / 2;
-    b.position.y = 0.003 + RUG_LIFT;
-    put(g, x, z, ry);
-    return g;
-  }
-  // ornaments for their own sake
-  const ORN = {
-    sphereCube: (m1, m2) => {
-      const g = new THREE.Group();
-      mesh(rbox(0.8, 0.8, 0.8, 0.04), m1, g).position.y = 0.4;
-      mesh(new THREE.SphereGeometry(0.42, 32, 16), m2, g).position.y = 1.22;
-      return g;
-    },
-    halfArch: (m1) => {
-      const g = new THREE.Group();
-      const a = mesh(extrude(new THREE.Shape(archPts(1.3, 2.1)), 0.24), m1, g);
-      a.position.z = -0.12;
-      return g;
-    },
-    discs: (m1, m2) => {
-      const g = new THREE.Group();
-      [
-        [0.6, m1],
-        [0.45, m2],
-        [0.3, m1],
-      ].forEach(([r, m], k) => (mesh(cyl(r, r, 0.22), m, g).position.y = 0.11 + k * 0.24));
-      return g;
-    },
-    cone: (m1) => {
-      const g = new THREE.Group();
-      mesh(cyl(0, 0.55, 1.6), m1, g).position.y = 0.8;
-      return g;
-    },
-    ring: (m1) => {
-      const g = new THREE.Group();
-      mesh(new THREE.TorusGeometry(0.62, 0.12, 16, 48), m1, g).position.y = 0.8;
-      mesh(rbox(0.5, 0.18, 0.3, 0.04), MAT.ink, g).position.y = 0.09;
-      return g;
-    },
-    quarter: (m1) => {
-      const g = new THREE.Group();
-      const q = mesh(new THREE.CylinderGeometry(1, 1, 0.3, 32, 1, false, 0, Math.PI / 2), m1, g);
-      q.rotation.x = Math.PI / 2;
-      q.position.set(-0.5, 0, 0);
-      return g;
-    },
-  };
-  const ornament = (kind, x, z, ry, ...m) => {
-    const g = ORN[kind](...m);
-    put(g, x, z, ry);
-    blob(x, z, 1.6, 1.6);
-    return g;
-  };
+  /* ---------- furniture, vases and their branches, rugs and ornaments (scene/furniture.ts) ---------- */
+  const {
+    leafGeo,
+    leafMats,
+    sofas,
+    blob,
+    furniture,
+    sofa,
+    armchair,
+    ringSofa,
+    table,
+    VASES,
+    swaying,
+    vase,
+    rugRound,
+    ornament,
+  } = furnitureKit(world, C, { MAT, toon, decal }, { mesh, soft }, { BLOB });
 
   // a point in a room off the ring, in its own frame: `al` out from the atrium's centre, `la` to the right
-  const inRoom = (id, al, la = 0) => PL.at(PL.ROOMS[id].th, al, la);
+  const inRoom = (id: PL.SideRoom, al: number, la = 0) => PL.at(PL.ROOMS[id].th, al, la);
   // the ring: a single chair in each quarter by the atrium wall, turned to the albums, a vase either side of it
   [MAT.clay, MAT.olive, MAT.mist, MAT.kraft].forEach((m, k) => {
     const th = ((2 * k + 1) * Math.PI) / 4,
@@ -1462,7 +616,7 @@ export function createWorld(
   for (const [a, m] of [
     [Math.PI / 4, MAT.clay],
     [(Math.PI * 5) / 4, MAT.mist],
-  ]) {
+  ] as const) {
     const dx = -Math.sin(a),
       dz = -Math.cos(a);
     sofa(2.6, m, CROSS.c.x + dx * 5.6, CROSS.c.z + dz * 5.6, Math.atan2(dx, dz));
@@ -1531,12 +685,6 @@ export function createWorld(
     noLine.push(m);
     return m;
   })();
-  const lightPools = [];
-  const pool = (f, r) => {
-    const a = soft(world, GLOW, r * 2, r * 2, f.x, 0.02, f.z, -Math.PI / 2, 0, 0.55, true),
-      b = soft(world, GLOW, r * 4.4, r * 4.4, f.x, 0.02, f.z, -Math.PI / 2, 0, 0.35, true);
-    lightPools.push(a, b);
-  };
   // (no pools of light laid straight under the wells any more: each well's light lands where the sun puts it — see
   // buildBeams — and a second, centred pool beating with the music made two patches of light under every skylight)
   const focusLight = new THREE.PointLight(lin(1, 0.86, 0.62), 9, 9, 1.4);
@@ -1563,12 +711,14 @@ export function createWorld(
     soft(world, BLOB, 1.2, 1.2, CROSS.c.x + 3.4, 0.005, CROSS.c.z + 2.2, -Math.PI / 2, 0, 0.3, false);
   }
   // ornaments flank the two doors on the main axis, just inside the room, out of the song wall's way
-  [
-    ['ring', MAT.clay, Math.PI - 0.3],
-    ['discs', MAT.olive, Math.PI + 0.3, MAT.ivory],
-    ['quarter', MAT.mist, -0.3],
-    ['sphereCube', MAT.ivory, 0.3, MAT.kraft],
-  ].forEach(([k, m1, a, m2]) =>
+  (
+    [
+      ['ring', MAT.clay, Math.PI - 0.3],
+      ['discs', MAT.olive, Math.PI + 0.3, MAT.ivory],
+      ['quarter', MAT.mist, -0.3],
+      ['sphereCube', MAT.ivory, 0.3, MAT.kraft],
+    ] as const
+  ).forEach(([k, m1, a, m2]) =>
     ornament(k, CROSS.c.x - Math.sin(a) * 12.2, CROSS.c.z - Math.cos(a) * 12.2, a + Math.PI, m1, m2),
   );
   // the collection room: a reading corner under its skylight
@@ -1607,7 +757,7 @@ export function createWorld(
     const c = SANCT.c,
       th = PL.ROOMS.listening.th,
       f = { x: Math.sin(th), z: -Math.cos(th) },
-      at = (fwd, side) => ({ x: c.x + f.x * fwd - f.z * side, z: c.z + f.z * fwd + f.x * side });
+      at = (fwd: number, side: number) => ({ x: c.x + f.x * fwd - f.z * side, z: c.z + f.z * fwd + f.x * side });
     rugRound(c.x, c.z, [
       [4.7, MAT.oat],
       [4.4, MAT.clay],
@@ -1620,7 +770,7 @@ export function createWorld(
     for (const [side, m] of [
       [-1, MAT.mist],
       [1, MAT.kraft],
-    ]) {
+    ] as const) {
       const p = at(0.5, side * 2.9),
         // (facing across the sofa's front, turned a little toward the front of the room)
         a = Math.atan2(c.x + f.x * 1.6 - p.x, c.z + f.z * 1.6 - p.z);
@@ -1642,173 +792,14 @@ export function createWorld(
   }
 
   /* ---------- on the walls: sconces that glow (and swell with the beat), hangings, prints and shelves, so no wall is bare ---------- */
-  // a point on the inside of a round wall about c (at compass way th, a height, just off its face), facing in
-  const onArc = (c, r, th, y, off = 0.05) => ({
-    x: c.x + Math.sin(th) * (r - off),
-    y,
-    z: c.z - Math.cos(th) * (r - off),
-    ry: -th,
-  });
-  // a point on one of a room's flat walls ('far', 'left', 'right' as you come in), `along` it from its middle
-  const onFlat = (id, wall, along, y, off = 0.05) => {
-    const R = PL.ROOMS[id],
-      th = R.th,
-      f = (x, z) => Math.atan2(x, z);
-    if (wall === 'far') {
-      const p = PL.at(th, PL.ROOM_IN + R.d - off, along);
-      return { ...p, y, ry: f(-Math.sin(th), Math.cos(th)) };
-    }
-    const s = wall === 'right' ? 1 : -1,
-      p = PL.at(th, PL.ROOM_IN + R.d / 2 + along, s * (R.w / 2 - off));
-    return { ...p, y, ry: f(-s * Math.cos(th), -s * Math.sin(th)) };
-  };
-  const hang = (g, w) => {
-    g.position.set(w.x, w.y, w.z);
-    g.rotation.y = w.ry;
-    world.add(g);
-    return g;
-  };
-  const sconces = [];
-  const BULB = new THREE.Color(1.7, 1.38, 0.98);
-  // a sconce (docs/SPACE.md, 壁燈): a half disc standing out from the wall like a shallow dish, its light thrown up the
-  // wall in a soft fan; the lamp itself only a warm line along the dish's rim, never looked into
-  function sconce(w) {
-    const g = hang(new THREE.Group(), w);
-    // (the dish: a half disc, flat side to the wall, a little thicker at its rim than a plate)
-    const dish = mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.09, 32, 1, false, -Math.PI / 2, Math.PI), MAT.ivory, g);
-    dish.position.set(0, 0, 0.005);
-    const bulb = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.255, 0.255, 0.012, 32, 1, false, -Math.PI / 2, Math.PI),
-      flat(BULB.clone()),
-    );
-    bulb.position.set(0, 0.05, 0.01);
-    g.add(bulb);
-    noLine.push(bulb);
-    // (its light on the wall: a point a little above the dish, a hand's breadth off the wall's face)
-    const i = SC_N.value;
-    if (i < SC_MAX) {
-      const off = new V3(Math.sin(w.ry), 0, Math.cos(w.ry)).multiplyScalar(0.05);
-      SC.value[i].set(w.x + off.x, w.y + 0.12, w.z + off.z, 1);
-      SC_N.value = i + 1;
-    }
-    sconces.push({ bulb, i, ph: rnd(w.x * 3.1 + w.z) * 6.28 });
-    return g;
-  }
-  // the sconces breathe a little on their own (a flame's slow unevenness), and brighten with each beat
-  function sconceTick(now, push, sw) {
-    const t = now / 1000;
-    for (const s of sconces) {
-      const f = 1 + 0.05 * Math.sin(t * 1.7 + s.ph) * Math.sin(t * 2.9 + s.ph * 2) + 0.55 * push + 0.25 * sw;
-      if (s.i < SC_MAX) SC.value[s.i].w = f;
-      s.bulb.material.color.copy(BULB).multiplyScalar(f);
-    }
-  }
-  // a hanging: a cloth from an ink rod, one colour with a simple flat motif and a fringe
-  const clothTex = (base, mark, kind, seed) =>
-    textTex(128, 384, (g, w, h) => {
-      g.fillStyle = base;
-      g.fillRect(0, 0, w, h - 18);
-      g.fillStyle = mark;
-      if (kind === 0) {
-        g.beginPath();
-        g.arc(w / 2, h * 0.36, w * 0.3, 0, 7);
-        g.fill();
-        g.fillRect(w * 0.2, h * 0.66, w * 0.6, 10);
-      } else if (kind === 1) {
-        g.beginPath();
-        g.moveTo(w * 0.2, h * 0.7);
-        g.lineTo(w * 0.2, h * 0.32);
-        g.arc(w / 2, h * 0.32, w * 0.3, Math.PI, 0);
-        g.lineTo(w * 0.8, h * 0.7);
-        g.closePath();
-        g.fill();
-      } else {
-        for (let k = 0; k < 4; k++) {
-          g.beginPath();
-          g.arc(w / 2, h * (0.18 + k * 0.16), w * (0.1 + 0.04 * ((k + seed) % 2)), 0, 7);
-          g.fill();
-        }
-      }
-      for (let x = 4; x < w; x += 9) g.fillRect(x, h - 18, 3, 16);
-    });
-  function hanging(w, cw, chh, base, mark, kind, seed = 0) {
-    const g = hang(new THREE.Group(), w);
-    const rod = mesh(cyl(0.025, 0.025, cw + 0.3, 8), MAT.ink, g);
-    rod.rotation.z = Math.PI / 2;
-    rod.position.set(0, 0, 0.09);
-    for (const sx of [-1, 1])
-      mesh(new THREE.SphereGeometry(0.045, 12, 8), MAT.ink, g).position.set(sx * (cw / 2 + 0.15), 0, 0.09);
-    const c = mesh(
-      new THREE.PlaneGeometry(cw, chh),
-      toon('#fff', {
-        map: clothTex(base, mark, kind, seed),
-        side: THREE.DoubleSide,
-        transparent: true,
-        alphaTest: 0.5,
-      }),
-      g,
-    );
-    c.position.set(0, -chh / 2 - 0.02, 0.07);
-    return g;
-  }
-  // a framed print: an ink frame, an ivory mount, a small composition of flat shapes
-  function print(w, pw, ph, cols, seed) {
-    const g = hang(new THREE.Group(), w);
-    mesh(box(pw + 0.12, ph + 0.12, 0.05), MAT.ink, g).position.z = 0.025;
-    mesh(box(pw + 0.02, ph + 0.02, 0.055), MAT.ivory, g).position.z = 0.03;
-    const art = textTex(256, Math.round((256 * ph) / pw), (q, W, H) => {
-      q.fillStyle = '#EFE6D6';
-      q.fillRect(0, 0, W, H);
-      const pick = (k) => cols[Math.floor(rnd(seed * 7 + k) * cols.length)];
-      for (let k = 0; k < 4; k++) {
-        const kind = Math.floor(rnd(seed * 3 + k * 11) * 3),
-          x = W * (0.2 + 0.6 * rnd(seed + k * 5.1)),
-          y = H * (0.2 + 0.6 * rnd(seed * 2 + k * 3.7)),
-          r = W * (0.12 + 0.16 * rnd(seed + k));
-        q.fillStyle = pick(k);
-        q.beginPath();
-        if (kind === 0) q.arc(x, y, r, 0, 7);
-        else if (kind === 1) {
-          q.arc(x, y, r, Math.PI, 0);
-          q.closePath();
-        } else q.rect(x - r / 2, y - r, r, r * 2);
-        q.fill();
-      }
-    });
-    const a = mesh(new THREE.PlaneGeometry(pw - 0.16, ph - 0.16), flat('#fff', { map: art }), g, false);
-    a.position.z = 0.06;
-    return g;
-  }
-  // a shelf with books and a small pot
-  function shelf(w, len, seed) {
-    const g = hang(new THREE.Group(), w);
-    mesh(rbox(len, 0.06, 0.3, 0.02), MAT.oat, g).position.z = 0.15;
-    for (const sx of [-1, 1]) {
-      const b = mesh(box(0.04, 0.16, 0.2), MAT.ink, g);
-      b.position.set(sx * (len / 2 - 0.2), -0.1, 0.1);
-    }
-    let x = -len / 2 + 0.12;
-    const BK = [MAT.clay, MAT.olive, MAT.mist, MAT.kraft, MAT.ivory, MAT.taupe];
-    while (x < len * 0.15) {
-      const bw = 0.05 + rnd(seed + x * 9) * 0.05,
-        bh = 0.2 + rnd(seed * 2 + x * 7) * 0.14,
-        b = mesh(box(bw, bh, 0.2), BK[Math.floor(rnd(seed + x * 13) * BK.length)], g);
-      b.position.set(x + bw / 2, 0.03 + bh / 2, 0.14);
-      if (rnd(seed + x) < 0.2) b.rotation.z = 0.12;
-      x += bw + 0.008;
-    }
-    const pot = mesh(
-      new THREE.LatheGeometry(
-        VASES[0].map(([a, b]) => new V2(a * 0.32, b * 0.32)),
-        24,
-      ),
-      MAT.clay,
-      g,
-    );
-    pot.position.set(len * 0.3, 0.03, 0.15);
-    pot.material = MAT.clay;
-    return g;
-  }
+  // (what hangs on the walls, and where: scene/walls.ts)
+  const { sconce, sconceTick, print, shelf } = wallKit(
+    world,
+    { MAT, flat, SC, SC_N },
+    { mesh, noLine },
+    { textTex },
+    VASES[0],
+  );
   // the ring: a sconce between every two albums, and either side of each doorway
   for (let q = 1; q < 8; q += 2)
     for (const o of [-15, 0, 15]) sconce(onArc(CROSS.c, PL.RING.r1, (q * Math.PI) / 4 + (o * Math.PI) / 180, 3.2));
@@ -1817,8 +808,8 @@ export function createWorld(
     for (const o of [-0.135, 0.135]) sconce(onArc(CROSS.c, PL.ATRIUM.r, (q * Math.PI) / 4 + o, 7.4));
   // the rooms: sconces on their walls; prints and shelves on the free ones
   // (in the collection room clear of the playlists' arches: two on each side wall, near its ends)
-  for (const w of ['left', 'right']) for (const a of [-4.3, 4.3]) sconce(onFlat('lists', w, a, 3.3));
-  for (const w of ['left', 'right']) for (const a of [-2.6, 2.6]) sconce(onFlat('settings', w, a, 3.3));
+  for (const w of ['left', 'right'] as const) for (const a of [-4.3, 4.3]) sconce(onFlat('lists', w, a, 3.3));
+  for (const w of ['left', 'right'] as const) for (const a of [-2.6, 2.6]) sconce(onFlat('settings', w, a, 3.3));
   for (const a of [-4.6, 4.6]) sconce(onFlat('settings', 'far', a, 3.3));
   // (the listening room's round wall: never on the far side, where the song's picture is, nor by the doorway)
   for (const a of [-135, -90, -45, 45, 90, 135])
@@ -1833,91 +824,15 @@ export function createWorld(
     shelf(onArc(SANCT.c, SANCT.r, back - 1.35, 1.5), 1.9, 5);
   }
 
-  // midnight: small stars on the walls, each glowing and fading at its own slow pace (like luminous paint, not a window)
-  let wallStars = null;
+  // midnight: small stars on the walls (scene/stars.ts)
+  let wallStars: ReturnType<typeof makeWallStars> | null = null;
   if (NIGHT) {
-    const pts = [],
-      seeds = [],
-      add = (x, y, z) => {
-        pts.push(x, y, z);
-        seeds.push(rnd(pts.length * 0.37));
-      };
-    // (on the inside of each round wall, a little off its face; never in a doorway or a window)
-    const onRound = (c, r, h, n, k0, inward) => {
-      for (let k = 0; k < n; k++) {
-        const th = rnd(k0 + k * 1.7) * Math.PI * 2,
-          y = 0.9 + rnd(k0 + k * 3.1) * (h - 1.4),
-          rr = r + (inward ? -0.04 : 0.04),
-          p = { x: c.x + Math.sin(th) * rr, z: c.z - Math.cos(th) * rr };
-        const lat = Math.min(...[...PL.ATRIUM_DOORS, ...PL.RING_DOORS].map((d) => Math.abs(PL.turn(th, d)))) * r;
-        if (y < PL.DOOR_TOP + 0.3 && lat < PL.DOOR_HALF + 1.2) continue;
-        if (r === PL.RING.r1 && RING_WINS.some((w) => Math.hypot(Math.abs(PL.turn(th, w.th)) * r, y - w.y) < w.r + 0.4))
-          continue;
-        add(p.x, y, p.z);
-      }
-    };
-    onRound(CROSS.c, PL.ATRIUM.r, PL.ATRIUM.h, 520, 11, true);
-    onRound(CROSS.c, PL.RING.r0, PL.RING.h, 380, 29, false);
-    onRound(CROSS.c, PL.RING.r1, PL.RING.h, 520, 47, true);
-    onRound(SANCT.c, PL.ROOMS.listening.r, PL.ROOMS.listening.h, 160, 71, true);
-    for (const id of ['lists', 'settings'])
-      for (const w of ['left', 'right', 'far'])
-        for (let k = 0; k < 70; k++) {
-          const half = w === 'far' ? PL.ROOMS[id].w / 2 : PL.ROOMS[id].d / 2,
-            q = onFlat(
-              id,
-              w,
-              (rnd(k * 2.3 + w.length) * 2 - 1) * (half - 0.3),
-              0.9 + rnd(k * 4.1 + id.length) * 6,
-              0.04,
-            );
-          add(q.x, q.y, q.z);
-        }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    geo.setAttribute('seed', new THREE.Float32BufferAttribute(seeds, 1));
-    wallStars = new THREE.Points(
-      geo,
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        uniforms: { time: { value: 0 }, px: { value: 1 } },
-        vertexShader: `#include <common>
-  #include <logdepthbuf_pars_vertex>
-  uniform float time, px; attribute float seed; varying float vA;
-  void main(){ vec4 mv = modelViewMatrix*vec4(position, 1.); float dz = -mv.z;
-    vA = (.35 + .65*(.5 + .5*sin(time*(.25 + seed*.6) + seed*40.)))*(1. - smoothstep(18., 40., dz));
-    gl_PointSize = px*(1.2 + fract(seed*13.7)*1.6)*6./max(1., dz); gl_Position = projectionMatrix*mv;
-  #include <logdepthbuf_vertex>
-  }`,
-        fragmentShader: `#include <common>
-  #include <logdepthbuf_pars_fragment>
-  varying float vA; void main(){
-  #include <logdepthbuf_fragment>
-   float d = length(gl_PointCoord-.5); if (d > .5) discard; gl_FragColor = vec4(vec3(1., .94, .82)*vA*smoothstep(.5, .1, d), 1.); }`,
-      }),
-    );
-    wallStars.frustumCulled = false;
-    wallStars.renderOrder = 5;
+    wallStars = makeWallStars(CROSS.c, SANCT.c, RING_WINS);
     scene.add(wallStars);
     noLine.push(wallStars);
   }
 
   /* ---------- baked occlusion: walls meet the floor in a soft shade; small things sit in their own ---------- */
-  const AO_EDGE = textTex(64, 128, (g, w, h) => {
-    const l = g.createLinearGradient(0, 0, 0, h);
-    l.addColorStop(0, 'rgba(96,78,58,.55)');
-    l.addColorStop(0.35, 'rgba(96,78,58,.2)');
-    l.addColorStop(1, 'rgba(96,78,58,0)');
-    g.fillStyle = l;
-    g.fillRect(0, 0, w, h);
-  });
-  const aoStrip = (x, z, len, ry) => {
-    const m = soft(world, AO_EDGE, len, 1.1, x, 0.006, z, -Math.PI / 2, 0, 0.8, false);
-    m.rotation.set(-Math.PI / 2, 0, ry);
-    return m;
-  };
   // wall-to-floor shade from the true distance to the nearest wall, one map for the whole floor: corners come out round, never as triangles
   // (each wall segment shades only the floor within a couple of metres of it: the map is filled segment by segment)
   {
@@ -1988,57 +903,26 @@ export function createWorld(
   // albums in the nave
   /* ---------- albums in the gallery: one even row, thin ink frames ---------- */
   let renderErrors = 0;
-  // the line's captions under the room, as the effect lyrics show them: each kind its own size and strength, Latin text
-  // spaced and lower-cased; a line's block rises in a moment after the line begins and fades before it ends
-  let capKey = '',
-    capEl = null;
-  const LAT = /^[\p{Script=Latin}\p{N}\p{P}\p{S}\s]+$/u;
-  function capTick() {
-    const t = NOW.t,
-      L = NOW.lines;
-    let k = -1;
-    for (let i = 0; i < L.length; i++) {
-      if (L[i].t <= t) k = i;
-      else break;
-    }
-    const line = k >= 0 ? L[k] : null,
-      parts = line && t < line.end - 0.15 ? bind.captions(line) : [],
-      key = parts.length ? nowId + ':' + k : '';
-    if (key === capKey) return;
-    capKey = key;
-    const box = $('subs');
-    if (!box) return;
-    if (capEl) {
-      const old = capEl;
-      old.classList.add('out');
-      setTimeout(() => old.remove(), 360);
-      capEl = null;
-    }
-    if (!key) return;
-    const el = document.createElement('div');
-    el.className = 'cb in';
-    el.style.fontFamily = bind.capFace(parts.map((p) => p.s).join(''));
-    for (const p of parts) {
-      const d = document.createElement('div'),
-        lat = LAT.test(p.s);
-      d.className = `cap ${p.kind}${lat ? ' lat' : ''}`;
-      d.textContent = lat ? p.s.toLowerCase() : p.s;
-      el.append(d);
-    }
-    box.append(el);
-    capEl = el;
-    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('in')));
-  }
-  let fakeNow = null,
-    fakeBeats = null,
+  // the line's captions under the room (systems/captions.ts)
+  const captions = new CaptionBand(() => $('subs'), bind);
+  // (tests: a song without the player; a steady beat without an analysis)
+  let fakeNow: (SpaceNow & { t0: number; rate?: number }) | null = null,
+    fakeBeats: { bl: number } | null = null,
     paused = false,
-    barW = ''; // (tests: a song without the player; a steady beat without an analysis)
-  let lastRailKey = '',
-    bowlDirty = true; // the wall is laid out again when it moves, its hover changes or it is rebuilt
+    barW = '';
   let shadowDirty = true; // the shadow map is redrawn only when something that casts a shadow has changed
-  const pickables = [],
-    albumMeshes = [];
-  const unpick = (objs) => {
+  const isMesh = (o: THREE.Object3D): o is THREE.Mesh<THREE.BufferGeometry, THREE.Material> =>
+    (o as THREE.Mesh).isMesh === true;
+  /** what the pointer can pick (its userData says what it is) */
+  const pickables: THREE.Object3D[] = [];
+  interface AlbumFrame {
+    g: THREE.Group;
+    art: THREE.Mesh;
+    pl: THREE.Mesh;
+    s: { x: number; z: number; ry: number };
+  }
+  const albumMeshes: AlbumFrame[] = [];
+  const unpick = (objs: THREE.Object3D[]) => {
     for (const o of objs) {
       const k = pickables.indexOf(o);
       if (k >= 0) pickables.splice(k, 1);
@@ -2046,26 +930,27 @@ export function createWorld(
   };
   // a room's part rebuilt: its geometry is its own; materials only when made for it (the shared MAT ones stay), their
   // textures only when drawn for it (covers belong to the cover caches)
-  const freeGroup = (g) => {
+  const freeGroup = (g: THREE.Object3D) => {
     g.parent?.remove(g);
     g.traverse((o) => {
-      if (!o.isMesh) return;
+      if (!isMesh(o)) return;
       o.geometry.dispose();
       const k = noLine.indexOf(o);
       if (k >= 0) noLine.splice(k, 1);
-      const m = o.material;
+      const m = o.material as THREE.MeshBasicMaterial;
       if (m.userData.own) {
         if (m.userData.ownMap) m.map?.dispose();
         m.dispose();
       }
     });
   };
-  const own = (m, map = false) => {
+  /** a mesh whose material (and, with `map`, its texture) is its own: let go with it */
+  const own = <T extends THREE.Mesh<THREE.BufferGeometry, THREE.Material>>(m: T, map = false) => {
     m.material.userData.own = true;
     m.material.userData.ownMap = map;
     return m;
   };
-  const albumSub = (a) => [a.artist, a.year].filter(Boolean).join(', ');
+  const albumSub = (a: SpaceAlbum) => [a.artist, a.year].filter(Boolean).join(', ');
   function buildNave() {
     shadowDirty = true;
     albumMeshes.forEach((m) => {
@@ -2096,15 +981,15 @@ export function createWorld(
     });
   }
   // a page turned: each frame swings in about its upright axis, one after another along the wall
-  const flips = [];
-  function flipIn(objs, dir) {
+  const flips: { o: THREE.Object3D; base: number; from: number; t0: number }[] = [];
+  function flipIn(objs: THREE.Object3D[], dir: number) {
     const t0 = performance.now();
     objs.forEach((o, k) => {
       flips.push({ o, base: o.rotation.y, from: (dir >= 0 ? 1 : -1) * Math.PI * 0.5, t0: t0 + k * 45 });
       o.rotation.y += (dir >= 0 ? 1 : -1) * Math.PI * 0.5;
     });
   }
-  function flipStep(now) {
+  function flipStep(now: number) {
     for (let k = flips.length - 1; k >= 0; k--) {
       const f = flips[k],
         u = Math.max(0, Math.min(1, (now - f.t0) / 420)),
@@ -2113,7 +998,7 @@ export function createWorld(
       if (u >= 1) flips.splice(k, 1);
     }
   }
-  function setNavePage(pg) {
+  function setNavePage(pg: number) {
     const n = navePages(LIB),
       dir = Math.sign(pg - navePg) || 1;
     pg = ((pg % n) + n) % n;
@@ -2130,386 +1015,36 @@ export function createWorld(
   buildNave();
   sofas.forEach((s) =>
     s.g.traverse((o) => {
-      if (o.isMesh) pickables.push(o);
+      if (isMesh(o)) pickables.push(o);
     }),
   );
 
-  /* ---------- the wall of all songs: covers ride a fixed rail; size never changes, only opacity ---------- */
-  // close along the wall (its face is at 14 m), a little clear of it; the doorways keep their gaps
-  const PER = 40,
-    BOWL_R = 12.5,
-    GAP = 0.74,
-    ARC = Math.PI / 2 - GAP,
-    TIER_H = 1.42,
-    COVER = 1.02;
-  // per-instance opacity for instanced, unlit materials
-  const fading = (m) => {
-    m.onBeforeCompile = (sh) => {
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float iAlpha; varying float vA;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvA = iAlpha;');
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vA;')
-        .replace(
-          '#include <opaque_fragment>',
-          'diffuseColor.rgb = mix(vec3(.86,.80,.71), diffuseColor.rgb, smoothstep(.35, 1., vA));\nif (vA < .35 && vA / .35 < fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))))) discard;\n#include <opaque_fragment>',
-        );
-    };
-    m.customProgramCacheKey = () => 'fading';
-    return m;
-  };
-  // the same, for covers drawn from an atlas: each instance carries its cell's offset
-  const fadingAtlas = (m) => {
-    const base = fading(m),
-      inner = base.onBeforeCompile;
-    base.onBeforeCompile = (sh, r) => {
-      inner(sh, r);
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 iCell;')
-        .replace(
-          '#include <uv_vertex>',
-          `#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = vMapUv / ${CoverAtlas.GRID.toFixed(1)} + iCell;\n#endif`,
-        );
-    };
-    base.customProgramCacheKey = () => 'fadingAtlas';
-    return base;
-  };
-  const bowlGeo = new THREE.BoxGeometry(COVER, COVER, 0.04);
-  const withAlpha = (geo, n) => {
-    const g = geo.clone();
-    g.setAttribute('iAlpha', new THREE.InstancedBufferAttribute(new Float32Array(n).fill(1), 1));
-    return g;
-  };
-  // covers on the rail carry their own ink border (the ink pass cannot see opacity, so the rail stays out of it)
-  let TIERS = 1,
-    bowl = [],
-    ledges = null;
-  const sideMat = fading(flat(C.ink));
-  // the wall is rebuilt whole when the library changes: one instanced mesh per atlas of covers, one for the ledges
-  function buildBowl() {
-    for (const im of [...bowl, ledges].filter(Boolean)) {
-      world.remove(im);
-      unpick([im]);
-      const k = noLine.indexOf(im);
-      if (k >= 0) noLine.splice(k, 1);
-      im.geometry.dispose();
-      (Array.isArray(im.material) ? im.material : [im.material]).forEach((m) => m !== sideMat && m.dispose());
-    }
-    TIERS = Math.max(1, Math.ceil(SONGS.length / PER));
-    const at = SONGS.map((sg) => atlas.cell(bind.cover(sg.cover), sg.albumKey || sg.id)),
-      byPage = atlas.pages.map(() => []);
-    at.forEach((c, i) => byPage[c.page].push(i));
-    bowl = byPage.map((ids, pg) => {
-      const geo = withAlpha(bowlGeo, ids.length),
-        cells = new Float32Array(ids.length * 2);
-      ids.forEach((i, j) => cells.set(CoverAtlas.uv(at[i].cell), j * 2));
-      geo.setAttribute('iCell', new THREE.InstancedBufferAttribute(cells, 2));
-      // (the cover on its face only: its edges and back are ink, never the picture stretched over them)
-      const front = fadingAtlas(flat('#fff', { map: atlas.pages[pg].tex })),
-        edge = sideMat;
-      const im = new THREE.InstancedMesh(geo, [edge, edge, edge, edge, front, edge], ids.length);
-      im.userData = { kind: 'bowl', ids };
-      im.castShadow = false;
-      im.frustumCulled = false;
-      im.renderOrder = 1;
-      world.add(im);
-      pickables.push(im);
-      noLine.push(im);
-      return im;
-    });
-    ledges = new THREE.InstancedMesh(
-      withAlpha(new THREE.BoxGeometry(COVER + 0.1, 0.035, 0.08), SONGS.length),
-      fading(flat(C.ink)),
-      SONGS.length,
-    );
-    ledges.frustumCulled = false;
-    ledges.renderOrder = 1;
-    world.add(ledges);
-    noLine.push(ledges);
-    labelCache.forEach((t) => t.dispose());
-    labelCache.clear();
-    signCache.forEach((t) => t.dispose());
-    signCache.clear();
-    if (typeof pools !== 'undefined') pools.forEach((p) => (p.tier = -1));
-    hoverSong = chosenSong = -1;
-    bowlDirty = true;
-    tierGoal = Math.min(tierGoal, TIERS - 1);
-    tierAt = Math.min(tierAt, TIERS - 1);
-  }
-  // the rail: tierAt follows tierGoal on a critically damped spring; the goal snaps to a whole tier once the wheel rests
-  let tierAt = 2,
-    tierVel = 0,
-    tierGoal = 2,
-    wheelRest = 0;
-  const labelCache = new Map(),
-    signCache = new Map();
-  const songLabel = (i) => {
-    if (!labelCache.has(i)) {
-      if (labelCache.size > 320) {
-        const [k, t] = labelCache.entries().next().value;
-        t.dispose();
-        labelCache.delete(k);
-      }
-      const s = SONGS[i];
-      labelCache.set(
-        i,
-        textTex(480, 88, (g, w, h) => {
-          g.fillStyle = C.text;
-          g.font = '500 34px "Noto Serif TC", serif';
-          g.textAlign = 'center';
-          g.fillText(s.title, w / 2, 38);
-          g.fillStyle = C.sub;
-          g.font = 'italic 400 24px "Source Serif 4", serif';
-          g.fillText(s.artist, w / 2, 74);
-        }),
-      );
-    }
-    return labelCache.get(i);
-  };
-  // a tier's plaque, beside its first cover: its number and the letters of the index it covers (A – C, #)
-  const tierLabel = (t) => {
-    if (!signCache.has(t)) {
-      signCache.set(
-        t,
-        textTex(400, 220, (g, w, h) => {
-          g.textAlign = 'center';
-          g.fillStyle = C.sub;
-          g.font = '500 40px "Noto Sans TC", sans-serif';
-          g.fillText(ts('tier', { n: t + 1 }), w / 2, 62);
-          g.fillStyle = '#C4603F';
-          g.font = '600 96px "Noto Sans TC", sans-serif';
-          g.fillText(letterSpan(SONGS.slice(t * PER, (t + 1) * PER)), w / 2, 168);
-        }),
-      );
-    }
-    return signCache.get(t);
-  };
-  // two sets of labels: the tier leaving and the tier arriving cross-fade, each riding with its own covers
-  const hiCovers = new CoverCache(320, 120);
-  const mkPool = () => ({
-    tier: -1,
-    arts: Array.from({ length: PER }, () => {
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(COVER * 0.945, COVER * 0.945),
-        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
-      );
-      m.renderOrder = 2;
-      m.matrixAutoUpdate = false;
-      m.visible = false;
-      world.add(m);
-      noLine.push(m);
-      return m;
-    }),
-    labels: Array.from({ length: PER }, () => {
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.2, 0.22),
-        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
-      );
-      m.renderOrder = 3;
-      world.add(m);
-      return m;
-    }),
-    sign: (() => {
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.1, 0.6),
-        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
-      );
-      m.renderOrder = 3;
-      world.add(m);
-      return m;
-    })(),
+  /* ---------- the wall of all songs: covers ride a fixed rail; size never changes, only opacity (scene/songWall.ts) ---------- */
+  const wall = new SongWall({
+    world,
+    camera,
+    bind,
+    C,
+    atlas,
+    centre: CROSS.c,
+    eye: EYE,
+    noLine,
+    pickables,
+    unpick,
+    flat,
+    textTex,
+    reducedMotion: RM,
   });
-  const pools = [mkPool(), mkPool()];
-  const labelPool = pools.flatMap((p) => p.labels),
-    tierSign = pools[1].sign;
-  noLine.push(pools[0].sign);
-  function fillPool(p, t) {
-    if (p.tier === t) return;
-    p.tier = t;
-    p.labels.forEach((m, k) => {
-      const i = t * PER + k;
-      m.visible = !!SONGS[i] && t >= 0 && t < TIERS;
-      if (m.visible) {
-        m.material.map = songLabel(i);
-        m.material.needsUpdate = true;
-      }
-    });
-    // the tiers in view also show their covers at full resolution over the wall's small ones (each as soon as it is in)
-    p.arts.forEach((m, k) => {
-      const sg = SONGS[t * PER + k];
-      m.userData.tex = sg && t >= 0 && t < TIERS ? hiCovers.get(bind.cover(sg.cover), sg.albumKey || sg.id) : null;
-      if (m.material.map !== m.userData.tex) {
-        m.material.map = m.userData.tex;
-        m.material.needsUpdate = true;
-      }
-      m.visible = false;
-    });
-    p.sign.visible = t >= 0 && t < TIERS;
-    if (p.sign.visible) {
-      p.sign.material.map = tierLabel(t);
-      p.sign.material.needsUpdate = true;
-    }
-  }
-  let labelsFor = -1;
-  const dummy = new THREE.Object3D(),
-    eyeAt = new V3(CROSS.c.x, EYE, CROSS.c.z);
-  const songAngle = (i) => {
-    const t = Math.floor(i / PER),
-      k = i % PER,
-      arc = Math.floor(k / 10),
-      j = k % 10;
-    return (arc * Math.PI) / 2 + GAP / 2 + ((j + 0.5) / 10) * ARC + (t % 2 ? 0.02 : -0.02);
-  };
-  // one continuous rail: height, radius and tilt are all smooth functions of rel, so nothing ever jumps
-  function songPose(i, s, out) {
-    const t = Math.floor(i / PER),
-      rel = t - s,
-      a = songAngle(i),
-      ar = Math.abs(rel),
-      rho = BOWL_R - (0.7 * ar * ar) / (1 + 0.5 * ar),
-      y = EYE + rel * TIER_H;
-    out.set(CROSS.c.x - Math.sin(a) * rho, y, CROSS.c.z - Math.cos(a) * rho);
-    return { rel, a };
-  }
-  const sm = (a, b, x) => {
-    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
-  const railAlpha = (rel, y) => (1 - sm(2.3, 3.3, Math.abs(rel))) * sm(-0.15, 0.35, y);
-  let hoverSong = -1,
-    chosenSong = -1;
-  const _artZ = new THREE.Matrix4().makeTranslation(0, 0, 0.03);
-  buildBowl();
-  const tmp = new V3();
-  // a cover's place on the rail, lifted toward you when it is pointed at or chosen (eased in and out, never a jump; it grows
-  // as it comes, so its outline on screen only ever widens and the pointer at its edge never slips off it and back)
-  const lifts = new Map();
-  function liftTick(dt) {
-    let moving = false;
-    for (const i of [hoverSong, chosenSong]) if (i >= 0 && !lifts.has(i)) lifts.set(i, 0);
-    lifts.forEach((p, i) => {
-      const want = i === hoverSong || i === chosenSong ? 1 : 0,
-        q = want ? Math.min(1, p + dt / 0.22) : Math.max(0, p - dt / 0.3);
-      if (q !== p) moving = true;
-      if (!want && q <= 0) lifts.delete(i);
-      else lifts.set(i, q);
-    });
-    return moving;
-  }
-  function coverAt(i) {
-    const { rel } = songPose(i, tierAt, tmp),
-      a = railAlpha(rel, tmp.y),
-      l = sstep(0, 1, lifts.get(i) || 0);
-    dummy.position.copy(tmp);
-    dummy.lookAt(eyeAt);
-    if (l) dummy.position.addScaledVector(_lift.subVectors(camera.position, tmp).normalize(), 0.24 * l);
-    dummy.scale.setScalar(a > 0.003 ? 1 + 0.08 * l : 0);
-    dummy.updateMatrix();
-    return a;
-  }
-  const _lift = new V3();
-  function layoutBowl() {
-    let n = 0;
-    const la = ledges.geometry.attributes.iAlpha;
-    bowl.forEach((im) => {
-      const al = im.geometry.attributes.iAlpha;
-      im.userData.ids.forEach((i, j) => {
-        const a = coverAt(i);
-        im.setMatrixAt(j, dummy.matrix);
-        al.setX(j, a);
-        dummy.position.copy(tmp);
-        dummy.position.y -= COVER / 2 + 0.05;
-        dummy.lookAt(eyeAt.x, dummy.position.y, eyeAt.z);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        ledges.setMatrixAt(n, dummy.matrix);
-        la.setX(n++, a);
-      });
-      im.instanceMatrix.needsUpdate = true;
-      al.needsUpdate = true;
-    });
-    ledges.instanceMatrix.needsUpdate = true;
-    la.needsUpdate = true;
-    const lo = Math.max(0, Math.min(TIERS - 1, Math.floor(tierAt))),
-      hi = Math.min(TIERS - 1, lo + 1);
-    // keep each pool on its tier: the pool already showing lo or hi keeps it
-    if (pools[1].tier === lo || pools[0].tier === hi) {
-      fillPool(pools[1], lo);
-      fillPool(pools[0], hi);
-    } else {
-      fillPool(pools[0], lo);
-      fillPool(pools[1], hi);
-    }
-    labelsFor = Math.round(tierAt);
-    pools.forEach((p) => {
-      if (p.tier < 0) return;
-      const fade = Math.max(0, 1 - Math.abs(p.tier - tierAt) * 1.6);
-      p.arts.forEach((m, k) => {
-        const i = p.tier * PER + k,
-          tx = m.userData.tex;
-        if (!SONGS[i] || !tx) {
-          m.visible = false;
-          return;
-        }
-        const a = coverAt(i);
-        m.matrix.copy(dummy.matrix).multiply(_artZ);
-        m.matrixWorldNeedsUpdate = true;
-        m.material.opacity = Math.min(1, a * 1.4);
-        m.visible = !!tx.userData.loaded && a > 0.02;
-      });
-      p.labels.forEach((m, k) => {
-        const i = p.tier * PER + k;
-        if (!SONGS[i]) return;
-        const { rel } = songPose(i, tierAt, tmp);
-        m.position.copy(tmp);
-        m.position.y -= 0.72;
-        m.lookAt(CROSS.c.x, m.position.y, CROSS.c.z);
-        m.material.opacity = fade * railAlpha(rel, tmp.y + 0.72);
-      });
-      const d = p.tier - tierAt,
-        ad = Math.abs(d),
-        a = GAP / 2 - 0.1,
-        rho = BOWL_R - (0.7 * ad * ad) / (1 + 0.5 * ad);
-      p.sign.position.set(CROSS.c.x - Math.sin(a) * rho, EYE + d * TIER_H, CROSS.c.z - Math.cos(a) * rho);
-      p.sign.lookAt(eyeAt.x, p.sign.position.y, eyeAt.z);
-      p.sign.material.opacity = fade;
-    });
-  }
-  function stepRail(dt, now) {
-    if (wheelRest && now - wheelRest > 180) {
-      tierGoal = Math.max(0, Math.min(TIERS - 1, Math.round(tierGoal)));
-      wheelRest = 0;
-    }
-    if (RM()) {
-      tierAt += (tierGoal - tierAt) * Math.min(1, dt * 14);
-      tierVel = 0;
-      return;
-    }
-    const w = 15,
-      h = dt / 4;
-    for (let k = 0; k < 4; k++) {
-      tierVel += (-w * w * (tierAt - tierGoal) - 2 * w * tierVel) * h;
-      tierAt += tierVel * h;
-    }
-    // draw the neighbouring tiers' labels ahead of time, a few per frame
-    for (let q = 0, t0 = Math.round(tierGoal); q < 4; q++) {
-      const t = t0 + [-1, 1, -2, 2][warm.k % 4],
-        i = t * PER + (Math.floor(warm.k / 4) % PER);
-      warm.k++;
-      if (t >= 0 && t < TIERS && SONGS[i]) songLabel(i);
-    }
-  }
-  const warm = { k: 0 };
-  noLine.push(...labelPool, tierSign);
+  wall.build(SONGS);
 
   /* ---------- north chapel: one large playlist arch faces the door, the rest are smaller ---------- */
-  const listMeshes = [];
+  const listMeshes: { grp: THREE.Group; plq: THREE.Mesh; im: THREE.Mesh; panel: number }[] = [];
   // a playlist's collage is its first four songs' covers
-  const collageOf = (pl) =>
+  const collageOf = (pl: SpacePlaylist) =>
     thumbs.collage(
       pl.ids
         .slice(0, 4)
-        .map((id) => SONGS[songById.get(id)])
+        .map((id) => SONGS[songById.get(id) ?? -1])
         .filter(Boolean)
         .map((sg) => ({ url: bind.cover(sg.cover), key: sg.albumKey || sg.id })),
       pl.id,
@@ -2570,7 +1105,7 @@ export function createWorld(
   }
   const listTone = [toon('#B2C0CF'), toon('#C9D2DA')];
   const listPages = () => Math.max(1, Math.ceil(LIB.playlists.length / LIST_SLOTS));
-  function setListPage(pg) {
+  function setListPage(pg: number) {
     const n = listPages(),
       dir = Math.sign(pg - listPg) || 1;
     pg = ((pg % n) + n) % n;
@@ -2587,7 +1122,8 @@ export function createWorld(
   buildLists();
 
   /* ---------- south chapel: each kind of setting is a small geometric sculpture on a plinth ---------- */
-  const SECTIONS = [
+  type SectionKey = 'look' | 'light' | 'motion' | 'lyrics' | 'audio';
+  const SECTIONS: [SectionKey, string, string][] = [
     ['look', ts('g.look'), 'Appearance'],
     ['light', ts('g.light'), 'Light & Picture'],
     ['motion', ts('g.guide'), 'Moving around'],
@@ -2595,15 +1131,23 @@ export function createWorld(
     ['audio', ts('g.audio'), 'Sound · Hi-Fi'],
   ];
   // which part of the settings page each sculpture opens
-  const SECTION_OF = { look: 'look', light: 'light', motion: 'guide', lyrics: 'lyrics', audio: 'audio' };
-  function sculpture(key) {
+  const SECTION_OF: Record<SectionKey, string> = {
+    look: 'look',
+    light: 'light',
+    motion: 'guide',
+    lyrics: 'lyrics',
+    audio: 'audio',
+  };
+  function sculpture(key: SectionKey) {
     const g = new THREE.Group();
     if (key === 'look')
-      [
-        [C.clay, -0.22, 0],
-        [C.olive, 0.2, 0.08],
-        [C.mist, 0, 0.34],
-      ].forEach(([c, x, y], i) => {
+      (
+        [
+          [C.clay, -0.22, 0],
+          [C.olive, 0.2, 0.08],
+          [C.mist, 0, 0.34],
+        ] as const
+      ).forEach(([c, x, y], i) => {
         const d = mesh(cyl(0.3, 0.3, 0.06, 40), toon(c), g);
         d.rotation.x = Math.PI / 2;
         d.position.set(x, 0.45 + y, i * 0.07);
@@ -2620,19 +1164,23 @@ export function createWorld(
       }
     }
     if (key === 'motion')
-      [
-        [C.clay, 0],
-        [C.mist, 0.2],
-      ].forEach(([c, x], i) => {
+      (
+        [
+          [C.clay, 0],
+          [C.mist, 0.2],
+        ] as const
+      ).forEach(([c, x], i) => {
         const t = mesh(new THREE.TorusGeometry(0.38 - i * 0.1, 0.05, 10, 40, Math.PI), toon(c), g);
         t.position.set(x - 0.1, 0.1, i * 0.1);
       });
     if (key === 'lyrics')
-      [
-        [0.9, C.ink],
-        [0.6, C.clay],
-        [0.75, C.ink],
-      ].forEach(([w, c], i) =>
+      (
+        [
+          [0.9, C.ink],
+          [0.6, C.clay],
+          [0.75, C.ink],
+        ] as const
+      ).forEach(([w, c], i) =>
         mesh(box(w, 0.12, 0.12), c === C.ink ? MAT.ink : toon(c), g).position.set((w - 0.9) / 2, 0.15 + i * 0.26, 0),
       );
     if (key === 'audio')
@@ -2642,7 +1190,7 @@ export function createWorld(
       });
     return g;
   }
-  const stations = [];
+  const stations: { key: SectionKey; grp: THREE.Group; sc: THREE.Group; title: ReturnType<typeof label> }[] = [];
   // five plinths on an arc in the middle of the chapel, all turned to the door
   SECTIONS.forEach(([key, zh, en], k) => {
     // (in the room's own frame: out from the atrium is deeper in, the arc bulging away from the door)
@@ -2664,7 +1212,7 @@ export function createWorld(
     grp.add(sc);
     const title = label(grp, titleTex(zh, en), 1.7, 0.44, 0, 2.55, 0);
     grp.traverse((o) => {
-      if (o.isMesh && !noLine.includes(o)) {
+      if (isMesh(o) && !noLine.includes(o)) {
         o.userData = { kind: 'setting', key };
         pickables.push(o);
       }
@@ -2677,29 +1225,29 @@ export function createWorld(
      a small desk in the studio. Either opens the source where you stand (SpaceOnline.tsx): connecting it, its account,
      a search, its playlists. Built again when the sources or their accounts change. ---------- */
   let SOURCES = bind.sources();
-  const sourceParts = [],
+  const sourceParts: THREE.Group[] = [],
     /** where each stand and card stands (`source:id`, `card:id`): an opened source closes when you walk away from it */
-    sourceAt = new Map();
+    sourceAt = new Map<string, THREE.Vector3>();
   /** how far apart the stands are, round the window (radians), and how far in from the outer wall (metres): behind the
    *  window's long seat (2.7 m in), on the atrium's side, so the window stays clear — 4.0.0-alpha.37, the listener's
    *  wish (before the seat, they stood in the view) */
   const STAND_GAP = 0.085,
     STAND_IN = 4.4;
   const SLEEVES = [MAT.clay, MAT.olive, MAT.mist, MAT.kraft, MAT.taupe];
-  const sourceSub = (s) => (s.connected ? s.who || ts('src.connected') : ts('src.connect'));
+  const sourceSub = (s: SpaceSource) => (s.connected ? s.who || ts('src.connected') : ts('src.connect'));
   function buildSources() {
     shadowDirty = true;
     sourceParts.forEach((g) => {
-      const picks = [];
-      g.traverse((o) => o.isMesh && picks.push(o));
+      const picks: THREE.Object3D[] = [];
+      g.traverse((o) => isMesh(o) && picks.push(o));
       unpick(picks);
       freeGroup(g);
     });
     sourceParts.length = 0;
     sourceAt.clear();
-    const pickable = (g, key, kind) =>
+    const pickable = (g: THREE.Object3D, key: string, kind: 'source' | 'card') =>
       g.traverse((o) => {
-        if (o.isMesh && !noLine.includes(o)) {
+        if (isMesh(o) && !noLine.includes(o)) {
           o.userData = { kind, key };
           pickables.push(o);
         }
@@ -2758,14 +1306,22 @@ export function createWorld(
   }
   buildSources();
   /** the source a stand or a card is for, opened where you stand */
-  function openSource(key, kind) {
-    chosenSong = -1;
+  function openSource(key: string, kind: 'source' | 'card') {
+    wall.chosen = -1;
     show({ kind: 'source', key }, sourceAt.get(kind + ':' + key));
   }
 
   /* ---------- the sanctuary: a clay arch, the cover on it, the words in ink on paper ---------- */
   const altarArt = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), flat('#fff', { map: covers.get(null, 'none') }));
-  const lyricMeshes = [];
+  /** the wall's cards of lines: which line each shows (-1: none), where it is and how clear, and its scale (the
+   *  lyrics' size setting) */
+  const lyricMeshes: {
+    m: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+    y: number;
+    o: number;
+    idx: number;
+    base?: number;
+  }[] = [];
   {
     // (on the far wall, at the height of a person sitting: the song's picture is a window in the wall, not a thing raised up)
     // (stood off the round wall: flat things laid on a curved wall had their ends buried in it, the wall cutting their
@@ -2819,8 +1375,8 @@ export function createWorld(
     }
   }
   // the song's lines as textures, drawn once each while the song lasts
-  const lineTex = new Map();
-  const lineTexOf = (i) => {
+  const lineTex = new Map<number, THREE.Texture>();
+  const lineTexOf = (i: number) => {
     let t = lineTex.get(i);
     if (!t) {
       t = lyricTex(NOW.lines[i]?.text || '');
@@ -2829,10 +1385,10 @@ export function createWorld(
     return t;
   };
   // the wall shows the line being sung and three either side; a card leaving fades before it takes a new line
-  function wallTick(dt) {
+  function wallTick(dt: number) {
     const n = NOW.lines.length,
       cur = curLine,
-      want = new Set();
+      want = new Set<number>();
     for (let d = -3; d <= 3; d++) {
       const i = cur + d;
       if (cur >= 0 && i >= 0 && i < n) want.add(i);
@@ -2870,7 +1426,7 @@ export function createWorld(
     });
   }
   // the line being sung at t (shown a moment early, as the lyrics fly off the wall ahead of the voice)
-  const lineAt = (t) => {
+  const lineAt = (t: number) => {
     const L = NOW.lines;
     let k = -1;
     for (let i = 0; i < L.length; i++) {
@@ -2884,9 +1440,7 @@ export function createWorld(
      a post pass integrates every beam along each pixel's view ray, stopping at the scene's depth ---------- */
   const beams = new THREE.Group();
   scene.add(beams);
-  const segs = [];
-  // strength per room: the crossing pours hardest, the sanctuary keeps its words readable
-  const beamK = () => 1; // one brightness for every beam in the building
+  const segs = new Shafts();
   // a pool of light on the floor: soft all through, no solid middle (it is light, not paint), fading to nothing well
   // inside its square
   const POOL = textTex(256, 256, (g, w, h) => {
@@ -2898,10 +1452,16 @@ export function createWorld(
     g.fillStyle = r;
     g.fillRect(0, 0, w, h);
   });
-  const sunPools = [];
+  const sunPools: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   /** A shaft of light from an opening (`pts0`, its outline) to where `toFloor` carries each point. `col`: the light's own
    *  colour as a multiple of the beams' (the sun's 1, 1, 1; the setting sun warmer) — the shaft and its pool both. */
-  function prism(pts0, toFloor, sunlit, k = 1, col = [1, 1, 1]) {
+  function prism(
+    pts0: THREE.Vector3[],
+    toFloor: (p: THREE.Vector3) => THREE.Vector3,
+    sunlit: boolean,
+    k = 1,
+    col: readonly number[] = [1, 1, 1],
+  ) {
     const c = pts0.reduce((a, p) => a.add(p), new V3()).multiplyScalar(1 / pts0.length),
       q = pts0.map(toFloor),
       qc = q.reduce((a, p) => a.add(p), new V3()).multiplyScalar(1 / q.length);
@@ -2939,7 +1499,7 @@ export function createWorld(
       m.position.set(qc.x + hz.x * (a0 + a1) * 0.5, 0.02, qc.z + hz.z * (a0 + a1) * 0.5);
       m.rotation.y = Math.atan2(-hz.z, hz.x);
       m.renderOrder = 3;
-      m.userData.col = new THREE.Color(C.beam).multiply(new THREE.Color(...col));
+      m.userData.col = new THREE.Color(C.beam).multiply(new THREE.Color(col[0], col[1], col[2]));
       m.material.color.copy(m.userData.col);
       beams.add(m);
       noLine.push(m);
@@ -2948,48 +1508,6 @@ export function createWorld(
   }
   function buildBeams() {
     world.updateMatrixWorld(true);
-    const n = new V3(),
-      up = new V3(0, 1, 0),
-      seen = new Set();
-    glassList.forEach((m) => {
-      if (m.userData.noBeam) return;
-      n.set(0, 0, 1).transformDirection(m.matrixWorld);
-      const pts = m.userData.outline.map((p) => m.localToWorld(new V3(p.x, p.y, 0))),
-        f = m.userData.focal;
-      if (f) {
-        // not physical: every window of the room pours toward one point on the floor
-        const c = pts.reduce((a, p) => a.add(p), new V3()).multiplyScalar(1 / pts.length),
-          d = new V3(c.x - f.x, 0, c.z - f.z).normalize(),
-          u = new V3().crossVectors(up, d).normalize(),
-          w = new V3().crossVectors(up, n).normalize();
-        // each window lands on its own spot of a small lit area around the focus, a little toward its own side, never all on one point
-        const spread = f.distanceTo(new V3(CROSS.c.x, 0, CROSS.c.z)) < 1 ? 1.25 : 0.55,
-          land = f
-            .clone()
-            .addScaledVector(d, spread * (0.8 + 0.4 * rnd(c.x * 3.1 + c.z)))
-            .addScaledVector(u, (rnd(c.z * 1.7 + c.x) - 0.5) * spread * 0.8);
-        prism(
-          pts,
-          (p) => {
-            const o = p.clone().sub(c);
-            return land
-              .clone()
-              .addScaledVector(u, o.dot(w) * 0.45)
-              .addScaledVector(d, o.y * 0.32)
-              .setY(0);
-          },
-          false,
-          beamK(f),
-        );
-        if (!seen.has(f)) {
-          seen.add(f);
-          if (f.distanceTo(new V3(CROSS.c.x, 0, CROSS.c.z)) > 1) pool(f, 0.9);
-        }
-      } else {
-        const sd = n.dot(SUN_DIR) >= 0.2 ? SUN_DIR : null;
-        if (sd) prism(pts, (p) => p.clone().addScaledVector(sd, -p.y / sd.y), true, beamK(null));
-      }
-    });
     // the ring's sunlit windows: a shaft of sun through each, down onto the floor
     for (const w of RING_WINS.filter((x) => x.sun)) {
       const r = PL.RING.r1,
@@ -2998,7 +1516,7 @@ export function createWorld(
             th = w.th + (Math.cos(a) * w.r) / r;
           return new V3(CROSS.c.x + Math.sin(th) * r, w.y + Math.sin(a) * w.r, CROSS.c.z - Math.cos(th) * r);
         });
-      prism(pts, (p) => p.clone().addScaledVector(SUN_DIR, -p.y / SUN_DIR.y), true, beamK(null));
+      prism(pts, (p) => p.clone().addScaledVector(SUN_DIR, -p.y / SUN_DIR.y), true);
     }
     // each well in a roof: the sun through it, slanting as the shadows do, onto the patch of floor the sun really lights
     // (what is seen through both the well's mouth and its top: the mouth's circle carried down the sun's way, drawn in by
@@ -3015,13 +1533,7 @@ export function createWorld(
         (_, j) =>
           new V3(top.x + Math.cos((j / 28) * Math.PI * 2) * rr, d.y, top.z + Math.sin((j / 28) * Math.PI * 2) * rr),
       );
-      prism(
-        pts,
-        (p) => p.clone().addScaledVector(SUN_DIR, -p.y / SUN_DIR.y),
-        true,
-        beamK(null) * (d.r > 4 ? 0.8 : 0.6),
-      );
-      d.land = new V3(top.x - k * d.y, 0, top.z - q * d.y);
+      prism(pts, (p) => p.clone().addScaledVector(SUN_DIR, -p.y / SUN_DIR.y), true, d.r > 4 ? 0.8 : 0.6);
     });
     // dusk: the setting sun low through the two western windows, across the ring onto its inner wall, warm
     if (!NIGHT)
@@ -3059,25 +1571,8 @@ export function createWorld(
     buildMotes();
   }
 
-  function segTex() {
-    if (segTex.t) return segTex.t;
-    const data = new Float32Array(64 * 4 * 4);
-    segs.slice(0, 64).forEach((s, k) => {
-      data.set([s[0].x, s[0].y, s[0].z, s[2]], k * 4);
-      data.set([s[1].x, s[1].y, s[1].z, s[3]], (64 + k) * 4);
-      data.set([s[4], s[5] || 0, 0, 0], (128 + k) * 4);
-      // (each shaft's own colour, as a multiple of the beams')
-      const col = s[6] || [1, 1, 1];
-      data.set([col[0], col[1], col[2], 1], (192 + k) * 4);
-    });
-    const t = new THREE.DataTexture(data, 64, 4, THREE.RGBAFormat, THREE.FloatType);
-    t.needsUpdate = true;
-    segTex.t = t;
-    return t;
-  }
-
   /* ---------- motes: always there, barely visible; lit up when they drift through a beam; kicked by accents ---------- */
-  let motes;
+  let motes: ReturnType<typeof makeMotes> | null = null;
   function buildMotes() {
     // (boxes: centre x, z, half-widths, floor, top — the ring as the box round it, the atrium inside it counted twice)
     const vols = [
@@ -3087,157 +1582,16 @@ export function createWorld(
       [LISTS.c.x, LISTS.c.z, 5.4, 5.4, 0, 7.4],
       [SANCT.c.x, SANCT.c.z, 6.2, 6.2, 0, 7.4],
     ];
-    const per = [1500, 1800, 900, 900, 1100],
-      N = per.reduce((a, b) => a + b),
-      pos = new Float32Array(N * 3),
-      seed = new Float32Array(N),
-      dir = new Float32Array(N * 3),
-      yr = new Float32Array(N * 2);
-    let i = 0;
-    vols.forEach((v, vi) => {
-      for (let k = 0; k < per[vi]; k++, i++) {
-        const r = rnd(i * 1.37);
-        // a fifth of the motes are seeded inside beams so beams carry some dust without crowding the light
-        let x = v[0] + (rnd(i * 1.1) * 2 - 1) * v[2],
-          y = 0.3 + rnd(i * 2.7) * (v[5] - 0.3),
-          z = v[1] + (rnd(i * 3.9) * 2 - 1) * v[3];
-        if (r < 0.2 && segs.length) {
-          const s = segs[Math.floor(rnd(i * 5.1) * segs.length)],
-            t = rnd(i * 6.7),
-            p = s[0].clone().lerp(s[1], t),
-            rr = (s[2] + (s[3] - s[2]) * t) * 0.7;
-          x = p.x + (rnd(i * 7.3) - 0.5) * rr * 2;
-          y = Math.max(0.3, p.y + (rnd(i * 8.1) - 0.5) * rr);
-          z = p.z + (rnd(i * 9.7) - 0.5) * rr * 2;
-        }
-        pos.set([x, y, z], i * 3);
-        seed[i] = rnd(i * 5.3);
-        const a = rnd(i * 4.4) * Math.PI * 2,
-          b = rnd(i * 2.2) * 2 - 1;
-        dir.set([Math.cos(a) * Math.sqrt(1 - b * b), b, Math.sin(a) * Math.sqrt(1 - b * b)], i * 3);
-        yr.set([0.2, v[5]], i * 2);
-      }
-    });
-    const st = segTex();
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
-    geo.setAttribute('dir', new THREE.BufferAttribute(dir, 3));
-    geo.setAttribute('yr', new THREE.BufferAttribute(yr, 2));
-    motes = new THREE.Points(
-      geo,
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        uniforms: {
-          segs: { value: st },
-          nSeg: { value: Math.min(64, segs.length) },
-          time: { value: 0 },
-          px: { value: 1 },
-          accent: { value: 0 },
-          still: { value: 0 },
-          col: { value: new THREE.Color(C.beam) },
-          keep: { value: 1 },
-        },
-        vertexShader: `#include <common>
-  #include <logdepthbuf_pars_vertex>
-  uniform sampler2D segs; uniform int nSeg; uniform float time, px, accent, still, keep; attribute float seed; attribute vec3 dir; attribute vec2 yr; varying float vB;
-        void main(){ vec3 p = position; float T = time*(1.-still);
-          p += vec3(sin(T*.11+seed*40.)*.55 + sin(T*.031+seed*9.)*.3, 0., cos(T*.09+seed*23.)*.55 + cos(T*.027+seed*5.)*.3);
-          p.y = yr.x + mod(position.y - yr.x + T*.03*(.4+seed) + sin(T*.07+seed*13.)*.25, yr.y - yr.x);
-          float inb = 0.;
-          for (int i = 0; i < 64; i++) { if (i >= nSeg) break; vec4 a = texelFetch(segs, ivec2(i, 0), 0), b = texelFetch(segs, ivec2(i, 1), 0); vec3 ab = b.xyz-a.xyz; float t = clamp(dot(p-a.xyz, ab)/dot(ab, ab), 0., 1.);
-            float r = mix(a.w, b.w, t); inb = max(inb, 1.-smoothstep(r*.3, r, length(p-(a.xyz+ab*t)))); }
-          vec4 mv = modelViewMatrix*vec4(p, 1.); float dz = -mv.z;
-          vB = (.08 + inb*.72)*(1.+accent*.25)*smoothstep(.6, 2., dz)*(1.-smoothstep(26., 48., dz));
-          gl_PointSize = fract(seed*7.31) > keep ? 0. : px*(1.1+seed*1.3)*(1.+inb*1.1)*5./max(.5, dz); gl_Position = projectionMatrix*mv;
-  #include <logdepthbuf_vertex>
-  }`,
-        fragmentShader: `#include <common>
-  #include <logdepthbuf_pars_fragment>
-  uniform vec3 col; varying float vB; void main(){
-  #include <logdepthbuf_fragment>
-   float d = length(gl_PointCoord-.5); if (vB < .004 || d > .5) discard; gl_FragColor = vec4(col*vB*smoothstep(.5, .05, d)*1.6, 1.); }`,
-      }),
-    );
-    motes.frustumCulled = false;
-    motes.renderOrder = 5;
+    motes = makeMotes(vols, segs, C.beam);
     scene.add(motes);
     noLine.push(motes);
   }
 
   /* ---------- ink: edges from depth and normals, drawn over the flat colour ---------- */
   /* ---------- the dream: the eye adjusts to the light, the edges darken, distance softens into wheat ---------- */
-  // how much light you are looking straight into: windows and skylights of the room you stand in, 25 m at most,
-  // weighted by how close the centre of view is to them and how squarely they face you (the same terms the glass shader uses)
-  let LIGHTS = null;
-  const _lv = new V3(),
-    _lf = new V3(),
-    _ld = new V3();
-  function lightsBuild() {
-    LIGHTS = [];
-    world.updateMatrixWorld(true);
-    const n = new V3();
-    glassList.forEach((m) => {
-      const p = m.getWorldPosition(new V3()),
-        size = m.userData.size || 3;
-      n.set(0, 0, 1).transformDirection(m.matrixWorld);
-      const inward = n.clone().multiplyScalar(m.userData.inward || -1);
-      if (m.userData.outline) {
-        const c = m.userData.outline
-          .reduce((a, q) => a.add(new V3(q.x, q.y, 0)), new V3())
-          .multiplyScalar(1 / m.userData.outline.length);
-        p.copy(m.localToWorld(c));
-      }
-      const r =
-        regionAt(p.clone().addScaledVector(inward, 1.4).setY(Math.min(p.y, 6))) ||
-        regionAt(p.clone().addScaledVector(inward, 1.4));
-      LIGHTS.push({ p, n, size, base: glassBase(size), flare: glassFlare(size), room: r ? r.room : null, glass: true });
-    });
-    domes.forEach((d) => {
-      const r = regionAt(new V3(d.c.x, EYE, d.c.z));
-      LIGHTS.push({
-        p: new V3(d.c.x, d.y + 1, d.c.z),
-        n: new V3(0, 1, 0),
-        size: d.r * 2.4,
-        base: 1.6,
-        room: r ? r.room : null,
-      });
-    });
-  }
-  function lightInView() {
-    if (!LIGHTS) lightsBuild();
-    camera.updateMatrixWorld(true);
-    const cam = camera.getWorldPosition(_lv),
-      fwd = camera.getWorldDirection(_lf);
-    let I = 0;
-    const check = lightFrame++ % 8 === 0; // (whether a wall hides it: looked again a few times a second)
-    for (const L of LIGHTS) {
-      _ld.subVectors(L.p, cam);
-      const dist = _ld.length();
-      if (dist < 0.5) continue;
-      _ld.multiplyScalar(1 / dist);
-      const ang = Math.acos(Math.max(-1, Math.min(1, fwd.dot(_ld)))),
-        half = Math.atan(L.size / 2 / dist),
-        w = 1 - sstep(half * 0.5, half * 1.6 + 0.06, ang);
-      if (w <= 0) {
-        L.vis = null;
-        continue;
-      }
-      if (check || L.vis == null) {
-        sightRay.set(cam, _ld);
-        sightRay.far = dist - 0.45;
-        L.vis = sightRay.intersectObjects(solids(), false).length === 0;
-      }
-      if (!L.vis) continue;
-      const f = Math.abs(_ld.dot(L.n)),
-        bright = L.glass ? L.base * (0.7 + 1.2 * f * L.flare) : L.base * (0.6 + 0.4 * f);
-      I = Math.max(I, w * bright);
-    }
-    return I;
-  }
-  let lightFrame = 0;
+  // how much light you are looking straight into: the skylights in sight (systems/glare.ts)
+  const inView = new LightsInView({ camera, domes, solids: () => solids(), eye: EYE });
+  const lightInView = () => inView.measure();
   const composer = new EffectComposer(
     renderer,
     new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }),
@@ -3248,7 +1602,7 @@ export function createWorld(
   const shafts = new ShaftsPass(
     camera,
     () => ink.rt.depthTexture,
-    () => ({ tex: segTex(), count: segs.length }),
+    () => ({ tex: segs.tex(), count: segs.length }),
     C.beam,
   );
   composer.addPass(shafts);
@@ -3262,7 +1616,7 @@ export function createWorld(
   const uiGlass = new GlassPass(() => renderer.getPixelRatio());
   composer.addPass(uiGlass);
 
-  function fitSun(size) {
+  function fitSun(size: number) {
     const B = PL.bounds(2),
       center = new V3((B.x0 + B.x1) / 2, 8, (B.z0 + B.z1) / 2);
     sun.target.position.copy(center);
@@ -3294,8 +1648,8 @@ export function createWorld(
     shadowDirty = true;
   }
   /* ---------- rooms, doors and routes (plan.ts) ---------- */
-  const regionAt = (p) => PL.regionAt({ x: p.x, z: p.z });
-  const SIGNS = {
+  const regionAt = (p: PL.P2) => PL.regionAt({ x: p.x, z: p.z });
+  const SIGNS: Record<PL.RoomId, [string, string]> = {
     gallery: ['The Gallery', `${ts('room.gallery')} · ${ts('room.gallery.sub')}`],
     atrium: ['The Atrium', `${ts('room.atrium')} · ${ts('room.atrium.sub')}`],
     lists: ['The Collection', `${ts('room.lists')} · ${ts('room.lists.sub')}`],
@@ -3303,21 +1657,24 @@ export function createWorld(
     settings: ['The Studio', `${ts('room.settings')} · ${ts('room.settings.sub')}`],
   };
   const PLACES = Object.fromEntries(
-    Object.entries(PL.PLACES).map(([k, P]) => [k, { pos: v3(P.at, EYE), yaw: P.yaw, pitch: P.pitch, sign: SIGNS[k] }]),
-  );
+    (Object.keys(PL.PLACES) as PL.RoomId[]).map((k) => {
+      const P = PL.PLACES[k];
+      return [k, { pos: v3(P.at, EYE), yaw: P.yaw, pitch: P.pitch, sign: SIGNS[k] }];
+    }),
+  ) as Record<PL.RoomId, { pos: THREE.Vector3; yaw: number; pitch: number; sign: [string, string] }>;
   // the way through the building, as plan.ts lays it: out through the doorways and round the ring
-  const route = (from, to, target) =>
+  const route = (from: PL.RoomId, to: PL.RoomId, target?: PL.P2) =>
     PL.route(from, to, { x: me.pos.x, z: me.pos.z }, target && { x: target.x, z: target.z }).map((p) => v3(p, EYE));
   // (each room's own doorway, and the doorway of the room it opens from, at ear height: where sound comes through)
-  const doorOf = (r) =>
+  const doorOf = (r: PL.RoomId) =>
     r === 'gallery' || r === 'atrium'
       ? v3(PL.at(Math.PI, PL.ATRIUM.r + T / 2), EYE)
       : v3(PL.at(PL.ROOMS[r].th, PL.ROOM_IN - T / 2), EYE);
-  const crossDoorOf = (r) =>
+  const crossDoorOf = (r: PL.RoomId) =>
     r === 'gallery' || r === 'atrium'
       ? v3(PL.at(Math.PI, PL.ATRIUM.r + T / 2), EYE)
       : v3(PL.at(PL.ROOMS[r].th, PL.RING.r1 + T / 2), EYE);
-  const inAtrium = (p, m = 0) => Math.hypot(p.x - CROSS.c.x, p.z - CROSS.c.z) < PL.ATRIUM.r - m;
+  const inAtrium = (p: PL.P2, m = 0) => Math.hypot(p.x - CROSS.c.x, p.z - CROSS.c.z) < PL.ATRIUM.r - m;
 
   /* ---------- walking, looking, flying ---------- */
   // (rigs/walk.ts walks; this scene's part is where one may stand, the way through its doorways, and the veil that
@@ -3331,29 +1688,29 @@ export function createWorld(
     sensitivity: () => S.look,
     onWalk: () => hideCards(),
   });
-  const veiled = (arrive) => {
-    $('veil').style.opacity = 1;
+  const veiled = (arrive: () => void) => {
+    $('veil').style.opacity = '1';
     setTimeout(() => {
       arrive();
-      $('veil').style.opacity = 0;
+      $('veil').style.opacity = '0';
     }, 360);
   };
   const me = walk.pose;
   // the view is the rig's in use: walking, unless a set of shots has it (the rooms, one framing each)
   const shots = new ShotRig({ shots: Object.values(PLACES), reduced: () => RM() });
-  let rig = walk;
-  const keys = new Set();
+  let rig: Rig = walk;
+  const keys = new Set<string>();
   let looking = false,
     locked = false,
-    place = 'gallery',
-    room = 'gallery';
+    room: PL.RoomId = 'gallery';
   const sstep = smooth;
-  function fly(pos, yaw, pitch, dur, out = false) {
+  function fly(pos: THREE.Vector3, yaw: number, pitch: number, dur?: number, out = false) {
     if (RM()) veiled(() => walk.put(pos, yaw, pitch));
     else walk.fly(pos, yaw, pitch, dur, out);
   }
-  function setPlace(p, go = true) {
-    place = p;
+  let signIn = 0,
+    signOut = 0;
+  function setPlace(p: PL.RoomId, go = true) {
     Object.keys(PLACES).forEach((k) => $('go-' + k).setAttribute('aria-pressed', String(k === p)));
     const P = PLACES[p];
     if (go) {
@@ -3362,24 +1719,24 @@ export function createWorld(
     } // the sign changes on arrival, not on departure
     // the room's name only as you come in: it fades in, stays a moment, and fades away
     const s = $('sign');
-    s.style.opacity = 0;
-    clearTimeout(setPlace.t);
-    clearTimeout(setPlace.t2);
-    setPlace.t = setTimeout(() => {
+    s.style.opacity = '0';
+    clearTimeout(signIn);
+    clearTimeout(signOut);
+    signIn = window.setTimeout(() => {
       s.innerHTML = `<i>${P.sign[0]}</i><b>${P.sign[1]}</b><u style="background:${ROOM_COL[p]}"></u>`;
-      s.style.opacity = 1;
-      setPlace.t2 = setTimeout(() => {
-        s.style.opacity = 0;
+      s.style.opacity = '1';
+      signOut = window.setTimeout(() => {
+        s.style.opacity = '0';
       }, 2800);
     }, 300);
   }
-  function onRoom(r) {
+  function onRoom(r: PL.RoomId) {
     room = r;
     setPlace(r, false);
     if (r !== 'settings') ui.closeSettings();
   }
 
-  function sit(i) {
+  function sit(i: number) {
     const s = sofas[i];
     if (!s) return;
     if (s.ring) {
@@ -3398,37 +1755,35 @@ export function createWorld(
     $('f-list').hidden = true;
   }
   // what you click opens where you stand: the view never moves for it (the card closes when you walk away from it)
-  let shownAt = null;
-  function show(d, at) {
+  let shownAt: THREE.Vector3 | null = null;
+  function show(d: SpaceShown, at: THREE.Vector3 | null | undefined) {
     hideCards();
     ui.closeSettings();
     ui.show(d);
     shownAt = at && me.pos.distanceTo(at) <= REACH + 3 ? at.clone() : null;
     setTimeout(freePointer, 0);
   } // (one found by search, far off: open until closed)
-  function focusAlbum(i) {
+  function focusAlbum(i: number) {
     const m = albumMeshes[i];
     if (!m) return;
-    chosenSong = -1;
+    wall.chosen = -1;
     show({ kind: 'album', key: ALBUMS[i].key }, m.g.getWorldPosition(new V3()));
   }
-  function focusSong(i) {
-    chosenSong = i;
-    tierGoal = Math.floor(i / PER);
+  function focusSong(i: number) {
     const at = new V3();
-    songPose(i, tierGoal, at);
+    wall.choose(i, at);
     // (played from here, the song plays on through the whole wall, in its order)
     show({ kind: 'song', key: SONGS[i].id, from: SONGS.map((x) => x.id) }, room === 'atrium' ? at : null);
   }
-  function focusList(k) {
+  function focusList(k: number) {
     const L = listMeshes[k],
       pl = PLAYLISTS[k];
     if (!L || !pl) return;
-    chosenSong = -1;
+    wall.chosen = -1;
     show({ kind: 'playlist', key: pl.id }, L.grp.getWorldPosition(new V3()));
   }
-  let onPlay = null;
-  function showFocus(eye, title, meta, fn) {
+  let onPlay: (() => void) | null = null;
+  function showFocus(eye: string, title: string, meta: string, fn: () => void) {
     setTimeout(freePointer, 0);
     $('f-play').textContent = ts('play');
     $('f-eye').textContent = eye;
@@ -3438,17 +1793,12 @@ export function createWorld(
     $('f-list').hidden = true;
     $('focus').hidden = false;
   }
-  let playing = false,
-    shownIntent = false,
-    songT = 0;
   // Cadenza plays; the scene follows (the card, the cover, the lyrics change when the player says so, in frame())
-  function play(ids, index) {
-    bind.play(ids, index);
-    hideCards();
-  } // (you stay where you are: the lyrics come to you)
+  let playing = false,
+    shownIntent = false;
 
   /* ---------- the settings: the sculptures open the settings page at their part (the page is SpaceShell's) ---------- */
-  function openLedger(key) {
+  function openLedger(key: SectionKey) {
     hideCards();
     ui.show(null);
     freePointer();
@@ -3494,9 +1844,16 @@ export function createWorld(
   }
 
   /* ---------- input ---------- */
+  /** what the pointer is on (from its mesh's userData), and whether it is out of reach */
+  type Picked = { far: boolean } & (
+    | { kind: 'album' | 'song' | 'playlist' | 'sofa'; i: number }
+    | { kind: 'setting'; key: SectionKey }
+    | { kind: 'source' | 'card'; key: string }
+    | { kind: 'radio' }
+  );
   const ray = new THREE.Raycaster(),
     ndc = new V2();
-  function pickAt(x, y) {
+  function pickAt(x: number, y: number): Picked | null {
     const r = canvas.getBoundingClientRect();
     ndc.set(((x - r.left) / r.width) * 2 - 1, (-(y - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
@@ -3507,13 +1864,14 @@ export function createWorld(
     if (!rr || rr.room !== room) return null; // only what is in your own room
     // one reach for everything, as in a game: within it a thing lights up and answers; further, it tells you to come closer
     const far = h.distance > REACH;
-    if (h.object.userData.kind === 'bowl') return { kind: 'song', i: h.object.userData.ids[h.instanceId], far };
-    return { ...h.object.userData, far };
+    if (h.object.userData.kind === 'bowl') return { kind: 'song', i: h.object.userData.ids[h.instanceId ?? 0], far };
+    return { ...(h.object.userData as Omit<Picked, 'far'>), far } as Picked;
   }
+  /** one reach for everything (m) */
   const REACH = 6;
-  const occluders = [];
+  const occluders: THREE.Object3D[] = [];
   world.traverse((o) => {
-    if (o.isMesh && !o.isInstancedMesh && o.castShadow && !o.userData.kind) occluders.push(o);
+    if (isMesh(o) && !(o as THREE.InstancedMesh).isInstancedMesh && o.castShadow && !o.userData.kind) occluders.push(o);
   }); // walls stop the pointer like they stop the eye
   const immersive = () => !!S.immersive;
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -3551,14 +1909,14 @@ export function createWorld(
     }
   });
   // what can be done with the thing at (x, y), as a menu there: the library's own commands (an album, a song, a playlist)
-  function menuAt(x, y) {
+  function menuAt(x: number, y: number) {
     const h = pickAt(x, y);
     if (!h) return false;
     if (h.far) {
       reachHint(x, y);
       return false;
     }
-    const d =
+    const d: { kind: 'album' | 'song' | 'playlist'; key: string } | null =
       h.kind === 'album'
         ? ALBUMS[h.i] && { kind: 'album', key: ALBUMS[h.i].key }
         : h.kind === 'song'
@@ -3607,7 +1965,7 @@ export function createWorld(
     if (!relockOnFocus || !immersive() || document.hidden) return;
     relockOnFocus = false;
     // (a lock asked for the moment the focus comes back can be refused: tried again shortly, and a click takes it too)
-    const tryLock = (n) => {
+    const tryLock = (n: number) => {
       if (locked || !immersive() || n <= 0) return;
       Promise.resolve(canvas.requestPointerLock?.()).catch(() => {});
       setTimeout(() => tryLock(n - 1), 250);
@@ -3627,15 +1985,16 @@ export function createWorld(
     }
   });
   // too far to reach: the tip says so, briefly
-  function reachHint(x, y) {
+  let reachOff = 0;
+  function reachHint(x: number, y: number) {
     const tip = $('tip');
     tip.innerHTML = `${ts('reach')}`;
     tip.style.left = x + 'px';
     tip.style.top = y + 'px';
     tip.hidden = false;
     tip.classList.add('far');
-    clearTimeout(reachHint.t);
-    reachHint.t = setTimeout(() => {
+    clearTimeout(reachOff);
+    reachOff = window.setTimeout(() => {
       tip.classList.remove('far');
     }, 900);
   }
@@ -3647,7 +2006,7 @@ export function createWorld(
       tip = $('tip');
     r.classList.toggle('hot', !!h && !h.far);
     r.classList.toggle('far', !!h && h.far);
-    hoverSong = h && h.kind === 'song' && !h.far ? h.i : -1;
+    wall.hover = h && h.kind === 'song' && !h.far ? h.i : -1;
     if (h) {
       const t = tipText(h);
       tip.innerHTML = `${t[0]}<small>${h.far ? ts('reach') : t[1]}</small>`;
@@ -3657,12 +2016,13 @@ export function createWorld(
     } else tip.hidden = true;
   }
   // (where there is more than one page, the tip says which, and how to turn it)
-  const withPage = (sub, pg, n) => (n > 1 ? `${sub ? sub + ' · ' : ''}${ts('tip.page', { p: pg + 1, n })}` : sub);
-  const sourceTip = (key) => {
+  const withPage = (sub: string, pg: number, n: number) =>
+    n > 1 ? `${sub ? sub + ' · ' : ''}${ts('tip.page', { p: pg + 1, n })}` : sub;
+  const sourceTip = (key: string): [string, string] => {
     const src = SOURCES.find((s) => s.id === key);
     return src ? [src.name, src.connected ? ts('tip.source') : ts('src.connect')] : ['', ''];
   };
-  const tipText = (h) =>
+  const tipText = (h: Picked): [string, string] =>
     h.kind === 'radio'
       ? [
           station ? ts('radio.on', { name: station.name }) : ts('radio'),
@@ -3680,7 +2040,9 @@ export function createWorld(
               ? [ALBUMS[h.i]?.title || '', withPage(ALBUMS[h.i]?.artist || '', navePg, navePages(LIB))]
               : h.kind === 'playlist'
                 ? [PLAYLISTS[h.i]?.name || '', withPage(PLAYLISTS[h.i]?.note || '', listPg, listPages())]
-                : [SECTIONS.find((s) => s[0] === h.key)[1], ts('tip.settings')];
+                : h.kind === 'setting'
+                  ? [SECTIONS.find((s) => s[0] === h.key)?.[1] ?? '', ts('tip.settings')]
+                  : ['', ''];
   canvas.addEventListener('pointermove', (e) => {
     if (looking || locked) {
       // pointer lock sometimes reports one huge jump (on lock, unlock or focus): drop those, they are what 'reset' the view
@@ -3690,14 +2052,14 @@ export function createWorld(
     }
     hoverAt = [e.clientX, e.clientY]; // (looked up once a frame, not on every move: a fast mouse sends hundreds)
   });
-  let hoverAt = null;
+  let hoverAt: [number, number] | null = null;
   function hoverTick() {
     if (!hoverAt) return;
     const [x, y] = hoverAt;
     hoverAt = null;
     const h = pickAt(x, y);
     canvas.classList.toggle('hot', !!h && !h.far);
-    hoverSong = h && h.kind === 'song' && !h.far ? h.i : -1;
+    wall.hover = h && h.kind === 'song' && !h.far ? h.i : -1;
     const tip = $('tip');
     if (h) {
       const t = tipText(h);
@@ -3717,8 +2079,7 @@ export function createWorld(
       e.preventDefault();
       const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
       if (room === 'atrium' && inAtrium(me.pos, 1)) {
-        tierGoal = Math.max(-0.35, Math.min(TIERS - 0.65, tierGoal + d / 110));
-        wheelRest = performance.now();
+        wall.wheel(d);
         return;
       }
       // the gallery's albums and the collection room's playlists turn their pages as the atrium's songs do: there the wheel
@@ -3744,10 +2105,10 @@ export function createWorld(
     },
     { passive: false },
   );
-  const typing = () =>
-    document.activeElement &&
-    /INPUT|TEXTAREA/.test(document.activeElement.tagName) &&
-    !['checkbox', 'range'].includes(document.activeElement.type);
+  const typing = () => {
+    const a = document.activeElement;
+    return !!a && /INPUT|TEXTAREA/.test(a.tagName) && !['checkbox', 'range'].includes((a as HTMLInputElement).type);
+  };
   onW('keydown', (e) => {
     if (e.key === '/' && !typing()) {
       e.preventDefault();
@@ -3811,7 +2172,7 @@ export function createWorld(
     }
     if ((e.code === 'PageUp' || e.code === 'PageDown') && room === 'atrium') {
       e.preventDefault();
-      tierGoal = Math.max(0, Math.min(TIERS - 1, Math.round(tierGoal) + (e.code === 'PageDown' ? 1 : -1)));
+      wall.page(e.code === 'PageDown' ? 1 : -1);
       return;
     }
     if (e.code === 'Space' && !(locked && immersive())) {
@@ -3831,10 +2192,10 @@ export function createWorld(
   $('mini').onclick = () => bind.mini();
   $('rest').onclick = () => bind.rest();
   // the progress line: press or drag to move through the song (the song follows when let go; the line follows the hand)
-  let seeking = null;
+  let seeking: number | null = null;
   {
     const bar = $('p-seek'),
-      at = (e) => {
+      at = (e: PointerEvent) => {
         const r = bar.getBoundingClientRect();
         return Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
       };
@@ -3848,7 +2209,7 @@ export function createWorld(
     bar.addEventListener('pointermove', (e) => {
       if (seeking != null) seeking = at(e);
     });
-    const up = (e) => {
+    const up = (e: PointerEvent) => {
       if (seeking == null) return;
       const u = seeking;
       seeking = null;
@@ -3866,7 +2227,7 @@ export function createWorld(
     });
   }
   $('pp').onclick = togglePlay;
-  Object.keys(PLACES).forEach(
+  (Object.keys(PLACES) as PL.RoomId[]).forEach(
     (k) =>
       ($('go-' + k).onclick = () => {
         hideCards();
@@ -3882,7 +2243,7 @@ export function createWorld(
     'pointerdown',
     (e) => {
       const f = $('focus');
-      if (f.hidden || e.button !== 0 || (e.target && e.target.closest && e.target.closest('#focus'))) return;
+      if (f.hidden || e.button !== 0 || (e.target instanceof Element && e.target.closest('#focus'))) return;
       hideCards();
     },
     { capture: true, signal: ac.signal },
@@ -3905,8 +2266,9 @@ export function createWorld(
     freePointer();
     ui.toggleSettings();
   };
-  $('q').addEventListener('input', () => {
-    const q = $('q').value.trim(),
+  const search = $<HTMLInputElement>('q');
+  search.addEventListener('input', () => {
+    const q = search.value.trim(),
       ul = $('results');
     ul.innerHTML = '';
     if (!q) {
@@ -3914,7 +2276,7 @@ export function createWorld(
       return;
     }
     const ql = q.toLowerCase(),
-      has = (x) => x.t.toLowerCase().includes(ql) || x.s.toLowerCase().includes(ql);
+      has = (x: { t: string; s: string }) => x.t.toLowerCase().includes(ql) || x.s.toLowerCase().includes(ql);
     const hits = [
       ...LIB.playlists.map((p, j) => ({
         t: p.name,
@@ -3945,8 +2307,8 @@ export function createWorld(
       b.append(sm);
       b.onclick = () => {
         ul.hidden = true;
-        $('q').value = '';
-        $('q').blur();
+        search.value = '';
+        search.blur();
         h.go();
       };
       li.append(b);
@@ -3954,7 +2316,7 @@ export function createWorld(
     });
     ul.hidden = !hits.length;
   });
-  $('q').addEventListener('keydown', (e) => {
+  search.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       const b = $('results').querySelector('button');
       if (b) b.click();
@@ -3963,8 +2325,15 @@ export function createWorld(
 
   /* ---------- speakers: one per room, the crossing's is the pool of light itself ---------- */
   // (each speaker turned to the middle of its room)
-  const speakerAt = (room, p, c) => ({ room, pos: v3(p, 1.1), ry: Math.atan2(c.x - p.x, c.z - p.z) });
-  const SPEAKERS = [
+  /** a source of the song as this scene stands it: turned to `ry`, its lamp (`led`) lit while it sounds; the crossing's
+   *  is the pool of light itself (`pool`) and the radio moves (`radio`) */
+  type Speaker = SoundSource & { ry?: number; led?: THREE.Object3D; pool?: boolean; radio?: boolean };
+  const speakerAt = (room: PL.RoomId, p: PL.P2, c: PL.P2): Speaker => ({
+    room,
+    pos: v3(p, 1.1),
+    ry: Math.atan2(c.x - p.x, c.z - p.z),
+  });
+  const SPEAKERS: Speaker[] = [
     speakerAt('gallery', PL.at(Math.PI + 0.26, PL.RING.r1 - 1.3), CROSS.c),
     { room: 'atrium', pos: new V3(CROSS.c.x, 0.6, CROSS.c.z), pool: true },
     speakerAt('lists', inRoom('lists', PL.ROOM_IN + PL.ROOMS.lists.d - 1.2, -4.8), LISTS.c),
@@ -3973,14 +2342,15 @@ export function createWorld(
   // the listening room's sound field (docs/SPACE.md, 六聲道): six sculptures round the chairs, as a 5.1 room is laid
   // out about a listener facing the song's picture — the centre ahead, left and right a little either side, the two
   // surrounds behind the shoulders, the low notes on the floor to one side. Each plays its own part of the song.
-  const FIELD = [
+  const FIELD_AT: [Feed, number][] = [
     ['C', 0],
     ['L', -30],
     ['R', 30],
     ['SL', -110],
     ['SR', 110],
     ['LFE', -62],
-  ].map(([feed, deg]) => {
+  ];
+  const FIELD = FIELD_AT.map(([feed, deg]): Speaker & { ry: number } => {
     const th = PL.ROOMS.listening.th + (deg * Math.PI) / 180,
       r = feed === 'LFE' ? 4.9 : 5.5,
       p = { x: SANCT.c.x + Math.sin(th) * r, z: SANCT.c.z - Math.cos(th) * r };
@@ -4024,7 +2394,7 @@ export function createWorld(
     blob(s.pos.x, s.pos.z, lo ? 1.3 : 0.8, lo ? 1.3 : 0.8);
   });
   SPEAKERS.forEach((s) => {
-    if (s.pool || s.field) return;
+    if (s.pool || s.field || s.ry == null) return;
     const g = new THREE.Group();
     g.position.set(s.pos.x, 0, s.pos.z);
     g.rotation.y = s.ry;
@@ -4060,8 +2430,9 @@ export function createWorld(
     grille.position.set(-0.1, 0.14, 0.077);
     const rim = mesh(new THREE.TorusGeometry(0.088, 0.012, 8, 32), MAT.ink, g);
     rim.position.set(-0.1, 0.14, 0.078);
-    mesh(cyl(0.035, 0.035, 0.03, 20), MAT.ivory, g).rotation.x = Math.PI / 2;
-    g.children.at(-1).position.set(0.12, 0.15, 0.08);
+    const dial = mesh(cyl(0.035, 0.035, 0.03, 20), MAT.ivory, g);
+    dial.rotation.x = Math.PI / 2;
+    dial.position.set(0.12, 0.15, 0.08);
     const handle = mesh(new THREE.TorusGeometry(0.15, 0.016, 8, 24, Math.PI), MAT.ink, g);
     handle.position.set(0, 0.27, 0);
     const led = new THREE.Mesh(new THREE.CircleGeometry(0.012, 12), flat(new THREE.Color(2.2, 1.4, 0.7)));
@@ -4073,13 +2444,14 @@ export function createWorld(
     g.rotation.y = Math.atan2(CROSS.c.x - home.x, CROSS.c.z - home.z);
     world.add(g);
     g.traverse((o) => {
-      if (o.isMesh) {
+      if (isMesh(o)) {
         o.userData = { kind: 'radio' };
         pickables.push(o);
       }
     });
     const blobAt = soft(world, BLOB, 0.7, 0.45, home.x, 0.012, home.z, -Math.PI / 2, 0, 0.3, false);
-    return { g, led, blobAt, held: false, src: { room: 'atrium', pos: new V3(home.x, 0.2, home.z), radio: true } };
+    const src: Speaker = { room: 'atrium', pos: new V3(home.x, 0.2, home.z), radio: true };
+    return { g, led, blobAt, held: false, src };
   })();
   SPEAKERS.push(radio.src);
   const _rf = new V3(),
@@ -4107,7 +2479,7 @@ export function createWorld(
   }
   // the radio's stations (bind.tune): each online source connected, its liked songs shuffled, in place of the queue;
   // the station tuned shows in the radio's tip
-  let station = null,
+  let station: { source: string; name: string } | null = null,
     tuning = false;
   function tuneRadio() {
     if (tuning) return;
@@ -4144,7 +2516,7 @@ export function createWorld(
      its rooms' reverb times, and the way sound walks through its doorways ---------- */
   // (sound leaves a room by its doorway onto the ring — the atrium by its doorway nearest the other end — and comes
   // into the other the same way)
-  const exitsOf = (r, toward) => {
+  const exitsOf = (r: PL.RoomId, toward: THREE.Vector3) => {
     if (r === 'gallery') return [];
     if (r === 'atrium') {
       const th = PL.polar({ x: toward.x, z: toward.z }).th,
@@ -4153,9 +2525,9 @@ export function createWorld(
     }
     return [doorOf(r), crossDoorOf(r)];
   };
-  function soundPath(L, Lroom, S, Sroom) {
+  function soundPath(L: THREE.Vector3, Lroom: string, S: THREE.Vector3, Sroom: string) {
     if (Lroom === Sroom) return [L, S];
-    return [L, ...exitsOf(Lroom, S), ...exitsOf(Sroom, L).reverse(), S];
+    return [L, ...exitsOf(Lroom as PL.RoomId, S), ...exitsOf(Sroom as PL.RoomId, L).reverse(), S];
   }
   const sound = new RoomAudio({
     audio: () => bind.audio(),
@@ -4194,7 +2566,7 @@ export function createWorld(
   onW('pointerdown', initAudio);
   onW('keydown', initAudio);
   const _listener = { pos: camera.position, quat: camera.quaternion, room: 'gallery' };
-  function audioTick(dt) {
+  function audioTick(dt: number) {
     _listener.room = room;
     radioTick();
     sound.tick(dt, _listener, playing);
@@ -4206,18 +2578,18 @@ export function createWorld(
   /* ---------- the lyrics in the air (systems/lyrics.ts): this scene's part is what is solid here, the HUD's free band,
      the first line peeling off the sanctuary's paper, and the view turning to follow a line ---------- */
   // everything solid in the building: what blocks a sight line and what a falling glyph lands on (gathered once, on first use)
-  let landables = null;
+  let landables: THREE.Object3D[] | null = null;
   function solids() {
     if (!landables) {
-      landables = [];
+      const found: THREE.Object3D[] = [];
       world.traverse((o) => {
-        if (o.isMesh && !o.isInstancedMesh && !o.userData.thin && !noLine.includes(o) && !glassList.includes(o))
-          landables.push(o.userData.proxy || o);
+        if (isMesh(o) && !(o as THREE.InstancedMesh).isInstancedMesh && !o.userData.thin && !noLine.includes(o))
+          found.push(o.userData.proxy || o);
       });
+      landables = found;
     }
     return landables;
   }
-  const sightRay = new THREE.Raycaster();
   // the band of the screen the HUD leaves free (in NDC): under the places and the room's sign, over the subtitles and the player
   function freeBand() {
     const H = innerHeight || 1;
@@ -4273,8 +2645,8 @@ export function createWorld(
     },
     colours: { ink: C.ink, faded: C.ivory, edge: C.clay },
   });
-  const _song = { playing: false, t: 0, lines: [] };
-  function lyricsTick(now, dt) {
+  const _song: AirSong = { playing: false, t: 0, lines: [] };
+  function lyricsTick(now: number, dt: number) {
     _song.playing = playing;
     _song.t = NOW.t;
     _song.lines = NOW.lines;
@@ -4301,123 +2673,32 @@ export function createWorld(
     accent = 0,
     motion = 0,
     swell = 0,
-    lastClock = null,
+    lastClock: number | null = null,
     beatPush = 0,
     ringsOn = 0;
-  // the scene's colour: the whole atmosphere takes the cover's colour — walls, floor, vaults, the shade, the air and its
-  // haze, the beams, their pools, the windows' glow and the motes — kept light (a pale, airy version of the colour), so
-  // the cathedral changes its mood with every song and stays readable. The furniture's accents keep their own colours.
-  // About two seconds to move to a new song's colour; with no song (or no colour) it returns to the wheat house tones.
-  let tintBase = null;
-  const tintNow = new THREE.Color(),
-    tintGoal = new THREE.Color();
-  let tintAmt = 0,
-    tintAmtGoal = 0,
-    tintSig = '';
-  const _hsl = { h: 0, s: 0, l: 0 },
-    _a = new THREE.Color(),
-    _b = new THREE.Color();
-  // a tone of the colour at a given lightness and a share of its saturation (so a vivid cover still gives a calm room)
-  const tone = (out, src, l, sMul, sMin = 0.18, sMax = 0.62) => {
-    src.getHSL(_hsl);
-    // (at midnight every tone is taken far darker: the song colours the night, it never lights the room up)
-    return out.setHSL(
-      _hsl.h,
-      Math.min(sMax, Math.max(sMin, _hsl.s * sMul)) * Math.min(1, _hsl.s * 4),
-      NIGHT ? l * 0.3 : l,
-    );
-  };
-  function tintTick(dt) {
-    if (!tintBase) {
-      tintBase = {
-        // (the walls first — the plain ones, then each room's own — then the floor and the furniture's paper tones)
-        surf: [MAT.paper, MAT.floor, MAT.oat, MAT.ivory, MAT.taupe, ...Object.values(WALL)].map((m) => [
-          m,
-          m.color.clone(),
-        ]),
-        baked: BAKED.map((m) => [m, m.color.clone(), m.userData.top.value.clone(), !m.userData.sky]),
-        wash: WASH_TOP.value.clone(),
-        amb: ambLight.color.clone(),
-        haze: dream.mat.uniforms.haze.value.clone(),
-        bg: scene.background.clone(),
-        beam: shafts.mat.uniforms.col.value.clone(),
-        mote: motes ? motes.material.uniforms.col.value.clone() : null,
-        glass: glassList.map((m) => [m, m.material.uniforms?.warm?.value.clone()]).filter((x) => x[1]),
-        glare: glares.map((g) => [g, g.material.color.clone()]),
-      };
-    }
-    const rgb = bind.tint();
-    if (rgb) {
-      tintGoal.setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
-      tintAmtGoal = 1;
-    } else tintAmtGoal = 0;
-    const k = Math.max(0, Math.min(1, dt / 0.7));
-    tintNow.lerp(tintGoal, k);
-    tintAmt += (tintAmtGoal - tintAmt) * k;
-    if (!tintBase.mote && motes) {
-      tintBase.mote = motes.material.uniforms.col.value.clone();
-      tintSig = '';
-    }
-    const sig = tintNow.getHexString() + tintAmt.toFixed(3) + S.fxTint;
-    if (sig === tintSig) return;
-    tintSig = sig;
-    const A = tintAmt * Math.max(0, Math.min(1, S.fxTint)),
-      B = tintBase; // (the settings' colour knob scales it all)
-    // surfaces: a pale tone of the colour, strongly (the walls carry the room's mood)
-    B.surf.forEach(([m, base], i) => {
-      const wall = i === 0 || i >= 5;
-      tone(_a, tintNow, wall ? 0.74 : i === 1 ? 0.66 : 0.8, i === 1 ? 0.55 : 0.7);
-      // (a room's own colour keeps more of itself)
-      m.color.copy(base).lerp(_a, A * (i === 0 ? 0.62 : i >= 5 ? 0.42 : 0.5));
-    });
-    B.baked.forEach(([m, lo, top, tintTop]) => {
-      tone(_a, tintNow, 0.7, 0.6);
-      m.color.copy(lo).lerp(_a, A * 0.55);
-      if (tintTop) {
-        tone(_b, tintNow, 0.86, 0.55);
-        m.userData.top.value.copy(top).lerp(_b, A * 0.55);
-      }
-    });
-    tone(_a, tintNow, 0.9, 0.6);
-    WASH_TOP.value.copy(B.wash).lerp(_a, A * 0.6);
-    // the shade and the air
-    tone(_a, tintNow, 0.5, 0.7);
-    ambLight.color.copy(B.amb).lerp(_a.multiplyScalar(1.3), A * 0.45);
-    tone(_a, tintNow, 0.8, 0.6);
-    dream.mat.uniforms.haze.value.copy(B.haze).lerp(_a, A * 0.65);
-    scene.background.copy(B.bg).lerp(_a, A * 0.65);
-    // the light itself: beams, pools, the windows' glow, the dust in the air
-    tone(_a, tintNow, 0.8, 1.1, 0.3, 0.85);
-    shafts.mat.uniforms.col.value.copy(B.beam).lerp(_a, A * 0.85);
-    lightPools.forEach((m) => m.material.color.set('#fff').lerp(_a, A * 0.7));
-    sunPools.forEach((m) => m.material.color.copy(m.userData.col).lerp(_a, A * 0.4));
-    if (B.mote) motes.material.uniforms.col.value.copy(B.mote).lerp(_a, A * 0.85);
-    B.glass.forEach(([m, w]) => m.material.uniforms.warm.value.copy(w).lerp(_a, A * 0.6));
-    B.glare.forEach(([g, c]) => g.material.color.copy(c).lerp(_b.copy(_a).multiplyScalar(1.5), A * 0.6));
-    // the accents: the lyrics' outline and the beat rings take a deep tone of the colour (clay with none)
-    tone(_a, tintNow, 0.5, 1.2, 0.38, 0.8);
-    air.tint.edge.value.set(C.clay).lerp(_a, A);
-    tone(_b, tintNow, 0.44, 0.9, 0.3, 0.7);
-    air.tint.top.value.set('#6E5A49').lerp(_b, A);
-    // (a character still to be sung: the pale paper, leaning a little to the fill's own top so the two belong together)
-    air.tint.pale.value.set(C.ivory).lerp(air.tint.top.value, 0.22);
-    tone(_b, tintNow, 0.12, 0.7, 0.2, 0.5);
-    air.tint.bottom.value.set(C.ink).lerp(_b, A * 0.8);
-    beatFloor.material.uniforms.col.value.set(C.clay).lerp(_a, A);
-    tone(_b, tintNow, 0.78, 1, 0.3, 0.85);
-    beatFloor.material.uniforms.hot.value.set(C.apricot).lerp(_b, A * 0.8);
-  }
-  const gp = new V3(),
-    gd = new V3(),
-    camDir = new V3();
-  function frame(now) {
+  // the scene's colour, the cover's (systems/tint.ts)
+  const tint = new SceneTint({
+    C,
+    night: NIGHT,
+    surfaces: () => [MAT.paper, MAT.floor, MAT.oat, MAT.ivory, MAT.taupe, ...Object.values(WALL)],
+    baked: BAKED,
+    washTop: WASH_TOP,
+    ambient: ambLight,
+    haze: dream.mat.uniforms.haze,
+    background: scene.background,
+    beam: shafts.mat.uniforms.col,
+    motes: () => (motes ? motes.material.uniforms.col : null),
+    sunPools,
+    air: air.tint,
+    rings: { col: beatFloor.material.uniforms.col, hot: beatFloor.material.uniforms.hot },
+  });
+  function frame(now: number) {
     if (!alive) return;
     if (flips.length) flipStep(now);
     frameN++;
     const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
     last = now; // (the first frame can be stamped before the loop began)
     NOW = fakeNow ? { ...fakeNow, t: ((performance.now() - fakeNow.t0) / 1000) * (fakeNow.rate || 1) } : bind.now();
-    songT = NOW.t;
     {
       const u = seeking != null ? seeking : NOW.dur ? Math.min(1, (NOW.fileTime ?? NOW.t) / NOW.dur) : 0,
         w = (u * 100).toFixed(2);
@@ -4452,7 +2733,7 @@ export function createWorld(
       air.reset();
     }
     curLine = lineAt(NOW.t);
-    capTick();
+    captions.tick(NOW.lines, NOW.t, nowId);
     const afloat = locked && immersive();
     walk.steer({
       forward: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
@@ -4466,21 +2747,14 @@ export function createWorld(
     if (reg && !reg.door && reg.room !== room) onRoom(reg.room);
     if (shownAt && me.pos.distanceTo(shownAt) > REACH + 3) {
       shownAt = null;
-      chosenSong = -1;
+      wall.chosen = -1;
       ui.show(null);
     }
     const bob = RM() ? 0 : Math.sin((now / 1000) * 0.7) * 0.02;
     const view = rig.pose;
     camera.position.set(view.pos.x, view.pos.y + bob, view.pos.z);
     camera.rotation.set(view.pitch, view.yaw, 0, 'YXZ');
-    stepRail(dt, now);
-    const railKey = hoverSong + ':' + chosenSong;
-    if (liftTick(dt) || (frameN % 15 === 0 && room === 'atrium')) bowlDirty = true;
-    if (Math.abs(tierGoal - tierAt) > 0.001 || Math.abs(tierVel) > 0.001 || railKey !== lastRailKey || bowlDirty) {
-      lastRailKey = railKey;
-      bowlDirty = false;
-      layoutBowl();
-    }
+    wall.tick(dt, now, frameN % 15 === 0 && room === 'atrium');
     // only the living things move with the music: branches sway, the beams breathe
     // everything stays still; only the motes answer the music
     const R = playing && NOW.id ? bind.rhythm(NOW.t) : null,
@@ -4526,22 +2800,9 @@ export function createWorld(
     // the scene breathes with every beat: brighter on each push, deeper on the accents (the scene pulse setting)
     dream.pulse = live && P.pulse ? Math.min(0.15, 0.1 * push + 0.05 * swell) * S.fxPulse : 0;
     beatPush = live ? push : 0;
-    tintTick(dt);
-    // the clear-sky panels brighten with the accents as the beams do
-    for (const d of domes) if (d.sky?.material?.color) d.sky.material.color.setScalar(1.05 * (1 + 0.35 * swell));
+    tint.tick(dt, bind.tint(), S.fxTint);
     shafts.mat.uniforms.gain.value =
       0.38 * (S.beams ? 1 : 0) * S.fxBeams * (1 + 0.9 * swell + (P.beatBeams ? 0.35 * beatPush : 0));
-    // the floor of the crossing: ripples spread out every 8 s; pools follow the beat and breathe on their own phase
-    lightPools.forEach((m, k) => {
-      const t = now / 1000,
-        j = Math.floor(k / 2);
-      m.material.opacity = Math.min(
-        1,
-        (k % 2 ? 0.3 : 0.55) *
-          (1 + 0.8 * swell + 0.9 * beatPush) *
-          (1 + 0.08 * Math.sin(t * 0.19 + j * 2.3) * Math.sin(t * 0.29 + j * 5.1)),
-      );
-    });
     focusLight.intensity = 9 * (1 + 1.2 * beatPush + 0.6 * swell);
     // with no rhythm (nothing playing) the slow ripples every 8 s; with the music, its beat rings instead
     ripples.forEach((m, k) => {
@@ -4577,14 +2838,6 @@ export function createWorld(
     }
     // (the wall stars twinkle on their own clock; held still under reduced motion)
     if (wallStars && !RM()) wallStars.material.uniforms.time.value = now / 1000;
-    // windows glare when you face them
-    glares.forEach((g) => {
-      g.getWorldPosition(gp);
-      g.parent.getWorldDirection(gd);
-      const f = Math.max(0, -gd.dot(camDir.set(0, 0, -1).applyQuaternion(camera.quaternion))),
-        dist = gp.distanceTo(camera.position);
-      g.material.opacity = Math.pow(f, 6) * 0.75 * Math.min(1, dist / 6);
-    });
     hoverTick();
     dream.step(dt);
     audioTick(dt);
@@ -4599,34 +2852,40 @@ export function createWorld(
     // one bad frame (a texture the GPU refuses, say) must not stop the picture: it is reported, the next frame tries again
     try {
       renderer.info.reset();
-      cullRooms();
+      cull.hide(camera.getWorldPosition(_cv), renderer.shadowMap.needsUpdate);
       uiGlass.setFrameTime(now);
       composer.render();
       renderErrors = 0;
     } catch (e) {
       if (renderErrors++ < 3) console.error('[space] frame', e);
     } finally {
-      uncull();
+      cull.show();
     }
   }
+  // the hooks the space's tests drive the scene by (tests/space.cjs)
   window.__cad = {
-    menuAt: (x, y) => menuAt(x, y),
-    fakeNow: (o) => {
+    menuAt: (x: number, y: number) => menuAt(x, y),
+    fakeNow: (o: (SpaceNow & { rate?: number }) | null) => {
       fakeNow = o ? { ...o, t0: performance.now() } : null;
     },
-    fakeBeats: (bl) => {
+    fakeBeats: (bl: number | null) => {
       fakeBeats = bl ? { bl } : null;
     },
-    tint: () => [tintAmt, tintNow.getHexString(), MAT.paper.color.getHexString(), JSON.stringify(bind.tint())],
+    tint: () => [tint.amount, tint.now.getHexString(), MAT.paper.color.getHexString(), JSON.stringify(bind.tint())],
     scene: () => scene,
     // (the programs built so far, by what they were built for: the count is the first entry's wait)
     programs: () => (renderer.info.programs || []).map((p) => p.name + ' ' + p.cacheKey),
     lights: () => {
-      if (!LIGHTS) lightsBuild();
-      return LIGHTS.map((L) => [L.room, +L.p.x.toFixed(1), +L.p.y.toFixed(1), +L.p.z.toFixed(1), +L.size.toFixed(1)]);
+      return inView.lights.map((L) => [
+        L.room,
+        +L.p.x.toFixed(1),
+        +L.p.y.toFixed(1),
+        +L.p.z.toFixed(1),
+        +L.size.toFixed(1),
+      ]);
     },
-    faceLight: (k) => {
-      const L = LIGHTS[k],
+    faceLight: (k: number) => {
+      const L = inView.lights[k],
         d = L.p.clone().sub(me.pos);
       me.yaw = Math.atan2(-d.x, -d.z);
       me.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
@@ -4637,11 +2896,11 @@ export function createWorld(
       const bx = furniture.map((g) => {
           const b = new THREE.Box3();
           g.traverse((o) => {
-            if (o.isMesh && !o.userData.thin && !noLine.includes(o)) b.expandByObject(o);
+            if (isMesh(o) && !o.userData.thin && !noLine.includes(o)) b.expandByObject(o);
           });
           return b.expandByScalar(-0.04);
         }),
-        out = [];
+        out: [number, number, number[], number[]][] = [];
       for (let i = 0; i < bx.length; i++)
         for (let j = i + 1; j < bx.length; j++)
           if (bx[i].max.y > 0.05 && bx[j].max.y > 0.05 && bx[i].intersectsBox(bx[j]))
@@ -4659,29 +2918,32 @@ export function createWorld(
             ]);
       return out;
     },
-    rest: (x, y, z) => air.restAt(x, y, z),
-    hits: (x, y) => {
+    rest: (x: number, y: number, z: number) => air.restAt(x, y, z),
+    hits: (x: number, y: number) => {
       const r = canvas.getBoundingClientRect();
       ndc.set(((x - r.left) / r.width) * 2 - 1, (-(y - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
       return ray
         .intersectObjects(scene.children, true)
         .slice(0, 6)
-        .map((h) => [
-          h.object.type,
-          h.object.geometry?.type,
-          h.object.material?.type,
-          h.object.material?.color?.getHexString?.() || '',
-          +h.distance.toFixed(2),
-          h.point
-            .toArray()
-            .map((v) => +v.toFixed(2))
-            .join(','),
-          h.object.material?.transparent ? 'T' : '',
-          h.object.material?.blending,
-        ]);
+        .map((h) => {
+          const o = h.object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+          return [
+            o.type,
+            o.geometry?.type,
+            o.material?.type,
+            o.material?.color?.getHexString?.() || '',
+            +h.distance.toFixed(2),
+            h.point
+              .toArray()
+              .map((v) => +v.toFixed(2))
+              .join(','),
+            o.material?.transparent ? 'T' : '',
+            o.material?.blending,
+          ];
+        });
     },
-    pick: (x, y) => {
+    pick: (x: number, y: number) => {
       const r = canvas.getBoundingClientRect();
       ndc.set(((x - r.left) / r.width) * 2 - 1, (-(y - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
@@ -4694,20 +2956,20 @@ export function createWorld(
     drawn: () => ({
       calls: renderer.info.render.calls,
       tris: renderer.info.render.triangles,
-      seen: [...roomsInSight()],
-      filed: FILED.reduce((m, f) => ((m[f.r] = (m[f.r] || 0) + 1), m), {}),
+      seen: [...roomsInSight(camera.getWorldPosition(_cv))],
+      filed: cull.filed.reduce<Record<string, number>>((m, f) => ((m[f.r] = (m[f.r] || 0) + 1), m), {}),
       kids: world.children.length,
     }),
     // (for the tests: soft shades on the floor with nothing standing over them — a shade left behind)
     orphans: () => {
       world.updateMatrixWorld(true);
-      const shades = [],
-        things = [],
+      const shades: THREE.Object3D[] = [],
+        things: THREE.Box3[] = [],
         bb = new THREE.Box3();
       world.traverse((o) => {
-        if (!o.isMesh || !o.visible) return;
-        if (o.material?.map === BLOB) shades.push(o);
-        else if (!o.isInstancedMesh && !ARCH_MATS().has(o.material)) {
+        if (!isMesh(o) || !o.visible) return;
+        if ((o.material as THREE.MeshBasicMaterial).map === BLOB) shades.push(o);
+        else if (!(o as THREE.InstancedMesh).isInstancedMesh && !ARCH_MATS().has(o.material)) {
           bb.setFromObject(o);
           if (!bb.isEmpty() && bb.min.y < 2.2 && bb.max.x - bb.min.x < 8 && bb.max.z - bb.min.z < 8)
             things.push(bb.clone());
@@ -4725,19 +2987,19 @@ export function createWorld(
     },
     // (for the tests: the beams the shaft pass is given — how many, and each one's strength as the pass reads it)
     beamInfo: () => {
-      const d = segTex().image.data;
+      const d = segs.tex().image.data;
       return {
         count: segs.length,
-        k: segs.map((x) => +x[4].toFixed(3)),
-        texK: segs.map((_, i) => +d[(128 + i) * 4].toFixed(3)),
-        r: segs.map((x) => [+x[2].toFixed(2), +x[3].toFixed(2)]),
+        k: segs.list.map((x) => +x[4].toFixed(3)),
+        texK: segs.list.map((_, i) => +d[(128 + i) * 4].toFixed(3)),
+        r: segs.list.map((x) => [+x[2].toFixed(2), +x[3].toFixed(2)]),
         gain: shafts.mat.uniforms.gain.value,
         on: shafts.enabled,
       };
     },
-    cullOff: (off) => {
-      if (off) FILED.length = 0;
-      else if (!FILED.length) fileRooms();
+    cullOff: (off: boolean) => {
+      if (off) cull.clear();
+      else if (!cull.filed.length) fileRooms();
     },
     sitAt: () => {
       const s = sofas.find((x) => Math.hypot(x.seat.x - SANCT.c.x, x.seat.z - SANCT.c.z) < 4);
@@ -4751,20 +3013,20 @@ export function createWorld(
     },
     sound: () => sound,
     // (the view: 'walk', or the rooms as a set of shots — `shot` goes to one)
-    rig: (name, shot) => {
+    rig: (name: 'walk' | 'shots', shot?: number) => {
       rig = name === 'shots' ? shots : walk;
       if (shot != null) shots.go(shot);
       return rig;
     },
     lyr: () => air,
     room: () => room,
-    regionAt: (x, y, z) => regionAt(new V3(x, y, z)),
+    regionAt: (x: number, y: number, z: number) => regionAt(new V3(x, y, z)),
     CROSS,
     radio: () => ({ held: radio.held, room: radio.src.room, x: radio.src.pos.x, z: radio.src.pos.z }),
     field: () => FIELD.map((s) => s.feed),
-    radioTake: (on) => radioTake(on),
+    radioTake: (on?: boolean) => radioTake(on),
     // (where to stand to face album place i, d metres in front of it)
-    albumStand: (i, d = 3) => {
+    albumStand: (i: number, d = 3) => {
       const a = PL.ALBUM_SLOTS[i],
         p = PL.at(a.th, PL.RING.r1 - d);
       me.pos.set(p.x, EYE, p.z);
@@ -4772,19 +3034,16 @@ export function createWorld(
       me.pitch = 0;
       walk.halt();
     },
-    wheel: (d) => {
-      tierGoal = Math.max(-0.35, Math.min(TIERS - 0.65, tierGoal + d / 110));
-      wheelRest = performance.now();
+    wheel: (d: number) => {
+      wall.wheel(d);
     },
-    rail: () => [tierAt, tierGoal],
-    setRail: (v) => {
-      tierAt = tierGoal = v;
-      tierVel = 0;
-      wheelRest = 0;
+    rail: () => [wall.at, wall.goal],
+    setRail: (v: number) => {
+      wall.set(v);
     },
     // (an online source's stand at the great window, or its card on the studio's desk: stood `d` metres before it, on
     // the room's side, the view on it)
-    sourceStand: (kind, key, d = kind === 'card' ? 2.2 : 1.9) => {
+    sourceStand: (kind: 'source' | 'card', key: string, d = kind === 'card' ? 2.2 : 1.9) => {
       const at = sourceAt.get(kind + ':' + key);
       if (!at) return false;
       // (a card: from the studio's middle; a stand: along the ring, as one walking round comes to it)
@@ -4802,147 +3061,50 @@ export function createWorld(
     sources: () => SOURCES.map((s) => s.id),
     station: () => station && station.source,
     tune: () => tuneRadio(),
-    stand: (x, z, yaw, pitch = 0) => {
+    stand: (x: number, z: number, yaw: number, pitch = 0) => {
       me.pos.set(x, EYE, z);
       me.yaw = yaw;
       me.pitch = pitch;
       walk.halt();
     },
-    go: (k) => {
+    go: (k: PL.RoomId) => {
       const P = PLACES[k];
       me.pos.copy(P.pos);
       me.yaw = P.yaw;
       me.pitch = P.pitch;
       walk.halt();
     },
-    fly: (k) => setPlace(k),
-    look: (y, p) => {
+    fly: (k: PL.RoomId) => setPlace(k),
+    look: (y: number, p: number) => {
       me.yaw = y;
       me.pitch = p;
     },
-    set: (k, v) => {
-      S[k] = v;
+    set: <K extends keyof typeof S>(k: K, v: (typeof S)[K]) => {
+      S = { ...S, [k]: v };
       apply();
     },
   };
-  /* ---------- rooms out of sight are not drawn ----------
-     Every small thing built into the world is filed under the room it stands in. Each frame, before the picture is
-     drawn, the rooms that cannot be seen from where the eye is are hidden, and shown again straight after: the walls
-     hide them anyway, but the GPU would still draw them (and the ink pass draw them twice). From a room off the ring
-     only that room and the ring can be seen (the atrium too when standing in line with the doors); from the atrium,
-     a room off the ring only in line with its doorways; from the ring, the rooms whose doors are round its curve
-     within sight. Big things (walls, the sky, the hills) and things that move between rooms are always drawn. */
-  const FILED = [];
+  /* ---------- rooms out of sight are not drawn (systems/sight.ts) ---------- */
+  const cull = new RoomCull();
+  // the building's own materials: walls, floors, ceilings
+  const ARCH_MATS = () => new Set<THREE.Material>([MAT_CEIL, MAT.floor, ...Object.values(WALL)]);
+  const _cv = new V3();
   function fileRooms() {
-    const bb = new THREE.Box3(),
-      sp = new THREE.Sphere();
-    world.updateMatrixWorld(true);
     // (the building itself is never hidden: a passage's lining or a room's wall is seen through doorways at angles a
     // room's contents are not, and a lining whose middle lay on the room's side of the passage went missing from the ring)
     const ARCH = ARCH_MATS();
-    const arch = (o) => {
+    const arch = (o: THREE.Object3D) => {
       let a = false;
       o.traverse((c) => {
-        if (c.isMesh && ARCH.has(c.material)) a = true;
+        if (isMesh(c) && ARCH.has(c.material)) a = true;
       });
       return a;
     };
-    for (const o of world.children) {
-      if (o === radio.g || o.userData.noCull || arch(o)) continue;
-      bb.setFromObject(o);
-      if (bb.isEmpty()) continue;
-      bb.getBoundingSphere(sp);
-      if (sp.radius > 7) continue;
-      // (filed by where it was put — a chair and the soft shade under it go together — or, built in place, by its middle)
-      const r = regionAt(o.position.lengthSq() > 1e-4 ? o.position : sp.center)?.room;
-      if (r) FILED.push({ o, r });
-    }
+    cull.file(world, (o) => o === radio.g || o.userData.noCull || arch(o));
   }
-  // the building's own materials: walls, floors, ceilings
-  const ARCH_MATS = () => new Set([MAT_CEIL, MAT.floor, ...Object.values(WALL)]);
-  const SIDE = ['lists', 'listening', 'settings'];
-  const _cv = new V3();
-  // A room off the ring is reached through four openings in a row along its own line: the atrium's door, the far side
-  // of that door's tube, the ring's outer door, the end of the passage. A room can be seen when one straight line
-  // from the eye passes through every opening between the eye and the room; each opening is a range of directions
-  // from the eye, so the room is in sight when those ranges overlap. (Doors are taken a little wider than they are.)
-  const OPEN = [PL.ATRIUM.r, PL.RING.r0, PL.RING.r1, PL.ROOM_IN];
-  const _ref = new V3();
-  function throughAll(c, gaps) {
-    if (!gaps.length) return true;
-    // (directions measured as angles from the line to the middle of the first opening, so they never wrap round)
-    const m0 = gaps[0];
-    const rx = (m0[0] + m0[2]) / 2 - c.x,
-      rz = (m0[1] + m0[3]) / 2 - c.z;
-    _ref.set(rx, 0, rz).normalize();
-    let lo = -Infinity,
-      hi = Infinity;
-    for (const [ax, az, bx, bz] of gaps) {
-      const ang = (x, z) =>
-        Math.atan2((x - c.x) * _ref.z - (z - c.z) * _ref.x, (x - c.x) * _ref.x + (z - c.z) * _ref.z);
-      const p = ang(ax, az),
-        q = ang(bx, bz);
-      lo = Math.max(lo, Math.min(p, q));
-      hi = Math.min(hi, Math.max(p, q));
-      if (lo > hi) return false;
-    }
-    return true;
-  }
-  function gaps(id, c, toward) {
-    const th = PL.ROOMS[id].th,
-      along = (c.x - CROSS.c.x) * Math.sin(th) - (c.z - CROSS.c.z) * Math.cos(th),
-      h = PL.DOOR_HALF + 0.35,
-      out = [];
-    for (const r of OPEN) {
-      if (toward ? r <= along : r >= along) continue;
-      const p = PL.at(th, r, -h),
-        q = PL.at(th, r, h);
-      out.push([p.x, p.z, q.x, q.z]);
-    }
-    return toward ? out : out.reverse();
-  }
-  function roomsInSight() {
-    const c = camera.getWorldPosition(_cv),
-      th = Math.atan2(c.x - CROSS.c.x, -(c.z - CROSS.c.z)),
-      seen = new Set(['gallery', 'atrium']);
-    // (the eye pressed into a wall or a doorway's edge belongs to no room: nothing is hidden then)
-    const reg = regionAt(c);
-    if (!reg) return new Set(['gallery', 'atrium', ...SIDE]);
-    const here = reg.room;
-    if (SIDE.includes(here)) {
-      seen.add(here);
-      const out = gaps(here, c, false);
-      if (!throughAll(c, out)) seen.delete('atrium');
-      for (const id of SIDE) if (id !== here && throughAll(c, [...out, ...gaps(id, c, true)])) seen.add(id);
-      return seen;
-    }
-    for (const id of SIDE) {
-      // (from the ring a room's door can also be seen round the ring's curve, the atrium's openings aside)
-      const round = here === 'gallery' && Math.abs(PL.turn(th, PL.ROOMS[id].th)) < (95 * Math.PI) / 180;
-      const all = gaps(id, c, true);
-      if (throughAll(c, all) || (round && throughAll(c, all.slice(-2)))) seen.add(id);
-    }
-    return seen;
-  }
-  const culled = [];
-  function cullRooms() {
-    culled.length = 0;
-    // (the shadows are drawn from everything: never culled on a frame that redraws them)
-    if (renderer.shadowMap.needsUpdate || !FILED.length) return;
-    const seen = roomsInSight();
-    for (const f of FILED)
-      if (!seen.has(f.r) && f.o.visible) {
-        f.o.visible = false;
-        culled.push(f.o);
-      }
-  }
-  const uncull = () => {
-    for (const o of culled) o.visible = true;
-    culled.length = 0;
-  };
   // (settles once the first frame is drawn: the classic pages stand over the rooms until then)
-  let firstDrawn = null;
-  const drawn = new Promise((resolve) => (firstDrawn = resolve));
+  let firstDrawn: (() => void) | null = null;
+  const drawn = new Promise<void>((resolve) => (firstDrawn = resolve));
   const start = async () => {
     renderer.info.autoReset = false; // (counted over the whole frame, every pass)
     apply();
@@ -4950,12 +3112,12 @@ export function createWorld(
     buildRims();
     fileRooms();
     resize();
-    layoutBowl();
+    wall.layout();
     setPlace(room, false);
     // (every program the first frame draws with, built in the background first: render/passes.ts programsAhead)
     await programsAhead(renderer, scene, camera, composer, ink, () => alive).catch(() => {});
     if (!alive) return;
-    $('loading').style.opacity = 0;
+    $('loading').style.opacity = '0';
     setTimeout(() => ($('loading').hidden = true), 800);
     // (drawn on even when the browser stops giving frames while the window is shown — a screen recorder over it)
     loop = frameLoop((now) => {
@@ -4966,6 +3128,7 @@ export function createWorld(
   };
   stations.forEach((s) => {
     const sec = SECTIONS.find((x) => x[0] === s.key);
+    if (!sec) return;
     s.title.material.map = titleTex(sec[1], sec[2]);
     s.title.material.needsUpdate = true;
   });
@@ -4989,9 +3152,9 @@ export function createWorld(
     ALBUMS = navePage(l, navePg);
     hideCards();
     buildNave();
-    buildBowl();
+    wall.build(SONGS);
     buildLists();
-    layoutBowl();
+    wall.layout();
   });
 
   return {
@@ -5003,7 +3166,7 @@ export function createWorld(
     takePointer: () => takePointer(),
     closed: () => {
       shownAt = null;
-      chosenSong = -1;
+      wall.chosen = -1;
       takePointer();
     },
     dispose() {
@@ -5015,7 +3178,7 @@ export function createWorld(
       offSources();
       covers.dispose();
       thumbs.dispose();
-      hiCovers.dispose();
+      wall.dispose();
       atlas.dispose();
       sound.dispose();
       air.dispose();

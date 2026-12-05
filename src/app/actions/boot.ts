@@ -9,7 +9,8 @@ import * as songData from '../playback/song-data';
 import * as mvApi from '../playback/mv';
 import * as visualApi from '../playback/visual';
 import * as lyricEdit from '../playback/lyric-edit';
-import { toggle, seekBy, resumeLast } from '../playback/player';
+import { seekBy, resumeLast } from '../playback/player';
+import { PLAYER, commandForKey, run } from '../commands';
 import { startAnalysis, pauseAnalysis } from '../playback/analysis';
 import { applyEngineConfig } from '../engineConfig';
 import { loadSegmenter } from '../../engine';
@@ -74,6 +75,8 @@ export function boot(ready: () => void): () => void {
     l.onProgress((p) => lib.set({ progress: p })),
     l.onAnalysis((a) => lib.set({ analysis: a })),
     d.onWin((win) => ui.set({ win })),
+    // (the media keys and the taskbar's buttons, in either interface: the player's commands)
+    d.onMedia((op) => void run('player.' + op, PLAYER)),
     bindOnline(),
     // (a song playing whose source's lyrics were fetched again: read them again, as a switch of lyrics is)
     ...(Online ? [Online.onLyrics(({ id }) => void lyricEdit.lyricsChanged(id))] : []),
@@ -85,18 +88,21 @@ export function boot(ready: () => void): () => void {
     offW.forEach((f) => f());
   };
 }
-/** The keys: space plays, Esc steps back out of the effect view and the now-playing page, arrows seek there. */
+/** The keys: the player's own (space plays or pauses: commands/playback.ts) wherever no page takes the key for itself,
+ *  Esc steps back out of the effect view and the now-playing page, arrows seek there. */
 export function bindKeys(): () => void {
   const k = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
     const u = ui.get();
+    let key: string | null = null;
     if (e.key === 'Escape') {
       if (u.modal) ui.set({ modal: null });
       else if (u.queue) ui.set({ queue: false });
       else if (u.layer !== 'none') back();
-    } else if ((e.code === 'Space' && u.page !== 'workshop') || (e.code === 'Space' && u.layer !== 'none')) {
+    } else if ((key = commandForKey(e.code, PLAYER)) && (u.page !== 'workshop' || u.layer !== 'none')) {
+      // (the workshop page takes space for its own preview; over it, a layer gives it back to the player)
       e.preventDefault();
-      toggle();
+      run(key, PLAYER);
     } else if (e.key === 'F11') {
       e.preventDefault();
       D?.win('full');

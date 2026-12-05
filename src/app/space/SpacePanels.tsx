@@ -26,6 +26,7 @@ import {
 import { ts } from './i18n';
 
 import { useOutsideClose } from '../ui/outside';
+import { PLAYER, iconOf, label, run } from '../commands';
 import { EditModeButton } from '../ui/EditModeButton';
 import { Volume } from '../ui/Volume';
 import { useEditing } from '../editing';
@@ -75,8 +76,8 @@ export function PlayerExtras({
         !hasSong,
       )}
       {btn('queue', tx('s.queue'), panel === 'queue', () => setPanel(panel === 'queue' ? null : 'queue'))}
-      {btn(MODE_ICON[mode], tx('s.mode.' + mode), mode !== 'stop', () =>
-        setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length]),
+      {btn(iconOf('player.mode', PLAYER), label('player.mode', PLAYER), mode !== 'stop', () =>
+        run('player.mode', PLAYER),
       )}
       {!!D?.deskFeed && btn('lyrics', tx('s.desk'), deskOn, () => void setSettings({ deskLyrics: !deskOn }))}
       {/* the app's music volume, the same one the classic player sets (4.0.0-alpha.33) */}

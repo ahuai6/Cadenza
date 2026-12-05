@@ -1,6 +1,7 @@
-// Every action a user can take on something in the library, defined once: its name, its icon, when it applies, what it
-// does. A context menu, a row of buttons, the space's cards — each asks the registry what can be done with what it
-// shows, and runs it; none writes the action again. A new action is one `define` (commands/library.ts).
+// Every action a user can take on something in the library, and on the player itself, defined once: its name, its
+// icon, when it applies, what it does, the keys that take it. A context menu, a row of buttons, the space's cards, the
+// media keys — each asks the registry what can be done with what it shows, and runs it; none writes the action again.
+// A new action is one `define` (commands/library.ts, commands/playback.ts).
 //
 // Some actions need the interface to ask or to show something (a name for a playlist, the tag editor). The interface in
 // use says what it can do (`setHost`); an action whose need it cannot meet does not apply there.
@@ -16,7 +17,9 @@ export type Target =
   | { kind: 'tracks'; ids: string[] }
   | { kind: 'playlist'; id: string; name: string; ids: string[] }
   /** a playlist of an online source's account, as the online page lists it */
-  | { kind: 'remoteList'; source: string; list: string; name: string };
+  | { kind: 'remoteList'; source: string; list: string; name: string }
+  /** the player itself: play or pause, the song before or after, how the queue moves on (commands/playback.ts) */
+  | { kind: 'player' };
 export type Kind = Target['kind'];
 type Of<K extends Kind> = Extract<Target, { kind: K }>;
 
@@ -40,7 +43,10 @@ export interface Command<K extends Kind = Kind> {
   on: K;
   /** commands of one section stay together (a menu draws a line between sections); within it, in the order defined */
   section: 'play' | 'collect' | 'make' | 'remove';
-  icon: string;
+  /** its icon (one that changes with what it would do now — play or pause — is a function) */
+  icon: string | ((t: Of<K>) => string);
+  /** the keys that take it (KeyboardEvent.code), where the interface listens for them */
+  keys?: string[];
   danger?: boolean;
   editing?: true;
   label(t: Of<K>): string;
@@ -80,6 +86,15 @@ export function label(id: string, t: Target): string {
   const c = all.find((x) => x.id === id && x.on === t.kind);
   return c ? c.label(t as never) : '';
 }
+/** A command's icon for a target. */
+export function iconOf(id: string, t: Target): string {
+  const c = all.find((x) => x.id === id && x.on === t.kind);
+  return !c ? '' : typeof c.icon === 'function' ? c.icon(t as never) : c.icon;
+}
+/** The command a key takes on a target, if one does and it applies (null: the key is not a command's). */
+export function commandForKey(code: string, t: Target): string | null {
+  return commandsFor(t).find((c) => c.keys?.includes(code))?.id ?? null;
+}
 /** A target's context menu: its commands, a line between sections. */
 export function menuFor(t: Target): (MenuItem | '-')[] {
   const out: (MenuItem | '-')[] = [];
@@ -89,7 +104,7 @@ export function menuFor(t: Target): (MenuItem | '-')[] {
     last = c.section;
     out.push({
       label: c.label(t as never),
-      icon: c.icon,
+      icon: typeof c.icon === 'function' ? c.icon(t as never) : c.icon,
       danger: c.danger,
       ...(c.sub ? { sub: c.sub(t as never, host) } : { run: () => void run(c.id, t) }),
     });

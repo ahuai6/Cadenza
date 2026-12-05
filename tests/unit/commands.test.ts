@@ -1,6 +1,16 @@
 // The command registry: what applies to a target, in which order, and that the interface's abilities decide.
 import { describe, expect, it } from 'vitest';
-import { applies, commandsFor, define, label, menuFor, run, setHost } from '../../src/app/commands/registry';
+import {
+  applies,
+  commandForKey,
+  commandsFor,
+  define,
+  iconOf,
+  label,
+  menuFor,
+  run,
+  setHost,
+} from '../../src/app/commands/registry';
 
 const ran: string[] = [];
 define({
@@ -37,6 +47,16 @@ define({
   label: () => 'P',
   when: (t) => t.ids.length > 0,
 });
+let on = false;
+define({
+  id: 'pl.toggle',
+  on: 'player',
+  section: 'play',
+  icon: () => (on ? 'pause' : 'play'),
+  label: () => (on ? 'Pause' : 'Play'),
+  keys: ['Space'],
+  run: () => (on = !on),
+});
 const some = { kind: 'tracks' as const, ids: ['a', 'b'] };
 
 describe('commands', () => {
@@ -63,5 +83,15 @@ describe('commands', () => {
   });
   it('an id is defined once', () => {
     expect(() => define({ id: 't.play', on: 'tracks', section: 'play', icon: 'x', label: () => '' })).toThrow(/twice/);
+  });
+  it('the player is a target too: an icon that follows what it would do, and the keys that take it', () => {
+    const P = { kind: 'player' } as const;
+    expect([iconOf('pl.toggle', P), label('pl.toggle', P)]).toEqual(['play', 'Play']);
+    expect(commandForKey('Space', P)).toBe('pl.toggle');
+    expect(commandForKey('KeyQ', P)).toBe(null);
+    // (a key is the command's only on its own target)
+    expect(commandForKey('Space', some)).toBe(null);
+    run(commandForKey('Space', P)!, P);
+    expect([iconOf('pl.toggle', P), label('pl.toggle', P)]).toEqual(['pause', 'Pause']);
   });
 });

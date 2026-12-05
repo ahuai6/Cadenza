@@ -1,5 +1,4 @@
-// What the page may ask the desktop for: save paths and streamed writes (exports), the window's buttons, the app's
-// settings, the music library (by id, never by path), and the Hi-Fi output.
+// Generated from electron/ipc.contract.cjs by `npm run gen:ipc`: edit the contract, not this file.
 const { contextBridge, ipcRenderer } = require('electron');
 const on = (ch) => (f) => {
   const h = (_e, d) => f(d);
@@ -7,6 +6,7 @@ const on = (ch) => (f) => {
   return () => ipcRenderer.removeListener(ch, h);
 };
 const L = (...a) => ipcRenderer.invoke(...a);
+// save paths and streamed writes (exports), the window's buttons, the app's settings, the lyrics on the desktop
 contextBridge.exposeInMainWorld('cadenzaDesktop', {
   saveDialog: (opts) => L('save-dialog', opts),
   openWrite: (path) => L('open-write', path),
@@ -24,13 +24,13 @@ contextBridge.exposeInMainWorld('cadenzaDesktop', {
   setEditing: (on) => L('editing:set', on),
   playing: (on) => L('win:playing', on),
   onSettings: on('settings:pushed'),
-  // the lyrics on the desktop (electron/desk.cjs): fed by the main window, read by their own
   deskFeed: (d) => ipcRenderer.send('desk:feed', d),
   onDeskFeed: on('desk:feed'),
   onDeskState: on('desk:state'),
   deskState: () => L('desk:state'),
   deskOp: (op) => L('desk:op', op),
 });
+// the music library (electron/library.cjs), by id, never by path
 contextBridge.exposeInMainWorld('cadenzaLib', {
   get: () => L('lib:get'),
   openWorkshopAudio: () => L('lib:openWorkshopAudio'),
@@ -89,7 +89,7 @@ contextBridge.exposeInMainWorld('cadenzaKept', {
   set: (key, value) => L('kept:set', key, value),
   move: (values) => L('kept:move', values),
 });
-// the rhythm engine's networks run natively (electron/infer.cjs): their state, the models' download, one network pass
+// the rhythm engine's networks run natively (electron/infer.cjs): their state, the models' download, one pass
 contextBridge.exposeInMainWorld('cadenzaInfer', {
   status: () => L('infer:status'),
   download: (repair) => L('infer:download', repair === true),
@@ -97,49 +97,47 @@ contextBridge.exposeInMainWorld('cadenzaInfer', {
   onProgress: on('infer:progress'),
   run: (op, args) => L('infer:run', op, args),
 });
+// the Hi-Fi output (electron/audio.cjs and native/cadenza-audio)
 contextBridge.exposeInMainWorld('cadenzaAudio', {
   state: () => L('audio:state'),
   cmd: (o) => L('audio:cmd', o),
   qpc: () => L('audio:qpc'),
   onEvent: on('audio:ev'),
 });
-
 // online sources (electron/online.cjs): sign-ins, lists and fetching songs; the page never sees a session or an address
-const ol = (action, ...args) => ipcRenderer.invoke('online:' + action, ...args);
 contextBridge.exposeInMainWorld('cadenzaOnline', {
-  state: () => ol('state'),
-  catalogue: () => ol('catalogue'),
-  pin: (ids) => ol('pin', ids),
-  signIn: (source) => ol('signIn', source),
-  cancelSignIn: (source) => ol('cancelSignIn', source),
-  signOut: (source) => ol('signOut', source),
-  search: (source, q, page) => ol('search', source, q, page),
-  playlists: (source) => ol('playlists', source),
-  playlist: (source, list, offset) => ol('playlist', source, list, offset),
-  take: (source, list, name, follow) => ol('take', source, list, name, follow),
-  syncPreview: (id) => ol('syncPreview', id),
-  syncApply: (id, token) => ol('syncApply', id, token),
-  fetch: (id, token) => ol('fetch', id, token),
-  cancel: (token) => ol('cancel', token),
-  cacheUsage: () => ol('cacheUsage'),
-  clearCache: (keep) => ol('clearCache', keep),
-  keepOffline: (id, on) => ol('keepOffline', id, on),
+  state: () => L('online:state'),
+  catalogue: () => L('online:catalogue'),
+  pin: (ids) => L('online:pin', ids),
+  signIn: (source) => L('online:signIn', source),
+  cancelSignIn: (source) => L('online:cancelSignIn', source),
+  signOut: (source) => L('online:signOut', source),
+  search: (source, q, page) => L('online:search', source, q, page),
+  playlists: (source) => L('online:playlists', source),
+  playlist: (source, list, offset) => L('online:playlist', source, list, offset),
+  take: (source, list, name, follow) => L('online:take', source, list, name, follow),
+  syncPreview: (id) => L('online:syncPreview', id),
+  syncApply: (id, token) => L('online:syncApply', id, token),
+  fetch: (id, token) => L('online:fetch', id, token),
+  cancel: (token) => L('online:cancel', token),
+  cacheUsage: () => L('online:cacheUsage'),
+  clearCache: (keep) => L('online:clearCache', keep),
+  keepOffline: (id, on) => L('online:keepOffline', id, on),
   onChanged: on('online:changed'),
   onSignIn: on('online:signIn'),
   onProgress: on('online:progress'),
   onLyrics: on('online:lyrics'),
 });
-
-const ai = (action, input) => ipcRenderer.invoke('lyrics-ai:' + action, input);
+// AI translation of lyrics (electron/lyrics-ai): its credentials stay in the main process
 contextBridge.exposeInMainWorld('cadenzaLyricAI', {
-  state: () => ai('state'),
-  signIn: () => ai('signIn'),
-  cancelSignIn: () => ai('cancelSignIn'),
-  signOut: () => ai('signOut'),
-  save: (input) => ai('save', input),
-  remove: (id) => ai('remove', id),
-  models: (id) => ai('models', id),
-  preferences: (input) => ai('preferences', input),
-  translate: (input) => ai('translate', input),
-  cancel: () => ai('cancel'),
+  state: () => L('lyrics-ai:state'),
+  signIn: () => L('lyrics-ai:signIn'),
+  cancelSignIn: () => L('lyrics-ai:cancelSignIn'),
+  signOut: () => L('lyrics-ai:signOut'),
+  save: (input) => L('lyrics-ai:save', input),
+  remove: (id) => L('lyrics-ai:remove', id),
+  models: (id) => L('lyrics-ai:models', id),
+  preferences: (input) => L('lyrics-ai:preferences', input),
+  translate: (input) => L('lyrics-ai:translate', input),
+  cancel: () => L('lyrics-ai:cancel'),
 });

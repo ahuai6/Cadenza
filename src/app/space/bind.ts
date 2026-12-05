@@ -4,7 +4,8 @@
 // that adds songs one by one rebuilds the rooms once.
 import { lib, trackOf, settings, libraryTracks, toast } from '../state';
 import { coverUrl, D, type Settings } from '../bridge';
-import { player, playback, seekFile, playIds, toggle, next, prev } from '../playback/player';
+import { player, playback, seekFile, playIds } from '../playback/player';
+import { PLAYER, run } from '../commands';
 import { setSettings } from '../actions/settings';
 import { engine, audioContext } from '../playback/stage';
 import { accentClock, fontStack, ensureFont, subLines } from '../../engine';
@@ -23,6 +24,9 @@ export interface NowLine {
     text: string;
     t: number;
   } | null;
+  /** timed word by word: its sung units' times in order (else the line is shown whole) */
+  kar: boolean;
+  times: number[];
 }
 export interface SpaceNow {
   id: string | null;
@@ -268,12 +272,12 @@ export function createBind(): SpaceBind {
       D?.win('min');
     },
     seek: seekFile,
-    toggle,
+    toggle: () => void run('player.toggle', PLAYER),
     next: () => {
-      next().catch(() => {});
+      Promise.resolve(run('player.next', PLAYER)).catch(() => {});
     },
     prev: () => {
-      prev().catch(() => {});
+      Promise.resolve(run('player.prev', PLAYER)).catch(() => {});
     },
     cover: (key, full = false) => coverUrl(key, full) || null,
     rhythm: (t) => rhythmAt(accentClock, player.get().session, t),

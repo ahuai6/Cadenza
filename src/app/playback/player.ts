@@ -4,7 +4,7 @@
 // `player` (projection.ts).
 import { balanceDb } from '../../engine';
 import { tx } from '../../i18n';
-import { Lib, D } from '../bridge';
+import { Lib } from '../bridge';
 import { lib, ui, settings, toast, trackOf, keep } from '../state';
 import { kept, setKept } from '../kept';
 import { insertNext, followList } from './queue';
@@ -450,11 +450,6 @@ export const clearQueue = () => transport.clearQueue();
 engine.on('change', () => {
   const p = player.get();
   if (p.session) projection.set({ rev: p.rev + 1, hasLyrics: p.session.hasLyrics });
-});
-D?.onMedia((op) => {
-  if (op === 'toggle') toggle();
-  else if (op === 'next') void next();
-  else if (op === 'prev') void prev();
 });
 
 /** A failed lyrics write's reason, in words: the main process answers with a code (library.cjs, applyLyricMutation),

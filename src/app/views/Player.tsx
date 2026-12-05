@@ -11,9 +11,6 @@ import { useReorder } from '../ui/reorder';
 import { engine } from '../playback/stage';
 import {
   player,
-  toggle,
-  next,
-  prev,
   setMode,
   seekBy,
   seekFile,
@@ -33,6 +30,7 @@ import { refs, openNp, npProgress } from '../layers';
 import { Marquee } from '../ui/Marquee';
 import { NpLyrics } from '../ui/NpLyrics';
 import { EditModeButton } from '../ui/EditModeButton';
+import { PLAYER, iconOf, label, run } from '../commands';
 import s from './Player.module.css';
 
 /* ---------- progress: written straight to the DOM on every tick ---------- */
@@ -132,33 +130,35 @@ export function Progress({ className = '', times = true }: { className?: string;
 }
 
 export function Transport({ big }: { big?: boolean }) {
-  const playing = useStore(player, (x) => x.intent),
-    loading = useStore(player, (x) => x.loading);
+  // (the play button's icon and name come from the command, which reads the player: subscribed here so it is drawn
+  // again as the player starts and stops)
+  useStore(player, (x) => x.intent);
+  const loading = useStore(player, (x) => x.loading);
   return (
     <div className={s.trans} data-test="transport" data-big={big || undefined}>
       <IconButton
-        n="prev"
-        label={tx('s.prev')}
+        n={iconOf('player.prev', PLAYER)}
+        label={label('player.prev', PLAYER)}
         size={big ? 'lg' : undefined}
         iconSize={big ? 22 : 18}
-        onClick={() => prev()}
+        onClick={() => run('player.prev', PLAYER)}
       />
       <IconButton
-        n={playing ? 'pause' : 'play'}
-        label={tx(playing ? 's.pause' : 's.play')}
+        n={iconOf('player.toggle', PLAYER)}
+        label={label('player.toggle', PLAYER)}
         solid
         size={big ? 'xl' : 'lg'}
         iconSize={big ? 28 : 20}
         className={s.playb}
         data-loading={loading}
-        onClick={() => toggle()}
+        onClick={() => run('player.toggle', PLAYER)}
       />
       <IconButton
-        n="next"
-        label={tx('s.next')}
+        n={iconOf('player.next', PLAYER)}
+        label={label('player.next', PLAYER)}
         size={big ? 'lg' : undefined}
         iconSize={big ? 22 : 18}
-        onClick={() => next()}
+        onClick={() => run('player.next', PLAYER)}
       />
     </div>
   );
@@ -176,10 +176,10 @@ export function ModeButton() {
   const mode = useStore(player, (x) => x.mode);
   return (
     <IconButton
-      n={MODE_ICON[mode]}
-      label={tx('s.mode.' + mode)}
+      n={iconOf('player.mode', PLAYER)}
+      label={label('player.mode', PLAYER)}
       pressed={mode !== 'stop'}
-      onClick={() => setMode(MODES[(MODES.indexOf(mode) + 1) % MODES.length])}
+      onClick={() => run('player.mode', PLAYER)}
     />
   );
 }
