@@ -27,11 +27,15 @@
 
 界面层只通过 `src/app/bridge.ts` 使用宿主的能力，宿主能给什么写在 `electron/ipc.contract.cjs` 这一份契约里。安卓移植时另写一个宿主，只要实现同一份契约，界面层不用改（4.0.0 深度代码审计时划定）。
 
-- **每个平台都要给的**（契约里的默认范围）：曲库（`cadenzaLib`）、用户自己做的东西（`cadenzaKept`）、在线来源（`cadenzaOnline`）、AI 翻译（`cadenzaLyricAI`），以及 `cadenzaDesktop` 里的设置、编辑状态、媒体键、播放状态、导出的写入。导出的「路径」在桌面上是文件路径，在别的平台上可以是宿主自己的文件句柄，页面只把它原样交回去。
-- **只有桌面有的**（契约里标 `desktop`）：窗口按钮（`win`、`onWin`）、桌面歌词（`desk*`）、在文件夹中显示（`showItem`），以及整个 Hi-Fi 输出（`cadenzaAudio`）和本机推理（`cadenzaInfer`）。`bridge.ts` 把这些声明为可选，类型检查因此要求每一处使用都先判断有没有；窗口按钮统一经过 `winOp`（没有窗口时为 null，按钮不出现），全屏经过 `toggleFullscreen`（没有窗口按钮时用页面自己的全屏）。
-- `tests/unit/ipc-contract.test.ts` 检查范围与可选标记一致：桌面专有的必须可选，其余必须必有，每个全局都按可能缺席读取。
+- **每个平台都要给的**（契约里的默认范围）：曲库（`cadenzaLib`）、用户自己做的东西（`cadenzaKept`）、在线来源（`cadenzaOnline`）、AI 翻译（`cadenzaLyricAI`）、Hi-Fi 输出（`cadenzaAudio`）、本机推理节奏模型（`cadenzaInfer`），以及 `cadenzaDesktop` 里的设置、编辑状态、媒体键、播放状态、导出的写入和桌面歌词（`desk*`）。导出的「路径」在桌面上是文件路径，在别的平台上可以是宿主自己的文件句柄，页面只把它原样交回去。
+- 用户决定（2026-12-05，4.0.0 待复核清单第 27 条）：安卓版要有桌面歌词、节奏识别和接入安卓原生通路的 Hi-Fi，所以这三项从桌面专有移到每个平台都要给。某台设备上暂时做不到时（这只 DAC 没有比特完美通路、没有悬浮窗权限、模型还没下载），宿主在自己的状态里说明（`AudioApi.state`、`InferApi.status`），方法本身不缺席。节奏模型在宿主跑不了时，页面自己的 WebGPU 核心接替（`src/rhythm/neural/gpu.worker.ts`）。
+- 歌词送出（`deskFeed`）只有一份数据：正在唱的几行、逐字时间、歌曲时间和是否在播放。显示在哪里由宿主决定：桌面上是独立窗口；安卓上可以是悬浮窗，以及系统自己的歌词位置（HyperOS 超级岛与背屏、ColorOS 流体云、OriginOS 原子岛、媒体会话）。厂商的位置多数要经厂商开放平台申请或在白名单内，只走官方通路，接入方式写在安卓方案里。
+- Hi-Fi 的时间基准是宿主的单调时钟（`AudioApi.clock`，100 纳秒单位；Windows 上是性能计数器），原生核心用同一个时钟给位置报告打时间戳。安卓宿主的 Hi-Fi 走 Android 14 起的 USB 首选混音属性（`AudioMixerAttributes`，比特完美行为由厂商音频 HAL 选择性支持），做不到时报告不支持。
+- **只有桌面有的**（契约里标 `desktop`）：窗口按钮（`win`、`onWin`）和在文件夹中显示（`showItem`）。`bridge.ts` 把这些声明为可选，类型检查因此要求每一处使用都先判断有没有；窗口按钮统一经过 `winOp`（没有窗口时为 null，按钮不出现），全屏经过 `toggleFullscreen`（没有窗口按钮时用页面自己的全屏）。
+- `tests/unit/ipc-contract.test.ts` 检查范围与可选标记一致：桌面专有的必须可选，其余必须必有，每个全局都按可能缺席读取（网页构建和测试页没有宿主）。
 - 与平台无关、可以原样带走的：播放协调器（只依赖 `Output` 接口）、节奏、歌词、导演、渲染与 Session。标准输出（`PcmOutput`，经 `cadenza://pcm` 读本机解码的 PCM）和协议处理（`cadenza://`）由宿主提供，安卓需要自己的实现。
-- 还要在安卓上重新测量再定路线的：合成层是 Canvas2D 加一个共享 WebGL2 设备拷回（桌面上各风格 p95 不超过 9 毫秒）；神经网络节奏在安卓只有 WebGPU worker 一条路，完整 PCM 目前经渲染进程主线程中转。
+- 合成层：帧画布是 Canvas2D，歌词图层与 Folia 图层在 GPU 上画好后各一次拷入（便宜）；公共背景与屏幕特效仍用 Canvas2D 画，在 GPU 进程上栅格化，本机 1080p 每帧约 1–1.7 毫秒（复测见 `records/ROADMAP-4.0.md` 待复核清单第 28 条）。这部分两个平台共用，是否改成整帧 GPU 合成等用户确认。
+- 神经网络节奏：宿主能跑本机模型就用宿主的（桌面是 `electron/infer.cjs`），否则用页面的 WebGPU worker；完整 PCM 目前经渲染进程主线程中转，安卓方案里重新评估。
 
 ## 分层
 

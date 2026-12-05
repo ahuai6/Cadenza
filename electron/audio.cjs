@@ -174,9 +174,9 @@ function start(ipcMain, getWin, settings, library) {
   }
 
   ipcMain.handle('audio:state', () => ({ supported: supported(), processEpoch, ...state }));
-  // the performance counter now (100 ns units, libuv's high-resolution time rests on it as the native core's reports
-  // do): the page measures how its own clock stands to it
-  ipcMain.handle('audio:qpc', () => Number(process.hrtime.bigint() / 100n));
+  // the clock the native core stamps its reports with, now: the performance counter in 100 ns units (libuv's
+  // high-resolution time rests on it); the page measures how its own clock stands to it
+  ipcMain.handle('audio:clock', () => Number(process.hrtime.bigint() / 100n));
   ipcMain.handle('audio:cmd', async (_e, o) => {
     if (!o || typeof o.cmd !== 'string') return false;
     const lane = o.next ? 'next' : 'current';

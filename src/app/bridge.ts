@@ -145,8 +145,8 @@ export type Settings = SettingValues & { platform?: string; version?: string };
 type Off = () => void;
 export type WinOp = 'min' | 'max' | 'close' | 'full' | 'mini';
 /** What the host gives the page (electron/ipc.contract.cjs). Members marked optional are the desktop's own — the window's
- *  buttons, the lyrics on the desktop, a file shown in its folder — and another platform's host may leave them out; the
- *  rest every host gives (docs/ARCHITECTURE.md, 平台边界). */
+ *  buttons, a file shown in its folder — and another platform's host may leave them out; the rest every host gives
+ *  (docs/ARCHITECTURE.md, 平台边界). */
 export interface DesktopApi {
   setEditing(on: boolean): Promise<boolean>;
   saveDialog(o: { defaultPath: string; filters: { name: string; extensions: string[] }[] }): Promise<string | null>;
@@ -165,12 +165,13 @@ export interface DesktopApi {
   setSettings(p: Partial<Settings>): Promise<Settings>;
   /** the settings as the main process has them, when they change from elsewhere (the desktop lyrics' own buttons) */
   onSettings(f: (s: Settings) => void): Off;
-  /** the lyrics on the desktop (electron/desk.cjs): fed by the main window, read by their own */
-  deskFeed?(d: DeskFeed): void;
-  onDeskFeed?(f: (d: DeskFeed) => void): Off;
-  onDeskState?(f: (s: DeskState) => void): Off;
-  deskState?(): Promise<DeskState>;
-  deskOp?(op: 'lock' | 'bigger' | 'smaller' | 'close'): Promise<boolean>;
+  /** the lyrics outside the main window, fed by it: on the desktop their own window reads the feed back
+   *  (electron/desk.cjs); another host shows it on the surfaces its platform has (a floating window, an island) */
+  deskFeed(d: DeskFeed): void;
+  onDeskFeed(f: (d: DeskFeed) => void): Off;
+  onDeskState(f: (s: DeskState) => void): Off;
+  deskState(): Promise<DeskState>;
+  deskOp(op: 'lock' | 'bigger' | 'smaller' | 'close'): Promise<boolean>;
 }
 /** What the desktop lyrics show: three lines from the one being sung (or it and its translation) (each its words and, timed word by word, each
  *  character's time), the song's time and whether it plays (they run on from it between feeds). */
@@ -416,11 +417,11 @@ export interface HifiHostState {
 export interface AudioApi {
   state(): Promise<HifiHostState>;
   cmd(o: Record<string, unknown>): Promise<boolean>;
-  /** the performance counter now, in 100 ns units (the time base of the native core's position reports) */
-  qpc(): Promise<number>;
+  /** the host clock the native core stamps its position reports with, now, in 100 ns units (on Windows the performance counter) */
+  clock(): Promise<number>;
   onEvent(f: (e: HifiEvent) => void): Off;
 }
-/** The rhythm engine's networks run natively (electron/infer.cjs): their state, the models' download, one pass. */
+/** The rhythm engine's networks run natively by the host (electron/infer.cjs): their state, the models' download, one pass. Until the models are there (or where the host cannot run them) the page's WebGPU kernels do. */
 export interface InferApi {
   status(): Promise<{
     runtime: boolean;

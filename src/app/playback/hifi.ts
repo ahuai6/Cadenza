@@ -72,32 +72,33 @@ export function nativeMusic() {
 const matches = (e: { seq?: number | null; runId?: number }) =>
   !!active && e.seq != null && active.seq === e.seq && active.runId === e.runId;
 
-/* The native core stamps each position report with the performance counter at the moment it was read. The page's own
-   clock rests on the same counter: once their offset is measured (the smallest round trip wins), a report is anchored to
-   when it was read instead of when its message arrived through two processes. */
-let qpcOffset: number | null = null;
-let qpcTrip = Infinity;
-let qpcSynced = 0;
-async function syncQpc() {
-  if (!A || performance.now() - qpcSynced < 30_000) return;
-  qpcSynced = performance.now();
+/* The native core stamps each position report with the host's monotonic clock (100 ns units; on Windows the
+   performance counter) at the moment it was read. The host gives that clock's reading now (AudioApi.clock): once its
+   offset to the page's own clock is measured (the smallest round trip wins), a report is anchored to when it was read
+   instead of when its message arrived through the host. */
+let clockOffset: number | null = null;
+let clockTrip = Infinity;
+let clockSynced = 0;
+async function syncClock() {
+  if (!A || performance.now() - clockSynced < 30_000) return;
+  clockSynced = performance.now();
   for (let i = 0; i < 5; i++) {
     const before = performance.now();
-    const qpc = await A.qpc().catch(() => NaN);
+    const now = await A.clock().catch(() => NaN);
     const after = performance.now();
-    if (!Number.isFinite(qpc)) return;
+    if (!Number.isFinite(now)) return;
     // (a fresh measurement replaces a stale one, whatever its round trip)
-    if (i === 0) qpcTrip = Infinity;
-    if (after - before < qpcTrip) {
-      qpcTrip = after - before;
-      qpcOffset = qpc / 1e4 - (before + after) / 2;
+    if (i === 0) clockTrip = Infinity;
+    if (after - before < clockTrip) {
+      clockTrip = after - before;
+      clockOffset = now / 1e4 - (before + after) / 2;
     }
   }
 }
 /** When a report was read, on the page's clock: its own stamp where it can be trusted, else its arrival. */
 function readAt(e: { at100ns?: number | null }, arrived: number) {
-  if (qpcOffset === null || typeof e.at100ns !== 'number' || !Number.isFinite(e.at100ns)) return arrived;
-  const at = e.at100ns / 1e4 - qpcOffset;
+  if (clockOffset === null || typeof e.at100ns !== 'number' || !Number.isFinite(e.at100ns)) return arrived;
+  const at = e.at100ns / 1e4 - clockOffset;
   // a stamp from the future, or older than any message takes, means the offset is off: fall back
   return at <= arrived + 1 && arrived - at < 60 ? Math.min(at, arrived) : arrived;
 }
@@ -106,7 +107,7 @@ function onPos(
   e: NativeObservation & { seq: number; runId: number; exact: boolean; pcmDb?: number | null; at100ns?: number },
 ) {
   const now = performance.now();
-  void syncQpc();
+  void syncClock();
   if (!matches(e) || !clock.observe(e, readAt(e, now))) return;
   meter =
     e.run && typeof e.pcmDb === 'number' && Number.isFinite(e.pcmDb)

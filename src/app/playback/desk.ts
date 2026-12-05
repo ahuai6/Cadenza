@@ -55,7 +55,7 @@ function feed(t: number, force = false) {
   };
   const sub = paired ? lines[from]?.subs.find((x) => x.trim()) : undefined;
   if (sub) d.lines = [d.lines[0], { t: lines[from].t, text: sub, units: [], sub: true }];
-  D?.deskFeed?.(d);
+  D?.deskFeed(d);
 }
 function sync(on: boolean) {
   if (on && !off) {

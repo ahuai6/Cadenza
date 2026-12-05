@@ -89,7 +89,7 @@ contextBridge.exposeInMainWorld('cadenzaKept', {
   set: (key, value) => L('kept:set', key, value),
   move: (values) => L('kept:move', values),
 });
-// the rhythm engine's networks run natively (electron/infer.cjs): their state, the models' download, one pass
+// the rhythm engine's networks run natively by the host (electron/infer.cjs): their state, the models' download, one pass
 contextBridge.exposeInMainWorld('cadenzaInfer', {
   status: () => L('infer:status'),
   download: (repair) => L('infer:download', repair === true),
@@ -97,11 +97,11 @@ contextBridge.exposeInMainWorld('cadenzaInfer', {
   onProgress: on('infer:progress'),
   run: (op, args) => L('infer:run', op, args),
 });
-// the Hi-Fi output (electron/audio.cjs and native/cadenza-audio)
+// the Hi-Fi output, straight to the device (electron/audio.cjs and native/cadenza-audio)
 contextBridge.exposeInMainWorld('cadenzaAudio', {
   state: () => L('audio:state'),
   cmd: (o) => L('audio:cmd', o),
-  qpc: () => L('audio:qpc'),
+  clock: () => L('audio:clock'),
   onEvent: on('audio:ev'),
 });
 // online sources (electron/online.cjs): sign-ins, lists and fetching songs; the page never sees a session or an address

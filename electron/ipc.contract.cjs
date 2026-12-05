@@ -12,10 +12,13 @@
 // `pass` replaces what is sent for the args (a guard on the page's side, such as a flag forced to a boolean).
 //
 // Each global and method has a scope: what every platform's host gives (the default), or what only the desktop does
-// (`desktop`: the window's own buttons, the lyrics on the desktop, a file shown in its folder, the Hi-Fi output, the
-// networks run natively). This is the line a port draws (docs/ARCHITECTURE.md, 平台边界): another host gives every
-// method of the default scope, and the page works without the desktop's, which bridge.ts declares optional and the
-// unit test holds so.
+// (`desktop`: the window's own buttons and a file shown in its folder). This is the line a port draws
+// (docs/ARCHITECTURE.md, 平台边界): another host gives every method of the default scope, and the page works without
+// the desktop's, which bridge.ts declares optional and the unit test holds so. A capability every host gives may still
+// be out of reach on one device (no bit-perfect path to this DAC, the overlay permission not granted, no models yet):
+// the host says so in its state (AudioApi.state, InferApi.status), never by leaving the method out.
+// The lyrics feed (deskFeed) is the host's to show wherever the platform lets it: a window over the desktop, a
+// floating one over other apps, the system's own lyric surfaces (an island, a back screen, the media session).
 
 const invoke = (channel, ...args) => ({ kind: 'invoke', channel, args });
 const send = (channel, ...args) => ({ kind: 'send', channel, args });
@@ -46,11 +49,11 @@ const globals = {
       playing: invoke('win:playing', 'on'),
       onSettings: on('settings:pushed'),
       // (the lyrics on the desktop, electron/desk.cjs: fed by the main window, read by their own)
-      deskFeed: desktop(send('desk:feed', 'd')),
-      onDeskFeed: desktop(on('desk:feed')),
-      onDeskState: desktop(on('desk:state')),
-      deskState: desktop(invoke('desk:state')),
-      deskOp: desktop(invoke('desk:op', 'op')),
+      deskFeed: send('desk:feed', 'd'),
+      onDeskFeed: on('desk:feed'),
+      onDeskState: on('desk:state'),
+      deskState: invoke('desk:state'),
+      deskOp: invoke('desk:op', 'op'),
     },
   },
   cadenzaLib: {
@@ -120,8 +123,7 @@ const globals = {
   },
   cadenzaInfer: {
     type: 'InferApi',
-    scope: 'desktop',
-    note: "the rhythm engine's networks run natively (electron/infer.cjs): their state, the models' download, one pass",
+    note: "the rhythm engine's networks run natively by the host (electron/infer.cjs): their state, the models' download, one pass",
     api: {
       status: invoke('infer:status'),
       download: { ...invoke('infer:download', 'repair'), pass: ['repair === true'] },
@@ -132,12 +134,11 @@ const globals = {
   },
   cadenzaAudio: {
     type: 'AudioApi',
-    scope: 'desktop',
-    note: 'the Hi-Fi output (electron/audio.cjs and native/cadenza-audio)',
+    note: 'the Hi-Fi output, straight to the device (electron/audio.cjs and native/cadenza-audio)',
     api: {
       state: invoke('audio:state'),
       cmd: invoke('audio:cmd', 'o'),
-      qpc: invoke('audio:qpc'),
+      clock: invoke('audio:clock'),
       onEvent: on('audio:ev'),
     },
   },

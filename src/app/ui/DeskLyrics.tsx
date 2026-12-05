@@ -16,13 +16,13 @@ export function DeskLyrics() {
     box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     document.documentElement.dataset.desk = '';
-    D?.deskState?.().then((x) => x && setSt(x));
-    const a = D?.onDeskFeed?.((d) => {
+    D?.deskState().then((x) => x && setSt(x));
+    const a = D?.onDeskFeed((d) => {
         const previous = latest.current?.feed.revision;
         latest.current = { feed: d, got: performance.now() };
         if (d.revision == null || previous !== d.revision) setFeed(d);
       }),
-      b = D?.onDeskState?.((x) => setSt(x));
+      b = D?.onDeskState((x) => setSt(x));
     return () => {
       a?.();
       b?.();
@@ -84,7 +84,7 @@ export function DeskLyrics() {
             data-feedback=""
             title={tx('s.desk.lock')}
             aria-label={tx('s.desk.lock')}
-            onClick={() => D?.deskOp?.('lock')}
+            onClick={() => D?.deskOp('lock')}
           >
             <Icon n="lock" size={15} />
           </button>
@@ -93,7 +93,7 @@ export function DeskLyrics() {
             data-feedback=""
             title={tx('s.desk.smaller')}
             aria-label={tx('s.desk.smaller')}
-            onClick={() => D?.deskOp?.('smaller')}
+            onClick={() => D?.deskOp('smaller')}
           >
             A−
           </button>
@@ -102,7 +102,7 @@ export function DeskLyrics() {
             data-feedback=""
             title={tx('s.desk.bigger')}
             aria-label={tx('s.desk.bigger')}
-            onClick={() => D?.deskOp?.('bigger')}
+            onClick={() => D?.deskOp('bigger')}
           >
             A+
           </button>
@@ -111,7 +111,7 @@ export function DeskLyrics() {
             data-feedback=""
             title={tx('s.desk.close')}
             aria-label={tx('s.desk.close')}
-            onClick={() => D?.deskOp?.('close')}
+            onClick={() => D?.deskOp('close')}
           >
             <Icon n="close" size={15} />
           </button>
