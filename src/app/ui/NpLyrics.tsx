@@ -37,7 +37,13 @@ interface LS {
   ty: number;
   at: number;
   next: number;
+  /** the place last written to it (px, as written), and whether it is drawn (false: out of view) */
+  drawn?: string;
+  shown?: boolean;
 }
+/** how far past the lyrics' own height, above and below (in heights), a line is still moved and drawn: a line enters
+ *  from beyond it on its spring, and the wheel looks further than one height */
+const OFF_VIEW = 0.6;
 /** A style written only when it changes: the sung line is painted every frame, but most of its words are sung already or
  *  not yet — writing their same values again made the browser restyle them all each frame for nothing. */
 const wrote = new WeakMap<HTMLElement, Record<string, string>>();
@@ -176,13 +182,45 @@ export function NpLyrics({
     // 4.0.0-alpha.18; `translate` applies outside `scale`, so they grow and shrink where they are)
     el.style.translate = `0 ${(S.dotsAt.y + S.dm - S.dotsAt.manual).toFixed(2)}px`;
   };
+  /** whether line i, moved by y, is out of view by more than OFF_VIEW */
+  const farOff = (i: number, y: number) => {
+    const H = box.current ? box.current.clientHeight : 600,
+      top = (st.current.tops[i] ?? 0) + y;
+    return top < -H * OFF_VIEW || top > H * (1 + OFF_VIEW);
+  };
+  /** a line put where its spring is (written only when that moved) */
+  const place = (w: LS) => {
+    const y = w.y.toFixed(2);
+    if (w.drawn === y) return;
+    w.drawn = y;
+    w.el.style.transform = `translate3d(0,${y}px,0)`;
+  };
+  /** a line drawn or not (out of view: not), and put in its place as it is drawn again */
+  const show = (w: LS, on: boolean) => {
+    if (w.shown === on) return;
+    w.shown = on;
+    if (on) delete w.el.dataset.off;
+    else w.el.dataset.off = '';
+    place(w);
+  };
   const step = (now: number) => {
     const S = st.current,
       dt = Math.min(0.05, Math.max(0.001, (now - S.last) / 1000));
     S.last = now;
     let moving = false;
-    for (const w of S.ls) {
+    // (only the lines in view, or coming into it or leaving it, ride their springs: one out of view where it is and
+    // where it goes takes its place at once and is not drawn — a long song's ninety lines were all moved, and all
+    // drawn, in every frame of every change, 4.0.0)
+    for (let i = 0; i < S.ls.length; i++) {
+      const w = S.ls[i];
       if (!w) continue;
+      if (farOff(i, w.y) && farOff(i, w.next)) {
+        w.y = w.ty = w.next;
+        w.v = 0;
+        show(w, false);
+        continue;
+      }
+      show(w, true);
       if (now >= w.at && w.ty !== w.next) w.ty = w.next;
       if (w.ty !== w.next) moving = true;
       for (let k = 0; k < 2; k++) {
@@ -195,7 +233,7 @@ export function NpLyrics({
         w.y = w.ty;
         w.v = 0;
       }
-      w.el.style.transform = `translate3d(0,${w.y.toFixed(2)}px,0)`;
+      place(w);
     }
     for (let k = 0; k < 2; k++) {
       const h = dt / 2;
@@ -236,7 +274,8 @@ export function NpLyrics({
         w.y = w.ty = ty;
         w.v = 0;
         w.at = now;
-        w.el.style.transform = `translate3d(0,${ty}px,0)`;
+        show(w, !farOff(i, ty));
+        place(w);
       }
     });
     if (!jump) kick();

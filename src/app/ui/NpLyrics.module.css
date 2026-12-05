@@ -249,3 +249,7 @@
     scale: 1;
   }
 }
+/* a line well out of view (NpLyrics OFF_VIEW): not drawn until it comes near again */
+.line[data-off] {
+  visibility: hidden;
+}
