@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import { D, Lib } from '../bridge';
-import { ui, lib, settings, useStore, useIndex, fmtTime, trackOf, songOf } from '../state';
+import { ui, lib, settings, useStore, useIndex, fmtTime, trackOf, songOf, openMenu } from '../state';
 import { Icon } from '../ui/icons';
 import { Button, IconButton, Seg, Cover, Swap, usePresence } from '../ui/kit';
 import { LiveEq } from '../ui/LiveEq';
@@ -30,7 +30,8 @@ import { refs, openNp, npProgress } from '../layers';
 import { Marquee } from '../ui/Marquee';
 import { NpLyrics } from '../ui/NpLyrics';
 import { EditModeButton } from '../ui/EditModeButton';
-import { PLAYER, iconOf, label, run } from '../commands';
+import { PLAYER, iconOf, label, menuFor, run } from '../commands';
+import { chooseAll, endSelect, invertChosen, selection, startSelect, toggleChosen } from '../selection';
 import { songHsl } from '../ui/songColor';
 import s from './Player.module.css';
 
@@ -480,6 +481,8 @@ function DockLyrics({ live }: { live: boolean }) {
 }
 
 /* ---------- the queue ---------- */
+/** the queue's own name as a list that chooses (selection.ts) */
+const QUEUE_OWNER = 'queue';
 export function QueuePanel() {
   const open = useStore(ui, (x) => x.queue),
     hasSong = useStore(player, (x) => !!x.id);
@@ -549,6 +552,26 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
   }, []);
   const cur = shown.findIndex((x) => x.key === p.queueKeys[p.index]),
     rest = Math.max(0, shown.length - 1 - cur);
+  // choosing several of the queue (selection.ts, as a list's): by their places' keys — a song may be queued twice
+  const chosen = useStore(selection, (x) => (x.owner === QUEUE_OWNER ? x.ids : null)),
+    picked = chosen && new Set(chosen),
+    keysOf = () => shown.map((x) => String(x.key)),
+    idsOf = (keys: string[]) =>
+      keys.flatMap((k) => {
+        const i = p.queueKeys.indexOf(+k);
+        return i >= 0 ? [p.queue[i]] : [];
+      });
+  useEffect(() => () => void (selection.get().owner === QUEUE_OWNER && endSelect()), []);
+  // (taken out of the queue together: from the last place up, each removal moving the places after it; the song
+  // playing stays)
+  const removeChosen = () => {
+    const at = (chosen || [])
+      .map((k) => p.queueKeys.indexOf(+k))
+      .filter((i) => i >= 0 && i !== p.index)
+      .sort((a, b) => b - a);
+    for (const i of at) removeFromQueue(i);
+    endSelect();
+  };
   return (
     <section
       data-test="queue"
@@ -567,16 +590,48 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
           <b>{tx('s.queue')}</b>
           <small>{tx('s.queue.count', { n: items.length, rest })}</small>
         </div>
-        <button
-          type="button"
-          className="muted"
-          disabled={items.length < 2}
-          onClick={() => clearQueue()}
-          style={{ fontSize: 12.5, fontWeight: 600 }}
-        >
-          {tx('s.queue.clear')}
-        </button>
+        <span className={s.qheadActs}>
+          {!chosen && items.length > 1 && (
+            <button type="button" className="muted" data-test="queue-select" onClick={() => startSelect(QUEUE_OWNER)}>
+              {tx('s.select')}
+            </button>
+          )}
+          <button type="button" className="muted" disabled={items.length < 2} onClick={() => clearQueue()}>
+            {tx('s.queue.clear')}
+          </button>
+        </span>
       </header>
+      {chosen && (
+        <div className={s.qselect} role="toolbar" aria-label={tx('s.select')} data-test="queue-select-bar">
+          <span aria-live="polite">{tx('s.selectedN', { n: chosen.length })}</span>
+          <Button size="sm" kind="ghost" onClick={() => chooseAll(keysOf())}>
+            {tx('s.selectAll')}
+          </Button>
+          <Button size="sm" kind="ghost" onClick={() => invertChosen(keysOf())}>
+            {tx('s.invert')}
+          </Button>
+          <Button size="sm" kind="ghost" icon="trash" disabled={!chosen.length} onClick={removeChosen}>
+            {tx('remove')}
+          </Button>
+          <IconButton
+            n="more"
+            size="sm"
+            label={tx('s.more')}
+            disabled={!chosen.length}
+            onClick={(e) =>
+              openMenu(
+                e,
+                menuFor({ kind: 'tracks', ids: idsOf(chosen) }, ['tracks.play', 'tracks.enqueue', 'tracks.playNext']),
+              )
+            }
+          />
+          <span className={s.qselectEnd}>
+            <Button size="sm" kind="primary" onClick={endSelect}>
+              {tx('s.done')}
+            </Button>
+          </span>
+        </div>
+      )}
       {/* the modes as icons on one line; the chosen one is named below (labels never wrap or squeeze) */}
       <div className={s.qmodes}>
         <Seg
@@ -590,7 +645,14 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
           <b>{tx('s.mode.' + p.mode)}</b> · {tx('s.mode.' + p.mode + '.help')}
         </small>
       </div>
-      <div className={s.qlist} role="list" data-qlist {...listProps}>
+      <div
+        className={s.qlist}
+        role="list"
+        data-qlist
+        aria-multiselectable={chosen ? true : undefined}
+        data-choosing={chosen ? true : undefined}
+        {...listProps}
+      >
         {shown.map((x, k) => {
           if (!x.t) return null;
           const i = p.queueKeys.indexOf(x.key),
@@ -601,13 +663,24 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
               role="listitem"
               className={s.qrow}
               data-cur={isCur}
-              onPointerDown={(e) => down(e, k)}
-              onDoubleClick={() => playQueueAt(i)}
+              data-picked={picked ? picked.has(String(x.key)) : undefined}
+              aria-selected={picked ? picked.has(String(x.key)) : undefined}
+              onPointerDown={(e) => !picked && down(e, k)}
+              onClick={(e) => {
+                if (picked && !(e.target as HTMLElement).closest('button')) toggleChosen(String(x.key));
+              }}
+              onDoubleClick={() => !picked && playQueueAt(i)}
             >
               <span className={s.qgrip} aria-hidden="true">
-                <Icon n="grip" size={14} />
+                {picked ? (
+                  <span className={s.qtick} data-on={picked.has(String(x.key)) || undefined}>
+                    {picked.has(String(x.key)) && <Icon n="check" size={12} />}
+                  </span>
+                ) : (
+                  <Icon n="grip" size={14} />
+                )}
               </span>
-              <span className={s.qcover} onClick={() => playQueueAt(i)}>
+              <span className={s.qcover} onClick={() => !picked && playQueueAt(i)}>
                 <Cover k={x.t!.cover} />
                 {isCur && p.playing && (
                   <span className={s.qeq}>
@@ -615,12 +688,12 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
                   </span>
                 )}
               </span>
-              <span className={s.qtext} onClick={() => playQueueAt(i)}>
+              <span className={s.qtext} onClick={() => !picked && playQueueAt(i)}>
                 <b>{x.t!.title}</b>
                 <small>{x.t!.artist || tx('s.unknownArtist')}</small>
               </span>
               <span className={s.qtime}>{fmtTime(x.t!.duration)}</span>
-              {isCur ? (
+              {isCur || picked ? (
                 <span />
               ) : (
                 <IconButton

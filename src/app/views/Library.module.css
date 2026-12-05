@@ -694,3 +694,8 @@
     animation: none;
   }
 }
+/* (the box stands in from the chosen row's ground, as far as the cover stands from it on the right side of the box —
+   flush in the 24px column it sat 4px from the ground's edge) */
+.tracks[data-choosing] .row {
+  padding-left: var(--s-2);
+}
