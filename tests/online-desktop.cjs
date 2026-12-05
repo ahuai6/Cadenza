@@ -138,7 +138,7 @@ async function main() {
 
     // off by default: no online page
     assert.equal(await page.locator('[data-test=places] [data-page=online]').count(), 0);
-    await page.locator('[data-page=settings]').click();
+    await page.locator('button[data-page=settings]').click();
     let source = page.locator('[data-test=source-netease]');
     await source.waitFor();
     await source.locator('[role=switch]').first().check({ force: true });
@@ -531,8 +531,46 @@ async function main() {
     assert.equal(await inLib.locator('[data-source]').count(), 1, 'its source shown in the library');
     await shot('library-online');
 
+    // (4.0.0) the songs kept offline, listed in the settings under the space they take: chosen all at once and let go
+    // there, the list goes (the songs stay where they were: the library's one in the library)
+    const keptIds = await get(() =>
+      window.__cadenza.lib
+        .get()
+        .online.filter((t) => !t.origin.arriving)
+        .slice(0, 2)
+        .map((t) => t.id),
+    );
+    assert.equal(keptIds.length, 2, 'two kept online songs to keep offline');
+    for (const id of keptIds) assert.ok((await get((i) => window.cadenzaOnline.keepOffline(i, true), id)).ok);
+    await page.waitForFunction(
+      (ids) => ids.every((id) => window.__cadenza.lib.get().online.find((t) => t.id === id)?.origin.offline),
+      keptIds,
+    );
+    await page.locator('button[data-page=settings]').click();
+    const offlineHead = page.getByRole('button', { name: /离线保留的歌曲/ });
+    await offlineHead.click();
+    const offlineRows = page
+      .locator('[aria-multiselectable], [role=list]')
+      .filter({ has: page.locator('[role=listitem]') });
+    await page.locator('[data-test=offline-select]').waitFor();
+    assert.equal(await offlineRows.last().locator('[role=listitem]').count(), 2, 'the two kept offline listed');
+    await page.locator('[data-test=offline-select]').scrollIntoViewIfNeeded();
+    await shot('offline-list');
+    await page.locator('[data-test=offline-select]').click();
+    const bar = page.locator('[data-test=select-bar]');
+    await bar.getByRole('button', { name: '全选' }).click();
+    const letGo = bar.locator('[data-test=select-delete]');
+    assert.equal((await letGo.innerText()).trim(), '取消离线保留');
+    await shot('offline-chosen');
+    await letGo.click();
+    await page.waitForFunction(
+      (ids) => ids.every((id) => !window.__cadenza.lib.get().online.find((t) => t.id === id)?.origin.offline),
+      keptIds,
+    );
+    await offlineHead.waitFor({ state: 'detached' });
+
     // the account in the settings, then disconnecting
-    await page.locator('[data-page=settings]').click();
+    // (the settings are open already, from the list above)
     source = page.locator('[data-test=source-netease]');
     await source.getByText('测试用户').waitFor();
     await source.scrollIntoViewIfNeeded();

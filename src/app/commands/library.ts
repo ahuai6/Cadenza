@@ -28,6 +28,9 @@ export async function addToPlaylist(ids: string[], into: { id: string; name: str
     toast(tx('s.addedTo', { name: into.name }));
   }
 }
+/** The place the songs kept offline are listed (the settings' list): chosen songs "deleted" there are let go from it,
+ *  kept as they are in the library (a target's `playlist`, as 'favorites' is the favourites'). */
+export const OFFLINE_LIST = 'offline';
 export const renamePlaylist = (id: string, name: string) =>
   name.trim() ? Lib?.playlist('rename', id, name.trim()) : null;
 
@@ -113,7 +116,8 @@ define({
   section: 'collect',
   icon: 'close',
   label: () => tx('s.removeFromPl'),
-  when: (t) => !!t.playlist,
+  // (in the list of songs kept offline, letting one go is track.keepOffline's: the same words, once)
+  when: (t) => !!t.playlist && t.playlist !== OFFLINE_LIST,
   // (the favourites are a list too: taken out of it, a song is no longer a favourite)
   run: (t) =>
     t.playlist === 'favorites' ? Lib?.favorite(t.track.id, false) : Lib?.playlist('remove', t.playlist!, [t.track.id]),
@@ -396,7 +400,16 @@ define({
   section: 'remove',
   icon: 'trash',
   danger: true,
-  label: (t) => tx(t.playlist === 'favorites' ? 's.unfav' : t.playlist ? 's.removeFromPl' : 's.delete'),
+  label: (t) =>
+    tx(
+      t.playlist === 'favorites'
+        ? 's.unfav'
+        : t.playlist === OFFLINE_LIST
+          ? 's.ol.offline.off'
+          : t.playlist
+            ? 's.removeFromPl'
+            : 's.delete',
+    ),
   // (chosen songs only: an album's or an artist's menu does not delete them all)
   when: (t, h) => {
     if (!t.chosen) return false;
@@ -409,6 +422,19 @@ define({
     if (t.playlist === 'favorites') {
       await Promise.all(d.list.map((id) => Lib?.favorite(id, false)));
       return toast(tx('s.unfavN', { n }));
+    }
+    if (t.playlist === OFFLINE_LIST) {
+      // (each let go on its own: one the service refuses does not keep the others)
+      const done = await Promise.all(
+        d.list.map((id) =>
+          Online?.keepOffline(id, false).then(
+            (r) => r.ok && r.value,
+            () => false,
+          ),
+        ),
+      );
+      const let_ = done.filter(Boolean).length;
+      return toast(let_ ? tx('s.ol.offline.letN', { n: let_ }) : tx('s.ol.why.service'));
     }
     if (t.playlist) {
       await Lib?.playlist('remove', t.playlist, d.list);

@@ -283,3 +283,28 @@
   color: var(--fg-3);
   font-size: 12.5px;
 }
+/* the songs kept offline: folded under the space they take, the library's list when open */
+.offline {
+  margin-top: 4px;
+}
+/* (the part and what opens in it: the list's rows never widen the card, their titles shorten instead) */
+.offline,
+.offline > * {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* (the list's rows fit themselves to the width they are given, as on a narrow library page: its columns ask the
+   nearest container, which is this one on the card) */
+.offline > * {
+  container-type: inline-size;
+}
+/* the library's list on the card: its rows straight on the card's ground, not on a block of their own (its inner
+   margin kept: the rows' text lines up with the settings above, and the list's rounded cut stays clear of the rows) */
+.offline :global([role='list']) {
+  background: none;
+  box-shadow: none;
+}
+.offlineTools {
+  display: flex;
+  justify-content: flex-end;
+  margin: 4px 0 8px;
+}

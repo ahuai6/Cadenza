@@ -106,6 +106,10 @@
   --t-swap: 320ms; /* a change of song: the cover, the title and the colours crossing */
   --t-fade: 180ms; /* a scrim fading in */
   --t-out: 120ms; /* anything leaving: menus, modals, the old page */
+  /* the chosen pill sliding to another shelf: it arrives before the shelf below turns (Turn puts the new one in after
+     --t-out and a frame or so), so the page's layout and painting of the new shelf, which hold the screen still for a
+     moment, come once it rests and never stop it halfway (4.0.0) */
+  --t-pill: 160ms;
   --t-exit: 220ms; /* chrome leaving */
   --t-swap-out: 220ms; /* the old content of a swap leaving */
   --t-fill: 300ms; /* a progress fill moving */

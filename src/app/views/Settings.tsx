@@ -1,14 +1,14 @@
 // The app's own settings, in the order they are looked for: appearance, music folders, the picture, the sound, online
 // sources, the desktop lyrics, the system; then, folded, the diagnostics and the stored data. What acts in one view is set
 // in that view (4.0.0 phase 7): the effect lyrics' captions and the MV's look in the effect view's song panel.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { tx, LANGS, currentLang, words, type Lang } from '../../i18n';
 import { UI_FONTS, applyUiFont } from '../uifont';
 import { D, Lib, Online, type OnlineCache, type Settings } from '../bridge';
 import { player } from '../playback/projection';
 import { settings, lib, useStore, remember, keep, toast } from '../state';
 import { Icon } from '../ui/icons';
-import { Button, Seg, Toggle, Note, Dropdown, splitNote, usePresence, option } from '../ui/kit';
+import { Button, Seg, Toggle, Note, Dropdown, Disclosure, splitNote, usePresence, option } from '../ui/kit';
 import { hifi, refresh as hifiRefresh } from '../playback/hifi';
 import { DEBUG } from '../../engine';
 import { setLang, setSettings } from '../actions/settings';
@@ -19,6 +19,9 @@ import { SettingField as SharedField } from '../ui/SettingField';
 import { viewTop } from '../ui/rows-window';
 import { online, sourceName, signOut } from '../online';
 import { connectSource } from '../ui/OnlineSignIn';
+import { selection, startSelect } from '../selection';
+import { OFFLINE_LIST } from '../commands/library';
+import { TrackList } from './Library';
 import s from './Settings.module.css';
 
 export function SettingsView() {
@@ -314,6 +317,7 @@ function OnlineGroup() {
           <SettingField k="onlineTier" />
           <SettingField k="onlineCache" />
           <OnlineCacheRow />
+          <OfflineSongs />
         </>
       )}
     </Group>
@@ -361,6 +365,33 @@ function OnlineCacheRow() {
         {tx('s.ol.cache.clear')}
       </Button>
     </div>
+  );
+}
+/** The songs kept offline, folded under the space the online songs take: played from here, or chosen several at once
+ *  and let go (the library's list and its choosing bar, in the list's own place, OFFLINE_LIST). Shown while there are
+ *  any. */
+function OfflineSongs() {
+  const tracks = useStore(lib, (x) => x.tracks),
+    online = useStore(lib, (x) => x.online),
+    // (in the library or only kept by the online page: both, once each)
+    kept = useMemo(() => {
+      const seen = new Set<string>();
+      return [...tracks, ...(online ?? [])].filter((t) => t.origin?.offline && !seen.has(t.id) && !!seen.add(t.id));
+    }, [tracks, online]),
+    choosing = useStore(selection, (x) => x.owner !== null);
+  if (!kept.length) return null;
+  return (
+    <Disclosure className={s.offline} title={tx('s.ol.offline.list')} note={tx('s.tracks', { n: kept.length })}>
+      {!choosing && (
+        <div className={s.offlineTools}>
+          {/* (the list below is the page's own while it is open: choosing starts in it) */}
+          <Button size="sm" kind="ghost" icon="select" data-test="offline-select" onClick={() => startSelect()}>
+            {tx('s.select')}
+          </Button>
+        </div>
+      )}
+      <TrackList tracks={kept} primary playlist={OFFLINE_LIST} />
+    </Disclosure>
   );
 }
 /** a size as people read it: MB below a gigabyte, else GB with one decimal */

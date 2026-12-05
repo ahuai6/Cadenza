@@ -578,8 +578,8 @@
 }
 .pick[data-ready] {
   transition:
-    transform var(--t-stage) var(--ease),
-    width var(--t-stage) var(--ease),
+    transform var(--t-pill) var(--ease),
+    width var(--t-pill) var(--ease),
     background var(--t-med) var(--ease);
 }
 .pills button {
@@ -593,7 +593,7 @@
   font-size: 14.5px;
   transition:
     background var(--t-med) var(--ease),
-    color var(--t-stage) var(--ease);
+    color var(--t-pill) var(--ease);
 }
 .pills button:hover:not([aria-current]) {
   background: var(--hover);
@@ -602,7 +602,7 @@
 /* (while the chosen pill slides, no hover ground: gone at once, not faded, or it reads as a second pill) */
 .pills[data-moving] button {
   background: transparent;
-  transition: color var(--t-stage) var(--ease);
+  transition: color var(--t-pill) var(--ease);
 }
 .pills button[aria-current='page'] {
   color: var(--fg);

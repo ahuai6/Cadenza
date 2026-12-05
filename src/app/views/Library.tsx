@@ -197,7 +197,10 @@ function Shelves({ section }: { section: string }) {
 }
 /** A row of pills to choose one of — a page's shelves, the online page's sources —, the chosen one in reverse: one pill
  *  that slides to it. While it slides, the pills' hover grounds are off: one left under the pointer by the click looked
- *  like a second pill, the slide seeming to jerk (the listener, 4.0.0). */
+ *  like a second pill (the listener, 4.0.0). The slide is short (--t-pill) and ends before the shelf below turns:
+ *  putting the new shelf in holds the screen still for a few frames (its layout, then its painting on the graphics
+ *  card, which the compositor waits for), and a slide still under way then stopped halfway and jumped on — the jerk
+ *  that was still felt once the hover grounds were gone. */
 export function Pills({
   label,
   items,
@@ -289,8 +292,8 @@ export function Pills({
     </nav>
   );
 }
-/** the longest a pill's slide is waited for (--t-stage and then some) */
-const PILL_SLIDE_MAX_MS = 900;
+/** the longest a pill's slide is waited for (--t-pill and then some) */
+const PILL_SLIDE_MAX_MS = 400;
 /** A page's shelves as a row of pills (Pills) and what goes beside them (a search). */
 export function ShelfPills({
   label,
