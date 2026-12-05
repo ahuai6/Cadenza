@@ -109,6 +109,9 @@ export function NpLyrics({
   }, [view.font, lines]);
   const st = useRef({
     tops: [] as number[],
+    /** the lyrics' own height (px), measured with the lines (read in every frame of a move: never asked of the page
+     *  there — asked after the lines were written to, it laid the page out again for each line, 4.0.0) */
+    h: 600,
     ls: [] as (LS | null)[],
     cur: -2,
     manual: 0,
@@ -184,7 +187,7 @@ export function NpLyrics({
   };
   /** whether line i, moved by y, is out of view by more than OFF_VIEW */
   const farOff = (i: number, y: number) => {
-    const H = box.current ? box.current.clientHeight : 600,
+    const H = st.current.h,
       top = (st.current.tops[i] ?? 0) + y;
     return top < -H * OFF_VIEW || top > H * (1 + OFF_VIEW);
   };
@@ -258,7 +261,7 @@ export function NpLyrics({
   // new places around line idx: a wave when the music moves on, together when the user scrolls, at once when jumping
   const aim = (idx: number, wave: boolean, jump: boolean) => {
     const S = st.current,
-      H = box.current ? box.current.clientHeight : 600,
+      H = S.h,
       // (on the bar the sung line stays near the top of the lines, however tall they are: the lines to come below it)
       anchor = dock ? Math.min(H * 0.23, 52) : H * (compact ? 0.38 : 0.34),
       a = S.tops[Math.max(0, idx)] || 0,
@@ -345,6 +348,7 @@ export function NpLyrics({
       if (el) el.style.transform = '';
     });
     S.tops = lineEls.current.map((el) => (el ? el.offsetTop : 0));
+    S.h = box.current ? box.current.clientHeight : 600;
     const fs = lineEls.current.find(Boolean);
     S.gap = fs ? Math.round(parseFloat(getComputedStyle(fs).fontSize) * 0.9) : 0;
     if (box.current) box.current.style.setProperty('--gap', S.gap + 'px');
