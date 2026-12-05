@@ -4,6 +4,7 @@
 import { currentLang, tx } from '../i18n';
 import {
   Online,
+  type OnlineDiscover,
   type OnlineList,
   type OnlineResult,
   type OnlineSignIn,
@@ -112,6 +113,7 @@ export const search = (source: string, q: string, page: number) => answer(Online
 export const playlists = (source: string): Promise<OnlineList[]> => answer(Online?.playlists(source));
 export const playlist = (source: string, list: string, offset: number) =>
   answer(Online?.playlist(source, list, offset));
+export const discover = (source: string): Promise<OnlineDiscover> => answer(Online?.discover(source));
 let searchRun = 0;
 /**
  * Search a source, as either interface asks: the found songs go into the store (`online.found`), a later search wins

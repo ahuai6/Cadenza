@@ -591,6 +591,13 @@ export interface OnlineList {
   liked: boolean;
   mine: boolean;
 }
+/** what a source puts forward on its search shelf: its charts and the playlists it recommends (each opened as a
+ *  playlist), and the first songs of its hot chart (null: it has none, or they did not come) */
+export interface OnlineDiscover {
+  charts: { id: string; name: string; cover: string; note: string }[];
+  lists: { id: string; name: string; cover: string; count: number }[];
+  hot: { id: string; name: string; songs: OnlineSong[] } | null;
+}
 export interface OnlineSignIn {
   source: string;
   phase: 'code' | 'waiting' | 'scanned' | 'expired' | 'done' | 'failed';
@@ -623,6 +630,8 @@ export interface OnlineApi {
     list: string,
     offset: number,
   ): Promise<OnlineResult<{ songs: OnlineSong[]; total: number; next: number | null }>>;
+  /** what the source puts forward while nothing is searched */
+  discover(source: string): Promise<OnlineResult<OnlineDiscover>>;
   /** keep a source's playlist in the library: followed (`follow`) or copied once; the new playlist's id */
   take(source: string, list: string, name: string, follow: boolean): Promise<OnlineResult<string>>;
   /** what syncing a followed playlist would change, and the token that writes it */

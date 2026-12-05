@@ -1,10 +1,11 @@
 // The online page: the sources turned on, each with its shelves — a search, and the account's playlists (the liked
 // songs among them) — in the library's own rows, pills and cards. A song played from here is fetched and kept first
 // (online.ts), then plays like any other. A source not connected shows the way to connect it.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
-import type { OnlineList, OnlineSong, OnlineWhy } from '../bridge';
-import { lib, openMenu, useStore } from '../state';
+import type { OnlineDiscover, OnlineList, OnlineSong, OnlineWhy, Track } from '../bridge';
+import { fmtTime, lib, openMenu, toast, useStore } from '../state';
+import { player, playIds } from '../playback/player';
 import { menuFor } from '../commands';
 import {
   online,
@@ -14,13 +15,14 @@ import {
   asTrack,
   playlists,
   playlist,
+  discover,
   searchOnline as runSearch,
   OnlineError,
 } from '../online';
 import { Icon } from '../ui/icons';
 import { Button, Cover, Empty, Turn } from '../ui/kit';
 import { connectSource } from '../ui/OnlineSignIn';
-import { Pills, ShelfBase, ShelfPills, ShelfHead, PlayButtons, TrackList } from './Library';
+import { Pills, ShelfBase, ShelfPills, ShelfHead, PlayButtons, TrackList, trackMenu } from './Library';
 import { PageBack } from './PageBack';
 import L from './Library.module.css';
 import s from './Online.module.css';
@@ -157,7 +159,7 @@ function Found({ source, kicker }: { source: string; kicker: string }) {
     <>
       <ShelfHead kicker={kicker} title={tx('s.ol.search')} actions={<PlayButtons ids={playable(tracks)} />} />
       {!mine || !found.q.trim() ? (
-        <p className={s.note}>{tx('s.ol.search.d')}</p>
+        <Discover source={source} />
       ) : (
         <>
           {tracks.length > 0 && <TrackList tracks={tracks} primary />}
@@ -172,6 +174,183 @@ function Found({ source, kicker }: { source: string; kicker: string }) {
         </>
       )}
     </>
+  );
+}
+
+/* ---------- what the source puts forward ---------- */
+const discovered = new Map<string, OnlineDiscover>();
+/** the least width of a card on the search shelf, and the gap between cards (as Library.module.css .cards) */
+const CARD_MIN = 154,
+  CARD_GAP = 26;
+/** rows of cards shown before all are asked for: the charts, the recommended playlists */
+const CHART_ROWS = 1,
+  PICK_ROWS = 2;
+/**
+ * While nothing is searched: the source's hot chart (its first ten songs, in two columns), a row of its charts and two
+ * rows of the playlists it recommends — each card opens as a playlist does, each group opens to all of it. Enough to
+ * begin with on an empty page, never a wall: the rest is one click away.
+ */
+function Discover({ source }: { source: string }) {
+  const [d, setD] = useState<OnlineDiscover | null>(() => discovered.get(source) ?? null);
+  const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: false, why: null });
+  const load = () => {
+    setState({ busy: true, why: null });
+    discover(source).then(
+      (v) => {
+        discovered.set(source, v);
+        setD(v);
+        setState({ busy: false, why: null });
+      },
+      (e) => setState({ busy: false, why: why(e) }),
+    );
+  };
+  useEffect(load, [source]);
+  const wrap = useRef<HTMLDivElement>(null);
+  const cols = useColumns(wrap, !!d);
+  if (!d) return <More busy={state.busy} why={state.why} more={false} none={false} noneText="" load={load} />;
+  const open = (id: string, name: string) => setView({ list: { id, name } });
+  return (
+    <div ref={wrap} className={s.discover} data-test="online-discover">
+      {d.hot && d.hot.songs.length > 0 && <Hot hot={d.hot} open={open} />}
+      {d.charts.length > 0 && (
+        <CardRows
+          title={tx('s.ol.charts')}
+          rows={CHART_ROWS}
+          cols={cols}
+          test="online-charts"
+          source={source}
+          items={d.charts}
+          open={open}
+        />
+      )}
+      {d.lists.length > 0 && (
+        <CardRows
+          title={tx('s.ol.picks')}
+          rows={PICK_ROWS}
+          cols={cols}
+          test="online-picks"
+          source={source}
+          items={d.lists.map((p) => ({ ...p, note: p.count ? tx('s.tracks', { n: p.count }) : '' }))}
+          open={open}
+        />
+      )}
+      {!d.hot && !d.charts.length && !d.lists.length && <p className={s.note}>{tx('s.ol.search.d')}</p>}
+    </div>
+  );
+}
+/** how many cards fit across the shelf, as the library's card grid fills it */
+function useColumns(ref: React.RefObject<HTMLElement | null>, shown: boolean) {
+  const [cols, setCols] = useState(6);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setCols(Math.max(1, Math.floor((el.clientWidth + CARD_GAP) / (CARD_MIN + CARD_GAP))));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, shown]);
+  return cols;
+}
+/** The hot chart's first songs, ranked, in two columns: a click plays them from that song; the chart opens whole. */
+function Hot({ hot, open }: { hot: NonNullable<OnlineDiscover['hot']>; open(id: string, name: string): void }) {
+  const tracks = useTracks(hot.songs);
+  const cur = useStore(player, (x) => x.id);
+  const play = (t: Track) => {
+    if (t.protected) {
+      toast(whyText(t.remote === 'gone' ? 'gone' : 'locked'), 4200);
+      return;
+    }
+    const ids = playable(tracks);
+    playIds(ids, ids.indexOf(t.id));
+  };
+  return (
+    <section className={s.block}>
+      <GroupHead title={hot.name} all={() => open(hot.id, hot.name)} />
+      <ol className={s.ranks} data-test="online-hot">
+        {tracks.map((t, i) => (
+          // (as a song's row in a list: a double click plays it, as does its cover's button — the keyboard's way)
+          <li
+            key={t.id}
+            className={s.rank}
+            data-cur={t.id === cur || undefined}
+            data-protected={t.protected || undefined}
+            onDoubleClick={() => play(t)}
+            onContextMenu={(e) => trackMenu(e, t, tracks)}
+          >
+            <span className={s.no} data-top={i < 3 || undefined}>
+              {i + 1}
+            </span>
+            <span className={s.lead}>
+              <Cover k={t.cover || null} />
+              <button type="button" className={s.playOver} aria-label={tx('s.play')} onClick={() => play(t)}>
+                <Icon n="play" size={16} />
+              </button>
+            </span>
+            <span className={s.names}>
+              <b title={t.title}>{t.title}</b>
+              <small>{t.artist}</small>
+            </span>
+            <span className={s.len}>{t.duration ? fmtTime(t.duration) : ''}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+/** a group's name over its cards or songs, and the way to all of them beside it */
+function GroupHead({ title, all, allLabel }: { title: string; all?: () => void; allLabel?: string }) {
+  return (
+    <div className={s.groupHead}>
+      <h2 className={L.groupTitle}>{title}</h2>
+      {all && (
+        <Button size="sm" kind="ghost" onClick={all}>
+          {allLabel ?? tx('s.ol.seeAll')}
+        </Button>
+      )}
+    </div>
+  );
+}
+/** Cards, `rows` rows of them until all are asked for (and folded again). */
+function CardRows(p: {
+  title: string;
+  rows: number;
+  cols: number;
+  test: string;
+  source: string;
+  items: { id: string; name: string; cover: string; note: string }[];
+  open(id: string, name: string): void;
+}) {
+  const [all, setAll] = useState(false);
+  const first = p.rows * p.cols;
+  const shown = all ? p.items : p.items.slice(0, first);
+  return (
+    <section className={s.block}>
+      <GroupHead
+        title={p.title}
+        all={p.items.length > first ? () => setAll(!all) : undefined}
+        allLabel={all ? tx('s.ol.seeLess') : undefined}
+      />
+      <div className={L.cards} data-kind="playlist" data-test={p.test}>
+        {shown.map((c) => (
+          <div key={c.id} className={L.cardWrap}>
+            <button
+              type="button"
+              className={L.card}
+              onClick={() => p.open(c.id, c.name)}
+              onContextMenu={(e) =>
+                openMenu(e, menuFor({ kind: 'remoteList', source: p.source, list: c.id, name: c.name }))
+              }
+            >
+              <Cover k={c.cover || null} />
+              <b title={c.name}>{c.name}</b>
+              {/* (a line kept where there is nothing to say, so the cards of a row stand alike) */}
+              <small>{c.note || ' '}</small>
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -231,7 +410,8 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
   const [page, setPage] = useState<{ songs: OnlineSong[]; total: number; next: number | null } | null>(null);
   const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: true, why: null });
   const at = useRef(0),
-    several = sourcesOn(useStore(online, (x) => x.sources)).length > 1;
+    several = sourcesOn(useStore(online, (x) => x.sources)).length > 1,
+    shelf = useStore(online, (x) => x.view.shelf);
   const load = (offset: number) => {
     const run = ++at.current;
     setState({ busy: true, why: null });
@@ -250,7 +430,9 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
   const facts = page ? [kicker, tx('s.tracks', { n: page.total })] : [kicker];
   return (
     <>
-      <PageBack label={tx('s.ol.lists')} onBack={() => setView({ list: null })}>
+      {/* (back to the shelf it was opened from: a chart or a recommended playlist from the search, the account's own
+          from its playlists) */}
+      <PageBack label={tx(shelf === 'search' ? 's.ol.search' : 's.ol.lists')} onBack={() => setView({ list: null })}>
         {several && <SourcePills current={source} />}
       </PageBack>
       <ShelfHead kicker={facts.join(' · ')} title={list.name} actions={<PlayButtons ids={playable(tracks)} />} alone />

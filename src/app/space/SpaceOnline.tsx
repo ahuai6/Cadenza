@@ -3,14 +3,24 @@
 // in the space's own card. Songs and playlists have the library's menus (the command registry).
 import { useEffect, useRef, useState } from 'react';
 import { tx } from '../../i18n';
-import type { OnlineList, OnlineSong, OnlineWhy, Track } from '../bridge';
+import type { OnlineDiscover, OnlineList, OnlineSong, OnlineWhy, Track } from '../bridge';
 import { SourceTag } from '../ui/SourceTag';
 import { useStore, fmtTime, openMenu, lib, toast } from '../state';
 import { Icon } from '../ui/icons';
 import { player, playIds } from '../playback/player';
 import { menuFor } from '../commands';
 import { connectSource } from '../ui/OnlineSignIn';
-import { online, sourceName, whyText, asTrack, playlists, playlist, searchOnline, OnlineError } from '../online';
+import {
+  online,
+  sourceName,
+  whyText,
+  asTrack,
+  playlists,
+  playlist,
+  discover,
+  searchOnline,
+  OnlineError,
+} from '../online';
 import { useOutsideClose } from '../ui/outside';
 import { ts } from './i18n';
 import s from './SpacePanels.module.css';
@@ -58,7 +68,8 @@ export function SpaceOnline({ source, closing, onClose }: { source: string; clos
           <b className={s.dtitle}>{list ? list.name : name}</b>
           <small>
             {list
-              ? [name, tx('s.tracks', { n: list.count })].join(' · ')
+              ? // (a chart or a recommended playlist may not say how many songs it has)
+                [name, list.count ? tx('s.tracks', { n: list.count }) : ''].filter(Boolean).join(' · ')
               : connected
                 ? [src?.account?.name, member].filter(Boolean).join(' · ')
                 : tx('s.ol.status.' + (src?.status || 'signed-out'))}
@@ -99,7 +110,7 @@ export function SpaceOnline({ source, closing, onClose }: { source: string; clos
               </button>
             ))}
           </div>
-          {shelf === 'search' ? <Search source={source} /> : <Lists source={source} open={setList} />}
+          {shelf === 'search' ? <Search source={source} open={setList} /> : <Lists source={source} open={setList} />}
         </>
       )}
     </section>
@@ -107,7 +118,7 @@ export function SpaceOnline({ source, closing, onClose }: { source: string; clos
 }
 
 /** a search of the source: typed into, sent when typing rests; the songs found, in pages */
-function Search({ source }: { source: string }) {
+function Search({ source, open }: { source: string; open(l: OnlineList): void }) {
   const found = useStore(online, (x) => x.found);
   const [q, setQ] = useState(found.source === source ? found.q : '');
   const timer = useRef(0);
@@ -140,7 +151,7 @@ function Search({ source }: { source: string }) {
         />
       </form>
       {!mine ? (
-        <p className={s.note}>{tx('s.ol.search.d')}</p>
+        <Discover source={source} open={open} />
       ) : (
         <>
           <Songs songs={found.songs} />
@@ -153,6 +164,119 @@ function Search({ source }: { source: string }) {
           />
         </>
       )}
+    </>
+  );
+}
+
+/** rows of a group shown before all are asked for, in the card: the charts, the recommended playlists */
+const CHART_ROWS = 4,
+  PICK_ROWS = 6;
+/** While nothing is searched, what the source puts forward (as on the classic page, in the card's own rows): its hot
+ *  chart's first songs, then its charts and its recommended playlists, a few of each until all are asked for. */
+function Discover({ source, open }: { source: string; open(l: OnlineList): void }) {
+  const [d, setD] = useState<OnlineDiscover | null>(null);
+  const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: true, why: null });
+  const load = () => {
+    setState({ busy: true, why: null });
+    discover(source).then(
+      (v) => {
+        setD(v);
+        setState({ busy: false, why: null });
+      },
+      (e) => setState({ busy: false, why: why(e) }),
+    );
+  };
+  useEffect(load, [source]);
+  if (!d) return <Foot busy={state.busy} why={state.why} more={false} none="" load={load} />;
+  const asList = (x: { id: string; name: string; cover?: string; count?: number }): OnlineList => ({
+    id: x.id,
+    name: x.name,
+    cover: x.cover ?? '',
+    count: x.count ?? 0,
+    liked: false,
+    mine: false,
+  });
+  return (
+    <div className={s.discover} data-test="space-online-discover">
+      {d.hot && d.hot.songs.length > 0 && (
+        <>
+          <GroupHead title={d.hot.name} all={() => open(asList(d.hot!))} />
+          <Songs songs={d.hot.songs} />
+        </>
+      )}
+      {d.charts.length > 0 && (
+        <Group
+          source={source}
+          title={tx('s.ol.charts')}
+          rows={CHART_ROWS}
+          items={d.charts.map((c) => ({ list: asList(c), note: c.note }))}
+          open={open}
+        />
+      )}
+      {d.lists.length > 0 && (
+        <Group
+          source={source}
+          title={tx('s.ol.picks')}
+          rows={PICK_ROWS}
+          items={d.lists.map((p) => ({ list: asList(p), note: p.count ? tx('s.tracks', { n: p.count }) : '' }))}
+          open={open}
+        />
+      )}
+      {!d.hot && !d.charts.length && !d.lists.length && <p className={s.note}>{tx('s.ol.search.d')}</p>}
+    </div>
+  );
+}
+function GroupHead({ title, all, allLabel }: { title: string; all?: () => void; allLabel?: string }) {
+  return (
+    <div className={s.groupHead}>
+      <small className={s.eye}>{title}</small>
+      {all && (
+        <button type="button" className={s.ghost} onClick={all}>
+          {allLabel ?? tx('s.ol.seeAll')}
+        </button>
+      )}
+    </div>
+  );
+}
+/** a group of charts or playlists as the card's rows, `rows` of them until all are asked for */
+function Group(p: {
+  source: string;
+  title: string;
+  rows: number;
+  items: { list: OnlineList; note: string }[];
+  open(l: OnlineList): void;
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? p.items : p.items.slice(0, p.rows);
+  return (
+    <>
+      <GroupHead
+        title={p.title}
+        all={p.items.length > p.rows ? () => setAll(!all) : undefined}
+        allLabel={all ? tx('s.ol.seeLess') : undefined}
+      />
+      <ol className={s.list}>
+        {shown.map(({ list, note }) => (
+          <li key={list.id}>
+            <button
+              type="button"
+              className={s.row}
+              onClick={() => p.open(list)}
+              onContextMenu={(e) =>
+                openMenu(e, menuFor({ kind: 'remoteList', source: p.source, list: list.id, name: list.name }))
+              }
+            >
+              <span className={s.num}>
+                <Icon n="lyrics" size={13} />
+              </span>
+              <span className={s.text}>
+                <b>{list.name}</b>
+                {note && <small>{note}</small>}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
     </>
   );
 }

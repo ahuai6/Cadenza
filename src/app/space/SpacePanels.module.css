@@ -492,3 +492,31 @@ li[data-protected] {
   color: var(--on-pick);
   background: var(--pick);
 }
+/* a group's name in an online card (the hot chart, the charts, the recommended playlists), the way to all of it at
+   its end */
+.groupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 4px;
+  /* (in line with the rows' own text: the list's inset and the row's) */
+  padding: 0 16px;
+}
+/* the groups scroll together in the card, each list within them at its full length */
+.discover {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.discover .list {
+  flex: none;
+  overflow: visible;
+  padding-bottom: 0;
+}
+.groupHead .ghost {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}

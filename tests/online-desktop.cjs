@@ -187,6 +187,28 @@ async function main() {
       'the page never holds the session',
     );
 
+    // (4.0.0) nothing searched yet: what the source puts forward — its hot chart's first ten songs, one row of its
+    // charts, two rows of its recommended playlists, each group opening to all of it; a chart opens as a playlist,
+    // its way back named for the search it came from
+    const hot = page.locator('[data-test=online-hot] li');
+    await hot.nth(9).waitFor();
+    assert.equal(await hot.count(), 10);
+    assert.equal(await page.locator('[data-test=online-discover] h2').first().textContent(), 'Hot songs');
+    const charts = page.locator('[data-test=online-charts] > div');
+    const cols = await charts.count();
+    assert.ok(cols > 0 && cols < 9, 'one row of the nine charts: ' + cols);
+    const picks = page.locator('[data-test=online-picks] > div');
+    assert.equal(await picks.count(), Math.min(18, cols * 2), 'two rows of the recommended playlists');
+    await shot('discover');
+    await page.locator('[data-test=online-discover] section').nth(1).getByRole('button', { name: '查看全部' }).click();
+    assert.equal(await charts.count(), 9, 'all the charts');
+    await page.locator('[data-test=online-discover] section').nth(1).getByRole('button', { name: '收起' }).click();
+    assert.equal(await charts.count(), cols);
+    await charts.first().locator('button').click();
+    await page.locator('[data-test=online] [role=listitem]').nth(9).waitFor();
+    await page.getByRole('button', { name: '搜索' }).first().click();
+    await hot.first().waitFor();
+
     // search
     await page.locator('[data-test=online-search]').fill('ids:1,2,3,601,701');
     await page.locator('[data-test=online] [role=listitem]').nth(4).waitFor();

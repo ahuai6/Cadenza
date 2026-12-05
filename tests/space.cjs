@@ -127,6 +127,17 @@ function standIns() {
     ]),
     playlist: async (s, l) => ({ ok: true, value: { songs: olSongs(l === 'L1' ? 5 : 3, l), total: 3, next: null } }),
     search: yes({ songs: olSongs(4, 's'), more: false }),
+    // (what the source puts forward on its search shelf, 4.0.0)
+    discover: yes({
+      hot: { id: 'C1', name: '熱歌榜', songs: olSongs(10, 'H') },
+      charts: ['飆升榜', '新歌榜', '熱歌榜', '原創榜', '古典榜', '電音榜'].map((name, i) => ({
+        id: 'C' + i,
+        name,
+        cover: '',
+        note: '每天更新',
+      })),
+      lists: Array.from({ length: 9 }, (_, i) => ({ id: 'P' + i, name: '推薦 ' + i, cover: '', count: 20 })),
+    }),
     fetch: async () => ({ ok: false, why: 'service' }),
     cancel: yes(undefined),
     signIn: yes(false),
@@ -448,6 +459,27 @@ const SONG = `(() => {
       );
       await p.mouse.click(1200, 120);
       await wait(300);
+      // (4.0.0) the search, nothing typed: the hot chart's songs, then a few charts and recommended playlists
+      await p.keyboard.press('Escape');
+      await wait(300);
+      await p.click('[data-test="space-online"] [role="tab"]:last-child');
+      const shown = await p
+        .waitForFunction(
+          () =>
+            document.querySelectorAll('[data-test="space-online-discover"] [data-test="space-online-songs"] li').length,
+          null,
+          { timeout: 15000 },
+        )
+        .then(() =>
+          p.$$eval('[data-test="space-online-discover"] ol', (l) => l.map((o) => o.querySelectorAll('li').length)),
+        )
+        .catch(() => []);
+      ok(
+        'online: the search shows the hot chart, four charts and six recommended playlists',
+        JSON.stringify(shown) === '[10,4,6]',
+        JSON.stringify(shown),
+      );
+      await shot('online-discover');
     }
     if (await p.$('[data-test="space-online"]')) await closeOnline();
     await p.evaluate(() => {

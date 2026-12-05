@@ -86,7 +86,9 @@ const mockLibrary = () => {
 };
 async function isolated(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'cadenza-online-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  // (with retries: the host's own background writes — a cover put right, lyrics renewed — may still be landing as
+  // the test ends, and Windows refuses to remove a folder a file was just written into)
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return dir;
 }
 const session = (netease, signedIn = true) => ({

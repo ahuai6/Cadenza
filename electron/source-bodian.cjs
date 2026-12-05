@@ -343,6 +343,24 @@ function createBodian({ request = nodeRequest, hosts: given = {}, now = Date.now
       }
       return lists;
     },
+    /**
+     * What the platform puts forward: the playlists its Discover page recommends (bodian-music-api 0.1.2
+     * `recommendations`, service/finds/playlist). Bodian has no charts of its own to read.
+     */
+    async discover(session, signal) {
+      const json = await call(session, '/api/service/finds/playlist', {}, signal);
+      // (its playlists come in groups: data.lists[].playLists[])
+      const found = items(json.data, 'lists').flatMap((g) => items(g, 'playLists'));
+      return {
+        charts: [],
+        lists: found
+          .filter((p) => p?.id)
+          .map((p) => {
+            const r = playlist(p, Number(p.source ?? p.sourceType) || 4, false);
+            return { id: r.id, name: r.name, cover: r.cover, count: r.count };
+          }),
+      };
+    },
     /** A playlist's song ids, in its order (the songs themselves remembered for the details asked next). */
     async playlistIds(session, id, signal) {
       const [source, list] = String(id).split(':');

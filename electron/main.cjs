@@ -114,6 +114,7 @@ const onlineOperations = {
   search: (source, q, page) => online.search(source, q, page),
   playlists: (source) => online.playlists(source),
   playlist: (source, list, offset) => online.playlist(source, list, offset),
+  discover: (source) => online.discover(source),
   take: (source, list, name, follow) => playlistSync.take(source, String(list), String(name || ''), !!follow),
   syncPreview: (id) => playlistSync.preview(String(id)),
   syncApply: (id, token) => playlistSync.apply(String(id), String(token)),

@@ -123,6 +123,15 @@ const COOLDOWN_MS = 60000;
 const SEARCH_PAGE = 30;
 const LIST_PAGE = 100;
 const LIST_MAX = 10000;
+/** a chart's id as a playlist's: read by the chart routes, not the playlist's */
+const CHART = 'top:';
+/** a chart's songs read at most, and per page */
+const CHART_MAX = 100;
+const CHART_PAGE = 50;
+/** recommended playlists asked for on the search shelf */
+const DISCOVER_LISTS = 18;
+/** the light client's key salt for routes signed with a time key (upstream util/helper.js signParamsKey, lite) */
+const PARAMS_SALT = 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA';
 const KNOWN_MAX = 5000;
 const IMAGE_HOSTS = /(^|\.)(kgimg\.com|kugou\.com)$/;
 
@@ -253,7 +262,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
   /** One request, signed the way its route is, with the device's ids and the account's token. */
   async function call(
     session,
-    { host = hosts.gateway, path, method = 'GET', params = {}, body, router, sign = 'android', type },
+    { host = hosts.gateway, path, method = 'GET', params = {}, body, router, sign = 'android', type, headers = {} },
     signal,
     registered = false,
   ) {
@@ -294,6 +303,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
           'kg-rec': '1',
           'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
           ...(router ? { 'x-router': router } : {}),
+          ...headers,
           ...(body === undefined ? (type ? { 'Content-Type': type } : {}) : { 'Content-Type': 'application/json' }),
         },
         ...(body === undefined ? {} : { body: text }),
@@ -315,7 +325,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
     ) {
       console.warn('[kugou] verification asked', path, ssa ? 'ssa' : json?.error_code || json?.errcode);
       if (!registered && (await registerDevice(session, signal)))
-        return call(session, { host, path, method, params, body, router, sign, type }, signal, true);
+        return call(session, { host, path, method, params, body, router, sign, type, headers }, signal, true);
       // (the event KuGou's verification is asked about: the listener answers it, see verifyInfo)
       throw Object.assign(new SourceError('verify'), {
         eventid: ssa || String(json?.data?.eventid || json?.eventid || ''),
@@ -402,6 +412,43 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
     return json?.data ?? json;
   };
 
+  /** A chart's song ids (upstream module/rank_audio.js), its first CHART_MAX. */
+  async function chartIds(session, rank, signal) {
+    if (!/^\d+$/.test(rank)) throw new SourceError('gone');
+    const ids = [];
+    for (let page = 1; (page - 1) * CHART_PAGE < CHART_MAX; page++) {
+      const data = ok(
+        await call(
+          session,
+          {
+            path: '/openapi/kmr/v2/rank/audio',
+            method: 'POST',
+            headers: { 'kg-tid': '369' },
+            body: {
+              show_portrait_mv: 1,
+              show_type_total: 1,
+              filter_original_remarks: 1,
+              area_code: 1,
+              pagesize: CHART_PAGE,
+              rank_cid: 0,
+              type: 1,
+              page,
+              rank_id: Number(rank),
+            },
+          },
+          signal,
+        ),
+      );
+      const found = data.songlist || data.list || data.info || [];
+      for (const x of found) {
+        const r = song(x);
+        if (r.id) ids.push(r.id);
+      }
+      if (found.length < CHART_PAGE) break;
+    }
+    if (!ids.length) throw new SourceError('gone');
+    return ids;
+  }
   /** a song record from a search hit or a playlist's song */
   function song(s) {
     const audio = s.audio_info || {};
@@ -989,6 +1036,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
       return lists.sort((a, b) => Number(b.liked) - Number(a.liked));
     },
     async playlistIds(session, id, signal) {
+      if (String(id).startsWith(CHART)) return chartIds(session, String(id).slice(CHART.length), signal);
       const ids = [];
       for (let begin = 0; begin < LIST_MAX; begin += LIST_PAGE) {
         const data = ok(
@@ -1020,6 +1068,76 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
         if (page.length < LIST_PAGE || (total && ids.length >= total)) break;
       }
       return ids;
+    },
+    /**
+     * What the platform puts forward: its charts (upstream module/rank_list.js) and the playlists it recommends
+     * (module/top_playlist.js, category 0). Either may fail alone.
+     */
+    async discover(session, signal) {
+      const c = session.cookies || {};
+      const time = String(Math.floor(now() / 1000));
+      const [top, rec] = await Promise.all([
+        call(session, { path: '/ocean/v6/rank/list', params: { plat: 2, withsong: 1, parentid: 0 } }, signal).then(
+          ok,
+          () => null,
+        ),
+        call(
+          session,
+          {
+            path: '/v2/special_recommend',
+            method: 'POST',
+            router: 'specialrec.service.kugou.com',
+            body: {
+              appid: APPID,
+              mid: session.device.mid,
+              clientver: CLIENTVER,
+              platform: 'android',
+              clienttime: Number(time),
+              userid: Number(c.userid) || 0,
+              module_id: 1,
+              page: 1,
+              pagesize: DISCOVER_LISTS,
+              key: md5(String(APPID) + PARAMS_SALT + String(CLIENTVER) + time),
+              req_multi: 1,
+              retrun_min: 5,
+              return_special_falg: 1,
+              special_recommend: {
+                withtag: 1,
+                withsong: 1,
+                sort: 1,
+                ugc: 1,
+                is_selected: 0,
+                withrecommend: 1,
+                area_code: 1,
+                categoryid: 0,
+              },
+            },
+          },
+          signal,
+        ).then(ok, () => null),
+      ]);
+      if (!top && !rec) throw new SourceError('service', 'discover');
+      const picture = (p, ...keys) => safeImageOn(String(pick(p, ...keys) || '').replace('{size}', '240'), IMAGE_HOSTS);
+      const charts = (top?.info || top?.list || [])
+        .filter((r) => r?.rankid)
+        .map((r) => ({
+          id: CHART + r.rankid,
+          name: String(pick(r, 'rankname', 'name') || ''),
+          cover: picture(r, 'imgurl', 'img_cover', 'banner_9', 'banner7url', 'bannerurl'),
+          note: String(pick(r, 'update_frequency', 'intro') || ''),
+        }));
+      const lists = (rec?.special_list || rec?.list || rec?.info || [])
+        .slice(0, DISCOVER_LISTS)
+        .map((p) => ({ p, id: String(pick(p, 'global_collection_id', 'gid') || '') }))
+        .filter((x) => x.id)
+        .map(({ p, id }) => ({
+          id,
+          name: String(pick(p, 'specialname', 'name', 'title') || ''),
+          cover: picture(p, 'flexible_cover', 'imgurl', 'pic', 'img'),
+          // (the recommendation does not say how many songs: 0, and the card shows none)
+          count: Number(pick(p, 'song_count', 'songcount', 'count') || 0),
+        }));
+      return { charts, lists };
     },
     // (the records were remembered from the list or search they came in; one not seen since the app started is
     // left out — the catalogue keeps what the lists hold)

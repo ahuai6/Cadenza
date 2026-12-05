@@ -55,6 +55,12 @@ const TAKEN_DOWN = 0x8000000;
 const COOLDOWN_MS = 60000;
 const SEARCH_PAGE = 20;
 const LIST_PAGE = 100;
+/** a chart's id as a playlist's: read by the chart routes, not the playlist's */
+const CHART = 'top:';
+/** a chart's songs read at most (the platform answers up to this many at once) */
+const CHART_MAX = 100;
+/** recommended playlists asked for on the search shelf */
+const DISCOVER_LISTS = 18;
 /** a playlist read stops here (the platform's own clients page no further) */
 const LIST_MAX = 10000;
 /** song records remembered from lists and searches, for details asked by id */
@@ -173,6 +179,24 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
       media: String(file.media_mid || ''),
       sizes,
     });
+  }
+  /** each chart's latest issue, as the chart list named it (GetDetail is asked for that issue) */
+  const periods = new Map();
+  /** A chart's song ids, its latest issue (upstream services/recommend/catalog.js toplistSongsResult: the key is
+   *  `topid`, lowercase — the camel-case one some clients send is ignored; both are sent). */
+  async function chartIds(session, top, signal) {
+    const n = Number(top);
+    if (!Number.isInteger(n) || n <= 0) throw new SourceError('gone');
+    const data = await musicu(
+      session,
+      'musicToplist.ToplistInfoServer',
+      'GetDetail',
+      { topid: n, topId: n, offset: 0, num: CHART_MAX, period: periods.get(n) || '' },
+      signal,
+    );
+    const songs = Array.isArray(data.songInfoList) ? data.songInfoList : [];
+    if (!songs.length) throw new SourceError('gone');
+    return songs.map((s) => song(s).id).filter(Boolean);
   }
   /** a song's record by its id: remembered from a list or a search, else asked for */
   async function detail(session, id, signal) {
@@ -357,6 +381,7 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
     },
     /** A playlist's song ids, in its order (the songs themselves remembered for the details asked next). */
     async playlistIds(session, id, signal) {
+      if (String(id).startsWith(CHART)) return chartIds(session, String(id).slice(CHART.length), signal);
       const liked = id === 'liked';
       const ids = [];
       for (let begin = 0; begin < LIST_MAX; begin += LIST_PAGE) {
@@ -383,6 +408,54 @@ function createQq({ fetch, hosts: given = {}, now = Date.now } = {}) {
           break;
       }
       return ids.filter(Boolean);
+    },
+    /**
+     * What the platform puts forward: its charts, by group (upstream catalog.js toplistsResult, GetAll), and the
+     * playlists its square recommends (recommendPlaylists.js, GetRecommendFeed). Either may fail alone.
+     */
+    async discover(session, signal) {
+      const [top, rec] = await Promise.all([
+        musicu(session, 'musicToplist.ToplistInfoServer', 'GetAll', {}, signal).catch(() => null),
+        musicu(
+          session,
+          'music.playlist.PlaylistSquare',
+          'GetRecommendFeed',
+          { From: 0, Size: DISCOVER_LISTS },
+          signal,
+        ).catch(() => null),
+      ]);
+      if (!top && !rec) throw new SourceError('service', 'discover');
+      const charts = [];
+      for (const g of top?.group || [])
+        for (const t of g?.toplist || []) {
+          const n = Number(t?.topId);
+          if (!n) continue;
+          if (t.period) periods.set(n, String(t.period));
+          charts.push({
+            id: CHART + n,
+            name: String(t.title || ''),
+            cover: safeImageOn(String(pick(t, 'headPicUrl', 'frontPicUrl', 'musichallPicUrl') || ''), IMAGE_HOSTS),
+            // (the chart's own words are mostly empty: its first song says what it is now)
+            note: String(
+              t.intro ||
+                (t.song?.[0]?.title ? [t.song[0].title, t.song[0].singerName].filter(Boolean).join(' - ') : ''),
+            ),
+          });
+        }
+      const lists = [];
+      for (const item of rec?.List || []) {
+        const b = item?.Playlist?.basic;
+        const id = String(b?.tid || '');
+        if (!id || id === '0') continue;
+        const c = b.cover || {};
+        lists.push({
+          id,
+          name: String(b.title || ''),
+          cover: safeImageOn(String(pick(c, 'medium_url', 'default_url', 'big_url', 'small_url') || ''), IMAGE_HOSTS),
+          count: Number(b.song_cnt || 0),
+        });
+      }
+      return { charts, lists };
     },
     async details(session, ids, signal) {
       const out = [];

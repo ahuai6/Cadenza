@@ -156,6 +156,7 @@ const globals = {
       search: invoke('online:search', 'source', 'q', 'page'),
       playlists: invoke('online:playlists', 'source'),
       playlist: invoke('online:playlist', 'source', 'list', 'offset'),
+      discover: invoke('online:discover', 'source'),
       take: invoke('online:take', 'source', 'list', 'name', 'follow'),
       syncPreview: invoke('online:syncPreview', 'id'),
       syncApply: invoke('online:syncApply', 'id', 'token'),

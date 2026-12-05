@@ -30,6 +30,14 @@ const QR_GIVE_UP_MS = 5 * 60 * 1000;
 const IDS_TTL_MS = 10 * 60 * 1000;
 /** songs of a playlist sent to the page at a time */
 const LIST_PAGE = 200;
+/** what a source puts forward (its charts, the playlists it recommends) is asked for again after this long */
+const DISCOVER_TTL_MS = 20 * 60 * 1000;
+/** the songs of the hot chart shown on the search shelf */
+const HOT_SONGS = 10;
+/** recommended playlists shown at most (two rows of cards on a wide window) */
+const DISCOVER_LISTS = 18;
+/** a chart named so is the one whose songs the search shelf shows (else the source's first) */
+const HOT_NAME = /热歌|熱歌|top\s*500|hot/i;
 /** the song records remembered for fetching (by id), the oldest let go first */
 const KNOWN_MAX = 20000;
 /** a download that receives nothing for this long has stalled */
@@ -512,6 +520,35 @@ function onlineHost({
     });
 
   /**
+   * What a source puts forward while nothing is searched: its charts and the playlists it recommends (each opened as a
+   * playlist is), and the first songs of its hot chart. Kept a while per source; asked again once it is old.
+   */
+  const discovered = new Map();
+  const discover = (id) =>
+    withSession(id, async (src, st) => {
+      if (!src.discover) return { charts: [], lists: [], hot: null };
+      const k = id + '\0' + (st.account?.id || '');
+      const was = discovered.get(k);
+      if (was && Date.now() - was.at < DISCOVER_TTL_MS) return was.value;
+      const r = await src.discover(st.session);
+      const charts = r.charts.slice(0, 40).map((c) => ({ ...c, cover: src.thumb(c.cover) }));
+      const recommended = r.lists.slice(0, DISCOVER_LISTS).map((p) => ({ ...p, cover: src.thumb(p.cover) }));
+      const chart = charts.find((c) => HOT_NAME.test(c.name)) ?? charts[0];
+      let hot = null;
+      if (chart)
+        try {
+          const ids = await src.playlistIds(st.session, chart.id);
+          lists.set(id + '\0' + chart.id, { ids, at: Date.now() });
+          const songs = await src.details(st.session, ids.slice(0, HOT_SONGS));
+          hot = { id: chart.id, name: chart.name, songs: songs.map((x) => record(id, x)) };
+        } catch (error) {
+          if (error?.code === 'signed-out') throw error;
+        }
+      const value = { charts, lists: recommended, hot };
+      discovered.set(k, { value, at: Date.now() });
+      return value;
+    });
+  /**
    * A playlist's songs, all of them up to `max`, as the page lists them (playlist-sync.cjs keeps it in the library):
    * its ids asked for afresh, and the songs pinned to the catalogue, since a list of the library now holds them.
    */
@@ -963,6 +1000,7 @@ function onlineHost({
     playlists,
     playlist,
     playlistSongs,
+    discover,
     describe,
     sourceOf,
     fetchSong,

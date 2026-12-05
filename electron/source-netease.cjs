@@ -35,6 +35,8 @@ const COOLDOWN_MS = 60000;
 const DETAIL_PAGE = 200;
 /** a page of search results */
 const SEARCH_PAGE = 30;
+/** recommended playlists asked for on the search shelf (two rows of cards at most are shown) */
+const DISCOVER_LISTS = 18;
 /** the tiers the listener may choose, lowest first (the platform answers with the best its account allows up to it) */
 const TIERS = ['standard', 'exhigh', 'lossless', 'hires'];
 const QR_LOGIN = (key) => `https://music.163.com/login?codekey=${encodeURIComponent(key)}`;
@@ -338,6 +340,41 @@ function createNetease({ fetch, hosts: given = {}, publicKey, now = Date.now } =
       const json = ok(await call('eapi', '/api/v6/playlist/detail', { id, n: 100000, s: 8 }, session, signal));
       if (!json.playlist) throw new SourceError('gone');
       return (json.playlist.trackIds || []).map((t) => String(t.id));
+    },
+    /**
+     * What the platform puts forward: its charts (each a playlist on NetEase, read as one) and the playlists it
+     * recommends to this account (upstream module/toplist.js and module/personalized.js). Either may fail alone.
+     */
+    async discover(session, signal) {
+      const [top, rec] = await Promise.all([
+        call('weapi', '/api/toplist', {}, session, signal).then(ok, () => null),
+        call(
+          'weapi',
+          '/api/personalized/playlist',
+          { limit: DISCOVER_LISTS, total: true, n: 1000 },
+          session,
+          signal,
+        ).then(ok, () => null),
+      ]);
+      if (!top && !rec) throw new SourceError('service', 'discover');
+      return {
+        charts: (top?.list || [])
+          .filter((p) => p?.id)
+          .map((p) => ({
+            id: String(p.id),
+            name: String(p.name || ''),
+            cover: safeImage(p.coverImgUrl),
+            note: String(p.updateFrequency || ''),
+          })),
+        lists: (rec?.result || [])
+          .filter((p) => p?.id)
+          .map((p) => ({
+            id: String(p.id),
+            name: String(p.name || ''),
+            cover: safeImage(p.picUrl || p.coverImgUrl),
+            count: Number(p.trackCount || 0),
+          })),
+      };
     },
     details,
 

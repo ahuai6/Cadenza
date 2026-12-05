@@ -116,6 +116,7 @@ contextBridge.exposeInMainWorld('cadenzaOnline', {
   search: (source, q, page) => L('online:search', source, q, page),
   playlists: (source) => L('online:playlists', source),
   playlist: (source, list, offset) => L('online:playlist', source, list, offset),
+  discover: (source) => L('online:discover', source),
   take: (source, list, name, follow) => L('online:take', source, list, name, follow),
   syncPreview: (id) => L('online:syncPreview', id),
   syncApply: (id, token) => L('online:syncApply', id, token),

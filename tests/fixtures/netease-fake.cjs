@@ -122,6 +122,24 @@ function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers
         more: data.offset + data.limit < 60,
       });
     },
+    // what the platform puts forward: charts (each a playlist) and recommended playlists, made-up names
+    '/api/toplist': () =>
+      json({
+        code: 200,
+        list: ['Rising', 'New', 'Hot songs', 'Original', 'Classical', 'Electronic', 'Rap', 'Folk', 'Jazz'].map(
+          (name, i) => ({ id: 3000 + i, name, coverImgUrl: '', updateFrequency: 'Daily' }),
+        ),
+      }),
+    '/api/personalized/playlist': ({ data }) =>
+      json({
+        code: 200,
+        result: Array.from({ length: Math.min(30, data.limit) }, (_, i) => ({
+          id: 4000 + i,
+          name: 'Pick ' + i,
+          picUrl: '',
+          trackCount: 20 + i,
+        })),
+      }),
     '/api/v6/playlist/detail': ({ data }) =>
       json({
         code: 200,
