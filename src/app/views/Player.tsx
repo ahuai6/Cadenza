@@ -59,13 +59,21 @@ export function Progress({ className = '', times = true }: { className?: string;
       txt(tot.current, '', fmtTime(d));
     };
     paint(playback.time());
-    const a = engine.on('tick', () => paint(playback.time())),
+    // (a bar out of use — the play page's while the page is down, inert — is not written each frame: it is painted when
+    // its layer changes, before it shows. Written all the same, it was a style recalculation each frame for nothing)
+    const a = engine.on('tick', () => {
+        if (!bar.current?.closest('[inert]')) paint(playback.time());
+      }),
       b = player.subscribe((x, y) => {
         if (x.duration !== y.duration || x.phase !== y.phase || x.id !== y.id) paint(playback.time());
+      }),
+      c = ui.subscribe((x, y) => {
+        if (x.layer !== y.layer) paint(playback.time());
       });
     return () => {
       a();
       b();
+      c();
     };
   }, []);
   const at = (e: React.PointerEvent) => {

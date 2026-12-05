@@ -110,6 +110,11 @@ export interface Group {
   year?: number | null;
 }
 const keyOf = (s: string) => s.trim().toLowerCase();
+// (made once: localeCompare given options builds a collator on every call — the index of a few thousand songs spent
+// two hundred milliseconds in it, again on every change of the library, a play counted — 4.0.0-alpha.41)
+/** names in a natural order (2 before 10), case and accents aside */
+export const byNameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
+const byTitle = new Intl.Collator().compare;
 export function indexOf(tracks: Track[], favorites: string[]) {
   const byId = new Map(tracks.map((t) => [t.id, t])),
     fav = new Set(favorites);
@@ -127,15 +132,13 @@ export function indexOf(tracks: Track[], favorites: string[]) {
         g.tracks.push(t);
         if (!g.cover && t.cover) g.cover = t.cover;
       }
-    return [...m.values()].sort(
-      (a, b) => +!a.key - +!b.key || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
-    );
+    return [...m.values()].sort((a, b) => +!a.key - +!b.key || byNameOrder(a.name, b.name));
   };
   const albums = group((t) => t.album).map((g) => {
     g.artist = g.tracks.map((t) => t.albumArtist || t.artist).find(Boolean) || '';
     g.year = g.tracks.map((t) => t.year).find(Boolean) || null;
     g.tracks.sort(
-      (a, b) => (a.disc || 0) - (b.disc || 0) || (a.track || 0) - (b.track || 0) || a.title.localeCompare(b.title),
+      (a, b) => (a.disc || 0) - (b.disc || 0) || (a.track || 0) - (b.track || 0) || byTitle(a.title, b.title),
     );
     return g;
   });

@@ -92,6 +92,7 @@
 | `library-stress` | 一万首合成歌：扫描、扫描后 30 秒、重开；主进程停顿与内存（`CADENZA_STRESS_ASSERT=1` 断言预算） | `node tests/library-stress.cjs` |
 | `profile-packaged` | 安装包解出的程序在全新资料目录上：旧资料重置、数据保留、`--reset-data` | `CADENZA_PROFILE_INSTALLER_PAYLOAD` 指向解出的 `Cadenza.exe` 后 `node --test tests/profile-packaged.cjs` |
 | `frame-probe` | 本机 GPU 上一帧的时间花在哪里（见下文「帧时探针」） | `node tests/frame-probe.cjs [选项]` |
+| `ui-probe` | 经典界面在本机 GPU 上动得顺不顺：静止、滚动、切换分类、展开收起、播放页、设置、海报墙、工坊（见下文「界面探针」） | `node tests/ui-probe.cjs [选项]` |
 | `folia-compare` | Folia 风格与 Folia 自己逐格对照（见下文「Folia 对照」） | `node tests/folia-compare.cjs <checkout> <输出> …` |
 | `folia-bg-compare` | Folia 背景与 Folia 自己对照 | `node tests/folia-bg-compare.cjs <checkout> <输出>` |
 | `g7-render` | 渲染器探针：上下文恢复（`--verify`）、大画布（`--extended`）、资源压力（`--pressure`） | `node tests/g7-render.cjs <测试页目录> <输出> [选项]` |
@@ -177,6 +178,22 @@ node tests/folia-bg-compare.cjs <checkout> <输出>                             
 | 导演，40 秒起含转场的 12 秒 | 174 | 最长 9.9 毫秒 | 没有超过 16 毫秒的任务 | |
 
 阶段 5 各项改动前后的对照数字见 [世界图层](records/WORLD-LAYERS.md) 第 10–12 节。
+4.0.0-alpha.41 复测（同一台机器，1920×1080，不限帧率，八种风格各 6 秒）：同一次启动里帧间隔 p95 都在 9 毫秒以内，超过 33 毫秒的帧 0–2 个；第一次启动时 GPU 状态不同，律动（groove）的 p95 到过 20.9 毫秒，第二次启动没有重现。开 `--cpu` 时每个风格开头有一个 100–240 毫秒的长任务，是采样器启动本身，不开时没有。
+
+## 界面探针
+
+`node tests/ui-probe.cjs` 在桌面版里放一份合成曲库（默认 2000 首，`tests/fixtures/big-library.cjs`）加上测试歌曲，播放一首，暂停后台分析，然后逐个场景记录：帧间隔（`requestAnimationFrame`）、长任务，以及渲染进程在这段时间里的布局与样式重算次数和耗时、脚本时间（DevTools 的 Performance 域）。先在静止页面上量出屏幕一帧的时间，超过 1.5 帧的算掉帧。`--cpu` 时每个场景另存一份 CPU 采样（`.cpuprofile`，可以拖进 DevTools），并列出最热的函数；要看得懂函数名，先用不压缩的构建：`npx vite build --mode app --minify false && node scripts/fonts.mjs dist-app/fonts`（量完换回 `npm run build:app`）。分类切换另外逐个计时（从选择到显示它的那一帧）。
+
+本机参考（RTX 3070 Ti 笔记本，1440×900，屏幕一帧约 4.2 毫秒，2004 首，`4.0.0-alpha.41`）：
+
+| 场景 | 改前 | 改后 |
+| --- | --- | --- |
+| 曲库静止（右侧播放栏在动） | 掉帧 30，最长 12.9 毫秒 | 掉帧 1–18，最长 8.4–12.5 毫秒 |
+| 海报墙打开后 4 秒 | 只画了 85 帧，最长 1616 毫秒，布局 2.0 秒 | 638–704 帧，最长 133–233 毫秒，布局 0.7–1.0 秒 |
+| 播放页静止 | 掉帧 46 | 掉帧 11 |
+| 单个分类切换到显示 | | 5–33 毫秒（第一次进歌手约 79） |
+
+同一份代码两次启动之间的数字可以差不少（尤其滚动和连续切换分类），比较要在同一次启动里做，或者多跑几次看范围。
 
 ## 汇报
 

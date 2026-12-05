@@ -3,7 +3,7 @@
 //   mosaic  — a dense collage; favourites and the most played take larger tiles
 //   gallery — one poster at a time on a curved 3D shelf (wheel, drag or arrow keys), the rest receding at either side
 //   drift   — columns gliding slowly at different speeds, an ambient display for a second screen
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import { coverUrl, type Track } from '../bridge';
 import { ui, lib, useStore, useIndex, keep, songOf, libraryTracks } from '../state';
@@ -21,6 +21,12 @@ const LAYOUTS: [string, string, string][] = [
   ['drift', 's.wall.drift', 'drift'],
 ];
 const h01 = (x: string) => (hashStr(x) >>> 0) / 4294967295;
+/** the posters that rise in one after another as the wall opens (about a screen's worth); the rest stand at once */
+const RISERS = 48;
+/** posters drawn at first, and added each time the wall's end comes near (a few screens' worth) */
+const POSTER_PAGE = 240;
+/** how far before the drawn end the next posters are added (px) */
+const POSTER_AHEAD = 1600;
 
 export function PosterWall() {
   const tracks = useStore(lib, libraryTracks),
@@ -38,10 +44,16 @@ export function PosterWall() {
           : (playlists.find((p) => p.id === source) || { tracks: [] }).tracks;
     return ids.map((id) => songOf(idx, id)).filter((t): t is Track => !!t && !t.protected);
   }, [tracks, favorites, playlists, source, idx]);
-  const play = (t: Track) => {
-    const ids = list.map((x) => x.id);
-    playIds(ids, ids.indexOf(t.id));
-  };
+  const play = useCallback(
+    (t: Track) => {
+      const ids = list.map((x) => x.id);
+      playIds(ids, ids.indexOf(t.id));
+    },
+    [list],
+  );
+  // (the song playing, asked once here and handed to its poster: each poster asking the player itself was two
+  // listeners a poster — thousands on a large library, every one run on each change of the player — 4.0.0-alpha.41)
+  const now = useStore(player, (x) => (x.playing ? x.id : null));
   const plays = useMemo(() => {
     const v = list.map((t) => t.plays).sort((a, b) => b - a);
     return v[Math.floor(v.length * 0.15)] || Infinity;
@@ -101,36 +113,90 @@ export function PosterWall() {
       ) : layout === 'drift' ? (
         <Drift list={list} play={play} />
       ) : (
-        <div className={layout === 'mosaic' ? s.mosaic : s.grid}>
-          {list.map((t, i) => {
-            const big =
-              layout === 'mosaic' && (favorites.includes(t.id) || t.plays >= plays || h01(t.id) > 0.86) ? 2 : 1;
-            return <Poster key={t.id} t={t} play={play} span={big} delay={Math.min(i, 40) * 14} />;
-          })}
-        </div>
+        <Posters
+          key={layout + ':' + source}
+          list={list}
+          mosaic={layout === 'mosaic'}
+          favorites={favorites}
+          plays={plays}
+          play={play}
+          now={now}
+        />
       )}
     </div>
   );
 }
-function Poster({
+/** The wall as a grid or a mosaic: the first posters drawn at once, more each time its end comes near. A wall of
+ *  thousands drawn whole was laid out whole — the mosaic's dense placement grows faster than the posters do, more than
+ *  a second's frame on opening (4.0.0-alpha.41) — where a few screens of it are all anyone sees at a time. */
+function Posters({
+  list,
+  mosaic,
+  favorites,
+  plays,
+  play,
+  now,
+}: {
+  list: Track[];
+  mosaic: boolean;
+  favorites: string[];
+  plays: number;
+  play: (t: Track) => void;
+  now: string | null;
+}) {
+  const [count, setCount] = useState(POSTER_PAGE),
+    end = useRef<HTMLDivElement>(null);
+  const fav = useMemo(() => new Set(favorites), [favorites]);
+  const more = count < list.length;
+  useEffect(() => {
+    const el = end.current;
+    if (!el || !more) return;
+    const io = new IntersectionObserver(
+      (es) => {
+        if (es.some((e) => e.isIntersecting)) setCount((c) => c + POSTER_PAGE);
+      },
+      // (the page's own scroller as the root: against the window, the margin ahead is cut off by the scroller's edge)
+      { root: el.closest('[data-scroll]'), rootMargin: `0px 0px ${POSTER_AHEAD}px 0px` },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [more, count]);
+  return (
+    <>
+      <div className={mosaic ? s.mosaic : s.grid}>
+        {list.slice(0, count).map((t, i) => {
+          const big = mosaic && (fav.has(t.id) || t.plays >= plays || h01(t.id) > 0.86) ? 2 : 1;
+          return (
+            <Poster key={t.id} t={t} play={play} span={big} rise={i < RISERS ? i * 14 : null} now={t.id === now} />
+          );
+        })}
+      </div>
+      {more && <div ref={end} aria-hidden="true" />}
+    </>
+  );
+}
+// (`rise`: its delay in the opening wave, or null for one beyond the first screen, which stands at once: all of them
+// rising, a large library ran thousands of animations at the same moment — 4.0.0-alpha.41)
+const Poster = memo(function Poster({
   t,
   play,
   span = 1,
-  delay = 0,
+  rise,
+  now,
 }: {
   t: Track;
   play: (t: Track) => void;
   span?: number;
-  delay?: number;
+  rise: number | null;
+  now: boolean;
 }) {
-  const cur = useStore(player, (x) => x.id === t.id),
-    playing = useStore(player, (x) => x.playing);
   return (
     <button
       type="button"
       className={s.poster}
       data-span={span}
-      style={{ animationDelay: `${delay}ms` }}
+      data-rise={rise != null || undefined}
+      style={rise ? { animationDelay: `${rise}ms` } : undefined}
       onClick={() => play(t)}
       title={`${t.title} — ${t.artist}`}
     >
@@ -141,7 +207,7 @@ function Poster({
           <Icon n="note" size={28} />
         </span>
       )}
-      {cur && playing && (
+      {now && (
         <span className={s.now}>
           <LiveEq />
         </span>
@@ -152,7 +218,7 @@ function Poster({
       </span>
     </button>
   );
-}
+});
 /** the posters drawn either side of where the gallery is (beyond them they have faded out of sight) */
 const GALLERY_REACH = 9;
 // the gallery: a position that eases toward the chosen poster; every poster is placed from its distance to it. Only the
@@ -330,7 +396,8 @@ function Gallery({ list, play }: { list: Track[]; play: (t: Track) => void }) {
 // drift: five columns, each a loop of posters moving at its own pace; hovering pauses the column under the pointer
 function Drift({ list, play }: { list: Track[]; play: (t: Track) => void }) {
   const cols = 5,
-    perCol = Math.max(6, Math.ceil(list.length / cols));
+    perCol = Math.max(6, Math.ceil(list.length / cols)),
+    now = useStore(player, (x) => (x.playing ? x.id : null));
   const columns = useMemo(
     () =>
       Array.from({ length: cols }, (_, c) => {
@@ -353,7 +420,7 @@ function Drift({ list, play }: { list: Track[]; play: (t: Track) => void }) {
         >
           <div className={s.dtrack}>
             {[...col, ...col].map((t, k) => (
-              <Poster key={k} t={t} play={play} />
+              <Poster key={k} t={t} play={play} rise={null} now={t.id === now} />
             ))}
           </div>
         </div>

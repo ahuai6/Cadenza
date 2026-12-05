@@ -3,7 +3,7 @@
 // chosen album plays, it fills to where the song is, a ring spreading from that point on every beat.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
-import { openMenu, useStore, type useIndex } from '../state';
+import { byNameOrder, openMenu, useStore, type useIndex } from '../state';
 import { Button, Cover, Empty } from '../ui/kit';
 import { engine } from '../playback/stage';
 import { player } from '../playback/player';
@@ -32,11 +32,7 @@ export function AlbumLine({ items: given }: { items: Albums }) {
     () =>
       given
         .map((a) => ({ a, l: indexLetter(a.name || '') }))
-        .sort(
-          (x, y) =>
-            LETTERS.indexOf(x.l) - LETTERS.indexOf(y.l) ||
-            x.a.name.localeCompare(y.a.name, undefined, { numeric: true, sensitivity: 'base' }),
-        )
+        .sort((x, y) => LETTERS.indexOf(x.l) - LETTERS.indexOf(y.l) || byNameOrder(x.a.name, y.a.name))
         .map((x) => x.a),
     [given],
   );

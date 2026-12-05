@@ -124,10 +124,13 @@ export function ShelfBase({ children }: { children: React.ReactNode }) {
     if (!el) return;
     let head: Element | null = null;
     // (the head shown: the arriving one once a turn has swapped them, the leaving one until then)
+    // (written on the block, the one thing that reads them: on the box, every element of the shelf inherited them and
+    // was restyled each time a head's height changed — the whole of an album wall on a turn, 4.0.0-alpha.41)
+    const block = el.querySelector<HTMLElement>(':scope > .' + s.baseBlock)!;
     const measure = () => {
       const shelves = el.querySelector<HTMLElement>(':scope > .' + s.shelves);
-      el.style.setProperty('--shelves-h', (shelves?.offsetHeight ?? 0) + 'px');
-      el.style.setProperty('--head-h', ((head as HTMLElement | null)?.offsetHeight ?? 0) + 'px');
+      block.style.setProperty('--shelves-h', (shelves?.offsetHeight ?? 0) + 'px');
+      block.style.setProperty('--head-h', ((head as HTMLElement | null)?.offsetHeight ?? 0) + 'px');
     };
     const ro = new ResizeObserver(measure);
     const find = () => {
@@ -209,21 +212,31 @@ export function ShelfPills({
     const f = requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)));
     return () => cancelAnimationFrame(f);
   }, [pick, ready]);
-  // (measured from the chosen button: its box, in the row's own coordinates; again when the row's size changes)
+  // (every pill's box is kept from the last measure — the row's boxes do not depend on which is chosen —, so choosing a
+  // shelf reads none: read then, it forced the layout of the shelf just put in, one of several such reads in a turn's
+  // long task, 4.0.0-alpha.41. The row measures again, after layout, whenever its size changes)
+  const boxes = useRef(new Map<string, React.CSSProperties>());
   useLayoutEffect(() => {
     const row = nav.current;
     if (!row) return;
-    const place = () => {
-      const b = row.querySelector<HTMLElement>(`[data-section="${section}"]`);
-      if (b)
-        setPick({
+    const measure = () => {
+      for (const b of row.querySelectorAll<HTMLElement>('[data-section]'))
+        boxes.current.set(b.dataset.section!, {
           width: b.offsetWidth,
           height: b.offsetHeight,
           transform: `translate(${b.offsetLeft}px, ${b.offsetTop}px)`,
         });
     };
+    const place = () => {
+      const k = boxes.current.get(section);
+      if (k) setPick(k);
+    };
+    if (!boxes.current.has(section)) measure();
     place();
-    const ro = new ResizeObserver(place);
+    const ro = new ResizeObserver(() => {
+      measure();
+      place();
+    });
     ro.observe(row);
     return () => ro.disconnect();
   }, [section]);

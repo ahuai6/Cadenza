@@ -57,10 +57,19 @@
   background: var(--surface-2);
   aspect-ratio: 1;
   box-shadow: var(--shadow-1);
-  animation: rise var(--t-reveal) var(--ease) backwards;
   transition:
     transform var(--t-med) var(--ease),
     box-shadow var(--t-med) var(--ease);
+}
+/* (only the first screen's posters rise in; one out of sight is skipped by layout and paint until it comes near —
+   a wall of thousands laid out and painted every one of them, frames of more than a second, 4.0.0-alpha.41) */
+.poster[data-rise] {
+  animation: rise var(--t-reveal) var(--ease) backwards;
+}
+.grid .poster,
+.mosaic .poster {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 150px;
 }
 .poster img {
   width: 100%;
