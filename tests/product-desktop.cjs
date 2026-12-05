@@ -67,7 +67,7 @@ async function run(ui) {
     const errors = [];
     main.on('pageerror', (error) => errors.push(error.message));
     const edit = main.locator(
-      ui === 'classic' ? '[data-test=titlebar] [data-test=edit-mode]' : '#win-btns [data-test=edit-mode]',
+      ui === 'classic' ? '[data-test=titlebar] [data-test=edit-mode]' : '#hud-acts [data-test=edit-mode]',
     );
     const ready = (value) =>
       main.waitForFunction((value) => {
