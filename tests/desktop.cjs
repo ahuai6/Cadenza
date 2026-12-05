@@ -2220,6 +2220,8 @@ const ok = (name, pass, detail) => {
     let heap0 = 0;
     for (let i = 0; i < 4; i++) {
       await win.locator('[data-test=enter-space]').click();
+      // (asked first since 4.0.0: the rooms take the graphics card and a moment to build)
+      await win.locator('[data-test=confirm-yes]').click();
       await win.waitForFunction(() => !!window.__cad && !document.querySelector('[data-shell-leaving]'), null, {
         timeout: 20000,
       });

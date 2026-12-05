@@ -443,7 +443,12 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
             type="button"
             data-test="enter-space"
             title={`${tx('s.space')}\n${tx('s.space.d')}`}
-            onClick={() => switchShell('space')}
+            // (asked first: the rooms take the graphics card and a moment to build — 4.0.0, the listener's wish)
+            onClick={() =>
+              void askConfirm(tx('s.space.ask'), tx('s.space.ask.d'), tx('s.space.go')).then(
+                (yes) => yes && switchShell('space'),
+              )
+            }
           >
             {tx('s.space')}
           </button>

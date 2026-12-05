@@ -22,19 +22,28 @@ pointerFocusRelease();
 const Shell = lazy(() => import('./views/Shell').then((m) => ({ default: m.Shell })));
 const SpaceShell = lazy(() => import('./space/SpaceShell').then((m) => ({ default: m.SpaceShell })));
 
-/** One interface's place: shown when it is the one up, or held over the new one while it is being left. Each has its
- *  own Suspense, so fetching one's code never takes the other off the screen. */
+/** One interface's place, shown when it is the one up. Each has its own Suspense, so fetching one's code never takes the
+ *  other off the screen. */
 function Slot({ name, children }: { name: ShellName; children: React.ReactNode }) {
-  const { now, leaving, lifting } = useStore(shell);
-  const away = leaving === name;
+  const now = useStore(shell, (x) => x.now);
   return (
-    <div
-      className={away ? sw.leaving : sw.slot}
-      data-shell-leaving={away || undefined}
-      data-lifting={(away && lifting) || undefined}
-      inert={away || undefined}
-    >
-      <Suspense fallback={null}>{(now === name || away) && children}</Suspense>
+    <div className={sw.slot}>
+      <Suspense fallback={null}>{now === name && children}</Suspense>
+    </div>
+  );
+}
+/** The veil over the window while it moves from one interface to the other (actions/shell.ts): the page's ground, and
+ *  a quiet mark of waiting should the wait be long. */
+function Veil() {
+  const veil = useStore(shell, (x) => x.veil);
+  if (veil === 'off') return null;
+  return (
+    <div className={sw.veil} data-veil={veil} data-shell-leaving="" aria-hidden>
+      <i className={sw.wait}>
+        <i />
+        <i />
+        <i />
+      </i>
     </div>
   );
 }
@@ -63,6 +72,7 @@ function Desktop() {
       <Slot name="space">
         <SpaceShell />
       </Slot>
+      <Veil />
     </>
   );
 }

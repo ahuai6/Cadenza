@@ -147,7 +147,7 @@ function ConfirmModal({ m }: { m: { title: string; text: string; yes: string; da
         <Button kind="ghost" onClick={() => close(false)}>
           {tx('s.cancel')}
         </Button>
-        <Button kind={m.danger ? 'danger' : 'primary'} autoFocus onClick={() => close(true)}>
+        <Button kind={m.danger ? 'danger' : 'primary'} autoFocus data-test="confirm-yes" onClick={() => close(true)}>
           {m.yes}
         </Button>
       </footer>

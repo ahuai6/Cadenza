@@ -115,9 +115,10 @@ export function SpaceShell() {
         // a lost graphics context: a fresh canvas and scene a moment later (the HUD remounts with it)
         lost: () => setTimeout(() => setGen((g) => g + 1), 600),
       });
-      // (built, as part of a move from the classic pages: they fade straight off the rooms — the space's own loading veil,
-      // which they hid, is not shown — once its first frame is drawn, its programs built in the background meanwhile)
-      if (shell.get().leaving) document.getElementById('loading')?.setAttribute('hidden', '');
+      // (built, as part of a move from the classic pages: the move's veil fades straight off the rooms — the space's own
+      // loading veil, which it hid, is not shown — once its first frame is drawn, its programs built in the background
+      // meanwhile)
+      if (shell.get().veil !== 'off') document.getElementById('loading')?.setAttribute('hidden', '');
       const built = world.current;
       void built.drawn.then(() => {
         if (world.current === built) requestAnimationFrame(shellShown);
