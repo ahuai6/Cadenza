@@ -123,7 +123,11 @@ gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.na
 
 ## 已知的债
 
-- `src/app/space/world.ts` 已有完整类型，但仍然很大（约 3200 行）；改它之前先看 `SKILL.md` 第 3 节的结构，照将来的边界写。
+用户 2026-12-04 列进 4.0.0 的三笔（`world.ts` 补类型并拆分、主进程能力由一份契约产生、播放控制进指令登记表）已在阶段 7 处理完。还留着的：
+
+- `src/app/space/world.ts` 已有完整类型，但仍约 3200 行：各房间的建造、输入和每帧循环共用一组状态，代码审计时决定不按房间拆（安卓的空间界面另做设计时再看）。改它之前先看 `SKILL.md` 第 3 节的结构，照将来的边界写。
+- `electron/library.cjs` 约 3100 行，代码审计时决定不拆（理由见 [剩余路线](records/ROADMAP-4.0.md) 待复核清单）；某一段要单独演进时再按那一段的接口拆。
 - 主进程能力写在 `electron/ipc.contract.cjs`，`preload.cjs` 由它生成（`npm run gen:ipc`）；处理者和 `bridge.ts` 的类型仍要手写，单元测试核对三方一致。
-- 以上三笔由用户 2026-12-04 决定在 4.0.0 阶段 7 处理（[剩余路线](records/ROADMAP-4.0.md)）。
+- 公共背景与屏幕特效仍用 Canvas2D 画，本机 1080p 每帧在 GPU 进程上约 1–1.7 毫秒；4.0.0 之后改成整帧 GPU 合成（[方向](DIRECTION.md)）。
+- 界面性能审计留下的两处：打开工坊时预先烘焙歌曲开头的画面有 130–300 毫秒的长任务（`runBake`，已有预算与空闲调度）；滚动长列表在 240 Hz 下掉帧约两成，60 Hz 下 p95 仍在一帧以内（[剩余路线](records/ROADMAP-4.0.md) 第 7 节）。
 - 旧的审查与核对（`docs/records/` 里的 2.9.2 审查与 2.22.1 核对）只作纪录，不代表现况。

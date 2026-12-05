@@ -121,7 +121,7 @@ rigs/       镜头控制器：walk（自由行走）、director（固定视角�
 
 **新增一种外观**（现况）：在 `PRESETS` 加一笔。颜色默认取自封面（`render/palette.ts`）。
 
-**新增主进程能力**：在 `electron/ipc.contract.cjs` 的对应全局里加一笔（`invoke`、`send`、`on` 或 `value`），跑 `npm run gen:ipc` 重写 `preload.cjs`（它在沙箱里跑，引用不了契约，所以由契约生成，不手改）；再在 `electron/*.cjs` 加 `ipcMain.handle`，在 `bridge.ts` 的接口里加类型。只有桌面能给的能力（窗口、桌面歌词、Hi-Fi 之类）在契约里用 `desktop(...)` 标出，`bridge.ts` 里写成可选，使用处先判断有没有；其余每个平台的宿主都必须给（`docs/ARCHITECTURE.md`「平台边界」）。单元测试 `tests/unit/ipc-contract.test.ts` 核对预加载与契约一致、每个通道都有处理者且没有契约之外的处理者、每个全局的方法与 `bridge.ts` 的接口一一对应，以及平台范围与可选标记一致。
+**新增主进程能力**：在 `electron/ipc.contract.cjs` 的对应全局里加一笔（`invoke`、`send`、`on` 或 `value`），跑 `npm run gen:ipc` 重写 `preload.cjs`（它在沙箱里跑，引用不了契约，所以由契约生成，不手改）；再在 `electron/*.cjs` 加 `ipcMain.handle`，在 `bridge.ts` 的接口里加类型。只有桌面能给的能力（窗口按钮、在文件夹中显示）在契约里用 `desktop(...)` 标出；桌面歌词、Hi-Fi 和本机推理每个平台都要给，设备上做不到时由宿主在状态里说明，`bridge.ts` 里写成可选，使用处先判断有没有；其余每个平台的宿主都必须给（`docs/ARCHITECTURE.md`「平台边界」）。单元测试 `tests/unit/ipc-contract.test.ts` 核对预加载与契约一致、每个通道都有处理者且没有契约之外的处理者、每个全局的方法与 `bridge.ts` 的接口一一对应，以及平台范围与可选标记一致。
 
 ## 5. 代码规范
 
