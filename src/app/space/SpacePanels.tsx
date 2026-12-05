@@ -276,7 +276,7 @@ function Queue({ onClose, closing }: { onClose: () => void; closing: boolean }) 
           className={s.clear}
           disabled={!items.length}
           onClick={async () => {
-            const n = ts('queueList');
+            const n = tx('s.queue');
             await Lib?.playlist(
               'create',
               n,

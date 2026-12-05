@@ -10,6 +10,7 @@ import { setSettings } from '../actions/settings';
 import { engine, audioContext } from '../playback/stage';
 import { accentClock, fontStack, ensureFont, subLines } from '../../engine';
 import { ts } from './i18n';
+import { tx } from '../../i18n';
 import { online, sourceName, sourcesOn, stationSongs, stations } from '../online';
 import { fromLibrary, rhythmAt, beatsIn, type SpaceLibrary, type SpaceRhythm, type SpaceBeat } from './data';
 
@@ -179,7 +180,7 @@ export function createBind(): SpaceBind {
       s.playlists,
       {
         favorites: ts('favorites'),
-        songs: (n) => ts('songs', { n }),
+        songs: (n) => tx('s.tracks', { n }),
         from: (source, n) => ts('fromSource', { name: sourceName(source), n }),
       },
       (id) => !!trackOf(id),

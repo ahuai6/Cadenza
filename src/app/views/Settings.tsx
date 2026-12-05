@@ -199,10 +199,7 @@ function AudioGroup({ st }: { st: Settings }) {
               if (v === 'hifi' && !h.supported) return;
               set({ audioOut: v });
             }}
-            options={[
-              ['standard', tx('s.set.out.std')],
-              ['hifi', tx('s.set.out.hifi')],
-            ]}
+            options={[option('standard', 's.set.out.std'), option('hifi', 's.set.out.hifi')]}
           />
         </div>
       </Field>

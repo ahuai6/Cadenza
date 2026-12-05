@@ -607,12 +607,12 @@ add({
     'No se pudo guardar; el borrador se conserva.',
   ],
   'ly.writeFailedWhy': [
-    '寫入失敗，草稿已保留（{why}）。',
-    '写入失败，草稿已保留（{why}）。',
-    'Writing failed; the draft is kept ({why}).',
-    '書き込めませんでした。下書きは残っています（{why}）。',
-    '쓰지 못했습니다. 초안은 남아 있습니다({why}).',
-    'No se pudo guardar; el borrador se conserva ({why}).',
+    '寫入失敗：{why}。草稿已保留。',
+    '写入失败：{why}。草稿已保留。',
+    'Writing failed: {why}. The draft is kept.',
+    '書き込めませんでした：{why}。下書きは残っています。',
+    '쓰지 못했습니다: {why}. 초안은 남아 있습니다.',
+    'No se pudo guardar: {why}. El borrador se conserva.',
   ],
   'ly.delete': [
     '刪除這個來源',

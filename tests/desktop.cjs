@@ -1605,7 +1605,8 @@ const ok = (name, pass, detail) => {
   await W(500);
   await win.locator('[role=listitem]', { hasText: '晨光' }).click({ button: 'right' });
   await W(300);
-  await win.getByRole('menuitem', { name: /匯出 MP4/ }).click();
+  // (4.0.0-alpha.42: the menu item is 匯出影片…, was 匯出 MP4…)
+  await win.getByRole('menuitem', { name: /匯出影片/ }).click();
   await W(2000);
   await shot('export-dialog');
   const exOpen = await C(() => window.__cadenza.ui.get().modal && window.__cadenza.ui.get().modal.kind);

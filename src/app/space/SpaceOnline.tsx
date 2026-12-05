@@ -64,7 +64,7 @@ export function SpaceOnline({ source, closing, onClose }: { source: string; clos
                 : tx('s.ol.status.' + (src?.status || 'signed-out'))}
           </small>
         </div>
-        <button type="button" className={s.x} onClick={onClose} aria-label={ts('close')}>
+        <button type="button" className={s.x} onClick={onClose} aria-label={tx('s.close')}>
           ✕
         </button>
       </header>

@@ -194,7 +194,7 @@ export function SpaceSettings({
             />
           </Field>
         </Group>
-        <Group id="library" title={ts('g.library')}>
+        <Group id="library" title={tx('s.library')}>
           <ul className={s.folders}>
             {folders.map((f) => (
               <li key={f}>

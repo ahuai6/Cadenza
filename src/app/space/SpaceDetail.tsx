@@ -134,7 +134,7 @@ export function SpaceDetail({ detail, closing, onClose }: { detail: Detail; clos
           )}
           <small>{view.meta}</small>
         </div>
-        <button type="button" className={s.x} onClick={onClose} aria-label={ts('close')}>
+        <button type="button" className={s.x} onClick={onClose} aria-label={tx('s.close')}>
           ✕
         </button>
       </header>
@@ -287,7 +287,7 @@ function AddTo({ ids, onDone }: { ids: string[]; onDone: () => void }) {
           <Icon n="plus" size={14} />
           {tx('s.newPlaylist')}
         </button>
-        <button type="button" className={s.x} onClick={onDone} aria-label={ts('close')}>
+        <button type="button" className={s.x} onClick={onDone} aria-label={tx('s.close')}>
           ✕
         </button>
       </form>

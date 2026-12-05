@@ -273,7 +273,8 @@ async function run() {
     );
     await win.evaluate(() => window.__cadenza.wsEngine.play());
     await wait(() => window.__cadenza.wsEngine.time > 0.3);
-    await win.getByRole('button', { name: 'Export MP4', exact: true }).click();
+    // (4.0.0-alpha.42: the button is Export video, was Export MP4)
+    await win.getByRole('button', { name: 'Export video', exact: true }).click();
     await win.getByRole('button', { name: 'Start export', exact: true }).click();
     await wait(
       () =>

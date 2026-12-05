@@ -26,6 +26,7 @@ import type { SpaceAlbum, SpacePlaylist } from './data';
 import { navePage, navePages, NAVE_SLOTS, LIST_SLOTS } from './data';
 import { CoverCache, CoverAtlas } from './covers';
 import { ts } from './i18n';
+import { tx } from '../../i18n';
 import * as PL from './plan';
 import { palette, roomAccents } from './scene/palette';
 import { materialKit } from './scene/materials';
@@ -1234,7 +1235,7 @@ export function createWorld(
   const STAND_GAP = 0.085,
     STAND_IN = 4.4;
   const SLEEVES = [MAT.clay, MAT.olive, MAT.mist, MAT.kraft, MAT.taupe];
-  const sourceSub = (s: SpaceSource) => (s.connected ? s.who || ts('src.connected') : ts('src.connect'));
+  const sourceSub = (s: SpaceSource) => (s.connected ? s.who || tx('s.ol.status.connected') : ts('src.connect'));
   function buildSources() {
     shadowDirty = true;
     sourceParts.forEach((g) => {
@@ -1785,7 +1786,7 @@ export function createWorld(
   let onPlay: (() => void) | null = null;
   function showFocus(eye: string, title: string, meta: string, fn: () => void) {
     setTimeout(freePointer, 0);
-    $('f-play').textContent = ts('play');
+    $('f-play').textContent = tx('s.play');
     $('f-eye').textContent = eye;
     $('f-title').textContent = title;
     $('f-meta').textContent = meta;
@@ -2713,7 +2714,7 @@ export function createWorld(
     if (intent !== shownIntent) {
       shownIntent = intent;
       $('pp').textContent = intent ? '❚❚' : '▶';
-      $('pp').setAttribute('aria-label', ts(intent ? 'pause' : 'play'));
+      $('pp').setAttribute('aria-label', tx(intent ? 's.pause' : 's.play'));
     }
     sound.ambientTick(now, !!NOW.busy);
     if (paused) return; // (the small window, or the window down in the taskbar: nothing of the scene is worked out or drawn)

@@ -4,5 +4,6 @@ import { tx, has } from '../../i18n';
 
 /** A space word in the interface's language, with {n}-style values filled in. */
 export const ts = (key: string, vars?: Record<string, string | number>) => tx('sp.' + key, vars);
-/** A control's tooltip: its name, and on the next line what it does, where the word has a description (`.d`). */
-export const tip = (key: string) => ts(key) + (has('sp.' + key + '.d') ? '\n' + ts(key + '.d') : '');
+/** A control's tooltip from a full dictionary key (`sp.…` or a classic word): its name, and on the next line what it
+ *  does, where the word has a description (`.d`). */
+export const tip = (key: string) => tx(key) + (has(key + '.d') ? '\n' + tx(key + '.d') : '');

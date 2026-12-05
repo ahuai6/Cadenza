@@ -18,12 +18,12 @@ export const hudHtml = () => `
 <div class="veil" id="veil"></div>
 <div class="loading" id="loading">${esc(ts('loading'))}</div>
 <div class="hud player card" data-mosaic aria-label="${esc(ts('room.listening.sub'))}">
-    <button class="btn solid" id="pp" aria-label="${esc(ts('play'))}">▶</button>
+    <button class="btn solid" id="pp" aria-label="${esc(tx('s.play'))}">▶</button>
     <div class="t"><b id="p-title">${esc(ts('nothing'))}</b><span id="p-sub"></span><div class="bar" id="p-seek" role="slider" tabindex="0" aria-label="${esc(ts('seek'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="p-bar"></i></div></div>
     <button class="btn hp" id="hp" aria-pressed="true" title="${esc(ts('phones.onHelp'))}">${esc(ts('phones.on'))}</button>
     <span class="extras" id="p-extra"></span>
-    <button class="btn mini" id="rest" title="${esc(tip('rest'))}" aria-label="${esc(ts('rest'))}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.2A7.8 7.8 0 0 1 9.8 4.5 7.8 7.8 0 1 0 19.5 14.2z"/></svg></button>
-    <button class="btn mini" id="mini" aria-pressed="false" title="${esc(tip('mini'))}" aria-label="${esc(ts('mini'))}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><rect x="4.5" y="6" width="15" height="12" rx="2.8"/><rect x="11.75" y="11.25" width="5" height="4" rx="1.1" fill="currentColor" stroke="none"/></svg></button>
+    <button class="btn mini" id="rest" title="${esc(tip('sp.rest'))}" aria-label="${esc(ts('rest'))}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 14.2A7.8 7.8 0 0 1 9.8 4.5 7.8 7.8 0 1 0 19.5 14.2z"/></svg></button>
+    <button class="btn mini" id="mini" aria-pressed="false" title="${esc(tip('s.mini'))}" aria-label="${esc(tx('s.mini'))}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><rect x="4.5" y="6" width="15" height="12" rx="2.8"/><rect x="11.75" y="11.25" width="5" height="4" rx="1.1" fill="currentColor" stroke="none"/></svg></button>
 </div>
 <header class="hud top card" data-mosaic>
   <span class="mark">Cadenza</span>
@@ -37,7 +37,7 @@ export const hudHtml = () => `
     </div>
     <button class="cfg" id="leave" aria-label="${esc(tx('s.space.leave'))}" title="${esc(tx('s.space.leave'))}">${leave}</button>
     <span class="winbtns" id="hud-acts"></span>
-    <button class="cfg" id="cfg" aria-label="${esc(ts('settings'))}" title="${esc(ts('settings'))} ( , )">${gear}</button>
+    <button class="cfg" id="cfg" aria-label="${esc(tx('s.settings'))}" title="${esc(tx('s.settings'))} ( , )">${gear}</button>
     <span class="winbtns" id="win-btns"></span>
   </div>
 </header>
@@ -47,7 +47,7 @@ export const hudHtml = () => `
   <h2 id="f-title"></h2>
   <p id="f-meta"></p>
   <ol id="f-list" hidden></ol>
-  <div class="row"><button class="btn solid" id="f-play">${esc(ts('play'))}</button><button class="btn" id="f-close">${esc(ts('keep'))}</button></div>
+  <div class="row"><button class="btn solid" id="f-play">${esc(tx('s.play'))}</button><button class="btn" id="f-close">${esc(ts('keep'))}</button></div>
 </div>
 <div class="hud subs" id="subs" aria-live="polite"></div>
 <div class="hud tip card" id="tip" hidden></div>
