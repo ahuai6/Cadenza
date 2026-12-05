@@ -435,7 +435,8 @@ async function quiet(win) {
       };
     }, denied);
     await panel.getByRole('button', { name: '写入 LYRICS', exact: true }).click();
-    await panel.getByText(/写入失败，草稿已保留/).waitFor();
+    // (4.0.0 copy audit: "写入失败：{why}。草稿已保留。", or without a reason "写入失败，草稿已保留。"; was "写入失败，草稿已保留（{why}）。")
+    await panel.getByText(/写入失败[：，].*草稿已保留/).waitFor();
     assert.equal(await area.inputValue(), enhanced.replaceAll('Translation', 'Localized'));
     assert.equal(hash(file), digest);
     // The unwritten draft stays pinned to its original source and revision on restart.
@@ -769,7 +770,11 @@ async function quiet(win) {
     await activity.click();
     await clean.win.getByRole('dialog', { name: '后台任务' }).waitFor();
     await clean.win.screenshot({ path: path.join(scratch, 'background-activity.png') });
-    await clean.win.getByRole('button', { name: '关闭后台任务' }).click();
+    // (4.0.0 copy audit: the popup's own close button says 关闭, was 关闭后台任务)
+    await clean.win
+      .getByRole('dialog', { name: '后台任务' })
+      .getByRole('button', { name: '关闭', exact: true })
+      .click();
     await clean.win.getByRole('dialog', { name: '后台任务' }).waitFor({ state: 'hidden' });
     assert.deepEqual(clean.errors, []);
     assert.equal((await fields(file)).length, 2);

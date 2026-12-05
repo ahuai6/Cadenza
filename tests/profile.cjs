@@ -149,7 +149,11 @@ test('a process interrupted after retiring one store resumes its journal before 
       rename(from, to);
       if (to.includes('retired')) process.exit(86);
     };
-    lifecycle.initializeProfile(process.argv[2], lifecycle.identifyBuild('4.0.0-alpha.1'));
+    // (an explicit development build: the checkout's own profile-build.json is stable from 4.0.0 on)
+    lifecycle.initializeProfile(
+      process.argv[2],
+      lifecycle.identifyBuild('4.0.0-alpha.1', { stage: 'development', generation: 1, schema: 1 }),
+    );
   `,
       modulePath,
       f.profile,
