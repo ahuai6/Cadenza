@@ -37,7 +37,7 @@ adb shell getconf PAGE_SIZE
 | --- | --- | --- |
 | 手机与 WebView（方案第 1 项） | 打开即测：WebGL2、WebGPU、WebCodecs、AudioWorklet、模块 worker、内存 | `device`、`webview` |
 | 后台播放（第 3 项） | 点「后台音频：开始」，回到桌面或锁屏，一分钟后回来 | `backgroundAudio` |
-| Node 扫描曲库与直读文件（第 4、5 项） | 点「扫描音乐（Node）」，授予音频权限；扫描「音乐」和「下载」文件夹，读每首歌开头 256 KB | `musicScan` |
+| Node 扫描曲库与直读文件（第 4、5 项） | 点「扫描音乐（Node）」，授予音频权限；扫描「音乐」和「下载」文件夹，读每首歌开头 256 KB；随后用 Java 和系统媒体库各做一遍对照 | `musicScan`、`musicScanJava` |
 | USB DAC 与比特完美（第 7 项） | 插上 DAC 后点「USB DAC」 | `usbAudio` |
 
 Node 每次启动应用只能运行一次，要重扫就重开应用。报告取回：
