@@ -98,6 +98,8 @@ class ProbeActivity : Activity() {
         refreshPage()
         NodeRunner.scan(this, roots) { result ->
             report.put("musicScan", result)
+            // (then the same from Java and from the media index, one after the other: never two walks at once)
+            report.put("musicScanJava", FileTiming.measure(this, roots))
             refreshPage()
         }
     }
