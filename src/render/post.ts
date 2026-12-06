@@ -318,27 +318,29 @@ function capSprite(
 /* A caption drawn while its face is still coming is drawn in a stand-in face: such a sprite is not kept (it stayed
    for the rest of the song — and an export's first frames had their captions a pixel off the preview's), and the face
    is asked for. Once asking has settled, found or not, the sprite is kept whatever it is drawn in (a face that never
-   comes must not cost a new sprite every frame). */
+   comes must not cost a new sprite every frame). The face is asked for with a load, never checked in the frame: one
+   check of a caption against the page's many faces was 98 ms of the workshop's first picture (4.0.0) — a load of
+   faces already there settles in a moment, and the sprite is drawn, not kept, until it does. */
 const SETTLED = new Set<string>();
+const ASKED = new Set<string>();
 function faceIn(font: string, txt: string): boolean {
   const fonts = typeof document !== 'undefined' ? document.fonts : undefined,
     k = font + '|' + txt;
   if (!fonts || SETTLED.has(k)) return true;
-  let ok = true;
-  try {
-    ok = fonts.check(font, txt);
-  } catch {
-    /* (a font string the browser cannot read: nothing to wait for) */
-  }
-  // (found: settled too — not asked again for every sprite made, 4.0.0)
-  if (ok) {
+  if (ASKED.has(k)) return false;
+  ASKED.add(k);
+  const settle = () => {
+    ASKED.delete(k);
+    if (SETTLED.size > 4096) SETTLED.clear();
     SETTLED.add(k);
+  };
+  try {
+    void fonts.load(font, txt).then(settle, settle);
+  } catch {
+    // (a font string the browser cannot read: nothing to wait for)
+    settle();
     return true;
   }
-  void fonts.load(font, txt).then(
-    () => SETTLED.add(k),
-    () => SETTLED.add(k),
-  );
   return false;
 }
 /** The faces of these lines' captions, loaded (an export waits on it before its first frame; at most `ms`). */

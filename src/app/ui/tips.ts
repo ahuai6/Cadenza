@@ -87,9 +87,33 @@ function hide() {
   owner = null;
   if (card) card.dataset.on = 'false';
 }
+/* Rows slide under a resting pointer as a list scrolls, each passed over in turn: asking each whether its text is cut
+   reads its layout, a forced layout in every scrolled frame (86 ms of a long list's scroll at 240 Hz, 4.0.0). While the
+   list scrolls the pointer's element is only noted, and looked at once the scroll rests. */
+const SCROLL_REST_MS = 160;
+let scrolledAt = 0,
+  noted: Element | null = null,
+  rest = 0;
+function scrolled() {
+  scrolledAt = performance.now();
+  hide();
+}
 function over(e: PointerEvent) {
   if (e.pointerType === 'touch') return;
-  const hit = tipFor(e.target as Element);
+  if (performance.now() - scrolledAt < SCROLL_REST_MS) {
+    noted = e.target as Element;
+    clearTimeout(rest);
+    rest = window.setTimeout(() => {
+      const el = noted;
+      noted = null;
+      if (el?.isConnected && el.matches(':hover')) consider(el);
+    }, SCROLL_REST_MS);
+    return;
+  }
+  consider(e.target as Element);
+}
+function consider(target: Element) {
+  const hit = tipFor(target);
   if (hit?.el === owner) return;
   const wasShowing = card?.dataset.on === 'true' || performance.now() - shownAt < 300;
   hide();
@@ -116,6 +140,7 @@ export function installTips() {
   installed = true;
   addEventListener('pointerover', over, true);
   addEventListener('pointerout', out, true);
-  for (const ev of ['pointerdown', 'wheel', 'keydown', 'blur'] as const) addEventListener(ev, hide, true);
-  addEventListener('scroll', hide, true);
+  for (const ev of ['pointerdown', 'keydown', 'blur'] as const) addEventListener(ev, hide, true);
+  addEventListener('wheel', scrolled, { capture: true, passive: true });
+  addEventListener('scroll', scrolled, { capture: true, passive: true });
 }

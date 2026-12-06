@@ -24,6 +24,7 @@ import {
 import { useOutsideClose } from '../ui/outside';
 import { ts } from './i18n';
 import s from './SpacePanels.module.css';
+import { Tick } from './SpaceChoose';
 
 const why = (e: unknown): OnlineWhy => (e instanceof OnlineError ? e.why : 'service');
 
@@ -435,12 +436,15 @@ export function SongRow({
   cur,
   play,
   menu,
+  pick,
 }: {
   t: Track;
   n: number;
   cur: boolean;
   play(): void;
   menu?(e: React.MouseEvent): void;
+  /** while its list chooses (SpaceChoose.tsx): whether it is chosen, and choosing it or letting it go */
+  pick?: { on: boolean; toggle(e: React.MouseEvent): void };
 }) {
   const why = t.protected
     ? t.origin
@@ -451,18 +455,20 @@ export function SongRow({
     <button
       type="button"
       className={s.row}
-      onDoubleClick={play}
+      onClick={pick?.toggle}
+      onDoubleClick={pick ? undefined : play}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !pick) {
           e.preventDefault();
           play();
         }
       }}
       onContextMenu={menu}
       aria-label={t.title}
+      aria-pressed={pick ? pick.on : undefined}
       title={why || undefined}
     >
-      <span className={s.num}>{cur ? <Icon n="play" size={12} /> : n}</span>
+      <span className={s.num}>{pick ? <Tick on={pick.on} /> : cur ? <Icon n="play" size={12} /> : n}</span>
       <span className={s.text}>
         <b>{t.title}</b>
         <small>{t.artist || tx('s.unknownArtist')}</small>

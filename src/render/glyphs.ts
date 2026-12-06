@@ -621,13 +621,14 @@ export function prewarmSdf(font: string, items: [string, number][]) {
     }
   }
   let i = 0;
-  // (true while there is more: masks still to draw, or fields still on their way back)
-  return (budgetMs = 4) => {
+  // (true while there are masks still to draw; 'wait' once all are drawn and only fields are still on their way back —
+  // nothing to do here until they come: asked again at once, the bake spun on this in every idle moment, 4.0.0)
+  return (budgetMs = 4): boolean | 'wait' => {
     const t0 = performance.now();
     while (i < todo.length && performance.now() - t0 < budgetMs) {
       const [c, k] = todo[i++];
       if (!sdfAhead(font, c, k)) sdfGlyph(font, c, k);
     }
-    return i < todo.length || waiting.size > 0;
+    return i < todo.length ? true : waiting.size > 0 ? 'wait' : false;
   };
 }

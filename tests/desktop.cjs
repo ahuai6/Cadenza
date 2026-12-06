@@ -649,6 +649,14 @@ const ok = (name, pass, detail) => {
   await W(400);
 
   /* ---------- into the effect lyrics: the bars stay, only the middle changes (4.0.0-alpha.18; was a full blur) ---------- */
+  // (these checks follow the cover theme — the cover flown into the picture's own cover, the record under the sleeve. A
+  // new song's theme is 商籁 since 4.0.0, which has no cover of its own to fly to: the song is given the cover theme here)
+  await C(async () => {
+    const s = window.__cadenza.engine.session;
+    s.applyPairing('story');
+    if (s.needsFlush) await s.flush();
+  });
+  await W(600);
   await win.getByRole('button', { name: '特效歌詞' }).click();
   // sample the middle and the bars while it runs: the middle fades out, the view changes, the middle fades back in; the
   // player bar and the top bar never move or fade
@@ -671,7 +679,9 @@ const ok = (name, pass, detail) => {
             bar: +getComputedStyle(bar).opacity,
             view: window.__cadenza.engine.view,
           });
-          if (performance.now() - t0 < 1300) requestAnimationFrame(tick);
+          // (4.0.0: 2 s, was 1.3 — the cover theme is chosen just before, so its first picture is made as it opens rather
+          // than warmed in the library beforehand: about 1.35 s here from the click to the end of the swap)
+          if (performance.now() - t0 < 2000) requestAnimationFrame(tick);
           else
             res({
               out: seen.some((x) => x.mid === 'out'),
@@ -1750,8 +1760,9 @@ const ok = (name, pass, detail) => {
     };
   });
   ok(
-    'instrumental: unmarked, the song is itself again (its lyrics, the cover theme)',
-    !ins2.marked && ins2.bg === 'cover' && ins2.lines > 1,
+    'instrumental: unmarked, the song is itself again (its lyrics, the default theme)',
+    // (4.0.0: the default theme is 商籁, a Folia background — it was the cover theme)
+    !ins2.marked && ins2.bg === 'f-latent' && ins2.lines > 1,
     JSON.stringify(ins2),
   );
 

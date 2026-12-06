@@ -341,6 +341,25 @@ const SONG = `(() => {
     !!(await p.$('[data-test="space-detail"]')) && before === after,
   );
   await shot('detail');
+  // choosing several of the card's songs (4.0.0: as the classic lists do): ticks on the rows, a bar over them, done
+  if (await p.$('[data-test="space-select"]')) {
+    await p.click('[data-test="space-select"]');
+    await wait(200);
+    const rows = p.locator('[data-test="space-detail"] li > button[aria-pressed]');
+    await rows.nth(0).click();
+    await rows.nth(1).click({ modifiers: ['Shift'] });
+    await wait(200);
+    const picked = await p.$$eval('[data-test="space-detail"] li[data-picked="true"]', (x) => x.length);
+    const bar = await p.$eval('[data-test="space-choose"]', (e) => e.textContent).catch(() => '');
+    await shot('detail-choose');
+    await p.click('[data-test="space-choose"] button:last-child');
+    await wait(200);
+    ok(
+      'choose: a card chooses several songs and is done',
+      picked === 2 && /2/.test(bar) && !(await p.$('[data-test="space-choose"]')),
+      JSON.stringify({ picked, bar }),
+    );
+  }
   // (the card's buttons run the library's commands: adding to the queue says so)
   await p.click('[data-test="space-detail"] button:has-text("加入播放佇列")');
   await wait(200);
@@ -596,6 +615,17 @@ const SONG = `(() => {
   await wait(700);
   ok('player: the queue opens', !!(await p.$('[data-test="space-queue"]')));
   await shot('queue');
+  if (await p.$('[data-test="space-queue-select"]')) {
+    await p.click('[data-test="space-queue-select"]');
+    await wait(200);
+    await p.locator('[data-test="space-queue"] li > button[aria-pressed]').nth(0).click();
+    await wait(200);
+    const picked = await p.$$eval('[data-test="space-queue"] li[data-picked="true"]', (x) => x.length);
+    await shot('queue-choose');
+    await p.click('[data-test="space-choose"] button:last-child');
+    await wait(200);
+    ok('choose: the queue chooses its songs and is done', picked === 1 && !(await p.$('[data-test="space-choose"]')));
+  }
   await p.keyboard.press('Escape');
 
   // the heap over half a minute of drawing

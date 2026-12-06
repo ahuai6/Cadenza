@@ -144,6 +144,10 @@ async function openProject(
   source = p.source;
   cover = projectCover;
   s.style.aspect ||= DEFAULT_LYRIC_ASPECT;
+  // (its first picture made out of sight before it shows — engine.prepare: drawn in the first frame instead, its glyphs,
+  // distance fields and backdrop made the workshop open with a stall)
+  await engine.prepare(s, new AbortController().signal, 1500, 0);
+  if (projectId !== projectSequence) return null;
   engine.show(s, { play: false });
   ws.set({ session: s, projectId, audioName: buffer ? name : '' });
   bump();

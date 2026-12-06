@@ -520,3 +520,38 @@ li[data-protected] {
   padding: 0 10px;
   font-size: 12px;
 }
+/* choosing several songs of a list (SpaceChoose.tsx) */
+.chooseBar {
+  align-items: center;
+}
+.chosenN {
+  font-size: 12.5px;
+  opacity: 0.85;
+  margin-inline-end: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.chooseEnd {
+  margin-inline-start: auto;
+}
+.chooseMore {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+.tick {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-1);
+  box-shadow: inset 0 0 0 1.5px var(--fg-3);
+  color: var(--on-pick);
+}
+.tick[data-on] {
+  background: var(--pick);
+  box-shadow: none;
+}
+.list li[data-picked='true'] {
+  background: var(--surface-2);
+}

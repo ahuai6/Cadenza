@@ -31,6 +31,8 @@ import { EditModeButton } from '../ui/EditModeButton';
 import { Volume } from '../ui/Volume';
 import { useEditing } from '../editing';
 import s from './SpacePanels.module.css';
+import { endSelect, selection, startSelect, toggleChosen } from '../selection';
+import { ChooseBar, Tick } from './SpaceChoose';
 
 export type Panel = 'lyrics' | 'queue' | null;
 
@@ -244,6 +246,8 @@ function Lyrics({
   );
 }
 
+/** the space queue's own name as a list that chooses (selection.ts) */
+const QUEUE_CHOOSER = 'space-queue';
 function Queue({ onClose, closing }: { onClose: () => void; closing: boolean }) {
   const p = useStore(player);
   useStore(lib, (x) => x.tracks);
@@ -255,6 +259,25 @@ function Queue({ onClose, closing }: { onClose: () => void; closing: boolean }) 
   }, []);
   const items = p.queue.map((id, i) => ({ id, i, t: trackOf(id) })).filter((x) => x.t),
     cur = items.findIndex((x) => x.id === p.id);
+  // choosing several of the queue (selection.ts, as the classic queue does): by their places' keys — a song may be
+  // queued twice; the song playing is never taken out
+  const chosen = useStore(selection, (x) => (x.owner === QUEUE_CHOOSER ? x.ids : null)),
+    picked = chosen && new Set(chosen),
+    keys = items.map((x) => String(p.queueKeys[x.i])),
+    idsOf = (ks: string[]) =>
+      ks.flatMap((k) => {
+        const i = p.queueKeys.indexOf(+k);
+        return i >= 0 ? [p.queue[i]] : [];
+      });
+  useEffect(() => () => void (selection.get().owner === QUEUE_CHOOSER && endSelect()), []);
+  const removeChosen = () => {
+    const at = (chosen || [])
+      .map((k) => p.queueKeys.indexOf(+k))
+      .filter((i) => i >= 0 && i !== p.index)
+      .sort((a, b) => b - a);
+    for (const i of at) removeFromQueue(i);
+    endSelect();
+  };
   return (
     <section
       className={`hud card ${s.panel}`}
@@ -271,6 +294,16 @@ function Queue({ onClose, closing }: { onClose: () => void; closing: boolean }) 
           <b>{tx('s.queue')}</b>
           <small>{tx('s.queue.count', { n: items.length, rest: Math.max(0, items.length - 1 - cur) })}</small>
         </div>
+        {!chosen && items.length > 1 && (
+          <button
+            type="button"
+            className={s.clear}
+            data-test="space-queue-select"
+            onClick={() => startSelect(QUEUE_CHOOSER)}
+          >
+            {tx('s.select')}
+          </button>
+        )}
         <button
           type="button"
           className={s.clear}
@@ -294,6 +327,15 @@ function Queue({ onClose, closing }: { onClose: () => void; closing: boolean }) 
           ✕
         </button>
       </header>
+      {chosen && (
+        <ChooseBar
+          chosen={chosen}
+          all={keys}
+          target={{ kind: 'tracks', ids: idsOf(chosen) }}
+          omit={['tracks.play', 'tracks.enqueue', 'tracks.playNext']}
+          remove={{ label: tx('remove'), can: true, run: removeChosen }}
+        />
+      )}
       <div className={s.modes}>
         <Seg
           size="sm"
@@ -306,10 +348,18 @@ function Queue({ onClose, closing }: { onClose: () => void; closing: boolean }) 
       </div>
       <ol className={s.list}>
         {items.map((x) => {
-          const on = x.i === p.index;
+          const on = x.i === p.index,
+            key = String(p.queueKeys[x.i]),
+            mine = picked?.has(key);
           return (
-            <li key={p.queueKeys[x.i]} data-cur={on}>
-              <button type="button" className={s.row} onClick={() => playQueueAt(x.i)}>
+            <li key={key} data-cur={on} data-picked={picked ? !!mine : undefined}>
+              <button
+                type="button"
+                className={s.row}
+                aria-pressed={picked ? !!mine : undefined}
+                onClick={() => (picked ? toggleChosen(key) : playQueueAt(x.i))}
+              >
+                {picked && <Tick on={!!mine} />}
                 <span className={s.cover}>
                   <Cover k={x.t!.cover} />
                 </span>
@@ -318,7 +368,7 @@ function Queue({ onClose, closing }: { onClose: () => void; closing: boolean }) 
                   <small>{x.t!.artist}</small>
                 </span>
               </button>
-              {!on && (
+              {!on && !picked && (
                 <button
                   type="button"
                   className={s.rm}

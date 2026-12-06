@@ -505,7 +505,9 @@ async function coverSwap(into: boolean, my: number) {
   if (my !== tok) return stop();
   // (going in to a picture with no cover of its own, the cover has nowhere to fly: it goes with the page's words, a
   // touch ahead of them — 4.0.0: it faded over the longer swap, two frames after them, and stayed behind them)
-  const flies = !into || !!pictureCover();
+  // (known by the theme, not measured: the picture is not up yet — measured now, the canvas's place was read and kept
+  // from the playing page's layout)
+  const flies = !into || engine.session?.style.bgStyle === 'cover';
   if (!flies) {
     // (styled as it stands first: a copy put in and faded in the same frame has no strength to fade from — it went at once)
     void el.offsetWidth;

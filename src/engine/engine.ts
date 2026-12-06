@@ -41,6 +41,10 @@ import { EM } from '../text/metrics';
 
 /** how far past the size its framing gives a word is baked a distance field for (a word comes in and swells larger) */
 const SDF_REACH = 1.6;
+/** How far past the time prepared the words' distance fields are made before the probe frame (s): the stops in view. */
+const FIELDS_AHEAD = 6;
+/** … their masks drawn this long a task (ms): nothing moves meanwhile, the picture before held */
+const FIELDS_SLICE_MS = 8;
 /** Work for a moment the page is not busy: within 400 ms whatever happens (urgent), or only when there is idle time —
  *  never forced into a frame that has none (at 144 Hz and over, forced work is a stutter in whatever is on screen). */
 const idle = (fn: (d?: { timeRemaining(): number }) => void, urgent = true) =>
@@ -723,7 +727,12 @@ export class Engine extends Emitter<EngineEvents> {
     // readyEffect)
     if (this.view !== 'effect') return;
     this.effectReady.add(s);
-    return this.makeFirst(s, signal, within, at);
+    const t0 = performance.now();
+    // (the lyric layer's GPU program first, a task of its own: in the same task as the probe frame, the two made one
+    // stall — the workshop's first picture, 160-250 ms, 4.0.0)
+    if (gpuLyrics()) await Promise.race([warmGpuQuads(), new Promise((r) => setTimeout(r, within))]);
+    if (signal.aborted) return;
+    return this.makeFirst(s, signal, Math.max(0, within - (performance.now() - t0)), at);
   }
   /** The sessions whose effect lyrics' first picture has been made (prepare, readyEffect). */
   private effectReady = new WeakSet<Session>();
@@ -757,6 +766,7 @@ export class Engine extends Emitter<EngineEvents> {
         (async () => {
           const f = layoutOf(s.style) === 'own' ? this.frameAt(now(), {}, s) : null;
           if (f) await prepareWorld(f, signal);
+          await this.fieldsNear(s, now(), signal, t0 + within);
           await nextTask(signal);
           this.probe(s, now(), false);
           // (the opening title, when it is still to come: its large type is set the first time it is drawn)
@@ -777,6 +787,28 @@ export class Engine extends Emitter<EngineEvents> {
       if (signal.aborted) this.retireWorld(s.plan);
     }
     s.timings.prepare = performance.now() - t0;
+  }
+
+  /** The distance fields of the words framed about `t`, made off the page before the probe frame draws them: made by
+   *  the probe itself, on the page, they were the longest part of its stall (the workshop's first picture, 4.0.0). Waits
+   *  no later than `until` (ms); what is left the probe makes, as before. */
+  private async fieldsNear(s: Session, t: number, signal: AbortSignal, until: number) {
+    if (!gpuLyrics()) return;
+    const f = this.frameAt(t, {}, s);
+    if (!f) return;
+    const font = require_lyrics().lyricBake(f).font,
+      pxK = this.canvas.height / s.plan.H,
+      all: [string, number][] = [];
+    for (const st of s.plan.camera.stops) {
+      if (st.t > t + FIELDS_AHEAD || st.sungEnd < t - 1) continue;
+      for (const S of st.words) {
+        const G = EM * S.s * st.z * pxK;
+        for (const u of S.units) all.push([u.c, G], [u.c, G * SDF_REACH]);
+      }
+    }
+    if (!all.length) return;
+    const step = prewarmSdf(font, all);
+    while (step(FIELDS_SLICE_MS) !== false && performance.now() < until) await nextTask(signal);
   }
 
   /** A session that will not be shown after all (one made ahead and dropped): what it made goes with it. */
@@ -1375,7 +1407,8 @@ export class Engine extends Emitter<EngineEvents> {
      half-way through the hand-over (its layer, the cover's layers) — so no transition is slow the first time it plays. */
   private bake: {
     plan: unknown;
-    steps: (() => boolean)[];
+    /** each a slice of work: true while it has more, 'wait' while what it handed over is not back yet, false when done */
+    steps: (() => boolean | 'wait')[];
     i: number;
     heavy: boolean[];
     /** steps whose work is done off the page (a slice only hands it over): taken in any idle moment with a little room */
@@ -1390,7 +1423,7 @@ export class Engine extends Emitter<EngineEvents> {
       { lyricBake } = require_lyrics(),
       spec = lyricBake(f0);
     const glyphs = prewarmGlyphs(spec.font, spec.cols, spec.chars, [1, 2, 3, 4, 5], spec.grad),
-      steps: (() => boolean)[] = [],
+      steps: (() => boolean | 'wait')[] = [],
       heavy: boolean[] = [],
       light = new Set<number>();
     const pxK = this.canvas.height / plan.H,
@@ -1532,7 +1565,11 @@ export class Engine extends Emitter<EngineEvents> {
       overdue = shown && performance.now() - b.since > 1500;
     let n = 0;
     while (b.i < b.steps.length) {
-      if (b.heavy[b.i] && (this.playing || !shown) && budget() < room && !overdue) break;
+      // (a whole probe frame is never forced on a still picture — the workshop as it opens, the effect lyrics paused —:
+      // nothing there moves into a transition until it plays, and forced there, each was a 130-300 ms task as the
+      // workshop came up, 4.0.0. They wait for the music, then go as below)
+      if (b.heavy[b.i] && shown && !this.playing) break;
+      if (b.heavy[b.i] && budget() < room && !overdue) break;
       // (one small slice at least, each call, while the effect lyrics are up; off screen, only with room for one: a
       // glyph's distance field takes a few ms, and one made in the last millisecond of an idle moment ran into the frame)
       // (a step whose work is done off the page needs only a millisecond: at 144 Hz and more an idle moment of three
@@ -1542,7 +1579,9 @@ export class Engine extends Emitter<EngineEvents> {
       const h = b.heavy[b.i];
       n++;
       try {
-        if (!b.steps[b.i]()) b.i++;
+        const more = b.steps[b.i]();
+        if (more === 'wait') break;
+        if (!more) b.i++;
       } catch (e) {
         console.warn(e);
         b.i++;
