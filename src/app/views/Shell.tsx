@@ -376,9 +376,14 @@ function useSongTint() {
     const root = document.documentElement,
       c = ambient ? ambient.cols[0] || ambient.base : null;
     if (!c) {
-      if (!between) root.style.removeProperty('--song-tint');
+      if (!between) {
+        root.style.removeProperty('--song-tint');
+        delete root.dataset.tinted;
+      }
       return;
     }
+    // (the title bar's wash fades in with it: Shell.module.css .halo)
+    root.dataset.tinted = '';
     // (a grey cover stays grey; a coloured one is held between these, calmer than the cover itself — the listener's
     // wish of 2026-12-05. The lightness is the theme's, --song-l, set with the theme in Shell.module.css, so a change
     // of the system's theme needs nothing from here)

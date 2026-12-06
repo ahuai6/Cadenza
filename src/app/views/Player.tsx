@@ -355,6 +355,9 @@ const MAX_WASH_STEP = 2 / WASH_BEATS;
  *  is the song's beat count (one turn a WASH_BEATS), its breath the beat's own pulse: read off the engine's tick, so a
  *  paused song holds it still and a seek eases it to its new place. Nothing is written while the bar is not shown as
  *  itself — the playing page over it, the compact bar, reduced motion. */
+/** the pools' saturation, low and high (a grey cover stays grey): the block's own grey with the cover's colours showing
+ *  through it, as through frosted glass — not coloured lights (the listener's wish, 2026-12-06; it was 0.4–0.8) */
+const WASH_SAT = [0.14, 0.32] as const;
 function DockWash() {
   const ambient = useStore(player, (x) => x.session?.ambient),
     // (between two songs there is no palette for a moment: the colours stay and then ease to the next song's)
@@ -365,9 +368,16 @@ function DockWash() {
     if (!el) return;
     const cols = ambient ? (ambient.cols.length ? ambient.cols : [ambient.base]) : null;
     for (let i = 0; i < 3; i++) {
-      if (cols) el.style.setProperty('--w' + (i + 1), songHsl(cols[i % cols.length], 0.4, 0.8, 'var(--wash-l)'));
+      if (cols)
+        el.style.setProperty(
+          '--w' + (i + 1),
+          songHsl(cols[i % cols.length], WASH_SAT[0], WASH_SAT[1], 'var(--wash-l)'),
+        );
       else if (!between) el.style.removeProperty('--w' + (i + 1));
     }
+    // (whether it has colours to show: it fades in when they first come and out when no song is chosen)
+    if (cols) el.setAttribute('data-tinted', '');
+    else if (!between) el.removeAttribute('data-tinted');
   }, [ambient, between]);
   useEffect(() => {
     const el = box.current;

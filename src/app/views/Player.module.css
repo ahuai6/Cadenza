@@ -266,14 +266,23 @@
   /* (how slowly it comes back once the cover rests, the playing page gone: a breath, not a blink — 4.0.0, the
      listener found the slow transition's 420 ms hasty) */
   --wash-return: var(--t-song);
-  opacity: calc(var(--wash-a) * var(--wash-on) * (0.86 + 0.14 * var(--pulse, 0)));
+  opacity: calc(var(--wash-a) * var(--wash-on) * var(--wash-in) * (0.86 + 0.14 * var(--pulse, 0)));
   -webkit-mask-image: linear-gradient(#000 30%, transparent 92%);
   mask-image: linear-gradient(#000 30%, transparent 92%);
   transition:
     --w1 var(--t-slow) var(--ease),
     --w2 var(--t-slow) var(--ease),
     --w3 var(--t-slow) var(--ease),
-    --wash-on var(--wash-return) var(--ease);
+    --wash-on var(--wash-return) var(--ease),
+    --wash-in var(--t-song) var(--ease);
+}
+/* (it fades in the first time it has colours — at launch, with the window, the song restored or first chosen — rather
+   than being there at once, and out when no song is chosen: the listener's wish, 2026-12-06) */
+.dockWash[data-tinted] {
+  --wash-in: 1;
+  @starting-style {
+    --wash-in: 0;
+  }
 }
 :global(html[data-theme='light']) .dockWash {
   --wash-a: 0.5;
@@ -288,7 +297,8 @@
     --w1 var(--t-slow) var(--ease),
     --w2 var(--t-slow) var(--ease),
     --w3 var(--t-slow) var(--ease),
-    --wash-on var(--t-fast) linear;
+    --wash-on var(--t-fast) linear,
+    --wash-in var(--t-song) var(--ease);
 }
 .dockWash > i {
   position: absolute;
@@ -347,12 +357,18 @@
   --ry: 11%;
   background: radial-gradient(closest-side, var(--w3), color-mix(in srgb, var(--w3) 62%, transparent) 52%, transparent);
 }
-/* (their lightness on each paper: light pools on the light grey, deeper ones on the dark) */
+/* (their lightness on each paper: light pools on the light grey, deeper ones on the dark; their saturation is held low
+   in Player.tsx, so the block reads as its own grey with the cover's colours showing through, as frosted glass) */
 :global(html) {
   --wash-l: 46%;
 }
 :global(html[data-theme='light']) {
   --wash-l: 64%;
+}
+@property --wash-in {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
 }
 @property --wash-on {
   syntax: '<number>';
