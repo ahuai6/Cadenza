@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cadenza Probe</title>
+    <style>
+      body {
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        margin: 16px;
+        background: #fafafa;
+        color: #222;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 4px;
+      }
+      p {
+        margin: 4px 0 12px;
+        color: #555;
+      }
+      button {
+        font: inherit;
+        min-height: 44px;
+        padding: 0 16px;
+        margin: 0 8px 8px 0;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        background: #fff;
+      }
+      button[aria-pressed='true'] {
+        background: #222;
+        color: #fff;
+      }
+      pre {
+        white-space: pre-wrap;
+        word-break: break-all;
+        font-size: 12px;
+        background: #fff;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        padding: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Cadenza Probe</h1>
+    <p>安卓版方案第四节的实测。结果同时写进 <code id="path"></code>，用 <code>adb pull</code> 取回。</p>
+    <button id="scan">扫描音乐（Node）</button>
+    <button id="usb">USB DAC</button>
+    <button id="bg" aria-pressed="false">后台音频：开始</button>
+    <p id="bgNote">开始后按主页键回到桌面或锁屏，等一分钟再回来，结果记在 backgroundAudio。</p>
+    <pre id="out">…</pre>
+    <script src="probe.js"></script>
+  </body>
+</html>
