@@ -1,5 +1,5 @@
 // The engine's picture sits within the listening spread. The cover and song information share it with the lyric column.
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { tx } from '../../i18n';
 import { ui, useStore, trackOf, openMenu, lib } from '../state';
 import { Icon } from '../ui/icons';
@@ -15,6 +15,8 @@ import { Marquee } from '../ui/Marquee';
 import { HifiBadge, Heart } from './Player';
 import { npLyrics, NpViewOptions } from './Modals';
 import { menuFor } from '../commands';
+import { usePortraitPhone } from '../form';
+import { Drive, rectOf } from '../motion';
 import s from './NowPlaying.module.css';
 
 export function Stage() {
@@ -59,6 +61,80 @@ function StageWait() {
   );
 }
 
+/** how far a finger moves over the cover and the song, on a phone held upright, before the lyrics open (up) or close
+ *  (down) (CSS px) */
+const LYRICS_SWIPE_PX = 36;
+/** how far a pointer moves before a swipe holds it (CSS px) */
+const HOLD_AFTER_PX = 8;
+/** On a phone held upright, the lyrics given the page or the cover back (docs/design/phone.md). The two arrangements
+ *  are the styles' (NowPlaying.module.css, data-lyrics-up); a move between them is one spring over the parts marked
+ *  data-lyrics-part — each drawn from where it was to where it lies now, the cover's box also from its size —, so a
+ *  move sent back halfway goes on from where the parts are. */
+function usePortraitLyrics(root: React.RefObject<HTMLElement | null>) {
+  const portrait = usePortraitPhone();
+  const moves = useRef<{ el: HTMLElement; dx: number; dy: number; k: number }[]>([]);
+  const drive = useRef<Drive | null>(null);
+  const draw = useCallback((x: number) => {
+    const rest = x >= 1;
+    for (const m of moves.current) {
+      const left = 1 - x;
+      m.el.style.transform = rest
+        ? ''
+        : `translate3d(${(m.dx * left).toFixed(2)}px, ${(m.dy * left).toFixed(2)}px, 0) scale(${(1 + (m.k - 1) * left).toFixed(4)})`;
+    }
+  }, []);
+  const set = useCallback(
+    (up: boolean) => {
+      const el = root.current;
+      if (!el || (el.dataset.lyricsUp === 'true') === up) return;
+      const parts = [...el.querySelectorAll<HTMLElement>('[data-lyrics-part]')];
+      // (where each part is seen now, a move under way included; then where it lies in the other arrangement)
+      const before = parts.map(rectOf);
+      parts.forEach((p) => (p.style.transform = ''));
+      el.dataset.lyricsUp = String(up);
+      const after = parts.map(rectOf);
+      moves.current = parts.map((p, i) => ({
+        el: p,
+        dx: before[i].left - after[i].left,
+        dy: before[i].top - after[i].top,
+        k: p.dataset.lyricsPart === 'scale' ? before[i].width / Math.max(1, after[i].width) : 1,
+      }));
+      const d = (drive.current ??= new Drive(1, draw));
+      d.jump(0);
+      void d.to(1);
+    },
+    [root, draw],
+  );
+  // (turned on its side, or off a phone: the arrangement of the other form, nothing of this one left over)
+  useEffect(() => {
+    const el = root.current;
+    if (portrait || !el) return;
+    drive.current?.jump(1);
+    delete el.dataset.lyricsUp;
+  }, [portrait, root]);
+  const start = useRef<{ y: number; id: number } | null>(null);
+  if (!portrait) return {};
+  return {
+    onPointerDown: (e: React.PointerEvent) => (start.current = { y: e.clientY, id: e.pointerId }),
+    // (a finger is the element's until it lifts; a mouse or a pen is not: held once it has clearly moved, so its
+    // release past the cover still ends the swipe here — held from the press, a tap on a button would be ours)
+    onPointerMove: (e: React.PointerEvent) => {
+      const from = start.current;
+      if (from?.id === e.pointerId && Math.abs(e.clientY - from.y) > HOLD_AFTER_PX)
+        e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const from = start.current;
+      start.current = null;
+      if (from?.id !== e.pointerId) return;
+      const dy = from.y - e.clientY;
+      if (dy > LYRICS_SWIPE_PX) set(true);
+      else if (dy < -LYRICS_SWIPE_PX) set(false);
+    },
+    onPointerCancel: () => (start.current = null),
+  };
+}
+
 export function NowPlaying() {
   const album = useStore(player, (x) => !!x.album),
     dir = useStore(player, (x) => x.dir),
@@ -75,6 +151,7 @@ export function NowPlaying() {
     root = useRef<HTMLElement>(null),
     cover = useRef<HTMLDivElement>(null);
   const layer = useStore(ui, (x) => x.layer);
+  const swipe = usePortraitLyrics(root);
   useLayoutEffect(() => {
     refs.np = root.current;
     refs.spread = spread.current;
@@ -116,8 +193,8 @@ export function NowPlaying() {
             {/* (inert on the page's own part, never on what holds the lyric list: inert set or taken away styles all
                 an element holds again, and a word-timed song's list is three thousand and more elements — 30-70 ms
                 each time the page opened or closed. The list keeps out of reach by itself: NpLyrics' away) */}
-            <div className={s.left} inert={layer !== 'np'}>
-              <div className={s.coverBox}>
+            <div className={s.left} inert={layer !== 'np'} {...swipe}>
+              <div className={s.coverBox} data-lyrics-part="scale">
                 <div className={s.cover} ref={cover} data-test="np-cover">
                   <div className={s.coverClip} data-clip>
                     <Swap k={pictureKey} dir={dir} fill>
@@ -126,7 +203,7 @@ export function NowPlaying() {
                   </div>
                 </div>
               </div>
-              <div className={s.info} data-sheet-fade="">
+              <div className={s.info} data-sheet-fade="" data-lyrics-part="move">
                 <div className={s.infoIn}>
                   <div className={s.meta}>
                     <Swap k={t.id} dir={dir}>
@@ -170,7 +247,7 @@ export function NowPlaying() {
                 </div>
               </div>
             </div>
-            <div className={s.right} data-sheet-fade="">
+            <div className={s.right} data-sheet-fade="" data-lyrics-part="move">
               {/* a new song's lyrics come in from the side the queue went (a replan of the same song: in place, at once) */}
               <div key={shownId || ''} className={s.swapIn} style={{ ['--sd' as string]: dir }}>
                 {loading ? (

@@ -372,6 +372,28 @@
       var(--cut) var(--cut) no-repeat,
     linear-gradient(#000 0 0) right bottom / var(--cut-r) var(--cut) no-repeat;
 }
+/* (with the letter rail beside the list: the list's corners as above, then, right of the list, the gap and the rail's
+   own two corners at its radius — half its width —, the rail's foot cut round as the list's is) */
+.page[data-foot-cut][data-foot-rail] {
+  --rail-cut: calc((var(--rail-l) - var(--rail-r)) / 2);
+  mask:
+    linear-gradient(#000 0 0) left top / 100% calc(100% - var(--cut)) no-repeat,
+    linear-gradient(#000 0 0) left bottom / var(--cut-l) var(--cut) no-repeat,
+    radial-gradient(circle at 100% 0, #000 calc(var(--cut) - 0.75px), transparent var(--cut)) left var(--cut-l) bottom 0 /
+      var(--cut) var(--cut) no-repeat,
+    linear-gradient(#000 0 0) left calc(var(--cut-l) + var(--cut)) bottom 0 /
+      calc(100% - var(--cut-l) - var(--cut-r) - 2 * var(--cut)) var(--cut) no-repeat,
+    radial-gradient(circle at 0 0, #000 calc(var(--cut) - 0.75px), transparent var(--cut)) right var(--cut-r) bottom 0 /
+      var(--cut) var(--cut) no-repeat,
+    linear-gradient(#000 0 0) right var(--rail-l) bottom 0 / calc(var(--cut-r) - var(--rail-l)) var(--cut) no-repeat,
+    linear-gradient(#000 0 0) right var(--rail-r) bottom var(--rail-cut) / calc(2 * var(--rail-cut))
+      calc(var(--cut) - var(--rail-cut)) no-repeat,
+    radial-gradient(circle at 100% 0, #000 calc(var(--rail-cut) - 0.75px), transparent var(--rail-cut)) right
+      calc(var(--rail-l) - var(--rail-cut)) bottom 0 / var(--rail-cut) var(--rail-cut) no-repeat,
+    radial-gradient(circle at 0 0, #000 calc(var(--rail-cut) - 0.75px), transparent var(--rail-cut)) right var(--rail-r)
+      bottom 0 / var(--rail-cut) var(--rail-cut) no-repeat,
+    linear-gradient(#000 0 0) right bottom / var(--rail-r) var(--cut) no-repeat;
+}
 .page::-webkit-scrollbar-track {
   margin-top: var(--tb-h);
 }
@@ -408,6 +430,9 @@
   .shell[data-card='true'] {
     --float-end: 0px;
     --float-foot: calc(var(--dock-compact) + var(--dock-inset));
+    /* (what of the window's foot the page does not reach: what stands in the page's view, the letter rail, keeps
+       above it — ui/LetterRail.module.css) */
+    --page-foot: calc(var(--dock-compact) + var(--dock-inset));
   }
 }
 @media (max-width: 860px) {
@@ -625,4 +650,94 @@
   .npShade {
     display: none;
   }
+}
+
+/* ---------- the phone form (form.ts, docs/design/phone.md) ---------- */
+/* (no window's buttons on a phone: the title bar's controls run to its edge) */
+:global(html[data-form]) .tb,
+:global(html[data-form]) .shell[data-card='true'] .tb {
+  --tb-end: 8px;
+}
+.foot {
+  display: none;
+}
+/* Held upright: the places go to the foot, in the thumb's reach, under the player bar's block (the block is
+   Player.module.css's); the title bar keeps the name, the background work and the edit mode. */
+:global(html[data-form='portrait']) {
+  --foot-h: 64px;
+  /* (the player bar's block above the places: Player.module.css) */
+  --dock-phone: 64px;
+}
+:global(html[data-form='portrait']) :is(.places, .round[data-page='settings']) {
+  display: none;
+}
+:global(html[data-form='portrait']) .page {
+  inset-block-end: var(--foot-h);
+}
+:global(html[data-form='portrait']) .shell[data-card='true'] .page {
+  inset-inline-end: 0;
+  inset-block-end: calc(var(--foot-h) + var(--dock-phone) + var(--dock-inset));
+}
+:global(html[data-form='portrait']) .shell {
+  --float-end: 0px;
+  --float-foot: var(--foot-h);
+  --page-foot: var(--foot-h);
+}
+:global(html[data-form='portrait']) .shell[data-card='true'] {
+  --float-foot: calc(var(--foot-h) + var(--dock-phone) + var(--dock-inset));
+  --page-foot: calc(var(--foot-h) + var(--dock-phone) + var(--dock-inset));
+}
+:global(html[data-form='portrait']) .foot {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: var(--z-chrome);
+  height: var(--foot-h);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 6px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+  border-top: 1px solid var(--line);
+}
+.foot button {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 52px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  border-radius: var(--r-2);
+  color: var(--fg-2);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.1;
+  transition:
+    color var(--t-fast) var(--ease),
+    background var(--t-fast) var(--ease);
+}
+.foot button span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* (the page that is open: the element grey block, as in the title bar) */
+.foot button[aria-current] {
+  color: var(--fg);
+  font-weight: 720;
+  background: var(--surface-2);
+}
+.foot button:active {
+  background: var(--hover);
+}
+/* (a phone scrolls with its finger and shows its own thin indicator: no gutter kept for a scrollbar) */
+:global(html[data-form]) .page {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
+:global(html[data-form]) .page::-webkit-scrollbar {
+  display: none;
 }

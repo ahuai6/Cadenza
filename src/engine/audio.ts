@@ -22,6 +22,10 @@ export interface ExternalOut {
   gain(g: number): void;
 }
 export type AudioClockEvent = 'running' | 'buffering' | 'ended' | { error: string };
+/** a heard-clock reading this far from the steady clock is a jump, taken at once (seconds) */
+const HEARD_JUMP_S = 0.2;
+/** how quickly the steady heard clock eases out a reading's wobble (ms: the time constant) */
+const HEARD_EASE_MS = 200;
 
 export class AudioClock {
   private ctx: AudioContext | null = null;
@@ -221,11 +225,34 @@ export class AudioClock {
    *  the picture stood still for a frame or two and then jumped — fluid frames that looked like far fewer. The output
    *  timestamp says which context time leaves the speaker at which moment, and the time since that moment is added. */
   private heard(c: AudioContext): number {
-    const ts = c.getOutputTimestamp?.();
+    const now = performance.now(),
+      ts = c.getOutputTimestamp?.();
+    let raw = c.currentTime;
+    // The timestamp says context time `contextTime` leaves the speaker at `performanceTime`: a moment already past on a
+    // desktop, but often still ahead on Android, whose output reports when it will present a frame (by 0-140 ms in
+    // the emulator, renewed every 80-100 ms). Counted only forward from it, the heard time stood still until the next
+    // renewal and then jumped — the picture twitched while the music played on (2026-12-07, on the phone, worst after
+    // a seek). Either way the frame heard now is contextTime plus the time since its moment, negative or not.
     if (ts && ts.contextTime != null && ts.performanceTime != null && ts.performanceTime > 0)
-      return Math.min(c.currentTime, ts.contextTime + Math.max(0, performance.now() - ts.performanceTime) / 1000);
-    return c.currentTime;
+      raw = ts.contextTime + (now - ts.performanceTime) / 1000;
+    raw = Math.min(c.currentTime, raw);
+    const h = this.heardState;
+    if (h.ctx !== c || c.state !== 'running') {
+      Object.assign(h, { ctx: c, t: raw, at: now });
+      return raw;
+    }
+    // (one steady clock out of the readings: a renewal's few milliseconds of wobble eased out over HEARD_EASE_MS, a jump
+    // — the device changed, the output stalled — taken at once; never back otherwise)
+    const pred = h.t + (now - h.at) / 1000,
+      err = raw - pred;
+    const t =
+      Math.abs(err) > HEARD_JUMP_S ? raw : Math.max(h.t, pred + err * (1 - Math.exp(-(now - h.at) / HEARD_EASE_MS)));
+    h.t = Math.min(c.currentTime, t);
+    h.at = now;
+    return h.t;
   }
+  /** the heard clock's last reading: its context, the context time judged heard (s), and when (performance.now, ms) */
+  private heardState: { ctx: AudioContext | null; t: number; at: number } = { ctx: null, t: 0, at: 0 };
   /** Successive readings as one steady clock: it follows the source closely (a small difference eased out over a few
    *  frames, a large one taken at once), and never steps back. */
   private smooth(t: number): number {

@@ -9,6 +9,7 @@ import { useOutsideClose } from '../ui/outside';
 import { tx } from '../../i18n';
 import { coverUrl, toggleFullscreen } from '../bridge';
 import { ui, settings, useStore, trackOf, toast, openMenu } from '../state';
+import { usePhone, usePortraitPhone } from '../form';
 import { setSettings } from '../actions/settings';
 import { SettingField } from '../ui/SettingField';
 import { Button, IconButton, Row, Slider, Note, Section, Dropdown, Cover, usePresence } from '../ui/kit';
@@ -63,6 +64,12 @@ export function EffectView() {
     root = useRef<HTMLDivElement>(null);
   const on = layer === 'fx';
   const listPresence = usePresence(list && on);
+  // (on a phone held upright the effect lyrics play as they are, and a hint says once each time they open that turning
+  // the phone shows the whole picture — a hint only, never a condition; docs/design/phone.md)
+  const portraitPhone = usePortraitPhone();
+  useEffect(() => {
+    if (on && portraitPhone) toast(tx('fx.turnPhone'));
+  }, [on, portraitPhone]);
   const [gesture, setGesture] = useState<Gesture | null>(null),
     gestureTm = useRef(0);
   useEffect(() => () => clearTimeout(gestureTm.current), []);
@@ -248,6 +255,8 @@ function Waiting({
 /** The frame's shape, right in the bar: the scene is planned again for it (it changes size; nothing is cropped). */
 function AspectPick() {
   useStore(settings, (x) => x.fxAspect);
+  // (on a phone the screen chooses the shape: playback/visual.ts fxAspect)
+  if (usePhone()) return null;
   return (
     <Dropdown
       className={s.aspect}

@@ -28,6 +28,16 @@ const ICONS: Record<string, { fill?: boolean; d: ReactNode }> = {
       </>
     ),
   },
+  // (the online sources: a globe — one meridian and the equator, so it stays legible at the foot places' size)
+  online: {
+    d: (
+      <>
+        <circle cx="12" cy="12" r="8.5" />
+        <ellipse cx="12" cy="12" rx="3.6" ry="8.5" />
+        {P('M3.5 12h17')}
+      </>
+    ),
+  },
   // (the workshop: a lyric's lines over a timeline with a key on it — making the effect lyrics, not the pencil of the
   // editing mode)
   workshop: {

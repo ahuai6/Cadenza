@@ -125,6 +125,20 @@ export function LibraryView() {
     </div>
   );
 }
+/** How much of a shelf's head the grey base holds: all of it; or, where its play buttons have wrapped under its title (a
+ *  narrow window, a phone), only its words — the buttons stand on the page under the base, so the base is the same size
+ *  for every shelf, as it is beside a wide window's buttons, instead of growing and shrinking with each shelf's head
+ *  (2026-12-07, the listener). The head is marked so its buttons keep clear of the base's edge. */
+function headHeight(head: HTMLElement | null) {
+  if (!head) return 0;
+  const text = head.querySelector<HTMLElement>(':scope > .' + s.headText),
+    acts = head.querySelector<HTMLElement>(':scope > .' + s.headActs);
+  const below = !!text && !!acts && acts.offsetTop >= text.offsetTop + text.offsetHeight;
+  head.toggleAttribute('data-acts-below', below);
+  if (!below) return head.offsetHeight;
+  // (the words' foot, and the head's own inner margin under them, as under the buttons beside them)
+  return text.offsetTop + text.offsetHeight - head.offsetTop + parseFloat(getComputedStyle(head).paddingBottom);
+}
 /** A page's shelves and the shelf shown under them, on one grey base: the pills and the shelf's head (its title, its
  *  facts, its play buttons) on one block. The block is drawn here, not by the head, so it stays while a shelf turns —
  *  the head's words fade out and the next ones in, and the block only grows or shrinks to the new head (4.0.0-alpha.29;
@@ -143,7 +157,7 @@ export function ShelfBase({ children }: { children: React.ReactNode }) {
     const measure = () => {
       const shelves = el.querySelector<HTMLElement>(':scope > .' + s.shelves);
       block.style.setProperty('--shelves-h', (shelves?.offsetHeight ?? 0) + 'px');
-      block.style.setProperty('--head-h', ((head as HTMLElement | null)?.offsetHeight ?? 0) + 'px');
+      block.style.setProperty('--head-h', headHeight(head as HTMLElement | null) + 'px');
     };
     const ro = new ResizeObserver(measure);
     // (its height eases only once it has stood at its first head's: a head that came a frame after the block — the

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { rememberSpot } from '../actions/jump';
 import { tx, lang as langStore } from '../../i18n';
 import { winOp } from '../bridge';
-import { ui, lib, settings, useStore, keep, type Page } from '../state';
+import { ui, lib, settings, useStore, keep, trackOf, type Page } from '../state';
 import { Icon } from '../ui/icons';
 import { ContextMenu, Cover, Toast, Turn } from '../ui/kit';
 import { player } from '../playback/player';
@@ -32,6 +32,7 @@ import { PageFloat, toTop } from './PageFloat';
 import { OnlineHint } from './OnlineHint';
 import { useEditing } from '../editing';
 import { songHsl } from '../ui/songColor';
+import { usePhone, usePortraitPhone } from '../form';
 import s from './Shell.module.css';
 
 function resolveTheme(t: string) {
@@ -66,11 +67,14 @@ export function Shell() {
     layer = useStore(ui, (x) => x.layer),
     modal = useStore(ui, (x) => !!x.modal),
     menu = useStore(ui, (x) => !!x.menu);
-  const hasTrack = useStore(player, (x) => !!x.id),
-    songId = useStore(player, (x) => x.shownId || x.id);
+  const songId = useStore(player, (x) => x.shownId || x.id),
+    // (a song the library has: a remembered id it no longer holds — its file gone or renamed — draws no player bar, and
+    // the page keeps no room for one; 2026-12-07, the page ended short of the foot over nothing)
+    hasTrack = useStore(lib, () => !!songId && !!trackOf(songId));
   const lng = useStore(langStore, (x) => x.lang);
   const sheet = useRef<HTMLElement>(null);
-  const editing = useEditing();
+  const editing = useEditing(),
+    portraitPhone = usePortraitPhone();
   useTheme();
   useSongTint();
   // (the workshop is a place of the edit mode: leaving the mode there goes back to the library — 4.0.0-alpha.23)
@@ -235,6 +239,7 @@ export function Shell() {
         </Turn>
       </main>
       <PageFloat scroller={sheet} />
+      {portraitPhone && <FootPlaces sheet={sheet} />}
       {page !== 'workshop' && hasTrack && (
         <ListeningDock
           corner={
@@ -360,14 +365,27 @@ function NpPanel({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The places to go, in the middle of the title bar: the pages of the sheet (online only with a source on, the
- *  workshop only in the edit mode). */
-const NAV: [Page, string][] = [
-  ['library', 's.library'],
-  ['wall', 's.wall'],
-  ['online', 's.online'],
-  ['workshop', 's.workshop'],
+/** The places to go, in the middle of the title bar (along the foot on a phone held upright): the pages of the sheet
+ *  (online only with a source on, the workshop only in the edit mode). */
+const NAV: [Page, string, string][] = [
+  ['library', 's.library', 'library'],
+  ['wall', 's.wall', 'wall'],
+  ['online', 's.online', 'online'],
+  ['workshop', 's.workshop', 'workshop'],
 ];
+/** The places shown now. */
+function usePlaces() {
+  const editing = useEditing(),
+    anyOnline = useStore(online, (x) => x.sources.some((src) => src.on));
+  return NAV.filter(([k]) => (k !== 'workshop' || editing) && (k !== 'online' || anyOnline));
+}
+/** A place chosen: its page; the page open, chosen again: the playing page closes if it was up, else back to its top. */
+function openPlace(k: Page, sheet: HTMLElement | null) {
+  const u = ui.get();
+  if (u.page !== k) go(k);
+  else if (u.layer !== 'none' || u.queue) ui.set({ layer: 'none', queue: false });
+  else toTop(sheet);
+}
 let beforeSettings: Page = 'library';
 
 /** Where a song's menu leads (commands/library.ts, track.goAlbum / goArtist): an album's or an artist's page of the
@@ -421,8 +439,8 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
   const bar = useRef<HTMLElement>(null),
     settingsButton = useRef<HTMLButtonElement>(null);
   const page = useStore(ui, (x) => x.page),
-    editing = useEditing(),
-    anyOnline = useStore(online, (x) => x.sources.some((src) => src.on));
+    places = usePlaces(),
+    phone = usePhone();
   useLayoutEffect(() => {
     refs.titlebar = bar.current;
     refreshSpread();
@@ -452,37 +470,35 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
           </span>
         </div>
         <nav className={s.places} aria-label="Cadenza" data-test="places">
-          {NAV.filter(([k]) => (k !== 'workshop' || editing) && (k !== 'online' || anyOnline)).map(([k, label]) => (
+          {places.map(([k, label]) => (
             <button
               key={k}
               type="button"
               data-page={k}
               aria-current={page === k ? 'page' : undefined}
-              onClick={() => {
-                const u = ui.get();
-                // (the page open, asked for again: the playing page closes if it was up, else back to its top)
-                if (u.page !== k) go(k);
-                else if (u.layer !== 'none' || u.queue) ui.set({ layer: 'none', queue: false });
-                else toTop(sheet.current);
-              }}
+              onClick={() => openPlace(k, sheet.current)}
             >
               {tx(label)}
             </button>
           ))}
-          {/* the other interface: the rooms to walk through, entered without a restart (actions/shell.ts) */}
-          <button
-            type="button"
-            data-test="enter-space"
-            title={`${tx('s.space')}\n${tx('s.space.d')}`}
-            // (asked first: the rooms take the graphics card and a moment to build — 4.0.0, the listener's wish)
-            onClick={() =>
-              void askConfirm(tx('s.space.ask'), tx('s.space.ask.d'), tx('s.space.go')).then(
-                (yes) => yes && switchShell('space'),
-              )
-            }
-          >
-            {tx('s.space')}
-          </button>
+          {/* the other interface: the rooms to walk through, entered without a restart (actions/shell.ts). Not on a
+            phone yet: walking there by touch (a stick on the left half, turning on the right) is a later stage of the
+            Android port (docs/design/phone.md) */}
+          {!phone && (
+            <button
+              type="button"
+              data-test="enter-space"
+              title={`${tx('s.space')}\n${tx('s.space.d')}`}
+              // (asked first: the rooms take the graphics card and a moment to build — 4.0.0, the listener's wish)
+              onClick={() =>
+                void askConfirm(tx('s.space.ask'), tx('s.space.ask.d'), tx('s.space.go')).then(
+                  (yes) => yes && switchShell('space'),
+                )
+              }
+            >
+              {tx('s.space')}
+            </button>
+          )}
         </nav>
         <div className={s.tbEnd}>
           <BackgroundActivity className={s.busy} />
@@ -516,6 +532,30 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
         <WindowButtons className={s.winbtns + ' ' + s.tbWin} />
       </header>
     </>
+  );
+}
+
+/** The places along the foot, on a phone held upright (docs/design/phone.md): the title bar's places and the settings,
+ *  each an icon over a short name, in the thumb's reach under the player bar's block. */
+function FootPlaces({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
+  const page = useStore(ui, (x) => x.page),
+    places = usePlaces();
+  const all: [Page, string, string][] = [...places, ['settings', 's.settings', 'settings']];
+  return (
+    <nav className={s.foot} aria-label="Cadenza" data-test="foot-places">
+      {all.map(([k, label, icon]) => (
+        <button
+          key={k}
+          type="button"
+          data-page={k}
+          aria-current={page === k ? 'page' : undefined}
+          onClick={() => openPlace(k, sheet.current)}
+        >
+          <Icon n={icon} size={22} />
+          <span>{tx(label)}</span>
+        </button>
+      ))}
+    </nav>
   );
 }
 

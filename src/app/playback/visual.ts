@@ -14,6 +14,7 @@ import {
 } from '../../engine';
 import { pictureUrl, D, Lib, type Settings } from '../bridge';
 import { lib, settings, trackOf, ui } from '../state';
+import { form } from '../form';
 import { SCHEMA } from '../settings/schema';
 import { engine, sessionEnv } from './stage';
 import { onAnalysisUpgrade, readRhythm, requestAnalysis } from './analysis';
@@ -489,20 +490,31 @@ lib.subscribe((L, prev) => {
  *  full screen and in an export alike. */
 export const FX_ASPECTS: string[] = [...SCHEMA.fxAspect.options];
 export const fxAspect = () => {
+  // (on a phone the screen decides, not a setting: the shape nearest the screen's, drawn over the whole of it — layers.ts
+  // covers the screen with the picture, so no phone shows a black bar whatever its proportions; docs/design/phone.md)
+  const f = form.get();
+  if (f.phone) return f.portrait ? '9:16' : '16:9';
   const a = settings.get().fxAspect;
   return a && FX_ASPECTS.includes(a) ? a : SCHEMA.fxAspect.default;
 };
+/** The song shown planned again for a shape (it changes size; nothing is cropped in the plan). */
+function planShape(a: Settings['fxAspect']) {
+  const s = player.get().session;
+  if (!s) return;
+  s.spec.aspect = a;
+  s.setStyle('aspect', a);
+  engine.invalidate();
+  bumpScene();
+}
+// (a phone turned: the shape of the other way round)
+form.subscribe((x, y) => {
+  if (x.phone && (x.portrait !== y.portrait || !y.phone)) planShape(fxAspect() as Settings['fxAspect']);
+});
 /** Change the shape: kept for every song, and the song shown is planned again for it at once. */
 export function setFxAspect(shape: string) {
   if (!FX_ASPECTS.includes(shape)) return;
   const a = shape as Settings['fxAspect'];
   settings.set({ fxAspect: a });
   D?.setSettings({ fxAspect: a });
-  const s = player.get().session;
-  if (s) {
-    s.spec.aspect = a;
-    s.setStyle('aspect', a);
-    engine.invalidate();
-    bumpScene();
-  }
+  planShape(a);
 }

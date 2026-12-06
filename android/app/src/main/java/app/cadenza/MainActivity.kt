@@ -12,6 +12,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.WindowInsets
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -37,21 +38,48 @@ class MainActivity : Activity(), HostServices.Picker {
 
     private lateinit var web: WebView
     private val loader by lazy {
-        WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
+        val builder = WebViewAssetLoader.Builder()
+        // A debug build serves the interface from files/dev-app when one has been pushed there, so a change to the
+        // page reaches the phone without reinstalling the app (android/README.md, the page alone).
+        val dev = File(filesDir, "dev-app")
+        if (BuildConfigFlags.debuggable(this) && File(dev, "index.html").isFile)
+            builder.addPathHandler("/assets/app/", WebViewAssetLoader.InternalStoragePathHandler(this, dev))
+        builder.addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
     }
     private val media by lazy { MediaProxy(this) }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private lateinit var root: FrameLayout
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NodeHost.ensureStarted(this)
         NodeHost.services.picker = this
         WebView.setWebContentsDebuggingEnabled(BuildConfigFlags.debuggable(this))
-        web = WebView(this)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.mediaPlaybackRequiresUserGesture = false
-        web.webViewClient = object : WebViewClient() {
+        // (the system bars stay clear of the page until the phone layout draws under them itself)
+        root = FrameLayout(this)
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsets.CONSUMED
+        }
+        setContentView(root)
+        showPage()
+    }
+
+    /** A WebView with the page in it, in place of the one there was (if any). */
+    private fun showPage() {
+        web = makeWebView()
+        connectPage()
+        root.addView(web)
+        web.loadUrl(PAGE)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun makeWebView() = WebView(this).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 try {
                     media.intercept(request) ?: loader.shouldInterceptRequest(request.url)
@@ -67,18 +95,21 @@ class MainActivity : Activity(), HostServices.Picker {
                     startActivity(Intent(Intent.ACTION_VIEW, url))
                 return url.toString() != PAGE
             }
+
+            // The page's renderer died (crashed, or the system took its memory): unhandled, Android ends the whole
+            // app with it. The dead WebView goes and a new one loads the page again; the host's Node, the library
+            // and the settings are untouched, and the page starts as it does on a launch (2026-12-07: Chrome 124's
+            // renderer crashed in the emulator as the screen turned).
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                Log.e("CadenzaHost", "the page's renderer is gone (crashed: ${detail.didCrash()}); loading it again")
+                if (view !== web) return true
+                root.removeView(view)
+                view.destroy()
+                NodeHost.page = null
+                showPage()
+                return true
+            }
         }
-        connectPage()
-        // (the system bars stay clear of the page until the phone layout draws under them itself)
-        val root = FrameLayout(this)
-        root.addView(web)
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            WindowInsets.CONSUMED
-        }
-        setContentView(root)
-        web.loadUrl(PAGE)
     }
 
     /** The transport (assets/host/transport.js) and the bridge (bridge.js, from the contract) before the page's own

@@ -8,6 +8,7 @@ import { ui, settings } from './state';
 import { ASPECTS } from '../engine';
 import { fxAspect } from './playback/visual';
 import { DEFAULT_LYRIC_ASPECT } from '../theme/style';
+import { form } from './form';
 
 export const refs = {
   titlebar: null as HTMLElement | null,
@@ -556,9 +557,12 @@ async function coverSwap(into: boolean, my: number) {
 }
 /** The effect lyrics' frame shape (Settings: 16:9, 16:10, 9:16, 1:1), as a ratio. */
 const fxRatio = () => ASPECTS[fxAspect()] || ASPECTS[DEFAULT_LYRIC_ASPECT];
+/** The effect lyrics' box: the shape inside the window (bars around it where the window's shape differs), or, on a
+ *  phone, over the whole screen, cropped — phones' proportions vary too much for bars (docs/design/phone.md). */
+const fxBox = () => (form.get().phone ? { cover: fxRatio() } : fxRatio());
 const toFx = () => {
   document.documentElement.dataset.fxmode = 'true';
-  engine.setAspectBox(fxRatio(), hex(deepTone()));
+  engine.setAspectBox(fxBox(), hex(deepTone()));
   engine.setView('effect', {}, { instant: true });
   syncFx();
   applyNp(np.x);
@@ -584,9 +588,13 @@ function syncFx() {
 }
 engine.setAspectBox({ cover: fxRatio() });
 // (the shape changed while the effect lyrics are up: the picture's box takes it at once)
+const reshape = () => engine.setAspectBox(engine.view === 'effect' ? fxBox() : { cover: fxRatio() }, hex(deepTone()));
 settings.subscribe((x, y) => {
-  if (x.fxAspect !== y.fxAspect)
-    engine.setAspectBox(engine.view === 'effect' ? fxRatio() : { cover: fxRatio() }, hex(deepTone()));
+  if (x.fxAspect !== y.fxAspect) reshape();
+});
+// (a phone turned: the shape of the other way round)
+form.subscribe((x, y) => {
+  if (x.phone !== y.phone || x.portrait !== y.portrait) reshape();
 });
 engine.on('frame', () => {
   const el = refs.np;

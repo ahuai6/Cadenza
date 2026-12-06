@@ -1,0 +1,189 @@
+// The phone form of the classic interface (docs/design/phone.md), in a headless browser at a phone's size: the built
+// page (dist-app) with a made-up library and a stand-in host that says it is Android. It checks the arrangement held
+// upright and on its side — the places along the foot, the player bar's block above them, the playing page's cover
+// and lyrics and the swipe between them, the turn to the other form — and takes screenshots in both themes to the
+// folder given as the first argument. Look at them. Touch, the system's turn animation and the real WebView are the
+// phone's or the emulator's to check (android/README.md).
+//   npm run build:app && node tests/phone.cjs <shots>
+const { chromium } = require('playwright');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+const PAGE = 'file://' + path.resolve(__dirname, '..', 'dist-app', 'index.html');
+const SHOTS = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'cz-phone-'));
+/** a phone held upright and on its side (CSS px: the emulator's Pixel 7 less its system bars) */
+const UPRIGHT = { width: 412, height: 839 };
+const SIDEWAYS = { width: 863, height: 360 };
+let failed = 0;
+const ok = (name, pass, detail) => {
+  if (!pass) failed++;
+  console.log(`${pass ? 'pass' : 'FAIL'}  ${name}${detail ? '  ' + detail : ''}`);
+};
+
+/** The stand-ins the page finds in place of the Android host: its settings and a library of 60 made-up songs. */
+function standIns(theme) {
+  const st = { ui: 'classic', theme, lang: 'zh-Hans', platform: 'android', audioOut: 'standard', gfx: 'default' };
+  const off = () => () => {};
+  const titles = ['晚风', '灯塔', 'Paper Moon', '回声', '石与光'];
+  const tracks = Array.from({ length: 60 }, (_, i) => ({
+    id: 't' + i,
+    file: `/m/${i}.flac`,
+    folder: '/m',
+    title: `${titles[i % 5]} ${i + 1}`,
+    artist: ['雨声', '海岸', 'Mira'][i % 3],
+    album: '专辑 ' + ((i % 8) + 1),
+    albumArtist: '',
+    genre: [],
+    year: 2012,
+    track: i,
+    disc: 1,
+    duration: 200,
+    codec: 'flac',
+    bitrate: 0,
+    sampleRate: 44100,
+    bits: 16,
+    lossless: true,
+    ext: 'flac',
+    composer: '',
+    lyricist: '',
+    cover: null,
+    lrc: false,
+    embedded: false,
+    protected: false,
+    analyzed: 0,
+    added: 0,
+    plays: 0,
+    last: 0,
+    edited: false,
+    coverSet: false,
+    tags: {},
+  }));
+  window.cadenzaDesktop = {
+    setEditing: async () => true,
+    settings: async () => st,
+    setSettings: async (x) => Object.assign(st, x),
+    relaunch: async () => {},
+    platform: 'android',
+    mediaBase: location.origin + '/cadenza/',
+    // (no window of its own on a phone: the Android bridge leaves the window's methods out)
+    onMedia: off,
+  };
+  const lib = {
+    get: async () => ({ folders: ['/m'], tracks, favorites: ['t3'], playlists: [] }),
+    unverified: async () => [],
+    onChanged: off,
+    onProgress: off,
+    onAnalysis: off,
+    onWake: off,
+  };
+  window.cadenzaLib = new Proxy(lib, { get: (t, k) => t[k] || (async () => null) });
+}
+
+const box = (p, sel) =>
+  p.evaluate((s) => {
+    const el = document.querySelector(s);
+    if (!el) return null;
+    const r = el.getBoundingClientRect(),
+      cs = getComputedStyle(el);
+    return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, shown: cs.display !== 'none' };
+  }, sel);
+const settle = (p, ms = 700) => p.waitForTimeout(ms);
+
+async function run(browser, theme) {
+  const p = await browser.newPage({ viewport: UPRIGHT, hasTouch: true });
+  const errors = [];
+  p.on('pageerror', (e) => errors.push((e.stack || e.message).slice(0, 300)));
+  await p.addInitScript(standIns, theme);
+  await p.goto(PAGE);
+  await p.waitForSelector('[data-test="foot-places"]', { timeout: 15000 });
+  await settle(p);
+  const shot = (name) => p.screenshot({ path: path.join(SHOTS, `${theme}-${name}.png`) });
+
+  // held upright: the places along the foot, none in the title bar
+  ok(`${theme}: upright form`, (await p.evaluate(() => document.documentElement.dataset.form)) === 'portrait');
+  const foot = await box(p, '[data-test="foot-places"]');
+  ok(`${theme}: places at the foot`, foot && Math.abs(foot.b - UPRIGHT.height) < 1, JSON.stringify(foot));
+  ok(`${theme}: no places in the title bar`, !(await box(p, '[data-test="places"]'))?.shown);
+  ok(`${theme}: no way into the space on a phone`, !(await box(p, '[data-test="enter-space"]')));
+  await shot('library');
+
+  // a song chosen (no sound here: the player bar shows it all the same)
+  await p.evaluate(() => window.__cadenza.api.playIds(['t1'], 0).catch(() => {}));
+  await settle(p, 1200);
+  const dock = await box(p, '[data-test="listening-dock"]');
+  ok(
+    `${theme}: the player bar a block above the places`,
+    dock && dock.b <= foot.t - 4 && dock.h <= 70,
+    JSON.stringify(dock),
+  );
+  // the page's foot meets the block, not the places
+  const sheet = await box(p, '[data-test="sheet"]');
+  ok(`${theme}: the page ends above the block`, sheet && sheet.b <= dock.t + 1, JSON.stringify(sheet));
+  // where the page's foot cuts the list, it cuts the letter rail round as well (2026-12-07, the listener)
+  const foot2 = await p.evaluate(() => {
+    const d = document.querySelector('[data-test="sheet"]').dataset;
+    return { list: 'footCut' in d, rail: 'footRail' in d };
+  });
+  ok(`${theme}: the rail's foot cut round with the list's`, foot2.list && foot2.rail, JSON.stringify(foot2));
+  await shot('library-playing');
+
+  // a tap on the block opens the playing page; the cover large, then a swipe up gives the lyrics the page
+  await p.tap('[data-test="listening-dock"] [data-test="dock-cover"]');
+  await settle(p, 1200);
+  ok(
+    `${theme}: the playing page opened`,
+    (await p.evaluate(() => document.querySelector('[data-layer]')?.dataset.layer)) === 'np',
+  );
+  const cover = await box(p, '[data-test="np-cover"]');
+  ok(`${theme}: the cover large, upright`, cover && cover.w > 200, JSON.stringify(cover));
+  await shot('np');
+  const swipe = async (from, to) => {
+    await p.mouse.move(UPRIGHT.width / 2, from);
+    await p.mouse.down();
+    await p.mouse.move(UPRIGHT.width / 2, (from + to) / 2, { steps: 4 });
+    await p.mouse.move(UPRIGHT.width / 2, to, { steps: 4 });
+    await p.mouse.up();
+    await settle(p, 900);
+  };
+  await swipe(cover.t + cover.h / 2, cover.t + cover.h / 2 - 120);
+  const small = await box(p, '[data-test="np-cover"]');
+  ok(`${theme}: swiped up, the cover small`, small && small.w < 80, JSON.stringify(small));
+  await shot('np-lyrics');
+  await swipe(small.t + small.h / 2, small.t + small.h / 2 + 160);
+  const back = await box(p, '[data-test="np-cover"]');
+  ok(`${theme}: swiped down, the cover back`, back && back.w > 200, JSON.stringify(back));
+
+  // on its side: the classic arrangement, the places back in the title bar
+  await p.setViewportSize(SIDEWAYS);
+  await settle(p, 1200);
+  ok(`${theme}: sideways form`, (await p.evaluate(() => document.documentElement.dataset.form)) === 'landscape');
+  ok(`${theme}: no places at the foot, sideways`, !(await box(p, '[data-test="foot-places"]')));
+  // a phone has no window: none of its buttons, on the playing page's bar either
+  const winBtns = await p.evaluate(() => document.querySelectorAll('button[data-close]').length);
+  ok(`${theme}: no window buttons on a phone`, winBtns === 0, `${winBtns}`);
+  await shot('np-sideways');
+  await p.evaluate(() => document.querySelector('[data-test="np-collapse"]')?.click());
+  await settle(p, 1200);
+  ok(`${theme}: places in the title bar, sideways`, !!(await box(p, '[data-test="places"]'))?.shown);
+  // the shelf's block at the foot, no list there: no corner cut out of it (2026-12-07, the listener)
+  const cut = await p.evaluate(() => 'footCut' in document.querySelector('[data-test="sheet"]').dataset);
+  ok(`${theme}: no foot corners over the shelf's block`, !cut);
+  await shot('library-sideways');
+
+  // and upright again
+  await p.setViewportSize(UPRIGHT);
+  await settle(p, 1200);
+  ok(`${theme}: upright again`, (await p.evaluate(() => document.documentElement.dataset.form)) === 'portrait');
+  ok(`${theme}: no page errors`, errors.length === 0, errors.join(' | '));
+  await p.close();
+}
+
+(async () => {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
+  for (const theme of ['dark', 'light']) await run(browser, theme);
+  await browser.close();
+  console.log(`\nscreenshots: ${SHOTS}`);
+  process.exit(failed ? 1 : 0);
+})();

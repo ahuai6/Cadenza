@@ -33,6 +33,7 @@ import { EditModeButton } from '../ui/EditModeButton';
 import { PLAYER, iconOf, label, menuFor, run } from '../commands';
 import { chooseAll, endSelect, invertChosen, selection, startSelect, toggleChosen } from '../selection';
 import { songHsl } from '../ui/songColor';
+import { usePortraitPhone } from '../form';
 import s from './Player.module.css';
 
 /* ---------- progress: written straight to the DOM on every tick ---------- */
@@ -274,6 +275,8 @@ export function toggleQueue(at: HTMLElement) {
 let queueAnchor: HTMLElement | null = null;
 
 /** The dock and spread use the same transport and song model. Its artwork is the origin of the shared move. */
+/** how far up a finger moves on the phone's player block before it opens the playing page (CSS px) */
+const OPEN_SWIPE_PX = 24;
 export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
   const shownId = useStore(player, (x) => x.shownId || x.id),
     dir = useStore(player, (x) => x.dir),
@@ -291,9 +294,41 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
     };
   }, [track?.id]);
   const pictureKey = usePictureKey(track?.id, track?.cover);
+  // on a phone held upright the bar is a block above the places: a tap on it, or a swipe up, opens the playing page
+  // out of it (docs/design/phone.md); its own buttons keep their own work
+  const portrait = usePortraitPhone(),
+    swipe = useRef<{ y: number; id: number } | null>(null);
   if (!track) return null;
+  const onBlock = (e: React.SyntheticEvent) => !(e.target as HTMLElement).closest('button, input, [role="slider"]');
   return (
-    <aside className={s.dock} ref={dock} inert={expanded} aria-label={tx('s.nowPlaying')} data-test="listening-dock">
+    <aside
+      className={s.dock}
+      ref={dock}
+      inert={expanded}
+      aria-label={tx('s.nowPlaying')}
+      data-test="listening-dock"
+      onClick={portrait ? (e) => onBlock(e) && openNp() : undefined}
+      onPointerDown={portrait ? (e) => (swipe.current = { y: e.clientY, id: e.pointerId }) : undefined}
+      // (held once it has clearly moved: a mouse's or a pen's release above the block still ends the swipe here)
+      onPointerMove={
+        portrait
+          ? (e) => {
+              const from = swipe.current;
+              if (from?.id === e.pointerId && Math.abs(e.clientY - from.y) > OPEN_SWIPE_PX / 3)
+                e.currentTarget.setPointerCapture(e.pointerId);
+            }
+          : undefined
+      }
+      onPointerUp={
+        portrait
+          ? (e) => {
+              const from = swipe.current;
+              swipe.current = null;
+              if (from?.id === e.pointerId && from.y - e.clientY > OPEN_SWIPE_PX && onBlock(e)) openNp();
+            }
+          : undefined
+      }
+    >
       <div className={s.dockContent}>
         <header className={s.dockHead}>
           <b>{tx('s.nowPlaying')}</b>

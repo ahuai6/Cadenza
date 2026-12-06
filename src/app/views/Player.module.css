@@ -823,3 +823,54 @@
   background: var(--pick);
   box-shadow: none;
 }
+
+/* ---------- a phone held upright (form.ts, docs/design/phone.md) ---------- */
+/* The bar is a block above the places along the foot: the cover, the song, play and the next song; how far the song
+   is, a thin line along the block's top edge. A tap on the block, or a swipe up, opens the playing page out of it. */
+:global(html[data-form='portrait']) .dock {
+  inset: auto var(--dock-inset) calc(var(--foot-h) + var(--dock-inset));
+  height: var(--dock-phone);
+}
+:global(html[data-form='portrait']) .dockContent {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 6px 6px 6px 8px;
+}
+:global(html[data-form='portrait']) .dockTitle {
+  font-size: 17px;
+}
+:global(html[data-form='portrait']) :is(.compactExpand, .dockMeta > button) {
+  display: none;
+}
+/* (the queue's mode and the queue itself are on the playing page; the previous song too) */
+:global(html[data-form='portrait']) .dockTransport > :is(:first-child, :last-child),
+:global(html[data-form='portrait']) .dockTransport .trans > :first-child {
+  display: none;
+}
+:global(html[data-form='portrait']) .dockBody > .prog {
+  display: block;
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+}
+:global(html[data-form='portrait']) .dockBody > .prog :is(.pt, .head) {
+  display: none;
+}
+:global(html[data-form='portrait']) .dockBody > .prog .bar {
+  height: 2px;
+}
+:global(html[data-form='portrait']) .dockBody > .prog .bar::before,
+:global(html[data-form='portrait']) .dockBody > .prog .fill {
+  top: 0;
+  height: 2px;
+  margin-top: 0;
+  border-radius: 0;
+}
+/* (the block takes the finger's moves itself: a swipe up opens the playing page) */
+:global(html[data-form='portrait']) .dock {
+  touch-action: none;
+}
+:global(html[data-form='portrait']) .dockTransport .playb {
+  width: 44px;
+  height: 44px;
+}
