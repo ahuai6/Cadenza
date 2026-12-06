@@ -302,6 +302,22 @@ add({
     '가사 초안을 이 컴퓨터에 저장하지 못했습니다. 종료하기 전에 저장하거나 내보내세요.',
     'No se pudo guardar el borrador en este equipo. Guárdalo o expórtalo antes de salir.',
   ],
+  'th.deleteAsk': [
+    '刪除主題「{name}」？',
+    '删除主题「{name}」？',
+    'Delete the theme “{name}”?',
+    'テーマ「{name}」を削除しますか？',
+    '테마 「{name}」을(를) 삭제할까요?',
+    '¿Eliminar el tema «{name}»?',
+  ],
+  'th.deleteText': [
+    '刪除後無法復原。',
+    '删除后无法恢复。',
+    'This can’t be undone.',
+    '削除すると元に戻せません。',
+    '삭제하면 되돌릴 수 없습니다.',
+    'No se puede deshacer.',
+  ],
   'pl.deleteAsk': [
     '刪除歌單「{name}」？',
     '删除歌单「{name}」？',

@@ -1,5 +1,8 @@
 // An impact as the frame takes it (4.0.0-alpha.19): a hit for most camera programs, a sway for the waltz's family. A
 // waltz's held line in a driving outro twitched on every bar — the hit's spring struck at once and swung back past rest.
+// 4.0.0: every program takes it as a sway while the camera is idle (a long intro, an instrumental, the outro): the close
+// style's idle shot, a word or two drawn large, twitched on the heavy beats the same way (the listener). The hard-cutting
+// programs keep the hit while the words are sung.
 import { describe, it, expect } from 'vitest';
 import { parse } from '../../src/lyrics/parse';
 import { buildLyrics } from '../../src/lyrics/model';
@@ -62,7 +65,9 @@ function framePath(cut: string) {
     return f.x * Math.cos(e.ang) + f.y * Math.sin(e.ang);
   };
   const outro = P.cues.impacts.filter((e) => e.t > 30 && e.t < dur - 4);
-  return { outro, along };
+  // (the impacts while the lines are sung, every three seconds: never an idle stretch)
+  const sung = P.cues.impacts.filter((e) => e.t > 3 && e.t < 22);
+  return { outro, sung, along };
 }
 describe('a waltz in a driving outro', () => {
   it('has impacts there, and takes each as a sway: no jump on the hit, no swing back against it', () => {
@@ -76,9 +81,20 @@ describe('a waltz in a driving outro', () => {
       expect(Math.abs(first)).toBeLessThan(Math.abs(peak) * 0.05);
     }
   });
-  it('a hard-cutting program keeps the hit', () => {
+  it('a hard-cutting program sways too in the outro (the camera is idle there)', () => {
     const { outro, along } = framePath('punch');
-    const e = outro[0];
+    expect(outro.length).toBeGreaterThan(3);
+    for (const e of outro) {
+      const base = along(e, -STEP),
+        first = along(e, STEP) - base,
+        peak = along(e, 0.18) - base;
+      expect(Math.abs(first)).toBeLessThan(Math.abs(peak) * 0.05);
+    }
+  });
+  it('a hard-cutting program keeps the hit while the words are sung', () => {
+    const { sung, along } = framePath('punch');
+    expect(sung.length).toBeGreaterThan(0);
+    const e = sung[0];
     const base = along(e, -STEP),
       first = along(e, STEP) - base,
       peak = Math.max(...[0.03, 0.05, 0.07, 0.09].map((d) => Math.abs(along(e, d) - base)));

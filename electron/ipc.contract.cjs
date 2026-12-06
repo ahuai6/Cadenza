@@ -91,6 +91,7 @@ const globals = {
       lyrics: invoke('lib:lyrics', 'id'),
       lyricSources: invoke('lib:lyricSources', 'id'),
       selectLyrics: invoke('lib:selectLyrics', 'id', 'source'),
+      useFoundLyrics: invoke('lib:useFoundLyrics', 'id', 'item'),
       mutateLyrics: invoke('lib:mutateLyrics', 'id', 'request'),
       exportLyrics: invoke('lib:exportLyrics', 'id', 'text'),
       clearFilled: invoke('lib:clearFilled', 'ids'),

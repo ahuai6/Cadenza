@@ -2,6 +2,7 @@
 import './library';
 import './online';
 import './playback';
+import './themes';
 export {
   applies,
   commandForKey,

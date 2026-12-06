@@ -43,6 +43,7 @@ import { Marquee } from '../ui/Marquee';
 import { sourceName, whyText } from '../online';
 import { SourceTag } from '../ui/SourceTag';
 import { PageBack } from './PageBack';
+import { jumpBack, jumpBackLabel } from '../actions/jump';
 import s from './Library.module.css';
 
 export const SECTIONS: [string, string, string][] = [
@@ -143,6 +144,15 @@ export function ShelfBase({ children }: { children: React.ReactNode }) {
       block.style.setProperty('--head-h', ((head as HTMLElement | null)?.offsetHeight ?? 0) + 'px');
     };
     const ro = new ResizeObserver(measure);
+    // (its height eases only once it has stood at its first head's: a head that came a frame after the block — the
+    // online page's, behind a turn and its source's data — had it grow down from the pills' height where the library's
+    // only faded in, 4.0.0, the listener)
+    let alive = true,
+      armed = false;
+    const arm = () => {
+      armed = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => alive && setPlaced(true)));
+    };
     const find = () => {
       const next = el.querySelector('[data-turn=in] [data-shelf-head]') ?? el.querySelector('[data-shelf-head]');
       if (next !== head) {
@@ -151,6 +161,7 @@ export function ShelfBase({ children }: { children: React.ReactNode }) {
         if (head) ro.observe(head);
       }
       measure();
+      if (head && !armed) arm();
     };
     // (a turn swaps the child of its box; the list's own rows changing never reach this)
     const mo = new MutationObserver(find);
@@ -160,8 +171,8 @@ export function ShelfBase({ children }: { children: React.ReactNode }) {
     const shelves = el.querySelector(':scope > .' + s.shelves);
     if (shelves) ro.observe(shelves);
     find();
-    setPlaced(true);
     return () => {
+      alive = false;
       ro.disconnect();
       mo.disconnect();
     };
@@ -196,17 +207,18 @@ function Shelves({ section }: { section: string }) {
   );
 }
 /** A row of pills to choose one of — a page's shelves, the online page's sources —, the chosen one in reverse: one pill
- *  that slides to it. While it slides, the pills' hover grounds are off: one left under the pointer by the click looked
- *  like a second pill (the listener, 4.0.0). The slide is short (--t-pill) and ends before the shelf below turns:
- *  putting the new shelf in holds the screen still for a few frames (its layout, then its painting on the graphics
- *  card, which the compositor waits for), and a slide still under way then stopped halfway and jumped on — the jerk
- *  that was still felt once the hover grounds were gone. */
+ *  that slides to it, the only grey of the row: the pill under the pointer only brightens (a hover ground of the same
+ *  grey read as a second pill the chosen one slid over, the listener, 4.0.0). The slide is short (--t-pill, on its own
+ *  even curve --ease-pill) and ends before the shelf below turns: putting the new shelf in holds the screen still for a
+ *  few frames (its layout, then its painting on the graphics card, which the compositor waits for), and a slide still
+ *  under way then stopped halfway and jumped on. */
 export function Pills({
   label,
   items,
   current,
   choose,
   test,
+  round,
 }: {
   label: string;
   /** each: its key and its name, as shown */
@@ -214,13 +226,14 @@ export function Pills({
   current: string;
   choose(k: string): void;
   test?: string;
+  /** set on a capsule (the way back's glass): the pills as round as it is */
+  round?: boolean;
 }) {
   const nav = useRef<HTMLElement>(null),
     [pick, setPick] = useState<CSSProperties | null>(null),
     // (the pill slides only once it has been placed: shown again, it is where the shelf chosen is at once — it used to
     // come from the first shelf every time the library was opened, 4.0.0-alpha.24)
-    [ready, setReady] = useState(false),
-    [moving, setMoving] = useState(false);
+    [ready, setReady] = useState(false);
   useEffect(() => {
     if (!pick || ready) return;
     const f = requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)));
@@ -254,21 +267,8 @@ export function Pills({
     ro.observe(row);
     return () => ro.disconnect();
   }, [current]);
-  // (moving from the choice until the pill has arrived; a slide cut short by another choice runs on to the new one)
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    if (!ready) return;
-    setMoving(true);
-    // (in case the slide never runs: reduced motion, or the pill already there)
-    const t = setTimeout(() => setMoving(false), PILL_SLIDE_MAX_MS);
-    return () => clearTimeout(t);
-  }, [current]);
   return (
-    <nav className={s.pills} aria-label={label} data-test={test} data-moving={moving || undefined} ref={nav}>
+    <nav className={s.pills} aria-label={label} data-test={test} data-round={round || undefined} ref={nav}>
       {/* the chosen one's reverse: one pill that slides to the one chosen */}
       <i
         className={s.pick}
@@ -276,7 +276,6 @@ export function Pills({
         data-placed={!!pick || undefined}
         data-ready={ready || undefined}
         aria-hidden
-        onTransitionEnd={(e) => e.propertyName === 'transform' && setMoving(false)}
       />
       {items.map(([k, name]) => (
         <button
@@ -292,8 +291,6 @@ export function Pills({
     </nav>
   );
 }
-/** the longest a pill's slide is waited for (--t-pill and then some) */
-const PILL_SLIDE_MAX_MS = 400;
 /** A page's shelves as a row of pills (Pills) and what goes beside them (a search). */
 export function ShelfPills({
   label,
@@ -638,7 +635,7 @@ const TrackRow = memo(function TrackRow({
         )}
       </span>
       <span className={s.lead}>
-        <Cover k={t.cover} />
+        <Cover k={t.cover} row />
         {live ? (
           <span className={s.playOver} style={{ opacity: 1 }}>
             <LiveEq />
@@ -1182,9 +1179,10 @@ function Detail({
     dur = tracks.reduce((a, t) => a + (t.duration || 0), 0);
   return (
     <div className={s.detail}>
+      {/* (reached from a song's menu: back to where the menu was opened, by its name — actions/jump.ts) */}
       <PageBack
-        label={tx(SECTIONS.find((x) => x[0] === shelf)?.[1] || 's.library')}
-        onBack={() => ui.set({ detail: null })}
+        label={jumpBackLabel() ?? tx(SECTIONS.find((x) => x[0] === shelf)?.[1] || 's.library')}
+        onBack={() => jumpBack() || ui.set({ detail: null })}
       />
       <header className={s.detailHead}>
         {detail.kind === 'playlist' ? (

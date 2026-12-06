@@ -846,9 +846,12 @@ export const Cover = memo(function Cover({
   className,
   eager,
   radius,
+  row,
 }: {
   k: string | null | undefined;
   full?: boolean;
+  /** in a list's row: the row size (see coverUrl) */
+  row?: boolean;
   round?: boolean;
   className?: string;
   eager?: boolean;
@@ -863,8 +866,18 @@ export const Cover = memo(function Cover({
       style={radius ? { ['--cover-r' as string]: radius } : undefined}
     >
       {k && !bad ? (
+        // (a picture still on its way fades in when it comes, over no ground of its own; one already there shows at
+        // once — see .cover in kit.module.css)
         <img
-          src={coverUrl(k, full)}
+          key={k}
+          data-fade=""
+          ref={(el) => {
+            if (el?.complete && el.naturalWidth) el.dataset.ready = '';
+          }}
+          onLoad={(e) => {
+            e.currentTarget.dataset.ready = '';
+          }}
+          src={coverUrl(k, row ? 'row' : full)}
           alt=""
           loading={eager ? 'eager' : 'lazy'}
           decoding={eager ? 'sync' : 'async'}

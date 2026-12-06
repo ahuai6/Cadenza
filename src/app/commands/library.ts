@@ -245,11 +245,18 @@ const goLabel = (w: Where | null, kind: 'album' | 'artist') =>
     : tx(kind === 'album' ? 's.findAlbumOn' : 's.findArtistOn', { name: sourceName(w.source) });
 const goIcon = (w: Where | null, kind: 'album' | 'artist') =>
   w && 'source' in w ? 'search' : kind === 'album' ? 'disc' : 'user';
-/** a song's artists, each with where it leads */
-const artistWays = (t: Track) =>
-  artistNames(t.artist)
+/** a song's artists, each with where it leads: its credited artists, and the album artist it is filed under too — a
+ *  song credited under one name and filed under another (电音香水, filed as Perfume) had no way to its page, and the
+ *  menu offered none (4.0.0, the listener) */
+const artistWays = (t: Track) => {
+  const names = [...new Set([...artistNames(t.artist), ...artistNames(t.albumArtist || '')])];
+  return names
     .map((name) => ({ name, w: whereOf(t, 'artist', name) }))
-    .filter((x): x is { name: string; w: Where } => !!x.w);
+    .filter((x): x is { name: string; w: Where } => !!x.w)
+    .filter((x, i, all) => all.findIndex((y) => sameWhere(y.w, x.w)) === i);
+};
+const sameWhere = (a: Where, b: Where) =>
+  'key' in a && 'key' in b ? a.kind === b.kind && a.key === b.key : JSON.stringify(a) === JSON.stringify(b);
 define({
   id: 'track.goAlbum',
   on: 'track',

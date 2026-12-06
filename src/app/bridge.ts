@@ -249,9 +249,13 @@ export interface LibApi {
     transliteration?: string;
     /** word-timed lyrics: the line-timed LRC beside them that the translation and reading were timed on */
     timing?: string;
+    /** a platform's lyrics (an online source's, or found by themselves): the credits at their top are taken off */
+    platform?: boolean;
   } | null>;
   lyricSources(id: string): Promise<LyricSources | null>;
   selectLyrics(id: string, source: string): Promise<boolean>;
+  /** lyrics chosen from a search, kept in the profile (never in the music file) and played */
+  useFoundLyrics(id: string, item: LyricsFound): Promise<boolean>;
   mutateLyrics(
     id: string,
     request: LyricMutation,
@@ -538,9 +542,20 @@ export function toggleFullscreen() {
   else document.documentElement.requestFullscreen?.().catch(() => {});
 }
 
-export const coverUrl = (key: string | null | undefined, full = false) =>
+/** A cover's address: the picture itself (`full`), its thumbnail, or its list row's size ('row': a list's rows decode
+ *  it as a quick scroll draws them). */
+export const coverUrl = (key: string | null | undefined, full: boolean | 'row' = false) =>
   // (an online song not kept yet shows its source's own picture)
-  key ? (key.startsWith('https://') ? key : `cadenza://${full ? 'cover' : 'thumb'}/${key}`) : '';
+  key
+    ? key.startsWith('https://')
+      ? key
+      : `cadenza://${full === 'row' ? 'row' : full ? 'cover' : 'thumb'}/${key}`
+    : '';
+/** A cover as the effect lyrics draw it: the picture itself; an online song's, fetched by the desktop and served with
+ *  CORS (the GPU's textures and the colours read from it need a picture read with CORS, which a source's own server
+ *  may not allow). */
+export const pictureUrl = (key: string | null | undefined) =>
+  key?.startsWith('https://') ? `cadenza://remote/?u=${encodeURIComponent(key)}` : coverUrl(key, true);
 export const mediaUrl = (id: string, revision?: string) =>
   `cadenza://media/${id}${revision ? `?rev=${encodeURIComponent(revision)}` : ''}`;
 /** A song decoded by the native core for the standard output, at its own rate, from `at` seconds. */

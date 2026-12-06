@@ -1,5 +1,6 @@
 // The library and the listening dock share a book. The dock opens into the full lyric spread without moving the page.
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { rememberSpot } from '../actions/jump';
 import { tx, lang as langStore } from '../../i18n';
 import { winOp } from '../bridge';
 import { ui, lib, settings, useStore, keep, type Page } from '../state';
@@ -54,7 +55,9 @@ function useTheme() {
 
 /** how long the pointer rests before the bars over the picture go (ms) */
 const IDLE_MS = 2600;
-/** how long the pointer, moving away from the bars that just went, rests before a move brings them back (ms) */
+/** how long after the bars went (a control used, the pointer leaving them) the pointer's moves away from them do not
+ *  bring them back (ms): the move of leaving them. Counted from their going, never from the last move — counted from the
+ *  last move, a pointer that kept moving never brought them (nor itself) back (4.0.0) */
 const QUIET_MS = 450;
 /** the bars over the picture: the top bar and the player bar it shares with the playing page */
 const BARS = '[data-test="np-bar"], [data-test="card"]';
@@ -104,7 +107,18 @@ export function Shell() {
   // play page's and the effect view's own controls do
   const full = useStore(ui, (x) => x.win.full),
     mini = useStore(ui, (x) => !!x.win.mini),
-    idle = useStore(ui, (x) => x.idle);
+    root = useRef<HTMLDivElement>(null);
+  // (the idle is set on the shell's element as it changes, never through a render: rendered, every coming and going of
+  // the bars drew the whole interface again — the pages under the picture included — and the effect lyrics stuttered
+  // each time the bars went or came, 4.0.0 — the listener)
+  useLayoutEffect(() => {
+    const put = () => {
+      const el = root.current;
+      if (el) el.toggleAttribute('data-idle', ui.get().idle);
+    };
+    put();
+    return ui.subscribe(put);
+  }, [lng]);
   useEffect(() => {
     const setIdle = (v: boolean) => ui.get().idle !== v && ui.set({ idle: v });
     // (full screen over the playing page; over the effect lyrics at any size, as their bars always rested)
@@ -113,11 +127,10 @@ export function Shell() {
       return;
     }
     let tm = 0,
-      quietTm = 0,
       // a control of the bars was used (played, paused, sought…): the pointer leaving the bars then means done
       used = false,
-      // the bars just went away so: the pointer still moving away does not bring them back until it rests a moment
-      quiet = false;
+      // the bars just went away so: until then the pointer still moving away does not bring them back (performance.now)
+      quietUntil = 0;
     // (not while something has the keyboard's focus or a menu is open: what is being used stays)
     const busy = () => {
       const u = ui.get(),
@@ -138,18 +151,13 @@ export function Shell() {
       // still moment still hides them when nothing was used)
       if (used && !inBars(e.target) && !busy()) {
         used = false;
-        quiet = true;
+        quietUntil = performance.now() + QUIET_MS;
         clearTimeout(tm);
         setIdle(true);
+        return;
       }
-      if (quiet) {
-        if (!inBars(e.target)) {
-          clearTimeout(quietTm);
-          quietTm = window.setTimeout(() => (quiet = false), QUIET_MS);
-          return;
-        }
-        quiet = false;
-      }
+      if (performance.now() < quietUntil && !inBars(e.target)) return;
+      quietUntil = 0;
       wake();
     };
     const onUse = (e: Event) => {
@@ -157,7 +165,7 @@ export function Shell() {
       if (t instanceof Element && inBars(t) && t.closest('button, input, [role="slider"]')) used = true;
     };
     const onOther = () => {
-      quiet = false;
+      quietUntil = 0;
       wake();
     };
     const evs = ['pointerdown', 'keydown', 'wheel'] as const;
@@ -168,7 +176,6 @@ export function Shell() {
     wake();
     return () => {
       clearTimeout(tm);
-      clearTimeout(quietTm);
       evs.forEach((e) => removeEventListener(e, onOther));
       removeEventListener('pointermove', onMove);
       removeEventListener('pointerup', onUse, { capture: true });
@@ -182,11 +189,11 @@ export function Shell() {
     // a language change rebuilds the interface (every label is read again)
     <div
       key={lng}
+      ref={root}
       className={s.shell}
       data-page={page}
       data-layer={layer}
       data-top={top}
-      data-idle={idle || undefined}
       data-mini={mini || undefined}
       data-card={(page !== 'workshop' && hasTrack) || undefined}
     >
@@ -350,6 +357,8 @@ let beforeSettings: Page = 'library';
 /** Where a song's menu leads (commands/library.ts, track.goAlbum / goArtist): an album's or an artist's page of the
  *  library, on its shelf (whose name its way back shows), or the online page searching the song's source. */
 function showWhere(w: Where) {
+  // (its way back returns here: actions/jump.ts)
+  rememberSpot(w);
   if ('key' in w)
     ui.set({
       page: 'library',

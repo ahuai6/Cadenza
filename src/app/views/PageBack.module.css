@@ -15,13 +15,13 @@
 .aside {
   border-radius: var(--r-pill);
   pointer-events: auto;
+  /* (its sink follows the scroll as it is, never eased: see PageBack) */
+  translate: 0 var(--sink, 0px);
   transition:
     background var(--t-fast) var(--ease),
-    transform var(--t-med) var(--ease),
     box-shadow var(--t-med) var(--ease);
 }
 .aside[data-under] {
-  transform: translateY(var(--s-1));
   background: color-mix(in srgb, var(--float) 82%, transparent);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
@@ -43,9 +43,11 @@
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
   box-shadow: 0 0 0 transparent;
+  /* (the sink as the scroll is, never eased; only the press eases: scale) */
+  translate: 0 var(--sink, 0px);
   transition:
     background var(--t-fast) var(--ease),
-    transform var(--t-med) var(--ease),
+    scale var(--t-fast) var(--ease),
     box-shadow var(--t-med) var(--ease);
 }
 .back svg {
@@ -59,7 +61,7 @@
   color: var(--fg);
 }
 .back:active {
-  transform: scale(0.97);
+  scale: 0.97;
 }
 .back:focus-visible {
   outline: none;
@@ -67,17 +69,12 @@
 }
 /* the page running under it: it sinks a little and lifts off the page with a soft shadow */
 .back[data-under] {
-  transform: translateY(var(--s-1));
   background: color-mix(in srgb, var(--float) 82%, transparent);
   box-shadow: var(--shadow-2);
 }
-.back[data-under]:active {
-  transform: translateY(var(--s-1)) scale(0.97);
-}
 @media (prefers-reduced-motion: reduce) {
   .back,
-  .back[data-under],
-  .aside[data-under] {
-    transform: none;
+  .aside {
+    translate: none;
   }
 }

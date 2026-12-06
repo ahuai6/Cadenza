@@ -177,8 +177,10 @@ export function NpLyrics({
       S.dotsAt = null;
       return;
     }
+    // (the scroll kept with the place is the one that place was aimed with, S.manual — the eased S.dm it is drawn with
+    // lags it while the wheel turns, and the dots that came in then stayed off by the difference, 4.0.0 — the listener)
     if (!S.dotsAt || S.dotsAt.wait !== S.wait)
-      S.dotsAt = { wait: S.wait, y: S.tops[S.wait] + w.next - 3 - S.gap * 0.5, manual: S.dm };
+      S.dotsAt = { wait: S.wait, y: S.tops[S.wait] + w.next - 3 - S.gap * 0.5, manual: S.manual };
     el.dataset.on = 'true';
     // (placed by `translate`, not `transform`: the dots grow and shrink by `scale`, which applies outside `transform` —
     // a place in `transform` was scaled with them, and the dots slid down as they came in and up as they went,
@@ -353,6 +355,9 @@ export function NpLyrics({
     S.gap = fs ? Math.round(parseFloat(getComputedStyle(fs).fontSize) * 0.9) : 0;
     if (box.current) box.current.style.setProperty('--gap', S.gap + 'px');
     S.ls = lineEls.current.map((el) => (el ? { el, y: 0, v: 0, ty: 0, at: 0, next: 0 } : null));
+    // (the lines measured again — the page opening, a face loaded, a new size —: the dots' place is found again from them;
+    // kept, the dots stood where the line used to be, over the lines before it, 4.0.0)
+    S.dotsAt = null;
   };
   useLayoutEffect(() => {
     // (before the first line: none is current — the first is not lit before it is sung)

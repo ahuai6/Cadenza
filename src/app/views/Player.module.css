@@ -267,8 +267,10 @@
      listener found the slow transition's 420 ms hasty) */
   --wash-return: var(--t-song);
   opacity: calc(var(--wash-a) * var(--wash-on) * var(--wash-in) * (0.86 + 0.14 * var(--pulse, 0)));
-  -webkit-mask-image: linear-gradient(#000 30%, transparent 92%);
-  mask-image: linear-gradient(#000 30%, transparent 92%);
+  /* (faded at its top as well as its foot: its box ends a third of the cover above the cover, and cut there it drew a
+     straight edge across the bar when the cover sat low — a tall window, 4.0.0. 13% of its height is that third) */
+  -webkit-mask-image: linear-gradient(transparent, #000 13%, #000 30%, transparent 92%);
+  mask-image: linear-gradient(transparent, #000 13%, #000 30%, transparent 92%);
   transition:
     --w1 var(--t-slow) var(--ease),
     --w2 var(--t-slow) var(--ease),
@@ -394,6 +396,10 @@
   .dockWash > i {
     transform: none;
   }
+}
+/* (the title stops well short of the heart: its own fade ran up to the heart's circle, 4.0.0 — the listener) */
+.dockMeta {
+  gap: 14px;
 }
 .dockMeta > div {
   min-width: 0;

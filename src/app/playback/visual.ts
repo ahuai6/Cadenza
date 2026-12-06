@@ -12,7 +12,7 @@ import {
   type RhythmAnalysis,
   type SessionSpec,
 } from '../../engine';
-import { coverUrl, D, Lib, type Settings } from '../bridge';
+import { pictureUrl, D, Lib, type Settings } from '../bridge';
 import { lib, settings, trackOf, ui } from '../state';
 import { SCHEMA } from '../settings/schema';
 import { engine, sessionEnv } from './stage';
@@ -236,7 +236,7 @@ function specOf(
       lyricist: t.lyricist || '',
       album: !!album,
     },
-    coverUrl: coverUrl(t.cover, true),
+    coverUrl: pictureUrl(t.cover),
     audio,
     analysis,
     preview,
@@ -280,7 +280,7 @@ async function present(
   if (fresh && t && (fresh.title !== t.title || fresh.artist !== t.artist))
     s.setSong({ title: fresh.title, artist: fresh.artist || '' });
   if (fresh && t && fresh.cover !== t.cover)
-    void s.setCover(coverUrl(fresh.cover, true), false).then(() => {
+    void s.setCover(pictureUrl(fresh.cover), false).then(() => {
       if (!signal.aborted) engine.invalidate();
     });
   // (a world that draws its own words makes its first picture now, out of sight; the song before stays held meanwhile)
@@ -466,7 +466,7 @@ lib.subscribe((L, prev) => {
     engine.invalidate();
   }
   if (s && was.cover !== t.cover)
-    void s.setCover(coverUrl(t.cover, true), false).then(() => {
+    void s.setCover(pictureUrl(t.cover), false).then(() => {
       if (s === player.get().session) engine.invalidate();
     });
   bumpScene();

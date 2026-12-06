@@ -691,7 +691,7 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
                 )}
               </span>
               <span className={s.qcover} onClick={() => !picked && playQueueAt(i)}>
-                <Cover k={x.t!.cover} />
+                <Cover k={x.t!.cover} row />
                 {isCur && p.playing && (
                   <span className={s.qeq}>
                     <LiveEq />

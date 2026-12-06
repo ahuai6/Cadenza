@@ -661,12 +661,12 @@ add({
     'Guardar en {name}',
   ],
   'ly.keepNeedsEdit': [
-    '開啟編輯模式後，可以把歌詞儲存到歌曲。',
-    '开启编辑模式后，可以把歌词保存到歌曲。',
-    'Turn on editing to keep these lyrics with the song.',
-    '編集モードをオンにすると、歌詞を曲に保存できます。',
-    '편집 모드를 켜면 가사를 곡에 저장할 수 있습니다.',
-    'Activa la edición para guardar la letra con la canción.',
+    '用於播放只存在 Cadenza 裡，不改動音樂檔案；開啟編輯模式後，可以把歌詞寫進歌曲。',
+    '用于播放只存在 Cadenza 里，不改动音乐文件；开启编辑模式后，可以把歌词写进歌曲。',
+    'Using them keeps them in Cadenza only and leaves the music file as it is; turn on editing to write them into the song.',
+    '再生に使うと Cadenza の中だけに保存され、音楽ファイルは変わりません。曲に書き込むには編集モードをオンにしてください。',
+    '재생에 사용하면 Cadenza 안에만 저장되고 음악 파일은 바뀌지 않습니다. 곡에 기록하려면 편집 모드를 켜세요.',
+    'Usarla la guarda solo en Cadenza, sin tocar el archivo de música; activa la edición para escribirla en la canción.',
   ],
   'ly.noPlace': [
     '這裡不能儲存 {format} 歌詞，請改選另一個位置。',

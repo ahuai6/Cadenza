@@ -578,8 +578,8 @@
 }
 .pick[data-ready] {
   transition:
-    transform var(--t-pill) var(--ease),
-    width var(--t-pill) var(--ease),
+    transform var(--t-pill) var(--ease-pill),
+    width var(--t-pill) var(--ease-pill),
     background var(--t-med) var(--ease);
 }
 .pills button {
@@ -591,22 +591,20 @@
   color: var(--fg-2);
   font-weight: 560;
   font-size: 14.5px;
-  transition:
-    background var(--t-med) var(--ease),
-    color var(--t-pill) var(--ease);
+  transition: color var(--t-pill) var(--ease-pill);
 }
+/* the one under the pointer only brightens, its words from the second ink to the first: a hover ground of the chosen
+   block's grey, a shade apart, read as a second block the chosen one slid over and through (4.0.0, the listener) */
 .pills button:hover:not([aria-current]) {
-  background: var(--hover);
   color: var(--fg);
-}
-/* (while the chosen pill slides, no hover ground: gone at once, not faded, or it reads as a second pill) */
-.pills[data-moving] button {
-  background: transparent;
-  transition: color var(--t-pill) var(--ease);
 }
 .pills button[aria-current='page'] {
   color: var(--fg);
   font-weight: 720;
+}
+/* (on a capsule, round as it is: the chosen block's and the hover's corners stood out of its glass, 4.0.0) */
+.pills[data-round] :is(.pick, button) {
+  border-radius: var(--r-pill);
 }
 .pills button:focus-visible {
   outline: none;

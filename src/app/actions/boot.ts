@@ -18,6 +18,7 @@ import { bindEditingKey } from '../editing';
 import { trackInputMode } from '../input-mode';
 import * as layers from '../layers';
 import { back } from '../layers';
+import { jumpBack } from './jump';
 import { applyUiFont } from '../uifont';
 import { setSettings } from './settings';
 import { bindOnline, loadCatalogue, online } from '../online';
@@ -96,6 +97,8 @@ export function stepBack(): boolean {
   const u = ui.get();
   if (u.modal) ui.set({ modal: null });
   else if (u.queue) ui.set({ queue: false });
+  // (a page reached from a song's menu: back to where the menu was opened)
+  else if (jumpBack()) return true;
   else if (u.layer !== 'none') back();
   else if (u.page === 'library' && u.detail) ui.set({ detail: null });
   else if (u.page === 'online' && online.get().view.list) online.set({ view: { ...online.get().view, list: null } });

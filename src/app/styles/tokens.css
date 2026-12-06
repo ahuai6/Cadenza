@@ -110,6 +110,9 @@
      --t-out and a frame or so), so the page's layout and painting of the new shelf, which hold the screen still for a
      moment, come once it rests and never stop it halfway (4.0.0) */
   --t-pill: 160ms;
+  /* its own curve: the interface's --ease covered most of the way in the first frames and then crept the rest, a jump
+     and a crawl (4.0.0, the listener found it odd); this one travels the way evenly and lands softly */
+  --ease-pill: cubic-bezier(0.3, 0.2, 0.1, 1);
   --t-exit: 220ms; /* chrome leaving */
   --t-swap-out: 220ms; /* the old content of a swap leaving */
   --t-fill: 300ms; /* a progress fill moving */

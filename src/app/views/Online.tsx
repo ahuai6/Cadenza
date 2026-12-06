@@ -58,7 +58,7 @@ export function OnlineView() {
 }
 
 /** The sources turned on, as the library's shelves are chosen (a choice of page too); choosing one closes a playlist. */
-function SourcePills({ current }: { current: string }) {
+function SourcePills({ current, round }: { current: string; round?: boolean }) {
   const sources = sourcesOn(useStore(online, (x) => x.sources));
   if (sources.length < 2) return null;
   return (
@@ -68,6 +68,7 @@ function SourcePills({ current }: { current: string }) {
       current={current}
       choose={(id) => setView({ source: id, list: null })}
       test="online-sources"
+      round={round}
     />
   );
 }
@@ -428,12 +429,14 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
   const tracks = useTracks(page?.songs ?? []);
   // (no total length: the songs come in pages, and only those loaded would be counted)
   const facts = page ? [kicker, tx('s.tracks', { n: page.total })] : [kicker];
+  // (spaced as the library's own secondary pages are, its way back, head and rows apart: L.detail — they stood flush,
+  // the head under the way back, 4.0.0)
   return (
-    <>
+    <div className={L.detail}>
       {/* (back to the shelf it was opened from: a chart or a recommended playlist from the search, the account's own
           from its playlists) */}
       <PageBack label={tx(shelf === 'search' ? 's.ol.search' : 's.ol.lists')} onBack={() => setView({ list: null })}>
-        {several && <SourcePills current={source} />}
+        {several && <SourcePills current={source} round />}
       </PageBack>
       <ShelfHead kicker={facts.join(' · ')} title={list.name} actions={<PlayButtons ids={playable(tracks)} />} alone />
       {tracks.length > 0 && <TrackList tracks={tracks} primary />}
@@ -445,7 +448,7 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
         noneText=""
         load={() => load(page?.next ?? 0)}
       />
-    </>
+    </div>
   );
 }
 

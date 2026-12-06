@@ -47,7 +47,7 @@ import { WordTimeBar, lrcTimeText, ttmlTimeText } from './WordTimeBar';
 import { player } from '../playback/projection';
 import { lib, openMenu, trackOf, useStore } from '../state';
 import { AiLyricTranslation } from './AiLyricTranslation';
-import { EditModeButton, EditRequired } from './EditModeButton';
+import { EditRequired } from './EditModeButton';
 import { LyricTextEditor } from './LyricTextEditor';
 import { Button, Note, Row, Dropdown, Input, Seg, Check, IconButton, Badge, TextArea, type Opt } from './kit';
 import { sourceName } from '../online';
@@ -281,7 +281,6 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
         ) : (
           <Note>{tx('ly.none')}</Note>
         )}
-        {choice?.kind === 'field' && chosen}
       </section>
       {/* lyrics found online — only when asked for */}
       {/* (hidden, not taken away, on the other pages: a search made stays) */}
@@ -299,8 +298,11 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
             notice('');
           }}
         />
-        {choice?.kind === 'hit' && chosen}
       </section>
+      {/* the chosen lyrics — the song's own or found — in one place under both lists, so a search's results coming in (its
+          first one chosen) add their cards above them instead of moving them from one list to the other, and the found
+          ones sit right under the song's own (4.0.0: they stood under the chosen lyrics' long list, the listener) */}
+      {page === 'choose' && chosen}
       {message && <Note>{message}</Note>}
       {page !== 'choose' &&
         (!editing ? (
@@ -508,6 +510,28 @@ function LyricChoice({
       setBusy(false);
     }
   }
+  /** found lyrics played as they are chosen here, kept in the profile only (electron/library.cjs useFoundLyrics): no
+   *  edit mode, as no file is changed */
+  async function useHit() {
+    if (!hit || busy) return;
+    setBusy(true);
+    try {
+      const withTranslation = track === 'translation' || track === 'both',
+        withReading = track === 'transliteration' || track === 'both';
+      const ok = await Lib?.useFoundLyrics(id, {
+        ...hit,
+        translation: withTranslation ? hit.translation : undefined,
+        transliteration: withReading ? hit.transliteration : undefined,
+      });
+      listen(null);
+      notice(tx(ok ? 'ly.nowUsed' : 'ly.switchFailed'));
+      await reload();
+    } catch {
+      notice(tx('ly.switchFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function save() {
     if (!dest || busy || !canEdit()) return;
     setBusy(true);
@@ -531,7 +555,7 @@ function LyricChoice({
     }
   }
   return (
-    <section className={s.chosen} aria-label={tx('ly.chosen')}>
+    <section className={s.chosen + ' enter'} aria-label={tx('ly.chosen')}>
       {ttml
         ? ttmlTracks.length > 0 && (
             <Dropdown
@@ -578,11 +602,18 @@ function LyricChoice({
           ))}
         {hit &&
           (editing ? (
-            <Button kind="primary" size="sm" disabled={busy || !dest} onClick={() => void save()}>
-              {tx('ly.saveUse')}
-            </Button>
+            <>
+              <Button kind="primary" size="sm" disabled={busy || !dest} onClick={() => void save()}>
+                {tx('ly.saveUse')}
+              </Button>
+              <Button size="sm" disabled={busy} onClick={() => void useHit()}>
+                {tx('ly.use')}
+              </Button>
+            </>
           ) : (
-            <EditModeButton />
+            <Button kind="primary" size="sm" disabled={busy} onClick={() => void useHit()}>
+              {tx('ly.use')}
+            </Button>
           ))}
         <Button size="sm" aria-pressed={listening} onClick={() => listen(listening ? null : text)}>
           {tx(listening ? 'ly.listenEnd' : 'ly.listen')}
@@ -711,7 +742,7 @@ function LyricLookup({
       </div>
       {busy && <Note>{tx('s.searching')}</Note>}
       {onPick && result.length > 0 && (
-        <div className={s.choices} role="radiogroup" aria-label={tx('ly.online')}>
+        <div className={s.choices + ' stagger'} role="radiogroup" aria-label={tx('ly.online')}>
           {result.map((item) => {
             const text = item.synced || item.plain;
             if (!text) return null;

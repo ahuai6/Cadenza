@@ -20,6 +20,8 @@ export type Target =
   | { kind: 'playlist'; id: string; name: string; ids: string[] }
   /** a playlist of an online source's account, as the online page lists it */
   | { kind: 'remoteList'; source: string; list: string; name: string }
+  /** one of the listener's own saved themes (themes.ts), as the theme page lists it */
+  | { kind: 'theme'; id: string; name: string }
   /** the player itself: play or pause, the song before or after, how the queue moves on (commands/playback.ts) */
   | { kind: 'player' };
 export type Kind = Target['kind'];

@@ -279,15 +279,19 @@ export function cameraAt(plan: ScenePlan, sig: Signals, t: number, motion = 1): 
     }
   fx.z *= 1 + 0.05 * rs.build * motion * calm * hold;
   let split = 0;
+  // (how much of an impact plays as a sway rather than a hit: always for the curves' programs; for the others, as far as
+  // the camera is idle — an idle shot holds still on a word or two drawn large (close up, a character the frame's height
+  // and more), where a hit's swing back past rest read as the words twitching on the heavy beats, as it did on the
+  // waltz's held lines; blended by the idle's own ease, so nothing jumps where an idle starts or ends)
   const IK = (M.impk ?? 0.8) * mo,
-    sway = cameraProgram(c.style).curves;
+    swayK = cameraProgram(c.style).curves ? 1 : ik;
   if (IK > 0.001)
     for (const e of plan.cues.impacts) {
       const dt = t - e.t;
       if (dt < 0) break;
       if (dt > 0.9) continue;
       const k = IK * (0.5 + 0.6 * e.k),
-        v = impactPush(dt, sway);
+        v = swayK >= 1 ? impactPush(dt, true) : lerp(impactPush(dt, false), impactPush(dt, true), swayK);
       fx.z *= 1 + k * 0.06 * v;
       fx.x += Math.cos(e.ang) * k * W * 0.008 * v;
       fx.y += Math.sin(e.ang) * k * W * 0.008 * v;

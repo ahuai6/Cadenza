@@ -26,6 +26,16 @@ export function saveTheme(st: Style, name: string, asNew: boolean): string | nul
   persist();
   return id;
 }
+export function renameTheme(id: string, name: string) {
+  const n = name.trim();
+  if (!canEdit() || !n) return;
+  themes.set({
+    list: themes
+      .get()
+      .list.map((t) => (t.id === id ? { ...t, name: n, style: { ...(t.style as object), name: n } } : t)),
+  });
+  persist();
+}
 export function deleteTheme(id: string) {
   if (!canEdit()) return;
   themes.set({ list: themes.get().list.filter((t) => t.id !== id) });

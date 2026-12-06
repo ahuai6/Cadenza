@@ -128,6 +128,13 @@ const graphemes = (s: string): string[] => {
   ).Segmenter;
   return Seg ? [...new Seg(undefined, { granularity: 'grapheme' }).segment(s)].map((x) => x.segment) : [...s];
 };
+/** a big title's characters: each starts coming in (and leaving) this long after the one before it, and takes this long (s) */
+const TITLE_IN_STEP = 0.06,
+  TITLE_IN = 0.75,
+  TITLE_OUT_STEP = 0.045,
+  TITLE_OUT = 0.7;
+/** how long after it starts to leave a big title of n characters has wholly gone (s) */
+const titleGone = (n: number) => Math.max(0, n - 1) * TITLE_OUT_STEP + TITLE_OUT;
 /** The song's name, large — set and moved as the lyrics are, not laid over a dimmed picture: each character comes in
  *  after the one before it (rising a little, unfolding from a slight turn, settling with a soft overshoot), floats and
  *  breathes with the beat while it is up, and leaves one by one, lifting away as it fades. The credits come in under
@@ -179,9 +186,9 @@ function bigTitle(
       cx = x + cw / 2;
     x += cw;
     if (c === ' ') return;
-    const v = still ? 1 : clamp((u - i * 0.06) / 0.75),
+    const v = still ? 1 : clamp((u - i * TITLE_IN_STEP) / TITLE_IN),
       ob = 1 + 2.2 * (v - 1) ** 3 + 1.2 * (v - 1) ** 2,
-      lv = Number.isFinite(t1) ? clamp((f.t - t1 - i * 0.045) / 0.7) : 0,
+      lv = Number.isFinite(t1) ? clamp((f.t - t1 - i * TITLE_OUT_STEP) / TITLE_OUT) : 0,
       a = Math.min(1, v * 2) * (1 - lv) * o;
     if (a <= 0.003) return;
     const fl = still ? 0 : Math.sin(f.t * 1.1 + i * 0.7) * tsz * 0.012,
@@ -198,7 +205,7 @@ function bigTitle(
     g.restore();
   });
   if (credits.length) {
-    const ck = still ? 1 : sstep(clamp((u - 0.5 - cs.length * 0.06) / 0.8)),
+    const ck = still ? 1 : sstep(clamp((u - 0.5 - cs.length * TITLE_IN_STEP) / 0.8)),
       cl = Number.isFinite(t1) ? 1 - sstep(clamp((f.t - t1) / 0.5)) : 1;
     let y = cy + tsz * 0.5 + tsz * 0.5 + (1 - ck) * csz;
     for (const [k, v] of credits) {
@@ -223,16 +230,21 @@ function bigTitle(
 export function drawIntro(g: Ctx, f: RenderFrame) {
   const T = f.plan.titles,
     I = T.intro;
-  if (!I || f.t < I.t0 - 0.01 || f.t > I.t1 + 1) return;
+  if (!I || f.t < I.t0 - 0.01) return;
+  if (I.kind === 'card') {
+    // (it comes in and leaves by its characters: the fade only takes it off with the view. It is drawn until its last
+    // character has risen away — it used to go with the small title's fade, at I.t1, and the characters still leaving
+    // were cut off mid-rise, 4.0.0 — the listener)
+    const t1 = I.t1 - 0.8;
+    if (f.t > t1 + titleGone(graphemes(T.title).length) || f.view.effect <= 0.003) return;
+    bigTitle(g, f, T.title, T.artist ? [['', T.artist]] : [], I.t0, t1, f.view.effect);
+    return;
+  }
+  if (f.t > I.t1 + 1) return;
   const fin = sstep(clamp((f.t - I.t0) / 0.7)),
     fout = 1 - sstep(clamp((f.t - (I.t1 - 0.8)) / 0.8)),
     o = fin * fout * f.view.effect;
   if (o <= 0.003) return;
-  if (I.kind === 'card') {
-    // (it comes in and leaves by its characters: the fade only takes it off with the view)
-    bigTitle(g, f, T.title, T.artist ? [['', T.artist]] : [], I.t0, I.t1 - 0.8, f.view.effect);
-    return;
-  }
   const w = f.W,
     h = f.H,
     base = Math.min(h, w * 1.1),

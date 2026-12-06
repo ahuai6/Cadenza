@@ -32,7 +32,8 @@ import {
   type EngineParam,
 } from '../../engine';
 import { desktop, offerFile, pickSavePath, fileSink, D } from '../bridge';
-import { remember, keep, toast } from '../state';
+import { remember, keep, toast, openMenu } from '../state';
+import { menuFor } from '../commands';
 import { Icon } from '../ui/icons';
 import { Button, Section, Row, Select, Slider, Check, TextField, Note, kit, option, type Opt } from '../ui/kit';
 import { ColorField } from '../ui/color';
@@ -208,6 +209,11 @@ export function ThemePane({
             className={s.preset}
             aria-pressed={custom && st.id === t.id}
             onClick={() => choose?.({ kind: 'theme', id: t.id })}
+            // (its menu without choosing it first: rename, delete — commands/themes.ts)
+            onContextMenu={(e) => {
+              const items = menuFor({ kind: 'theme', id: t.id, name: t.name });
+              if (items.length) openMenu(e, items);
+            }}
           >
             <ThemeMark st={t.style as Style} />
             <span>{t.name}</span>

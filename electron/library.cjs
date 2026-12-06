@@ -390,23 +390,98 @@ function isPicture(data) {
     b.subarray(0, 2).toString('latin1') === 'BM'
   );
 }
+/** A cover's thumbnail (px wide, the cards' and the playing page's) and its row size (a list row's 54 px box at up to three
+ *  device pixels a pixel): a row drawn as a list scrolls decodes the row size — the thumbnail's seven times the pixels,
+ *  decoded for every row a quick scroll brought in, held the list's frames up (4.0.0, the listener) */
+const THUMB_W = 420,
+  ROW_THUMB_W = 168;
+const rowThumbPath = (key) => path.join(P.thumbs(), key + '.row.jpg');
+/** The picture in `data` as a JPEG at most `w` wide (null: not a picture this can read). */
+function shrinkPicture(data, w) {
+  const img = nativeImage.createFromBuffer(Buffer.from(data));
+  if (img.isEmpty()) return null;
+  const s = img.getSize(),
+    ww = Math.min(w, s.width);
+  return img.resize({ width: ww, height: Math.round((s.height * ww) / s.width), quality: 'best' }).toJPEG(86);
+}
+/** An online song's picture as the effect lyrics draw it (cadenza://remote/?u=…): fetched here and served with CORS. The
+ *  picture must be read with CORS to be drawn into the GPU's textures and read for its colours; a source's server that
+ *  does not answer with CORS, or answers slowly, left the effect lyrics without the cover the page showed — the
+ *  hand-over flew a blank square in its place (4.0.0, the listener: the cover flashed white, online songs). Kept in
+ *  memory, the last REMOTE_KEEP of them. */
+const REMOTE_KEEP = 24,
+  REMOTE_MAX = 8 * 1024 * 1024,
+  REMOTE_MS = 15000;
+const remotePictures = new Map();
+function remotePicture(url) {
+  let parsed;
+  try {
+    parsed = new URL(url || '');
+  } catch {
+    return Promise.resolve(null);
+  }
+  if (parsed.protocol !== 'https:') return Promise.resolve(null);
+  let job = remotePictures.get(parsed.href);
+  if (job) {
+    // (used again: last to be let go)
+    remotePictures.delete(parsed.href);
+    remotePictures.set(parsed.href, job);
+    return job;
+  }
+  job = (async () => {
+    try {
+      const r = await fetch(parsed.href, { signal: AbortSignal.timeout(REMOTE_MS) });
+      const type = r.headers.get('content-type') || 'image/jpeg';
+      if (!r.ok || !/^image\//.test(type)) return null;
+      const data = Buffer.from(await r.arrayBuffer());
+      return data.length && data.length <= REMOTE_MAX ? { data, type } : null;
+    } catch {
+      return null;
+    }
+  })();
+  remotePictures.set(parsed.href, job);
+  // (a failed fetch is not kept: tried again the next time it is asked for)
+  void job.then((got) => !got && remotePictures.get(parsed.href) === job && remotePictures.delete(parsed.href));
+  while (remotePictures.size > REMOTE_KEEP) remotePictures.delete(remotePictures.keys().next().value);
+  return job;
+}
+/** the row sizes being made now, by key (two rows asking at once make it once) */
+const rowThumbsMaking = new Map();
+/** A cover's row size on disk, made from its thumbnail (or the cover) the first time it is asked for — the covers stored
+ *  before row sizes were kept; null when it cannot be made (the thumbnail then serves). */
+function rowThumb(key) {
+  const p = rowThumbPath(key);
+  if (fs.existsSync(p)) return Promise.resolve(p);
+  let job = rowThumbsMaking.get(key);
+  if (!job) {
+    job = (async () => {
+      const th = path.join(P.thumbs(), key + '.jpg'),
+        src = fs.existsSync(th) ? th : path.join(P.covers(), key + '.img');
+      try {
+        const out = shrinkPicture(await fsp.readFile(src), ROW_THUMB_W);
+        if (!out) return null;
+        await fsp.writeFile(p, out);
+        return p;
+      } catch {
+        return null;
+      }
+    })().finally(() => rowThumbsMaking.delete(key));
+    rowThumbsMaking.set(key, job);
+  }
+  return job;
+}
 async function storeCover(data) {
   if (!data || !data.length || !isPicture(data)) return null;
   const key = crypto.createHash('sha1').update(data).digest('hex').slice(0, 20),
     full = path.join(P.covers(), key + '.img'),
     th = path.join(P.thumbs(), key + '.jpg');
   if (!fs.existsSync(full)) await fsp.writeFile(full, data);
-  if (!fs.existsSync(th)) {
+  if (!fs.existsSync(th) || !fs.existsSync(rowThumbPath(key))) {
     try {
-      const img = nativeImage.createFromBuffer(Buffer.from(data));
-      if (!img.isEmpty()) {
-        const s = img.getSize(),
-          w = Math.min(420, s.width);
-        await fsp.writeFile(
-          th,
-          img.resize({ width: w, height: Math.round((s.height * w) / s.width), quality: 'best' }).toJPEG(86),
-        );
-      }
+      const big = fs.existsSync(th) ? null : shrinkPicture(data, THUMB_W);
+      if (big) await fsp.writeFile(th, big);
+      const row = shrinkPicture(big || data, ROW_THUMB_W);
+      if (row) await fsp.writeFile(rowThumbPath(key), row);
     } catch (e) {
       /* the full image still serves */
     }
@@ -1613,7 +1688,11 @@ async function lyricSources(id) {
   // are its own lyrics again: left out — "NetEase" and "matched · NetEase" were listed both (4.0.0).
   const found = autoFound?.kept(track.id);
   const foundAt = found && (SERVICE_SOURCE[found.source] || found.source);
-  const twin = !!track.origin && foundAt === track.origin.source && fields.some((f) => f.id.startsWith('platform:'));
+  const twin =
+    !!track.origin &&
+    !found?.chosen &&
+    foundAt === track.origin.source &&
+    fields.some((f) => f.id.startsWith('platform:'));
   for (const entry of twin ? [] : found?.files || []) {
     const source = 'auto:' + (entry.role === 'lyrics' ? entry.format : entry.role);
     try {
@@ -1763,7 +1842,12 @@ async function readLyrics(id) {
         lyricsOf.find((item) => item.id.startsWith(kin + ':')) ||
         lyricsOf.find((item) => item.format === 'lrc') ||
         lyricsOf[0];
-    return { source: 'lrc', text: field.text, translation: original?.text };
+    return {
+      source: 'lrc',
+      text: field.text,
+      translation: original?.text,
+      platform: /^(platform|auto):/.test(field.id),
+    };
   }
   // the translation and reading kept beside the lyrics that play, in files of their own (a song's own .translation.lrc,
   // an online source's): laid into them where they play (src/app/playback/lyric-text.ts), the same for every song
@@ -1781,7 +1865,23 @@ async function readLyrics(id) {
     translation,
     transliteration,
     timing: (wordTimed && (translation || transliteration) && companion('lrc')) || undefined,
+    // (a platform's: the credits at its top are taken off where it plays, src/app/playback/lyric-text.ts)
+    platform:
+      family === 'platform' || family === 'auto' || (field.format === 'ttml' && /^(platform|auto):/.test(field.id)),
   };
+}
+/** Lyrics chosen from a search, to play: kept in the profile as the song's found ones (auto-lyrics.cjs keep), and
+ *  chosen (4.0.0: this alone needs no edit mode — it changes no file, as lyrics found by themselves do not). */
+async function useFoundLyrics(id, item) {
+  const track = activeTrack(id);
+  if (!track || !autoFound || !item || typeof item !== 'object') return false;
+  const format = await autoFound.keep(track.id, item);
+  if (!format || activeTrack(id) !== track) return false;
+  track.lyricsRevision = (track.lyricsRevision || 0) + 1;
+  touch(id);
+  const chosen = await selectLyrics(id, 'auto:' + format);
+  changed();
+  return chosen;
 }
 async function selectLyrics(id, source) {
   const sources = await lyricSources(id);
@@ -2250,11 +2350,21 @@ function registerProtocol() {
       const u = new URL(req.url),
         [kind, raw] = [u.hostname, decodeURIComponent(u.pathname.slice(1))],
         key = raw.replace(/[^a-f0-9]/g, '');
-      if (kind === 'thumb' || kind === 'cover') {
-        const p = kind === 'thumb' ? path.join(P.thumbs(), key + '.jpg') : path.join(P.covers(), key + '.img');
-        if (kind === 'thumb' && !fs.existsSync(p))
+      if (kind === 'remote') {
+        const got = await remotePicture(u.searchParams.get('u'));
+        return got
+          ? new Response(got.data, { headers: { 'Content-Type': got.type, 'Access-Control-Allow-Origin': '*' } })
+          : new Response(null, { status: 404, headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
+      if (kind === 'row') {
+        const p = await rowThumb(key);
+        if (p) return serveFile(p, req, 'image/jpeg');
+      }
+      if (kind === 'thumb' || kind === 'cover' || kind === 'row') {
+        const p = kind === 'cover' ? path.join(P.covers(), key + '.img') : path.join(P.thumbs(), key + '.jpg');
+        if (kind !== 'cover' && !fs.existsSync(p))
           return serveFile(path.join(P.covers(), key + '.img'), req, 'image/jpeg');
-        return serveFile(p, req, kind === 'thumb' ? 'image/jpeg' : 'image/*');
+        return serveFile(p, req, kind === 'cover' ? 'image/*' : 'image/jpeg');
       }
       if (kind === 'analysis-pcm') {
         const t = raw === key && activeTrack(key);
@@ -2603,6 +2713,7 @@ function register(ipcMain, getWin, canEdit) {
   ipcMain.handle('lib:lyrics', (_e, id) => readLyrics(id));
   ipcMain.handle('lib:lyricSources', (_e, id) => lyricSources(id));
   ipcMain.handle('lib:selectLyrics', (_e, id, source) => selectLyrics(id, source));
+  ipcMain.handle('lib:useFoundLyrics', (_e, id, item) => useFoundLyrics(id, item));
   ipcMain.handle('lib:mutateLyrics', (event, id, request) =>
     canEdit(event) ? mutateLyrics(id, request) : { ok: false, why: 'editing-disabled' },
   );
