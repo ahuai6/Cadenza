@@ -1,0 +1,349 @@
+package app.cadenza
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.webkit.JavaScriptReplyProxy
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.log10
+
+/**
+ * The standard output on Android (src/app/playback/native-out.ts is the page's side): the songs play in Media3's
+ * player, in the app, not in the page — on through the lock screen and with the page out of sight, with the system's
+ * media controls, audio focus and headphones ([PlaybackService]). The page keeps the queue and decides: it opens a song
+ * (load), chains the next one after it (queue: Media3 plays it on without a gap), plays, pauses and seeks; this side
+ * reports where the song is (pos, a few times a second, with its level for the picture) and what happened (ready,
+ * joined, ended, error). The system's controls do not act on the player: they are passed to the page as commands, so
+ * the page's state stays the only one (PageCommands).
+ *
+ * Messages are JSON strings over the page's `cadenzaPlayer` object (androidx.webkit addWebMessageListener), only on the
+ * main thread, where the player lives.
+ */
+@OptIn(UnstableApi::class)
+object NativePlayer {
+    private const val TAG = "CadenzaPlayer"
+    /** how often the position is reported while the page is on screen, and while it is not (ms) */
+    private const val REPORT_MS = 50L
+    private const val REPORT_HIDDEN_MS = 1000L
+    /** a level this low is silence (dB, as the page's meter reads it) */
+    private const val SILENT_DB = -120.0
+
+    /** One song the page opened: its sequence number (the page's), its volume balance, the seconds it fades out over
+     *  at its end (0: none, it runs on into the next of its album). */
+    private class Song(val seq: Int, var balance: Float, val fade: Double)
+
+    private lateinit var app: Context
+    lateinit var exo: ExoPlayer
+        private set
+    private val main = Handler(Looper.getMainLooper())
+    private val songs = HashMap<Int, Song>()
+    /** the page's end, from its latest message (null until it has sent one) */
+    private var page: JavaScriptReplyProxy? = null
+    /** the song whose readiness was told (each is told once) */
+    private val told = HashSet<Int>()
+    /** the page's run of the song playing: reports carry it, so the page drops the ones from before a seek */
+    private var epoch = 0
+    /** the page's volume (0 when muted) */
+    private var volume = 1f
+    @Volatile
+    private var levelDb = SILENT_DB
+    private var serviceStarted = false
+
+    /** the activity is on screen: positions come often, for the picture */
+    var visible = true
+        set(v) {
+            field = v
+            if (v) report()
+        }
+
+    fun ensure(context: Context) {
+        if (::exo.isInitialized) return
+        app = context.applicationContext
+        val renderers = object : DefaultRenderersFactory(app) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(Meter))).build()
+        }
+        // (the library's files from the host's media server, as the page's own come: MediaProxy)
+        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(mapOf("x-cadenza-token" to NodeHost.token))
+        // (an MP3 seeks to where it says, from an index of its frames, not a guess from its average bitrate: the lyrics
+        // and the picture go by the time it reports)
+        val extractors = DefaultExtractorsFactory().setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
+        exo = ExoPlayer.Builder(app, renderers)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(http, extractors))
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        exo.addListener(events)
+    }
+
+    /* ---------- the page's commands ---------- */
+
+    fun fromPage(data: String, reply: JavaScriptReplyProxy) {
+        page = reply
+        val o = runCatching { JSONObject(data) }.getOrNull() ?: return
+        val seq = o.optInt("seq", -1)
+        try {
+            when (o.optString("op")) {
+                // a page that has just started knows of nothing playing: nothing plays on that it cannot stop
+                "hello" -> clear()
+                "load" -> load(o, seq)
+                "queue" -> queue(o, seq)
+                "play" -> play(o, seq)
+                "pause" -> if (seq == current()) exo.pause()
+                "stop" -> stop(seq)
+                "gain" -> {
+                    volume = o.optDouble("g", 1.0).toFloat()
+                    songs[seq]?.balance = o.optDouble("balance", 1.0).toFloat()
+                    applyVolume()
+                }
+                else -> Log.w(TAG, "unknown command: ${data.take(80)}")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "command failed: ${data.take(80)}", e)
+            tell(JSONObject().put("e", "error").put("seq", seq).put("msg", e.toString()))
+        }
+    }
+
+    /** A song in place of whatever was there, at `at` seconds, paused; `ready` follows once it can play. */
+    private fun load(o: JSONObject, seq: Int) {
+        clear()
+        songs[seq] = Song(seq, o.optDouble("balance", 1.0).toFloat(), o.optDouble("fade", 0.0))
+        exo.setMediaItem(item(o, seq), (o.optDouble("at", 0.0) * 1000).toLong())
+        exo.playWhenReady = false
+        exo.prepare()
+        applyVolume()
+        startService()
+    }
+
+    /** The next song after `after` (the one loaded): it plays on from that one's last sample. */
+    private fun queue(o: JSONObject, seq: Int) {
+        val after = o.optInt("after", -1)
+        val at = indexOf(after)
+        if (at < 0) return tell(JSONObject().put("e", "error").put("seq", seq).put("msg", "nothing to follow"))
+        while (exo.mediaItemCount > at + 1) dropAt(exo.mediaItemCount - 1)
+        songs[seq] = Song(seq, o.optDouble("balance", 1.0).toFloat(), o.optDouble("fade", 0.0))
+        exo.addMediaItem(item(o, seq))
+    }
+
+    private fun play(o: JSONObject, seq: Int) {
+        if (seq != current()) return
+        epoch = o.optInt("epoch", epoch)
+        if (o.has("at")) exo.seekTo((o.getDouble("at") * 1000).toLong())
+        exo.play()
+        report()
+    }
+
+    private fun stop(seq: Int) {
+        val at = indexOf(seq)
+        if (at < 0) return
+        if (at == exo.currentMediaItemIndex) clear() else dropAt(at)
+    }
+
+    private fun clear() {
+        exo.stop()
+        exo.clearMediaItems()
+        songs.clear()
+        told.clear()
+        levelDb = SILENT_DB
+    }
+
+    private fun dropAt(index: Int) {
+        exo.getMediaItemAt(index).mediaId.toIntOrNull()?.let { songs.remove(it); told.remove(it) }
+        exo.removeMediaItem(index)
+    }
+
+    private fun item(o: JSONObject, seq: Int): MediaItem {
+        val meta = o.optJSONObject("meta") ?: JSONObject()
+        return MediaItem.Builder()
+            .setMediaId(seq.toString())
+            .setUri(local(o.getString("url")))
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(meta.optString("title").ifEmpty { null })
+                    .setArtist(meta.optString("artist").ifEmpty { null })
+                    .setAlbumTitle(meta.optString("album").ifEmpty { null })
+                    .setArtworkUri(meta.optString("cover").ifEmpty { null }?.let(::local))
+                    .build(),
+            )
+            .build()
+    }
+
+    /** The page's address of a library file (<origin>/cadenza/…) as the host's media server serves it. */
+    fun local(url: String): Uri {
+        val rest = Uri.parse(url).let { (it.encodedPath ?: "").removePrefix(MediaProxy.PREFIX) + (it.encodedQuery?.let { q -> "?$q" } ?: "") }
+        val port = NodeHost.mediaPort
+        check(port != 0) { "the library is not up yet" }
+        return Uri.parse("http://127.0.0.1:$port/$rest")
+    }
+
+    private fun current(): Int = exo.currentMediaItem?.mediaId?.toIntOrNull() ?: -1
+
+    private fun indexOf(seq: Int): Int {
+        for (i in 0 until exo.mediaItemCount) if (exo.getMediaItemAt(i).mediaId == seq.toString()) return i
+        return -1
+    }
+
+    /** The page's volume, the song's balance, and its fade near its end. Media3's volume reaches 1 at most: a song
+     *  the balance would raise stays as it is (docs/records/ANDROID-PLAN.md). True while the fade is near or under
+     *  way, so the volume is set again often enough to fade smoothly. */
+    private fun applyVolume(): Boolean {
+        val song = songs[current()]
+        var v = volume * (song?.balance ?: 1f)
+        val dur = exo.duration
+        var fading = false
+        if (song != null && song.fade > 0 && dur != C.TIME_UNSET) {
+            val left = (dur - exo.currentPosition) / 1000.0
+            if (left < song.fade) v *= (left / song.fade).coerceIn(0.0, 1.0).toFloat()
+            fading = left < song.fade + REPORT_HIDDEN_MS / 1000.0
+        }
+        exo.volume = v.coerceIn(0f, 1f)
+        return fading
+    }
+
+    /* ---------- what the page is told ---------- */
+
+    private fun tell(o: JSONObject) {
+        val to = page ?: return
+        runCatching { to.postMessage(o.toString()) }
+    }
+
+    /** A command from the system's media controls (notification, lock screen, headphones), for the page to carry out. */
+    fun ask(op: String, at: Double? = null) {
+        val o = JSONObject().put("e", "cmd").put("op", op)
+        if (at != null) o.put("at", at)
+        tell(o)
+    }
+
+    private val reporter = Runnable { report() }
+
+    /** Where the song is, now; again shortly while it plays or waits to. */
+    private fun report() {
+        main.removeCallbacks(reporter)
+        if (!::exo.isInitialized) return
+        val seq = current()
+        if (seq < 0) return
+        val fading = applyVolume()
+        val dur = exo.duration
+        val t = exo.currentPosition / 1000.0
+        tell(
+            JSONObject()
+                .put("e", "pos")
+                .put("seq", seq)
+                .put("epoch", epoch)
+                .put("t", t)
+                .put("run", exo.isPlaying)
+                .put("limit", if (dur == C.TIME_UNSET) Double.MAX_VALUE else maxOf(t, dur / 1000.0))
+                .put("db", if (exo.isPlaying) levelDb else SILENT_DB),
+        )
+        if (exo.playWhenReady) main.postDelayed(reporter, if (visible || fading) REPORT_MS else REPORT_HIDDEN_MS)
+    }
+
+    private val events = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+            val seq = current()
+            if (state == Player.STATE_READY && seq >= 0 && told.add(seq))
+                tell(JSONObject().put("e", "ready").put("seq", seq).put("dur", durationOrZero()))
+            if (state == Player.STATE_ENDED && seq >= 0) tell(JSONObject().put("e", "ended").put("seq", seq))
+            report()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) = report()
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+            val seq = item?.mediaId?.toIntOrNull() ?: return
+            val index = exo.currentMediaItemIndex
+            val before = if (index > 0) exo.getMediaItemAt(index - 1).mediaId.toIntOrNull() else null
+            // (the next song is told it has begun before the one before is told it ended: the page takes the next one
+            // over as it plays, and it must know that by then)
+            told.add(seq)
+            tell(JSONObject().put("e", "joined").put("seq", seq).put("dur", durationOrZero()))
+            if (before != null) tell(JSONObject().put("e", "ended").put("seq", before))
+            while (exo.currentMediaItemIndex > 0) dropAt(0)
+            report()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            Log.w(TAG, "playback failed", error)
+            tell(JSONObject().put("e", "error").put("seq", current()).put("msg", error.errorCodeName))
+        }
+
+        // Media3 paused or resumed by itself — audio focus lost or back, headphones unplugged: the page follows, so
+        // its own state says the same (a pause the page asked for is not passed back)
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+            ) ask(if (playWhenReady) "play" else "pause")
+            report()
+        }
+    }
+
+    private fun durationOrZero() = exo.duration.let { if (it == C.TIME_UNSET) 0.0 else it / 1000.0 }
+
+    /** The service that keeps playing with the app out of sight and shows the controls (once, while the app is in front:
+     *  a service cannot be started from the background). */
+    private fun startService() {
+        if (serviceStarted) return
+        serviceStarted = runCatching { app.startService(Intent(app, PlaybackService::class.java)) }
+            .onFailure { Log.w(TAG, "the playback service did not start", it) }
+            .isSuccess
+    }
+
+    /** The level of what plays (dB of its mean square, the page's meter's measure), for the picture. */
+    private object Meter : TeeAudioProcessor.AudioBufferSink {
+        private var encoding = C.ENCODING_PCM_16BIT
+
+        override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
+            this.encoding = encoding
+        }
+
+        override fun handleBuffer(buffer: ByteBuffer) {
+            val b = buffer.duplicate().order(ByteOrder.nativeOrder())
+            var sum = 0.0
+            var n = 0
+            when (encoding) {
+                C.ENCODING_PCM_16BIT -> while (b.remaining() >= 2) {
+                    val v = b.short / 32768.0
+                    sum += v * v
+                    n++
+                }
+                C.ENCODING_PCM_FLOAT -> while (b.remaining() >= 4) {
+                    val v = b.float.toDouble()
+                    sum += v * v
+                    n++
+                }
+                else -> return
+            }
+            if (n > 0) levelDb = 10 * log10(1e-12 + sum / n)
+        }
+    }
+}

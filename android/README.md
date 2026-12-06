@@ -32,7 +32,7 @@ echo 'sdk.dir=C:/Users/33318/AppData/Local/Android/Sdk' > local.properties
 日常开发可以用 Android 模拟器代替真机：SDK 里装了模拟器和 Android 15 的 x86_64 系统镜像（`system-images/android-35/google_apis/x86_64`），虚拟设备叫 `Cadenza_Phone`（Pixel 7 的 1080×2400，20:9，内存 4 GB）。模拟器用 Windows 的虚拟机监控程序平台（WHPX）加速。
 
 ```
-"$LOCALAPPDATA/Android/Sdk/emulator/emulator.exe" -avd Cadenza_Phone
+"$LOCALAPPDATA/Android/Sdk/emulator/emulator.exe" -avd Cadenza_Phone -gpu angle_indirect
 ./gradlew :app:assembleDebug -Pcadenza.abis=arm64-v8a,x86_64
 adb -s emulator-5554 install -r -g app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -40,6 +40,9 @@ adb -s emulator-5554 install -r -g app/build/outputs/apk/debug/app-debug.apk
 - 默认只构建手机的 arm64-v8a。`-Pcadenza.abis` 加上 x86_64 后，Node 在模拟器里原生运行，不经过 ARM 转译。
 - Git Bash 里给 `adb push`、`adb shell` 传手机上的路径时，先 `export MSYS_NO_PATHCONV=1`，否则 `/sdcard/…` 会被改写成 Windows 路径。
 - 模拟器的 WebView 没有 WebGPU（「Failed to create WebGPU Context Provider」），依赖 WebGPU 的节奏分析和特效在这里测不了；帧时间、音频输出、后台与省电策略也不代表真机。这些和最终验收仍在真机上做。
+- GPU 模式用 `-gpu angle_indirect`：`host` 下旋转屏幕时 WebView（Chrome 124）的渲染进程会崩溃，`swiftshader_indirect` 下横屏画播放页时模拟器会整个退出。
+- 只改了界面时不必重装：调试版在 `files/dev-app/index.html` 存在时从那里载入页面。`npx vite build --mode app` 之后把 `dist-app` 推到 `/data/local/tmp/dev-app`，用 `run-as app.cadenza` 复制到 `files/dev-app`，再重启应用。装新的 APK 后记得删掉 `files/dev-app`，否则看到的还是旧页面。
+- 系统的媒体控制可以用 `adb shell cmd media_session dispatch pause|play|next|previous` 测（等于耳机按键），`adb shell dumpsys media_session` 看会话的状态与位置。
 - 测 16 KB 内存页的兼容性可以另装 `system-images/android-35/google_apis_ps16k/x86_64`。
 
 ## 探针：在手机上测

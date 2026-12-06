@@ -1,0 +1,237 @@
+// The standard output on Android: the songs play in the app's own player (android: NativePlayer.kt, Media3), not in
+// the page, so they play on through the lock screen and with the page out of sight, under the system's media controls.
+// The page keeps the queue and decides; the player reports where the song is (a few times a second, with its level)
+// and what happened. The clock between reports is native-clock.ts: one steady clock out of the player's renewals,
+// never back, and a report from before the latest play or seek (its epoch) is not taken.
+//
+// page → player  {op:'hello'} · {op:'load', seq, url, at, balance, fade, meta} · {op:'queue', seq, after, url, …}
+//                {op:'play', seq, epoch, at?} · {op:'pause', seq} · {op:'stop', seq} · {op:'gain', seq, g, balance}
+// player → page  {e:'pos', seq, epoch, t, run, limit, db} · {e:'ready', seq, dur} · {e:'joined', seq, dur}
+//                {e:'ended', seq} · {e:'error', seq, msg} · {e:'cmd', op, at?} (the system's controls)
+import { clamp } from '../../core/math';
+import type { AudioLike } from '../../engine';
+import { mediaUrl, NativePlayerLine as L, pictureUrl, type Track } from '../bridge';
+import type { OutputEvent } from './coordinator';
+import { NativeClock } from './native-clock';
+import { decodeFile } from './pcm';
+import { balanceOf, END_FADE_SECONDS } from './pcm-output';
+import { engine } from './stage';
+
+/** a start this close to where the song stands resumes it without a seek (s) */
+const RESUME_SLACK_S = 0.05;
+/** a level older than this is not the music's any more (ms) */
+const METER_STALE_MS = 150;
+
+type Report =
+  | { e: 'pos'; seq: number; epoch: number; t: number; run: boolean; limit: number; db: number }
+  | { e: 'ready' | 'joined'; seq: number; dur: number }
+  | { e: 'ended'; seq: number }
+  | { e: 'error'; seq: number; msg: string }
+  | { e: 'cmd'; op: NativeCommand; at?: number };
+export type NativeCommand = 'play' | 'pause' | 'next' | 'prev' | 'seek';
+
+/** The app plays the standard output itself (the Android host). */
+export const nativeOn = () => !!L;
+
+let seq = 0,
+  epoch = 0;
+const clock = new NativeClock();
+let meter: { level: number; at: number } | null = null;
+/** the song the player holds now, and who hears its events (null until the coordinator starts it) */
+let active: { seq: number; notify: ((event: OutputEvent) => void) | null } | null = null;
+const waiting = new Map<number, { res: (dur: number) => void; rej: (error: Error) => void }>();
+/** the next song, queued after the one the player holds: Media3 plays it on without a gap */
+let ahead: { key: string; album: boolean; after: number; output: NativeOutput } | null = null;
+let commands: ((op: NativeCommand, at?: number) => void) | null = null;
+
+const keyOf = (t: Track) => t.id + '|' + t.mediaRevision;
+const send = (o: Record<string, unknown>) => L?.postMessage(JSON.stringify(o));
+/** What the system's controls show of a song, and where the player reads it. */
+const songOf = (t: Track, album: boolean) => ({
+  url: mediaUrl(t.id, t.mediaRevision),
+  balance: balanceOf(t),
+  fade: album ? 0 : END_FADE_SECONDS,
+  meta: { title: t.title, artist: t.artist, album: t.album, cover: t.cover ? pictureUrl(t.cover) : '' },
+});
+
+/** The page's side of the system's media controls: what to do when they are used. */
+export function onNativeCommand(f: (op: NativeCommand, at?: number) => void) {
+  commands = f;
+}
+/** The level of what plays, for the picture (null when there is none just now). */
+export function nativeStdMusic() {
+  return active && meter && performance.now() - meter.at < METER_STALE_MS ? meter.level : null;
+}
+
+export class NativeOutput {
+  readonly route = 'std' as const;
+  readonly audio: AudioLike;
+  /** the player began it right after the song before (a queued song): its start takes it over as it plays */
+  joined = false;
+  private closed = false;
+  /** where it stands while it is not the player's song (s) */
+  private standing: number;
+
+  constructor(
+    readonly seq: number,
+    private readonly t: Track,
+    public duration: number,
+    at: number,
+  ) {
+    this.standing = at;
+    // export and the workshop read the whole song explicitly; playback never holds it
+    this.audio = { duration, load: (signal) => decodeFile(t.id, signal, t.mediaRevision) };
+  }
+  get id() {
+    return this.t.id;
+  }
+  private get mine() {
+    return active?.seq === this.seq;
+  }
+
+  start(at: number, notify: (event: OutputEvent) => void) {
+    if (this.closed) return notify({ error: 'output closed' });
+    if (this.joined) {
+      // (already playing: only who hears it changes)
+      this.joined = false;
+      active = { seq: this.seq, notify };
+      this.syncGain();
+      return;
+    }
+    const here = this.time();
+    active = { seq: this.seq, notify };
+    const e = ++epoch;
+    if (Math.abs(at - here) < RESUME_SLACK_S) send({ op: 'play', seq: this.seq, epoch: e });
+    else {
+      clock.reset(at, performance.now());
+      send({ op: 'play', seq: this.seq, epoch: e, at });
+    }
+    this.syncGain();
+  }
+  pause() {
+    this.standing = this.time();
+    send({ op: 'pause', seq: this.seq });
+  }
+  stop() {
+    if (this.closed) return;
+    this.closed = true;
+    this.standing = this.time();
+    if (this.mine) active = null;
+    send({ op: 'stop', seq: this.seq });
+  }
+  running = () => this.joined && !this.closed;
+  time = () => (this.mine ? clock.time(performance.now()) : this.standing);
+  syncGain = () => {
+    send({ op: 'gain', seq: this.seq, g: engine.muted ? 0 : engine.volume, balance: balanceOf(this.t) });
+  };
+}
+
+/** Open a song in the player at `at` seconds, paused; resolves once it can play. A queued song that has begun is taken
+ *  over as it plays. */
+export async function openNative(t: Track, at: number, album: boolean, signal: AbortSignal): Promise<NativeOutput> {
+  signal.throwIfAborted();
+  if (ahead && ahead.output.joined && ahead.key === keyOf(t) && ahead.album === album) {
+    const output = ahead.output;
+    ahead = null;
+    active = { seq: output.seq, notify: null };
+    clock.reset(0, performance.now());
+    return output;
+  }
+  clearNativeAhead();
+  const s = ++seq;
+  const output = new NativeOutput(s, t, t.duration || 0, at);
+  active = { seq: s, notify: null };
+  meter = null;
+  clock.reset(at, performance.now());
+  send({ op: 'load', seq: s, at, ...songOf(t, album) });
+  output.syncGain();
+  const dur = await new Promise<number>((res, rej) => {
+    const abort = () => {
+      waiting.delete(s);
+      output.stop();
+      rej(signal.reason ?? new DOMException('aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    waiting.set(s, {
+      res: (d) => {
+        signal.removeEventListener('abort', abort);
+        res(d);
+      },
+      rej: (error) => {
+        signal.removeEventListener('abort', abort);
+        output.stop();
+        rej(error);
+      },
+    });
+  });
+  if (dur > 0) output.duration = dur;
+  return output;
+}
+
+/** Queue `track` after `current` (null: nothing queued). */
+export function preloadNative(track: Track | null, current: unknown, album: boolean) {
+  const after = current instanceof NativeOutput ? current : null;
+  if (ahead && (!track || ahead.key !== keyOf(track) || ahead.album !== album || ahead.after !== after?.seq || !after))
+    clearNativeAhead();
+  if (ahead || !track || !after || track.id === after.id) return;
+  const s = ++seq;
+  ahead = { key: keyOf(track), album, after: after.seq, output: new NativeOutput(s, track, track.duration || 0, 0) };
+  send({ op: 'queue', seq: s, after: after.seq, ...songOf(track, album) });
+}
+export function keepNativeAhead(track: Track | null, album: boolean) {
+  if (ahead && (!track || ahead.key !== keyOf(track) || ahead.album !== album)) clearNativeAhead();
+}
+export function clearNativeAhead(id?: string) {
+  if (!ahead || (id && ahead.output.id !== id)) return;
+  const output = ahead.output;
+  ahead = null;
+  output.stop();
+}
+
+function heard(r: Report) {
+  const now = performance.now();
+  switch (r.e) {
+    case 'pos': {
+      if (!active || r.seq !== active.seq || r.epoch !== epoch) return;
+      if (!clock.observe({ epoch: r.epoch, t: r.t, run: r.run, limit: r.limit }, now)) return;
+      meter = r.run && Number.isFinite(r.db) ? { level: clamp((r.db + 64) / 46), at: now } : null;
+      active.notify?.(r.run ? 'running' : 'buffering');
+      return;
+    }
+    case 'ready':
+      waiting.get(r.seq)?.res(r.dur);
+      waiting.delete(r.seq);
+      return;
+    case 'joined':
+      if (ahead?.output.seq !== r.seq) return;
+      ahead.output.joined = true;
+      if (r.dur > 0) ahead.output.duration = r.dur;
+      return;
+    case 'ended':
+      if (active?.seq === r.seq) active.notify?.('ended');
+      return;
+    case 'error': {
+      const w = waiting.get(r.seq);
+      if (w) {
+        waiting.delete(r.seq);
+        w.rej(new Error(r.msg));
+      } else if (active?.seq === r.seq) active.notify?.({ error: r.msg });
+      else if (ahead?.output.seq === r.seq) clearNativeAhead();
+      return;
+    }
+    case 'cmd':
+      commands?.(r.op, r.at);
+  }
+}
+
+if (L) {
+  L.addEventListener('message', (m) => {
+    try {
+      heard(JSON.parse(String(m.data)) as Report);
+    } catch (error) {
+      console.warn('native player report', error);
+    }
+  });
+  // (a page just started knows of nothing playing: the player lets go of whatever it held)
+  send({ op: 'hello' });
+}

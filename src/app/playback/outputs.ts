@@ -2,6 +2,7 @@ import type { AudioLike } from '../../engine';
 import type { Track } from '../bridge';
 import type { Output, PlaybackRequest } from './coordinator';
 import * as native from './hifi';
+import { clearNativeAhead, keepNativeAhead, nativeOn, openNative, preloadNative } from './native-out';
 import { PcmOutput } from './pcm-output';
 import { decodeFile } from './pcm';
 import { engine } from './stage';
@@ -12,6 +13,7 @@ let opening: object | null = null;
 const keyOf = (t: Track) => t.id + '|' + t.mediaRevision;
 
 export function clearPreload(id?: string) {
+  clearNativeAhead(id);
   opening = null;
   if (!ahead || (id && ahead.output.id !== id)) return;
   ahead.after?.chain(null);
@@ -19,6 +21,7 @@ export function clearPreload(id?: string) {
   ahead = null;
 }
 export function keepPreload(track: Track | null, album: boolean) {
+  keepNativeAhead(track, album);
   if (ahead && (!track || ahead.key !== keyOf(track) || ahead.album !== album)) clearPreload();
 }
 export function preload(
@@ -32,6 +35,8 @@ export function preload(
     void native.preload(track && track.id !== current?.id ? track.id : null);
     return;
   }
+  // (on Android the app's own player: Media3 queues the next song itself)
+  if (nativeOn() && !(current instanceof PcmOutput)) return preloadNative(track, current, album);
   keepPreload(track, album);
   const after = current instanceof PcmOutput ? current : null;
   if (ahead) {
@@ -105,6 +110,15 @@ export async function prepareOutput(
   }
   signal.throwIfAborted();
   if (!track) throw new Error('track unavailable');
+  if (nativeOn()) {
+    try {
+      return await openNative(track, at, album, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      // (a file the app's player cannot read is tried in the page's, which reads a few others)
+      console.warn('native output failed, the page plays it', error);
+    }
+  }
   const candidate = ahead?.key === keyOf(track) && ahead.album === album ? ahead : null;
   if (candidate) {
     ahead = null;

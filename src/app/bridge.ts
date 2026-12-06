@@ -537,6 +537,13 @@ interface HostGlobals {
   cadenzaKept?: KeptApi;
   cadenzaAudio?: AudioApi;
   cadenzaInfer?: InferApi;
+  cadenzaPlayer?: PlayerLine;
+}
+/** The Android host's standard output (android: NativePlayer.kt): the songs play in the app's own player, the page
+ *  sends it commands and hears what it reports, as JSON strings (playback/native-out.ts has both kinds). */
+export interface PlayerLine {
+  postMessage(data: string): void;
+  addEventListener(type: 'message', f: (e: { data: unknown }) => void): void;
 }
 const W: HostGlobals = typeof window !== 'undefined' ? (window as Window & HostGlobals) : {};
 export const D: DesktopApi | null = W.cadenzaDesktop ?? null;
@@ -545,6 +552,7 @@ export const Lib: LibApi | null = W.cadenzaLib ?? null;
 export const Online: OnlineApi | null = W.cadenzaOnline ?? null;
 export const Kept: KeptApi | null = W.cadenzaKept ?? null;
 export const AudioOut: AudioApi | null = W.cadenzaAudio ?? null;
+export const NativePlayerLine: PlayerLine | null = W.cadenzaPlayer ?? null;
 /** An address the host serves: a cover, a song's audio, the rhythm models… (`kind`, then what names it). The desktop's
  *  are cadenza://<kind>/…; another platform's host says where its are (DesktopApi.mediaBase). */
 export const hostUrl = (kind: string, rest = '') => `${W.cadenzaDesktop?.mediaBase ?? 'cadenza://'}${kind}/${rest}`;

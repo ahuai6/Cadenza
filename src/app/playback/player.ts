@@ -22,6 +22,7 @@ import {
 } from './hifi';
 import { PlaybackCoordinator, weightedPick, type Mode, type PlaybackRequest } from './coordinator';
 import { prepareOutput, preload, keepPreload, clearPreload, type PreparedOutput } from './outputs';
+import { NativeOutput, nativeOn, nativeStdMusic, onNativeCommand } from './native-out';
 import { MODES, NO_MV, player, projection } from './projection';
 import {
   AHEAD_SECONDS,
@@ -124,6 +125,10 @@ engine.followTransport({
   liveAnalysis: () => {
     const { output, phase, route } = transport.get();
     if (phase !== 'playing' || output?.id !== engine.session?.spec.key) return null;
+    if (route === 'std' && output && nativeOn() && prepared instanceof NativeOutput) {
+      const level = nativeStdMusic();
+      return level == null ? null : { level };
+    }
     if (route === 'std') return engine.clock.liveMusic();
     const level = nativeMusic();
     return level == null ? null : { level };
@@ -397,6 +402,14 @@ export function toggle() {
   else transport.play();
 }
 export const seekBy = (d: number) => transport.seek(transport.time + d);
+// the system's media controls on Android (notification, lock screen, headphones): the player's own commands
+onNativeCommand((op, at) => {
+  if (op === 'play') transport.play();
+  else if (op === 'pause') transport.pause();
+  else if (op === 'next') void transport.next();
+  else if (op === 'prev') void transport.previous();
+  else if (op === 'seek' && at != null) transport.seek(at);
+});
 
 /** Initial shuffle selection for the library button. The running queue shuffles occurrences. */
 export function shufflePick(queue: string[], current: number, rng = Math.random) {

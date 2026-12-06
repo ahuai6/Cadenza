@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Cadenza mark's letter (build/icon.cjs: GLYPH), alone, for the status bar and the media controls: white on
+     nothing, as the system draws its small icons; at this size the letter is larger and its thin parts thickened, as
+     icon.cjs draws its 16-20 px sizes (scale 0.84, weight 34). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="1000"
+    android:viewportHeight="1000">
+    <group
+        android:pivotX="500"
+        android:pivotY="500"
+        android:scaleX="0.84"
+        android:scaleY="0.84">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="34"
+            android:strokeLineJoin="round"
+            android:pathData="M 868 226 L 712 380 L 622 398 L 728 232 C 690 204 628 214 578 246 C 446 330 352 492 350 612 C 348 704 398 738 470 736 C 580 734 682 664 764 556 L 790 574 C 680 742 516 868 350 872 C 214 876 128 792 128 682 C 128 436 380 162 684 156 C 760 154 820 186 868 226 Z" />
+    </group>
+</vector>
