@@ -55,6 +55,8 @@ export {
   applyTimedTtmlText,
   emptyTtml,
   keepTtmlLanguage,
+  ttmlWithTracks,
+  type TtmlTracks,
   mergeAuxiliaryLyrics,
   openTtml,
   readableTtml,

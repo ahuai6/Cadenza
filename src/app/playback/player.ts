@@ -143,6 +143,7 @@ transport.subscribe((s, previous) => {
           id: s.target?.id ?? null,
           shownId: s.target?.id ?? null,
           session: null,
+          face: null,
           song: null,
           lyrics: null,
           hasLyrics: false,

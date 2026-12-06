@@ -1812,6 +1812,8 @@ async function lyricSources(id) {
     fields: fields.map((field) => ({ ...field, writable: field.writable && !track.protected })),
     targets: track.protected ? [] : targets,
     primary: primary?.id,
+    // (the translation and reading chosen to show, and for which lyrics: setLyricTracks)
+    tracks: db.overrides[id]?.lyricTracks,
     errors,
   };
 }
@@ -1859,8 +1861,15 @@ async function readLyrics(id) {
   // (word-timed lyrics with a line-timed LRC beside them: the cut their translation and reading were timed on, as a
   // source gives them, so they can be moved onto the word-timed lines)
   const wordTimed = family && wordSidecarFormats.some((format) => field.id === family + ':' + format);
+  // (the translation and reading the listener chose to show for these lyrics, if any: setLyricTracks)
+  const chosen = db.overrides[id]?.lyricTracks;
+  const tracks =
+    chosen?.source === field.id
+      ? { translation: chosen.translation, transliteration: chosen.transliteration }
+      : undefined;
   return {
     source: field.format === 'ttml' ? 'ttml' : /^(sidecar|platform|auto):/.test(field.id) ? 'lrc' : 'embedded',
+    tracks,
     text: field.text,
     translation,
     transliteration,
@@ -1882,6 +1891,22 @@ async function useFoundLyrics(id, item) {
   const chosen = await selectLyrics(id, 'auto:' + format);
   changed();
   return chosen;
+}
+/** Which translation and reading of the lyrics `source` show as the song plays (TtmlTracks, src/lyrics/document.ts:
+ *  a language, none, or every one): the listener's choice for those lyrics, kept with the song as the lyrics chosen
+ *  are, no file changed (4.0.0: a TTML with several languages showed them all, and choosing one only changed the
+ *  panel's preview — the listener). Lyrics chosen again later keep theirs; other lyrics show every track. */
+async function setLyricTracks(id, source, tracks) {
+  const sources = await lyricSources(id);
+  if (!sources?.fields.some((field) => field.id === source)) return false;
+  const pick = (v) => (v === null ? null : typeof v === 'string' && v.length <= 40 ? v : undefined);
+  const chosen = { source, translation: pick(tracks?.translation), transliteration: pick(tracks?.transliteration) };
+  const preference = (db.overrides[id] ||= {});
+  if (chosen.translation === undefined && chosen.transliteration === undefined) delete preference.lyricTracks;
+  else preference.lyricTracks = chosen;
+  touchEdits(id);
+  changed();
+  return true;
 }
 async function selectLyrics(id, source) {
   const sources = await lyricSources(id);
@@ -2301,6 +2326,7 @@ function resetMeta(id, part) {
   else {
     const retained = new Set([
       'lyricsSource',
+      'lyricTracks',
       'pendingLegacyLrc',
       'instrumental',
       ...(part === 'tags' ? ['coverKey'] : []),
@@ -2713,6 +2739,7 @@ function register(ipcMain, getWin, canEdit) {
   ipcMain.handle('lib:lyrics', (_e, id) => readLyrics(id));
   ipcMain.handle('lib:lyricSources', (_e, id) => lyricSources(id));
   ipcMain.handle('lib:selectLyrics', (_e, id, source) => selectLyrics(id, source));
+  ipcMain.handle('lib:lyricTracks', (_e, id, source, tracks) => setLyricTracks(id, source, tracks));
   ipcMain.handle('lib:useFoundLyrics', (_e, id, item) => useFoundLyrics(id, item));
   ipcMain.handle('lib:mutateLyrics', (event, id, request) =>
     canEdit(event) ? mutateLyrics(id, request) : { ok: false, why: 'editing-disabled' },

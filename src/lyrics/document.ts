@@ -22,7 +22,10 @@ export function openTtml(text: string) {
 function save(doc: Document, original: string) {
   const prefix = original.match(/^\s*(?:<\?xml[^>]*\?>\s*)?/)?.[0] || '';
   const suffix = original.match(/\s*$/)?.[0] || '';
-  return prefix + new XMLSerializer().serializeToString(doc) + suffix;
+  // (the serializer writes the document's own declaration where it had one: taken off, the original's is the one kept —
+  // two made the text unreadable XML, and a TTML with a language track taken out showed no line, 4.0.0)
+  const body = new XMLSerializer().serializeToString(doc).replace(/^\s*<\?xml[^>]*\?>\s*/, '');
+  return prefix + body + suffix;
 }
 const elements = (root: Document | Element, name: string) => Array.from(root.getElementsByTagNameNS('*', name));
 const child = (node: Element, name: string) => Array.from(node.children).find((item) => item.localName === name);
@@ -230,6 +233,31 @@ export function removeTtmlLanguage(text: string, kind: string, lang: string) {
     if (kind === name && lang === locale) node.remove();
   }
   return save(doc, text);
+}
+/** Which of a TTML's translations and readings show: a language's (its xml:lang, '' for one written without), none
+ *  (null), or every one (left out). */
+export interface TtmlTracks {
+  translation?: string | null;
+  transliteration?: string | null;
+}
+/** A TTML with only the translation and the reading chosen (TtmlTracks); as it is when every one shows. */
+export function ttmlWithTracks(text: string, tracks: TtmlTracks) {
+  if (tracks.translation === undefined && tracks.transliteration === undefined) return text;
+  const doc = openTtml(text);
+  if (!doc) return text;
+  let dropped = false;
+  for (const row of editableRows(doc)) {
+    const want =
+      row.kind === 'translation'
+        ? tracks.translation
+        : row.kind === 'transliteration'
+          ? tracks.transliteration
+          : undefined;
+    if (want === undefined || row.lang === want) continue;
+    row.node.remove();
+    dropped = true;
+  }
+  return dropped ? save(doc, text) : text;
 }
 export function keepTtmlLanguage(text: string, kind: string, lang: string) {
   const doc = openTtml(text);

@@ -359,7 +359,7 @@ const MAX_WASH_STEP = 2 / WASH_BEATS;
  *  through it, as through frosted glass — not coloured lights (the listener's wish, 2026-12-06; it was 0.4–0.8) */
 const WASH_SAT = [0.14, 0.32] as const;
 function DockWash() {
-  const ambient = useStore(player, (x) => x.session?.ambient),
+  const ambient = useStore(player, (x) => x.session?.ambient ?? (x.face?.id === x.id ? x.face.ambient : null)),
     // (between two songs there is no palette for a moment: the colours stay and then ease to the next song's)
     between = useStore(player, (x) => !!x.id && !x.session),
     box = useRef<HTMLDivElement>(null);
@@ -481,11 +481,15 @@ export function PlayerCard({ tools }: { tools?: React.ReactNode }) {
 /** The reading page's lyrics, fitted to the listening dock's available width. */
 function DockLyrics({ live }: { live: boolean }) {
   const session = useStore(player, (x) => x.session),
-    has = useStore(player, (x) => x.hasLyrics);
-  if (!has || !session?.doc.lines.length) return null;
+    face = useStore(player, (x) => (!x.session && x.face?.id === x.id ? x.face : null)),
+    has = useStore(player, (x) => x.hasLyrics) || !!face?.hasLyrics;
+  // (the song's words before its scene, projection.face: the same list when the scene comes)
+  const lines = session?.doc.lines ?? face?.lines,
+    showing = session?.showing ?? face?.showing;
+  if (!has || !lines?.length) return null;
   return (
     <div className={s.dockLyrics} aria-live="off" data-test="bar-lyric">
-      <NpLyrics lines={session.doc.lines} live={live} layout="dock" song={session.showing} />
+      <NpLyrics key={showing} lines={lines} live={live} layout="dock" song={showing} />
     </div>
   );
 }

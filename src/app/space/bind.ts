@@ -85,7 +85,9 @@ export interface SpaceBind {
   onSources(f: (s: SpaceSource[]) => void): () => void;
   /** the radio's next station after `from` (null: back to the queue as it was; the first station from null), playing
    *  it; answers the station's name, or null when none could be tuned */
-  tune(from: string | null): Promise<{ source: string; name: string } | null>;
+  tune(from: string | null): Promise<{ source: string; name: string } | 'off' | null>;
+  /** a word for the listener, for a moment (the interface's own notice) */
+  say(text: string, ms?: number): void;
   /** the space's own settings */
   prefs(): SpacePrefs;
   onPrefs(f: (p: SpacePrefs) => void): () => void;
@@ -98,6 +100,8 @@ export interface SpaceSource {
   /** the account's name, when connected */
   who: string;
 }
+/** what played before the radio was first tuned to a station: back when it is tuned off again (bind.tune) */
+let beforeRadio: { ids: string[]; index: number; at: number; playing: boolean } | null = null;
 const sourcesNow = (): SpaceSource[] =>
   sourcesOn(online.get().sources).map((x) => ({
     id: x.id,
@@ -316,19 +320,36 @@ export function createBind(): SpaceBind {
       });
     },
     async tune(from) {
-      // (the stations in turn: each source connected, its liked songs; past the last, round again)
+      // (the stations in turn: each source connected, its liked songs; past the last, off again — the radio a speaker
+      // carried about, playing what played before it was tuned, as it was first — 4.0.0, the listener)
       const list = stations();
       if (!list.length) {
         toast(ts('radio.none'), 4200);
         return null;
       }
       const at = from ? list.findIndex((x) => x.id === from) : -1;
-      const next = list[(at + 1) % list.length];
+      if (from && (at < 0 || at === list.length - 1)) {
+        const was = beforeRadio;
+        beforeRadio = null;
+        if (was?.ids.length) {
+          await playIds(was.ids, was.index, { play: was.playing }).catch(() => {});
+          if (was.at > 1) seekFile(was.at);
+        }
+        toast(ts('radio.off'), 3200);
+        return 'off';
+      }
+      const next = list[at + 1];
       const ids = await stationSongs(next.id);
       if (!ids) return null;
+      // (what plays before the first station, kept to come back to)
+      if (!from) {
+        const p = player.get();
+        beforeRadio = { ids: p.queue.slice(), index: p.index, at: playback.time(), playing: p.playing };
+      }
       await playIds(ids, 0).catch(() => {});
       return { source: next.id, name: sourceName(next.id) };
     },
+    say: (text, ms = 3200) => toast(text, ms),
     prefs: () => prefsOf(settings.get()),
     onPrefs(f) {
       let last = JSON.stringify(prefsOf(settings.get()));

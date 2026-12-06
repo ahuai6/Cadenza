@@ -4,7 +4,7 @@
 // first, each line after the lyric line of its time), so a library song and an online one read the same. Lyrics that
 // carry a translation (or reading) of their own keep it and take no second one.
 import { Lib } from '../bridge';
-import { asTimedLrc, dropCredits, parseLyrics, retimeLrc, withLrcLines } from '../../engine';
+import { asTimedLrc, dropCredits, parseLyrics, retimeLrc, ttmlWithTracks, withLrcLines } from '../../engine';
 import { lib } from '../state';
 
 export type SongLyrics = Awaited<ReturnType<NonNullable<typeof Lib>['lyrics']>>;
@@ -21,7 +21,19 @@ export function noteLyricsChanged(id: string) {
 export async function songLyrics(id: string): Promise<SongLyrics> {
   const got = await Lib!.lyrics(id);
   const lyr = got?.platform ? withoutCredits(id, got) : got;
-  return lyr && { ...lyr, text: withCompanions(lyr) };
+  return lyr && { ...lyr, text: withCompanions(withTracks(lyr)) };
+}
+/** The lyrics with only the translation and reading chosen to show (library.cjs setLyricTracks): a TTML's languages
+ *  kept or taken out; a translation or reading kept beside them, laid in or not. */
+function withTracks(lyr: NonNullable<SongLyrics>): NonNullable<SongLyrics> {
+  const t = lyr.tracks;
+  if (!t) return lyr;
+  if (lyr.source === 'ttml') return { ...lyr, text: ttmlWithTracks(lyr.text, t) };
+  return {
+    ...lyr,
+    translation: t.translation === null ? undefined : lyr.translation,
+    transliteration: t.transliteration === null ? undefined : lyr.transliteration,
+  };
 }
 /** A platform's lyrics, and what goes with them, without the credits at their top (src/lyrics/credits.ts): the
  *  listener's own lyrics are never changed. */

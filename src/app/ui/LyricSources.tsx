@@ -8,7 +8,7 @@ import {
   appendTtmlLine,
   applyTimedTtmlText,
   emptyTtml,
-  keepTtmlLanguage,
+  ttmlWithTracks,
   mergeAuxiliaryLyrics,
   openTtml,
   readableTtml,
@@ -32,8 +32,16 @@ import {
   withLrcLines,
   asTimedLrc,
 } from '../../engine';
-import { has, tx } from '../../i18n';
-import { Lib, LyricAI, type LyricField, type LyricSources, type LyricTarget, type LyricsFound } from '../bridge';
+import { currentLang, has, tx } from '../../i18n';
+import {
+  Lib,
+  LyricAI,
+  type LyricField,
+  type LyricSources,
+  type LyricTarget,
+  type LyricTracks,
+  type LyricsFound,
+} from '../bridge';
 import { canEdit, stageLyricDraft, useEditing, useEditingDraft } from '../editing';
 import {
   commitLyricField,
@@ -221,6 +229,7 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
   const chosen = choice && (
     <LyricChoice
       key={choiceKey}
+      reveal={choice === picked}
       id={id}
       data={data}
       field={choice.kind === 'field' ? own.find((f) => f.id === choice.id) : undefined}
@@ -420,6 +429,25 @@ function firstLines(text: string, n: number) {
 }
 
 type Track = 'main' | 'translation' | 'transliteration' | 'both' | string;
+type Aux2 = 'translation' | 'transliteration';
+/** a TTML track's choice as a dropdown holds it: every language ('*'), none ('-'), or one ('=' and its tag) */
+const ALL = '*',
+  NONE = '-';
+const choiceOf = (v: string | null | undefined) => (v === undefined ? ALL : v === null ? NONE : '=' + v);
+const tracksOf = (translation: string, transliteration: string): LyricTracks => {
+  const one = (c: string) => (c === ALL ? undefined : c === NONE ? null : c.slice(1));
+  return { translation: one(translation), transliteration: one(transliteration) };
+};
+/** A language tag as the listener reads it, in the interface's language ("中文（简体）", "日语（拉丁字母）"); a tag
+ *  the browser does not know, as written; none written: said so. */
+function languageName(tag: string) {
+  if (!tag) return tx('ly.langUnmarked');
+  try {
+    return new Intl.DisplayNames([currentLang()], { type: 'language' }).of(tag) || tag;
+  } catch {
+    return tag;
+  }
+}
 /** The chosen lyrics: their lines with the tracks asked for, and what can be done with them — one main action (the
  *  song's own: use them for playback; found online: keep them in the song and use them), a preview that is on or off
  *  (it ends with the panel), and editing these very lyrics. */
@@ -435,6 +463,7 @@ function LyricChoice({
   listening,
   listen,
   edit,
+  reveal,
 }: {
   id: string;
   data: LyricSources;
@@ -449,6 +478,8 @@ function LyricChoice({
   listen: (text: string | null) => void;
   /** open the editor on these lyrics (the song's own: their source; found online: a draft where they would be kept) */
   edit: (text: string) => void;
+  /** chosen by the listener just now (not the lyrics that play, as the panel opens): brought into view */
+  reveal: boolean;
 }) {
   const editing = useEditing();
   const base = field?.text ?? hit?.synced ?? hit?.plain ?? '';
@@ -458,23 +489,25 @@ function LyricChoice({
   const [track, setTrack] = useState<Track>(
     ttml ? '' : hit?.translation && hit?.transliteration ? 'both' : hit?.translation ? 'translation' : 'main',
   );
+  // a TTML's translation and reading, each chosen apart: every language, none, or one (the ones chosen to show for
+  // these lyrics, if they were — library.cjs setLyricTracks)
+  const saved = field && data.tracks?.source === field.id ? data.tracks : undefined;
+  const [shown, setShown] = useState<Record<Aux2, string>>({
+    translation: choiceOf(saved?.translation),
+    transliteration: choiceOf(saved?.transliteration),
+  });
   // (an online song's audio is the source's, kept in the cache: its lyrics are kept in a file beside it)
   const online = !!trackOf(id)?.origin;
   const [place, setPlace] = useState<LyricPlace>(online ? 'file' : 'tag');
   // the tracks there are: a TTML's language tracks; an online result's translation and reading, either or both
-  const ttmlTracks = useMemo(
-    () =>
-      ttml
-        ? Array.from(
-            new Set(
-              (readableTtml(base) ?? [])
-                .filter((row) => row.kind === 'translation' || row.kind === 'transliteration')
-                .map((row) => row.kind + ':' + row.lang),
-            ),
-          )
-        : [],
-    [ttml, base],
-  );
+  const ttmlLanguages = useMemo(() => {
+    const out: Record<Aux2, string[]> = { translation: [], transliteration: [] };
+    if (!ttml) return out;
+    for (const row of readableTtml(base) ?? [])
+      if ((row.kind === 'translation' || row.kind === 'transliteration') && !out[row.kind].includes(row.lang))
+        out[row.kind].push(row.lang);
+    return out;
+  }, [ttml, base]);
   const lrcTracks: [Track, string][] = [
     ['main', tx('ly.trackMain')],
     ...(hit?.translation ? [['translation', tx('ly.withTranslation')] as [Track, string]] : []),
@@ -482,18 +515,31 @@ function LyricChoice({
     ...(hit?.translation && hit?.transliteration ? [['both', tx('ly.withBoth')] as [Track, string]] : []),
   ];
   const text = useMemo(() => {
-    if (ttml) {
-      if (!track) return base;
-      const [kind, lang] = track.split(':');
-      return keepTtmlLanguage(base, kind, lang);
-    }
+    if (ttml) return ttmlWithTracks(base, tracksOf(shown.translation, shown.transliteration));
     const extras = [
       ...(track === 'translation' || track === 'both' ? [hit?.translation] : []),
       ...(track === 'transliteration' || track === 'both' ? [hit?.transliteration] : []),
     ].filter((x): x is string => !!x);
     // (a translation is laid in as lines of the lyric's own LRC: word-timed YRC and KRC are read as theirs first)
     return extras.reduce((lrc, extra) => withLrcLines(lrc, extra).text, extras.length ? asTimedLrc(base) : base);
-  }, [base, ttml, track, hit]);
+  }, [base, ttml, track, hit, shown]);
+  // (the lyrics just chosen come into view: they lie below both lists, and one chosen far up a list left them, and
+  // their "use", out of sight — 4.0.0, the listener)
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // (not as the panel opens on the lyrics that play: only a choice brings them into view)
+    if (!reveal) return;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.current?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    // (once, as they come: a choice makes them anew)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /** a TTML track chosen: the preview follows; for the lyrics that play, playback too, at once (no file changed) */
+  function chooseShown(kind: Aux2, value: string) {
+    const next = { ...shown, [kind]: value };
+    setShown(next);
+    if (field && isPrimary) void Lib?.setLyricTracks(id, field.id, tracksOf(next.translation, next.transliteration));
+  }
   const format = lyricFormat(text);
   const dest = hit ? lyricPlace(data, format, place) : null;
   const isPrimary = !!field && field.id === data.primary;
@@ -502,7 +548,11 @@ function LyricChoice({
     setBusy(true);
     try {
       if (!(await switchLyricSource(id, field.id))) notice(tx('ly.switchFailed'));
-      else notice(tx('ly.nowUsed'));
+      else {
+        // (a TTML's tracks as chosen here go with it)
+        if (ttml) await Lib?.setLyricTracks(id, field.id, tracksOf(shown.translation, shown.transliteration));
+        notice(tx('ly.nowUsed'));
+      }
       await reload();
     } catch {
       notice(tx('ly.switchFailed'));
@@ -520,6 +570,8 @@ function LyricChoice({
         withReading = track === 'transliteration' || track === 'both';
       const ok = await Lib?.useFoundLyrics(id, {
         ...hit,
+        // (found lyrics in TTML: kept with the tracks chosen here only)
+        synced: ttml && hit.synced ? text : hit.synced,
         translation: withTranslation ? hit.translation : undefined,
         transliteration: withReading ? hit.transliteration : undefined,
       });
@@ -555,42 +607,40 @@ function LyricChoice({
     }
   }
   return (
-    <section className={s.chosen + ' enter'} aria-label={tx('ly.chosen')}>
+    <section ref={box} className={s.chosen + ' enter'} aria-label={tx('ly.chosen')}>
       {ttml
-        ? ttmlTracks.length > 0 && (
-            <Dropdown
-              label={tx('ly.track')}
-              value={track}
-              options={[['', tx('ly.allTracks')], ...ttmlTracks.map((t) => [t, t] as Opt)]}
-              onChange={setTrack}
-            />
+        ? (ttmlLanguages.translation.length > 0 || ttmlLanguages.transliteration.length > 0) && (
+            <div className={s.tracks}>
+              {(['translation', 'transliteration'] as const).map(
+                (kind) =>
+                  ttmlLanguages[kind].length > 0 && (
+                    // (named on the block, not only to a screen reader: the two choosers looked alike)
+                    <label key={kind} className={s.trackField}>
+                      <span>{tx('ly.' + kind)}</span>
+                      <Dropdown
+                        id={'ly-track-pick-' + kind}
+                        label={tx('ly.' + kind)}
+                        value={
+                          shown[kind] === ALL && ttmlLanguages[kind].length === 1
+                            ? '=' + ttmlLanguages[kind][0]
+                            : shown[kind]
+                        }
+                        options={[
+                          ...ttmlLanguages[kind].map((lang) => ['=' + lang, languageName(lang)] as Opt),
+                          // (every language at once only where there are several)
+                          ...(ttmlLanguages[kind].length > 1 ? [[ALL, tx('ly.trackAll')] as Opt] : []),
+                          [NONE, tx('ly.trackNone')] as Opt,
+                        ]}
+                        onChange={(v) => chooseShown(kind, v)}
+                      />
+                    </label>
+                  ),
+              )}
+            </div>
           )
         : lrcTracks.length > 1 && (
             <Seg fit size="sm" label={tx('ly.track')} value={track} onChange={setTrack} options={lrcTracks} />
           )}
-      <LyricLines text={text} />
-      {hit && editing && (
-        <div className={s.keep}>
-          <Seg
-            size="sm"
-            label={tx('ly.place')}
-            value={place}
-            onChange={setPlace}
-            options={[
-              ['tag', tx('ly.place.tag')],
-              ['file', tx('ly.place.file')],
-            ]}
-          />
-          <Note>
-            {dest
-              ? tx('ly.keepWhere', { name: dest.label })
-              : online && place === 'tag'
-                ? tx('ly.noTagOnline')
-                : tx('ly.noPlace', { format: format.toUpperCase() })}
-          </Note>
-        </div>
-      )}
-      {hit && !editing && <Note>{tx('ly.keepNeedsEdit')}</Note>}
       <div className={s.actions}>
         {field &&
           (isPrimary ? (
@@ -624,6 +674,30 @@ function LyricChoice({
           </Button>
         )}
       </div>
+      {hit && editing && (
+        <div className={s.keep}>
+          <Seg
+            size="sm"
+            label={tx('ly.place')}
+            value={place}
+            onChange={setPlace}
+            options={[
+              ['tag', tx('ly.place.tag')],
+              ['file', tx('ly.place.file')],
+            ]}
+          />
+          <Note>
+            {dest
+              ? tx('ly.keepWhere', { name: dest.label })
+              : online && place === 'tag'
+                ? tx('ly.noTagOnline')
+                : tx('ly.noPlace', { format: format.toUpperCase() })}
+          </Note>
+        </div>
+      )}
+      {hit && !editing && <Note>{tx('ly.keepNeedsEdit')}</Note>}
+      {/* (the lines last: long lyrics kept the actions out of sight below them — 4.0.0, the listener) */}
+      <LyricLines text={text} />
     </section>
   );
 }

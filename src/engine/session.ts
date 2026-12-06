@@ -158,11 +158,15 @@ export class Session {
       signal,
       analyzeAudio = true,
       choose,
+      early,
     }: {
       signal?: AbortSignal;
       analyzeAudio?: boolean;
       /** the song's own choices (a look, a theme, a motion style), applied before it is planned */
       choose?: (s: Session) => void;
+      /** the words and the colours are there (doc, ambient), the plan not yet: the interface shows them now — the plan
+       *  takes most of a second for a long song, and the lyrics and the song's colour waited for it (4.0.0) */
+      early?: (s: Session) => void;
     } = {},
   ): Promise<Session> {
     const s = new Session(spec, env);
@@ -202,6 +206,7 @@ export class Session {
     // and a plan thrown away straight after was most of the time a new song took.
     await s.build(signal, false);
     signal?.throwIfAborted();
+    early?.(s);
     // a song with no style of its own takes the motion style that fits it (director/recommend.ts), not one for all
     if (!spec.style) {
       const rec = s.recommended;

@@ -274,6 +274,12 @@
       "why": "override modifier (noImplicitOverride): the bloom filter overrides Filter.destroy",
       "find": "        destroy() {\n            down.destroy();",
       "replace": "        override destroy() {\n            down.destroy();"
+    },
+    {
+      "file": "src/components/visualizer/hanabi/color.ts",
+      "why": "Cadenza 4.0.0: the paper-white or ink-dark type pushed along its own lightness to read on a block of about its own lightness turned a dull grey (white has no hue to keep): the words not sung yet read as dimmed on Hanabi's pale blocks (the listener). A neutral ink that falls short takes the other neutral ink instead; a keyword's colour is still pushed as upstream pushes it.",
+      "find": "    const ink = ensureContrast(base, under, MIN_SUNG_CONTRAST);",
+      "replace": "    const neutral = base === DARK_INK || base === LIGHT_INK;\n    const other = base === DARK_INK ? LIGHT_INK : DARK_INK;\n    const ink = neutral && contrastRatio(base, under) < MIN_SUNG_CONTRAST && contrastRatio(other, under) > contrastRatio(base, under)\n        ? other\n        : ensureContrast(base, under, MIN_SUNG_CONTRAST);"
     }
   ]
 }

@@ -251,9 +251,13 @@ export interface LibApi {
     timing?: string;
     /** a platform's lyrics (an online source's, or found by themselves): the credits at their top are taken off */
     platform?: boolean;
+    /** the translation and reading chosen to show (setLyricTracks): a language, none (null), or every one (left out) */
+    tracks?: LyricTracks;
   } | null>;
   lyricSources(id: string): Promise<LyricSources | null>;
   selectLyrics(id: string, source: string): Promise<boolean>;
+  /** which translation and reading of the lyrics `source` show as the song plays; no file changed, no edit mode */
+  setLyricTracks(id: string, source: string, tracks: LyricTracks): Promise<boolean>;
   /** lyrics chosen from a search, kept in the profile (never in the music file) and played */
   useFoundLyrics(id: string, item: LyricsFound): Promise<boolean>;
   mutateLyrics(
@@ -323,6 +327,8 @@ export interface LyricSources {
   fields: LyricField[];
   targets: LyricTarget[];
   primary?: string;
+  /** the translation and reading chosen to show, for the lyrics `source` (setLyricTracks) */
+  tracks?: LyricTracks & { source: string };
   errors: string[];
 }
 /* ---------- the Hi-Fi output's protocol (native/cadenza-audio/src/player.rs, relayed by electron/audio.cjs) ---------- */
@@ -544,6 +550,12 @@ export function toggleFullscreen() {
 
 /** A cover's address: the picture itself (`full`), its thumbnail, or its list row's size ('row': a list's rows decode
  *  it as a quick scroll draws them). */
+/** A lyric's translation and reading as they show: a language (its tag; '' for one written without), none (null), or
+ *  every one (left out) — the engine's TtmlTracks. */
+export interface LyricTracks {
+  translation?: string | null;
+  transliteration?: string | null;
+}
 export const coverUrl = (key: string | null | undefined, full: boolean | 'row' = false) =>
   // (an online song not kept yet shows its source's own picture)
   key

@@ -839,6 +839,25 @@ export function Swap({
     </span>
   );
 }
+/** the row covers decoded last, held so a row drawn again (a list scrolled back) has its picture at once: the
+ *  pictures themselves are row-sized (coverUrl 'row'), this many of them a few dozen megabytes at most */
+const ROW_KEEP = 240;
+const rowKept = new Map<string, HTMLImageElement>();
+function keepRowPicture(img: HTMLImageElement) {
+  const url = img.currentSrc || img.src;
+  if (rowKept.has(url)) {
+    // (used again: last to be let go)
+    const held = rowKept.get(url)!;
+    rowKept.delete(url);
+    rowKept.set(url, held);
+    return;
+  }
+  const held = new Image();
+  held.decoding = 'async';
+  held.src = url;
+  rowKept.set(url, held);
+  while (rowKept.size > ROW_KEEP) rowKept.delete(rowKept.keys().next().value!);
+}
 export const Cover = memo(function Cover({
   k,
   full,
@@ -876,10 +895,13 @@ export const Cover = memo(function Cover({
           }}
           onLoad={(e) => {
             e.currentTarget.dataset.ready = '';
+            if (row) keepRowPicture(e.currentTarget);
           }}
           src={coverUrl(k, row ? 'row' : full)}
           alt=""
-          loading={eager ? 'eager' : 'lazy'}
+          // (a list's rows are drawn only near its view, ahead of the way it scrolls — rows-window.ts: their pictures
+          // are asked for as soon as they are drawn, not when they reach the view, so they are there when they do)
+          loading={eager || row ? 'eager' : 'lazy'}
           decoding={eager ? 'sync' : 'async'}
           draggable={false}
           onError={() => setBad(true)}

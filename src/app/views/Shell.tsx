@@ -377,7 +377,8 @@ function showWhere(w: Where) {
  *  colour comes from the music, as every colour of the interface does (docs/DESIGN.md). Kept readable on the paper:
  *  some saturation, a lightness the theme's ink would have. */
 function useSongTint() {
-  const ambient = useStore(player, (x) => x.session?.ambient);
+  // (the song's colour as soon as its cover is read: projection.face, before its scene is)
+  const ambient = useStore(player, (x) => x.session?.ambient ?? (x.face?.id === x.id ? x.face.ambient : null));
   // (between two songs there is no picture for a moment: the colour stays as it was and then eases straight to the
   // next song's, rather than back to the ink and out again — 4.0.0-alpha.35; it goes only when no song is chosen)
   const between = useStore(player, (x) => !!x.id && !x.session);

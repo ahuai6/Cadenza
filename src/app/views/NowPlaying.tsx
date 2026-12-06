@@ -45,9 +45,11 @@ export function NowPlaying() {
   const album = useStore(player, (x) => !!x.album),
     dir = useStore(player, (x) => x.dir),
     shownId = useStore(player, (x) => x.shownId || x.id),
-    loading = useStore(player, (x) => !!x.shownId && !x.session && !x.visualError && !x.error),
-    hasLyrics = useStore(player, (x) => x.hasLyrics),
+    loading = useStore(player, (x) => !!x.shownId && !x.session && !x.face && !x.visualError && !x.error),
     session = useStore(player, (x) => x.session),
+    // (the song's words before its scene: projection.face — the same lyric list when the scene comes)
+    face = useStore(player, (x) => (!x.session && x.face && x.face.id === (x.shownId || x.id) ? x.face : null)),
+    hasLyrics = useStore(player, (x) => x.hasLyrics) || !!face?.hasLyrics,
     instr = useStore(lib, () => !!trackOf(shownId)?.instrumental);
   useStore(lib, (x) => x.tracks);
   const t = trackOf(shownId);
@@ -155,12 +157,12 @@ export function NowPlaying() {
                   </div>
                 ) : instr ? (
                   <Instrumental />
-                ) : hasLyrics && session ? (
+                ) : hasLyrics && (session || face) ? (
                   <NpLyrics
-                    key={session.version + ':' + shownId}
-                    lines={session.doc.lines}
+                    key={session?.showing ?? face!.showing}
+                    lines={session?.doc.lines ?? face!.lines}
                     live={live}
-                    song={session.showing}
+                    song={session?.showing ?? face!.showing}
                   />
                 ) : (
                   <NoLyrics />

@@ -4,12 +4,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 
-/** rows drawn beyond each edge of the view, so a quick scroll does not show blank space before they are drawn */
+/** The rows drawn run ahead of the view, the way it scrolls: the browser scrolls the page on its own before the page's
+ *  script hears of it (a quick wheel moves the page most of a screen in one frame), so what lies ahead must already be
+ *  drawn. The drawn rows are kept while at least AHEAD_VIEWS screens of them lie ahead of the view; once fewer do, they
+ *  are drawn again, LEAD_VIEWS screens ahead and BEHIND_VIEWS behind. (4.0.0: kept until the view came within four rows
+ *  of their edge, a quick scroll ran past them into blank space before they were drawn again — the listener: the list
+ *  did not keep up with the scroll.) A scroll redraws the rows about once a screen, never at every row. */
+const AHEAD_VIEWS = 1,
+  LEAD_VIEWS = 2,
+  BEHIND_VIEWS = 0.75;
+/** rows drawn beyond each edge of the view before the way it scrolls is known (on opening, a resize) */
 const OVERSCAN = 16;
-/** the drawn rows are kept while the view stays this many rows inside them; past that, drawn again OVERSCAN past the
- *  view each way. A scroll redraws the rows every dozen rows or so, not at every row (4.0.0: drawn at every row, a frame
- *  late each time, the list lagged behind the scroll) */
-const MARGIN = 4;
 /** fewer rows than this are always all drawn (cheap, and every row stays reachable by find-in-page and tabbing) */
 export const WINDOW_MIN = 160;
 /** the height assumed for a row before one is measured (px; the songs' rows: 72 px and 4 px padding) */
@@ -31,6 +36,8 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
   const on = enabled && count >= WINDOW_MIN;
   const [range, setRange] = useState({ from: 0, to: on ? Math.min(count, 2 * OVERSCAN) : count });
   const height = useRef(FIRST_GUESS);
+  /** where the scroller was at the last update, and the way it went (1 down, -1 up, 0 not yet known) */
+  const motion = useRef({ at: 0, way: 0 });
   /** where the view is now, and the rows drawn changed only when it nears their edge (MARGIN); `measure`: the row's
    *  height read again (a layout read: only when a size changed, never on a scroll) */
   const update = useCallback(
@@ -44,15 +51,26 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
       const start = Math.max(0, -top),
         end = start + scroller.clientHeight;
       const first = Math.floor(start / h),
-        last = Math.min(count, Math.ceil(end / h));
+        last = Math.min(count, Math.ceil(end / h)),
+        view = Math.max(1, last - first);
+      const m = motion.current;
+      if (scroller.scrollTop !== m.at) m.way = scroller.scrollTop > m.at ? 1 : -1;
+      m.at = scroller.scrollTop;
+      const ahead = Math.ceil(view * AHEAD_VIEWS),
+        lead = Math.ceil(view * LEAD_VIEWS),
+        behind = Math.ceil(view * BEHIND_VIEWS);
       setRange((r) => {
-        const held =
-          r.to <= count &&
-          (r.from === 0 || first - r.from >= MARGIN) &&
-          (r.to === count || r.to - last >= MARGIN) &&
-          first >= r.from &&
-          last <= r.to;
-        return held && !measure ? r : { from: Math.max(0, first - OVERSCAN), to: Math.min(count, last + OVERSCAN) };
+        const inside = r.to <= count && first >= r.from && last <= r.to;
+        const room =
+          m.way > 0
+            ? r.to === count || r.to - last >= ahead
+            : m.way < 0
+              ? r.from === 0 || first - r.from >= ahead
+              : true;
+        if (inside && room && !measure) return r;
+        if (m.way > 0) return { from: Math.max(0, first - behind), to: Math.min(count, last + lead) };
+        if (m.way < 0) return { from: Math.max(0, first - lead), to: Math.min(count, last + behind) };
+        return { from: Math.max(0, first - OVERSCAN), to: Math.min(count, last + OVERSCAN) };
       });
     },
     [box, count, on],

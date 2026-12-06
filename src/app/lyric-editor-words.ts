@@ -1,5 +1,5 @@
 // The words of a song's lyric sources and their editor (ui/LyricSources.tsx, LyricTextEditor.tsx):
-// [zh-Hant, zh-Hans, en, ja, ko, es]. Terms follow docs/COPY.md (来源、草稿、译文、音译、语言轨、写入).
+// [zh-Hant, zh-Hans, en, ja, ko, es]. Terms follow docs/COPY.md (来源、草稿、译文、读音、语言轨、写入).
 import { add } from '../i18n';
 
 add({
@@ -49,7 +49,8 @@ add({
     'Este origen no tiene líneas.',
   ],
   'ly.translation': ['譯文', '译文', 'Translation', '訳文', '번역', 'Traducción'],
-  'ly.transliteration': ['音譯', '音译', 'Reading', '読み', '음역', 'Transliteración'],
+  // (读音, COPY.md's word for a lyric's pinyin, kana or romaji; 音译 is not used)
+  'ly.transliteration': ['讀音', '读音', 'Reading', '読み', '읽는 법', 'Pronunciación'],
 
   'ly.preview': ['臨時預覽', '临时预览', 'Preview', '一時プレビュー', '미리 듣기', 'Vista previa'],
   'ly.previewNote': [
@@ -61,7 +62,17 @@ add({
     'No cambia el origen',
   ],
   'ly.track': ['歌詞軌', '歌词轨', 'Tracks', '歌詞トラック', '가사 트랙', 'Pistas'],
-  'ly.allTracks': ['全部語言軌', '全部语言轨', 'All tracks', 'すべてのトラック', '모든 트랙', 'Todas las pistas'],
+  // (a TTML's translation or reading, as the chosen lyrics show it: one language, every one, or none — 4.0.0)
+  'ly.trackAll': ['全部語言', '全部语言', 'Every language', 'すべての言語', '모든 언어', 'Todos los idiomas'],
+  'ly.trackNone': ['不顯示', '不显示', 'Don’t show', '表示しない', '표시 안 함', 'No mostrar'],
+  'ly.langUnmarked': [
+    '未註明語言',
+    '未注明语言',
+    'Language not given',
+    '言語の指定なし',
+    '언어 표시 없음',
+    'Idioma sin indicar',
+  ],
   'ly.mainTrack': ['原詞', '原词', 'Original', '原詞', '원문', 'Original'],
   'ly.auxSource': ['附屬來源', '附属来源', 'Added source', '追加するソース', '덧붙일 출처', 'Origen añadido'],
   'ly.noAux': ['不組合', '不组合', 'None', 'なし', '없음', 'Ninguno'],
@@ -395,21 +406,21 @@ add({
   'ly.body': ['歌詞正文', '歌词正文', 'Lyrics text', '歌詞の本文', '가사 본문', 'Texto de la letra'],
 
   'ly.addAux': [
-    '新增譯文或音譯',
-    '新增译文或音译',
+    '新增譯文或讀音',
+    '新增译文或读音',
     'Add a translation or reading',
     '訳文や読みを追加',
-    '번역이나 음역 추가',
+    '번역이나 읽는 법 추가',
     'Añadir traducción o transliteración',
   ],
   'ly.langCode': ['語言代碼', '语言代码', 'Language code', '言語コード', '언어 코드', 'Código de idioma'],
   'ly.forLine': ['對應的原詞行', '对应的原词行', 'For the line', '対応する行', '대응하는 줄', 'Para la línea'],
   'ly.auxText': [
-    '譯文或音譯',
-    '译文或音译',
+    '譯文或讀音',
+    '译文或读音',
     'Translation or reading',
     '訳文や読み',
-    '번역이나 음역',
+    '번역이나 읽는 법',
     'Traducción o transliteración',
   ],
   'ly.addToDraft': ['加入草稿', '加入草稿', 'Add to draft', '下書きに加える', '초안에 추가', 'Añadir al borrador'],
@@ -648,7 +659,7 @@ add({
   'ly.chosen': ['所選歌詞', '所选歌词', 'Chosen lyrics', '選んだ歌詞', '선택한 가사', 'Letra elegida'],
   'ly.trackMain': ['僅原文', '仅原文', 'Lyrics only', '原文のみ', '원문만', 'Solo la letra'],
   'ly.withTranslation': ['原文與譯文', '原文与译文', 'With translation', '原文と訳文', '원문과 번역', 'Con traducción'],
-  'ly.withReading': ['原文與音譯', '原文与音译', 'With reading', '原文と読み', '원문과 음역', 'Con transliteración'],
+  'ly.withReading': ['原文與讀音', '原文与读音', 'With reading', '原文と読み', '원문과 읽는 법', 'Con pronunciación'],
   'ly.place': ['儲存位置', '保存位置', 'Keep in', '保存先', '저장 위치', 'Guardar en'],
   'ly.place.tag': ['內嵌到歌曲', '内嵌到歌曲', 'The song file', '曲のファイル', '곡 파일', 'El archivo'],
   'ly.place.file': ['歌詞檔案', '歌词文件', 'A lyrics file', '歌詞ファイル', '가사 파일', 'Un archivo de letra'],
@@ -806,11 +817,11 @@ add({
 // (4.0.0-alpha.21: one main action a choice, a preview that is on or off, editing the chosen lyrics, all three tracks)
 add({
   'ly.withBoth': [
-    '原文、譯文與音譯',
-    '原文、译文与音译',
+    '原文、譯文與讀音',
+    '原文、译文与读音',
     'With both',
     '原文・訳文・読み',
-    '원문, 번역, 음역',
+    '원문, 번역, 읽는 법',
     'Con ambas',
   ],
   'ly.listen': ['試聽', '试听', 'Try it', '試聴', '미리 듣기', 'Probar'],

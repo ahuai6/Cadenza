@@ -2488,7 +2488,8 @@ export function createWorld(
     bind
       .tune(station ? station.source : null)
       .then((r) => {
-        if (r) station = r;
+        if (r === 'off') station = null;
+        else if (r) station = r;
       })
       .finally(() => (tuning = false));
   }
@@ -2499,6 +2500,9 @@ export function createWorld(
     if (on === R.held) return;
     R.held = on;
     R.blobAt.visible = !on;
+    // (in the hand it is out of the reticle, and its tip with it: how to put it down, and to tune it, said once)
+    if (on)
+      bind.say([ts('radio.held'), SOURCES.some((s) => s.connected) && ts('radio.tune')].filter(Boolean).join(' · '));
     if (!on) {
       const ahead = new V3(-Math.sin(me.yaw), 0, -Math.cos(me.yaw)),
         p = me.pos.clone().addScaledVector(ahead, 1.1).setY(0),

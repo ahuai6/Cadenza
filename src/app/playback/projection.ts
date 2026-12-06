@@ -2,7 +2,7 @@
 // volume, the MV. One store, written by the playback modules (player.ts for the transport and the queue, visual.ts for
 // the scene, song-data.ts and mv.ts for what is bound to the song), read everywhere through `player`.
 import { createStore } from '../../core/emitter';
-import type { Session } from '../../engine';
+import type { LyricLine, Session } from '../../engine';
 import type { Style } from '../../theme/style';
 import type { SongData } from '../bridge';
 import { keep, remember } from '../state';
@@ -31,11 +31,22 @@ export interface MvState {
   ready: boolean;
 }
 export const NO_MV: MvState = { bound: false, name: '', offset: 0, on: false, ready: false };
+export interface SongFace {
+  id: string;
+  lines: LyricLine[];
+  ambient: Session['ambient'] | null;
+  /** the session it came from (Session.showing): its lyric list is the same one when that session comes */
+  showing: string;
+  hasLyrics: boolean;
+}
 export const projection = createStore({
   /** Compatibility names for the selected song; its visual scene is optional. */
   id: null as string | null,
   shownId: null as string | null,
   session: null as Session | null,
+  /** the song's words and colours, there before its scene is (visual.ts, Session.open's `early`): what the interface
+   *  shows of the song until `session` comes — the playing page's and the bar's lyrics, the song's colour */
+  face: null as SongFace | null,
   rev: 0,
   queue: [] as string[],
   queueKeys: [] as number[],

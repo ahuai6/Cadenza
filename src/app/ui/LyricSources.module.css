@@ -398,6 +398,21 @@ input.wordTime {
   border-radius: var(--r-3);
   background: var(--surface);
 }
+/* a TTML's translation and reading, chosen side by side */
+.tracks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--s-2) var(--s-3);
+}
+.trackField {
+  display: grid;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.trackField > span {
+  font-size: var(--type-note);
+  color: var(--fg-2);
+}
 .chosen .read {
   background: var(--surface-2);
 }

@@ -189,6 +189,7 @@ async function openVisual({ request, output, abort }: VisualJob) {
     signal,
     analyzeAudio: false,
     choose: (opened) => applySongChoices(id, opened),
+    early: (opened) => showFace(id, opened, signal),
   });
   signal.throwIfAborted();
   session = s;
@@ -208,6 +209,16 @@ async function openVisual({ request, output, abort }: VisualJob) {
         .catch(() => null),
     );
   }
+}
+
+/** The song's words and colours to the interface, before its scene is planned (projection.face): the song playing
+ *  shows its lyrics and its colour as soon as they are read, not after the plan (most of a second for a long song). */
+function showFace(id: string, s: Session, signal: AbortSignal) {
+  if (signal.aborted || player.get().id !== id || player.get().session) return;
+  const instr = !!trackOf(id)?.instrumental;
+  projection.set({
+    face: { id, lines: s.doc.lines, ambient: s.ambient ?? null, showing: s.showing, hasLyrics: !instr && s.hasLyrics },
+  });
 }
 
 /** What a song's session is opened from: its track, its own data (style, timing, spacing), lyrics, audio and rhythm. */
