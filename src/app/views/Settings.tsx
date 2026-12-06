@@ -48,8 +48,8 @@ export function SettingsView() {
   const advanced = usePresence(adv);
   const phone = usePhone(),
     hasOnline = useStore(online, (x) => x.sources.length > 0);
-  // (what the desktop's window does — its lyrics over other windows, starting with the system, the tray — has no
-  // place on a phone yet)
+  // (what the desktop's window does — starting with the system, the tray — has no place on a phone; its lyrics over
+  // other windows do: over other apps, DeskOverlay)
   const desktop = st.platform !== 'android';
   const [part, setPart] = useState<Part | null>(() => {
     const w = wanted;
@@ -64,7 +64,7 @@ export function SettingsView() {
     wants.add(f);
     return () => void wants.delete(f);
   }, []);
-  const parts = PARTS.filter(([k]) => (k !== 'online' || hasOnline) && (desktop || (k !== 'desk' && k !== 'system')));
+  const parts = PARTS.filter(([k]) => (k !== 'online' || hasOnline) && (desktop || k !== 'system'));
   const root = useRef<HTMLDivElement>(null);
   // (each step in or out starts at the top of its page)
   useLayoutEffect(() => {
@@ -152,13 +152,11 @@ export function SettingsView() {
           </Group>
           <AudioGroup st={st} />
           <OnlineGroup />
-          {desktop && (
-            <Group title={tx('s.set.desk')} help={tx('s.set.desk.help')} id="desk">
-              <SettingField k="deskLyrics" />
-              <SettingField k="deskLock" />
-              <SettingField k="deskSize" />
-            </Group>
-          )}
+          <Group title={tx('s.set.desk')} help={tx('s.set.desk.help')} id="desk">
+            <SettingField k="deskLyrics" />
+            <SettingField k="deskLock" />
+            <SettingField k="deskSize" />
+          </Group>
           {desktop && (
             <Group title={tx('s.set.system2')} id="system">
               {st.platform !== 'linux' && <SettingField k="openAtLogin" />}

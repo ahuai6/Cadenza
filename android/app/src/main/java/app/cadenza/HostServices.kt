@@ -58,6 +58,15 @@ class HostServices(private val context: Context) {
                         )
                         ok(true)
                     }
+                    // the lyrics over other apps: their setting, and the lines as they come (DeskOverlay)
+                    "desk:sync" -> {
+                        DeskOverlay.sync(args.getJSONObject(0))
+                        ok(null)
+                    }
+                    "desk:feed" -> {
+                        DeskOverlay.feed(args.get(0).toString())
+                        ok(null)
+                    }
                     // an export put in place: into the media index, so the gallery and other apps see it
                     "media-scan" -> MediaScannerConnection.scanFile(context, arrayOf(args.getString(0)), null) { _, uri ->
                         ok(uri?.toString())

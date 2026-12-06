@@ -6,6 +6,7 @@ import android.os.Environment
 import android.system.Os
 import android.util.Base64
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
@@ -19,6 +20,7 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The host's Node side (android/host, bundled as assets/node/main.cjs), started once in the process — nodejs-mobile
@@ -75,6 +77,7 @@ object NodeHost {
         started = true
         val app = context.applicationContext
         services = HostServices(app)
+        DeskOverlay.init(app)
         // (IPv4 by name: the loopback address Java picks may be ::1, which Node's 127.0.0.1 does not reach)
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         Thread({ listen(server) }, "host-line").start()
@@ -141,7 +144,9 @@ object NodeHost {
             // (only a frame's kind is read here: the page's frames go on as they came)
             val kind = line.substringAfter("\"t\":\"", "").substringBefore('"')
             when (kind) {
-                "r", "e" -> page?.invoke(line)
+                // (an answer to a request the app asked in the page's place — a negative id — stays here)
+                "r" -> if (!line.startsWith(OWN_ANSWER)) page?.invoke(line)
+                "e" -> page?.invoke(line)
                 "q" -> services.handle(JSONObject(line)) { answer -> toNode(answer.toString()) }
                 "ready" -> {
                     mediaPort = JSONObject(line).getInt("media")
@@ -154,6 +159,14 @@ object NodeHost {
         }
         Log.w(TAG, "the host line closed")
     }
+
+    /** A request of the page's contract asked by the app itself (the overlay's buttons: desk:op), its answer not wanted. */
+    fun ask(channel: String, args: JSONArray) {
+        val id = -ownRequests.incrementAndGet()
+        toNode(JSONObject().put("t", "i").put("id", id).put("ch", channel).put("a", args).toString())
+    }
+    private val ownRequests = AtomicInteger()
+    private const val OWN_ANSWER = "{\"t\":\"r\",\"id\":-"
 
     /** A frame for Node: the page's, or an answer to its request (held until Node has connected). */
     fun toNode(frame: String) {

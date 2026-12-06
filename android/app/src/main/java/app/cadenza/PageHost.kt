@@ -32,7 +32,7 @@ import java.io.File
 object PageHost {
     private const val TAG = "CadenzaHost"
     const val ORIGIN = "https://appassets.androidplatform.net"
-    private const val PAGE = "$ORIGIN/assets/app/index.html"
+    const val PAGE = "$ORIGIN/assets/app/index.html"
 
     private lateinit var app: Context
     private var web: WebView? = null
@@ -107,14 +107,18 @@ object PageHost {
         }
     }
 
+    /** The interface's files and the library's, for a page of the app's (this one, and the overlay lyrics'). */
+    fun serve(request: WebResourceRequest): WebResourceResponse? =
+        try {
+            media.intercept(request) ?: loader.shouldInterceptRequest(request.url)
+        } catch (e: Exception) {
+            Log.w(TAG, "request failed: ${request.url.path}", e)
+            null
+        }
+
     private val client = object : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-            try {
-                media.intercept(request) ?: loader.shouldInterceptRequest(request.url)
-            } catch (e: Exception) {
-                Log.w(TAG, "request failed: ${request.url.path}", e)
-                null
-            }
+            serve(request)
 
         // (the page never navigates away: links open in the browser)
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

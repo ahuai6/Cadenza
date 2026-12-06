@@ -2,7 +2,7 @@
 // label. Shared by both interfaces' settings pages; each page passes its own row (`frame`) for a labelled control.
 // A new setting with a label shows on a page by being placed there by its key, with nothing else written.
 import type { ReactNode } from 'react';
-import { tx } from '../../i18n';
+import { has, tx } from '../../i18n';
 import { settings, useStore } from '../state';
 import type { Settings } from '../bridge';
 import { setSettings } from '../actions/settings';
@@ -36,8 +36,10 @@ export function SettingField({ k, frame, fit = true }: { k: SettingKey; frame: F
   const raw = (st as Record<string, unknown>)[k],
     value = raw ?? d.default,
     put = (v: unknown) => setSettings({ [k]: v } as Partial<Settings>);
+  // (an explanation worded for a phone where the desktop's would be wrong there: the same key and ".phone")
+  const helpKey = d.help && st.platform === 'android' && has(d.help + '.phone') ? d.help + '.phone' : d.help;
   if (d.kind === 'toggle')
-    return <Toggle label={tx(d.label)} help={d.help ? tx(d.help) : describe(d.label)} on={!!value} set={put} />;
+    return <Toggle label={tx(d.label)} help={helpKey ? tx(helpKey) : describe(d.label)} on={!!value} set={put} />;
   if (d.kind === 'range')
     return (
       <Slider
@@ -58,7 +60,7 @@ export function SettingField({ k, frame, fit = true }: { k: SettingKey; frame: F
     // (the options as strings for the control; the value written back in the option's own type)
     const opts = d.options!,
       cur = opts.find((o) => String(o) === String(value)) ?? (d.default as string | number),
-      help = d.optionHelp ? tx(d.optionHelp(cur)) : d.help ? tx(d.help) : describe(d.label);
+      help = d.optionHelp ? tx(d.optionHelp(cur)) : helpKey ? tx(helpKey) : describe(d.label);
     return frame({
       label: tx(d.label),
       help,

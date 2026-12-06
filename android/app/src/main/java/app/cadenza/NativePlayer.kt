@@ -76,6 +76,8 @@ object NativePlayer {
         set(v) {
             field = v
             if (v) report()
+            // (the lyrics over other apps show only while the app is out of sight)
+            DeskOverlay.update()
         }
 
     fun ensure(context: Context) {

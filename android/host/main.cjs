@@ -84,8 +84,8 @@ function keystoreVault() {
 }
 
 // The capabilities this host does not give yet answer as a device without them does (the contract's rule: a method
-// is always there, its state says what it can do). Hi-Fi, the native rhythm networks and the lyrics over other apps
-// come in later stages of the port (docs/records/ANDROID-PLAN.md).
+// is always there, its state says what it can do). Hi-Fi and the native rhythm networks come in later stages of the
+// port (docs/records/ANDROID-PLAN.md); the lyrics over other apps and exports are registered here beside them.
 function registerNotYet(ipcMain, core) {
   ipcMain.handle('audio:state', () => ({
     supported: false,
@@ -115,14 +115,35 @@ function registerNotYet(ipcMain, core) {
   ipcMain.handle('infer:run', () => {
     throw new Error('no native runtime');
   });
-  ipcMain.on('desk:feed', () => {});
-  ipcMain.handle('desk:state', () => ({
-    locked: !!core.settings.deskLock,
-    size: core.settings.deskSize || 34,
-    hovered: false,
-  }));
-  ipcMain.handle('desk:op', () => false);
+  desk(ipcMain);
   exports(ipcMain);
+}
+
+/* The lyrics over other apps (the desktop lyrics' setting; the app's DeskOverlay shows them while the app is out of
+   sight): the page's lines and time passed on to the app, which hands them to the overlay's own page; the overlay's
+   buttons come back as desk:op, asked by the app, and change the settings as the desktop window's do (electron/desk.cjs). */
+function deskState() {
+  const locked = !!core.settings.deskLock;
+  // (a finger has no hover: unlocked, the overlay's buttons stay shown)
+  return { locked, size: core.settings.deskSize || 34, hovered: !locked };
+}
+function deskSync() {
+  void channel.request('desk:sync', { on: !!core.settings.deskLyrics, ...deskState() }).catch(() => {});
+}
+function desk(ipcMain) {
+  ipcMain.on('desk:feed', (_e, d) => void channel.request('desk:feed', d).catch(() => {}));
+  ipcMain.handle('desk:state', () => deskState());
+  const op = (o) => {
+    const s = core.settings;
+    if (o === 'lock') core.saveSettings({ deskLock: true });
+    else if (o === 'bigger') core.saveSettings({ deskSize: Math.min(72, (s.deskSize || 34) + 2) });
+    else if (o === 'smaller') core.saveSettings({ deskSize: Math.max(18, (s.deskSize || 34) - 2) });
+    else if (o === 'close') core.saveSettings({ deskLyrics: false });
+    deskSync();
+    return true;
+  };
+  // (from the main page, or from the overlay through the app: DeskOverlay asks it in the page's place)
+  ipcMain.handle('desk:op', (_e, o) => op(o));
 }
 
 /* Exports on a phone: no place to choose — a video goes where the phone's videos are (Movies/Cadenza), a workshop project
@@ -205,6 +226,7 @@ async function start() {
     verifier: null,
     onSet: (patch) => {
       if ('theme' in patch) void channel.request('theme', core.settings.theme).catch(() => {});
+      if (['deskLyrics', 'deskLock', 'deskSize'].some((k) => k in patch)) deskSync();
     },
   });
   // (pictures decoded and made smaller by the system: Android's BitmapFactory, in the app)
@@ -221,6 +243,8 @@ async function start() {
   await core.start(() => mainWindow);
   const media = await serveMedia({ token, handler: electron.schemes.get('cadenza') });
   channel.write({ t: 'ready', media });
+  // (the overlay's setting as it was left: the app shows it again when it goes out of sight)
+  deskSync();
 }
 
 // (Node runs inside the app's process: an exception nothing caught must not end the app, and the music with it — the

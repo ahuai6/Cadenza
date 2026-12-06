@@ -219,7 +219,8 @@ async function run(browser, theme) {
   );
   ok(
     `${theme}: the settings a menu of their parts, none of the desktop window's`,
-    parts.includes('audio') && parts.includes('about') && !parts.includes('desk') && !parts.includes('system'),
+    // (the desktop lyrics are there: over other apps, on a phone)
+    parts.includes('audio') && parts.includes('about') && parts.includes('desk') && !parts.includes('system'),
     parts.join(','),
   );
   await shot('settings');
