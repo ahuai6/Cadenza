@@ -14,3 +14,4 @@ src/app/ui/font-previews
 tests/fixtures
 *.md
 src/folia/vendor
+android/host/dist

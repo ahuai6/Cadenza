@@ -161,6 +161,8 @@ export interface DesktopApi {
   saveText(path: string, text: string): Promise<void>;
   showItem?(path: string): Promise<void>;
   platform: string;
+  /** where the host serves the library's covers, audio and models from (hostUrl) */
+  mediaBase: string;
   win?(op: WinOp): Promise<{ max: boolean; full: boolean; mini?: boolean } | null>;
   onWin?(f: (s: { max: boolean; full: boolean; mini?: boolean; min?: boolean }) => void): Off;
   /** whether a song is playing (the taskbar's play / pause button shows it) */ playing(on: boolean): Promise<void>;
@@ -543,6 +545,9 @@ export const Lib: LibApi | null = W.cadenzaLib ?? null;
 export const Online: OnlineApi | null = W.cadenzaOnline ?? null;
 export const Kept: KeptApi | null = W.cadenzaKept ?? null;
 export const AudioOut: AudioApi | null = W.cadenzaAudio ?? null;
+/** An address the host serves: a cover, a song's audio, the rhythm models… (`kind`, then what names it). The desktop's
+ *  are cadenza://<kind>/…; another platform's host says where its are (DesktopApi.mediaBase). */
+export const hostUrl = (kind: string, rest = '') => `${W.cadenzaDesktop?.mediaBase ?? 'cadenza://'}${kind}/${rest}`;
 export const Infer: InferApi | null = W.cadenzaInfer ?? null;
 export const desktop = !!D;
 /** The window's own buttons, where the host has a window to work them (the desktop); null elsewhere, and what shows
@@ -565,21 +570,17 @@ export interface LyricTracks {
 }
 export const coverUrl = (key: string | null | undefined, full: boolean | 'row' = false) =>
   // (an online song not kept yet shows its source's own picture)
-  key
-    ? key.startsWith('https://')
-      ? key
-      : `cadenza://${full === 'row' ? 'row' : full ? 'cover' : 'thumb'}/${key}`
-    : '';
+  key ? (key.startsWith('https://') ? key : hostUrl(full === 'row' ? 'row' : full ? 'cover' : 'thumb', key)) : '';
 /** A cover as the effect lyrics draw it: the picture itself; an online song's, fetched by the desktop and served with
  *  CORS (the GPU's textures and the colours read from it need a picture read with CORS, which a source's own server
  *  may not allow). */
 export const pictureUrl = (key: string | null | undefined) =>
-  key?.startsWith('https://') ? `cadenza://remote/?u=${encodeURIComponent(key)}` : coverUrl(key, true);
+  key?.startsWith('https://') ? hostUrl('remote', `?u=${encodeURIComponent(key)}`) : coverUrl(key, true);
 export const mediaUrl = (id: string, revision?: string) =>
-  `cadenza://media/${id}${revision ? `?rev=${encodeURIComponent(revision)}` : ''}`;
+  hostUrl('media', `${id}${revision ? `?rev=${encodeURIComponent(revision)}` : ''}`);
 /** A song decoded by the native core for the standard output, at its own rate, from `at` seconds. */
 export const pcmUrl = (id: string, revision: string, at: number) =>
-  `cadenza://pcm/${id}?rev=${encodeURIComponent(revision)}&at=${at}`;
+  hostUrl('pcm', `${id}?rev=${encodeURIComponent(revision)}&at=${at}`);
 
 /* ---------- online sources (electron/online.cjs) ---------- */
 /** why a request to a source failed */

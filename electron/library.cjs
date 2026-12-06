@@ -417,14 +417,22 @@ function isPicture(data) {
 const THUMB_W = 420,
   ROW_THUMB_W = 168;
 const rowThumbPath = (key) => path.join(P.thumbs(), key + '.row.jpg');
-/** The picture in `data` as a JPEG at most `w` wide (null: not a picture this can read). */
-function shrinkPicture(data, w) {
-  const img = nativeImage.createFromBuffer(Buffer.from(data));
-  if (img.isEmpty()) return null;
-  const s = img.getSize(),
-    ww = Math.min(w, s.width);
-  return img.resize({ width: ww, height: Math.round((s.height * ww) / s.width), quality: 'best' }).toJPEG(86);
-}
+/** How pictures are read and made smaller: Electron's own image code on the desktop; another platform's host gives its
+ *  own (usePictures) — the Android host has the system decode them. Either may answer later. */
+let pictures = {
+  /** whether `data` is a picture this can read */
+  readable: (data) => !nativeImage.createFromBuffer(Buffer.from(data)).isEmpty(),
+  /** the picture in `data` as a JPEG at most `w` wide (null: not a picture this can read) */
+  shrink(data, w) {
+    const img = nativeImage.createFromBuffer(Buffer.from(data));
+    if (img.isEmpty()) return null;
+    const s = img.getSize(),
+      ww = Math.min(w, s.width);
+    return img.resize({ width: ww, height: Math.round((s.height * ww) / s.width), quality: 'best' }).toJPEG(86);
+  },
+};
+const usePictures = (p) => (pictures = p);
+const shrinkPicture = async (data, w) => pictures.shrink(data, w);
 /** An online song's picture as the effect lyrics draw it (cadenza://remote/?u=…): fetched here and served with CORS. The
  *  picture must be read with CORS to be drawn into the GPU's textures and read for its colours; a source's server that
  *  does not answer with CORS, or answers slowly, left the effect lyrics without the cover the page showed — the
@@ -479,7 +487,7 @@ function rowThumb(key) {
       const th = path.join(P.thumbs(), key + '.jpg'),
         src = fs.existsSync(th) ? th : path.join(P.covers(), key + '.img');
       try {
-        const out = shrinkPicture(await fsp.readFile(src), ROW_THUMB_W);
+        const out = await shrinkPicture(await fsp.readFile(src), ROW_THUMB_W);
         if (!out) return null;
         await fsp.writeFile(p, out);
         return p;
@@ -499,9 +507,9 @@ async function storeCover(data) {
   if (!fs.existsSync(full)) await fsp.writeFile(full, data);
   if (!fs.existsSync(th) || !fs.existsSync(rowThumbPath(key))) {
     try {
-      const big = fs.existsSync(th) ? null : shrinkPicture(data, THUMB_W);
+      const big = fs.existsSync(th) ? null : await shrinkPicture(data, THUMB_W);
       if (big) await fsp.writeFile(th, big);
-      const row = shrinkPicture(big || data, ROW_THUMB_W);
+      const row = await shrinkPicture(big || data, ROW_THUMB_W);
       if (row) await fsp.writeFile(rowThumbPath(key), row);
     } catch (e) {
       /* the full image still serves */
@@ -2365,7 +2373,7 @@ async function playlistCover(id, pick, getWin) {
     const st = await fsp.stat(r.filePaths[0]).catch(() => null);
     if (!st?.isFile() || st.size > PLAYLIST_COVER_MAX) return 'bad';
     const data = await fsp.readFile(r.filePaths[0]);
-    if (nativeImage.createFromBuffer(data).isEmpty()) return 'bad';
+    if (!(await pictures.readable(data))) return 'bad';
     key = await storeCover(data);
     if (!key) return 'bad';
   }
@@ -3356,6 +3364,7 @@ module.exports = {
   needsCover,
   onlineCover,
   useOnline,
+  usePictures,
   listedIds,
   matchLocal,
   keyOf,

@@ -1,6 +1,11 @@
 # Cadenza 安卓版
 
-安卓版的方案与用户的决定见 [安卓版方案](../docs/records/ANDROID-PLAN.md)。现在这里只有一个模块 `probe`：一个用完即弃的探针应用，在真手机上测方案第四节的问题，测完再写真正的宿主。
+安卓版的方案、用户的决定与宿主的进展见 [安卓版方案](../docs/records/ANDROID-PLAN.md)，手机排版的草案见 [docs/design/phone.md](../docs/design/phone.md)。这里有两个模块：
+
+- `app`：应用本身。Kotlin 外壳承载系统 WebView，显示和桌面同一份界面（`dist-app`）；桌面主进程的代码由 nodejs-mobile 运行（`android/host`，打包成一个文件）。
+- `probe`：用完即弃的探针，在测试机上量过方案第四节的问题，结果已记进方案。
+
+`android/host` 是宿主的 Node 一侧：`main.cjs`（入口，用两个平台共用的 `electron/host-core.cjs`）、`electron.cjs`（`require('electron')` 的替身）、`channel.cjs`（与应用之间的线路）、`media-server.cjs`（曲库文件）、`build.mjs`（打包，目标 Node 18）。
 
 ## 构建
 
@@ -18,9 +23,11 @@ echo 'sdk.dir=C:/Users/33318/AppData/Local/Android/Sdk' > local.properties
 - 下载偶尔仍会被切断，重跑一次即可，已下载的部分 Gradle 会保留。
 - nodejs-mobile 的预编译包不在仓库里，默认取 `%LOCALAPPDATA%\Android\nodejs-mobile\v18.20.4`，可用 `-Pcadenza.nodeMobile=<目录>` 指定。
 
-产物在 `probe/build/outputs/apk/debug/probe-debug.apk`，只含 arm64-v8a。
+应用要先在仓库根目录构建界面和宿主的 Node 包（`npm run build:android`），节奏模型（`node scripts/models.mjs`）也要在 `models/` 下，然后 `./gradlew :app:assembleDebug`；产物在 `app/build/outputs/apk/debug/app-debug.apk`，约 330 MB。探针是 `./gradlew :probe:assembleDebug`。两者都只含 arm64-v8a。
 
-## 在手机上测
+应用的调试版开着 WebView 调试：电脑上的 Chrome 打开 `chrome://inspect` 可以看页面；Node 的输出在 logcat 的 `CadenzaNode`，应用一侧在 `CadenzaHost`。
+
+## 探针：在手机上测
 
 手机打开开发者选项里的 USB 调试，连上电脑：
 

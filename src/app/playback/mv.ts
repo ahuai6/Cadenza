@@ -1,6 +1,6 @@
 // The MV bound to the shown song: opened with its scene, turned on and off, moved in time, bound and unbound. Each step
 // that waits checks that the same scene is still shown (a scene belongs to one selection of one song).
-import { Lib } from '../bridge';
+import { Lib, hostUrl } from '../bridge';
 import { canEdit, editTask } from '../editing';
 import { engine } from './stage';
 import { NO_MV, player, projection } from './projection';
@@ -11,7 +11,7 @@ const stillShown = (id: string, session: unknown) => player.get().shownId === id
 export async function loadMv(id: string, mv: { offset: number }, on: boolean) {
   const session = player.get().session;
   engine.mv.offset = mv.offset || 0;
-  const ok = await engine.mv.open(`cadenza://mv/${id}?v=${Date.now()}`);
+  const ok = await engine.mv.open(hostUrl('mv', `${id}?v=${Date.now()}`));
   if (!stillShown(id, session)) return;
   projection.set({ mv: { ...player.get().mv, ready: ok, on: ok && on } });
   if (ok && on) engine.mv.setOn(true);

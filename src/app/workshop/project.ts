@@ -12,7 +12,7 @@ import { trackOf } from '../state';
 import { keptProject, setKept } from '../kept';
 import { audioContext, sessionEnv } from '../playback/stage';
 import { songForWorkshop } from '../playback/song-data';
-import { Lib } from '../bridge';
+import { Lib, hostUrl } from '../bridge';
 import { canEdit, editTask } from '../editing';
 import { applyExistingPreset, type PresetChoice } from '../preset-choice';
 
@@ -243,7 +243,7 @@ async function importProjectAudio(f?: File) {
     let data: ArrayBuffer;
     if (f) data = await f.arrayBuffer();
     else {
-      const response = await fetch('cadenza://workshop-audio/' + ticket!.id);
+      const response = await fetch(hostUrl('workshop-audio', ticket!.id));
       if (!response.ok) throw new Error('workshop audio');
       data = await response.arrayBuffer();
     }

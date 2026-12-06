@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('cadenzaDesktop', {
   saveText: (path, text) => L('save-text', path, text),
   showItem: (path) => L('show-item', path),
   platform: process.platform,
+  mediaBase: 'cadenza://',
   win: (op) => L('win:op', op),
   onWin: on('win:state'),
   onMedia: on('media'),

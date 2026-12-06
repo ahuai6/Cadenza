@@ -91,6 +91,22 @@
 - nodejs-mobile 的现状（2026-12-06 查）：最新发布仍是 v18.20.4（2024-10），仓库仍有提交；「16 KB 页修复」的发布请求已合上但没有出新的发布包，升级到 Node 24 的请求还开着。发布包的 `libnode.so` 按 4 KB 页对齐（实测 LOAD 段对齐 0x1000），测试机若是 16 KB 页（`adb shell getconf PAGE_SIZE`）就要自己用修复后的源码编译。Node 18 已停止上游维护，这是 A 路线要在第四节第 4 项一起评估的风险。
 - 契约测试（`tests/unit/ipc-contract.test.ts`）扩展到安卓宿主：每个非桌面专有的方法在安卓宿主里都要有实现。
 
+## 七、正式宿主的进展
+
+**第一阶段（2026-12-07 起）：外壳、契约桥接、曲库与播放的通路。** 结构：
+
+- **应用（`android/app`，Kotlin）**：一个 `Activity` 承载系统 WebView，界面（`dist-app`）从应用自己的 https 来源（`WebViewAssetLoader`）载入，所以页面一打开就能画，不等 Node。页面脚本运行之前，先放上传输层（`assets/host/transport.js`）和由契约生成的桥接（`assets/host/bridge.js`，`npm run gen:ipc`）；页面的请求经 `addWebMessageListener` 交给应用，限定在应用自己的来源。
+- **Node（`android/host`，打包成一个文件）**：`main.cjs` 用两个平台共用的 `electron/host-core.cjs` 跑曲库、设置、在线来源与 AI 翻译；`require('electron')` 指向宿主自己的替身（`electron.cjs`：`ipcMain`、路径、系统选择器等）。Node 18 下打包（rolldown，目标 node18），在电脑上用假的应用端跑通了握手、设置、加文件夹、扫描 2000 首自制的测试曲与带范围的音频请求。
+- **两者之间**：应用在本机回环地址上监听，Node 带着应用给的随机密钥连上来，一行一个 JSON 帧（`channel.cjs`）。页面的帧原样转发；Node 要应用做的事（选文件夹、解码图片、打开网址）走同一条线。
+- **媒体文件**：页面向同源的 `/cadenza/<kind>/…` 要封面和音频，应用拦截后转给 Node 的回环媒体服务（同样要密钥），由桌面同一个 `cadenza://` 处理程序回答，范围请求照旧；节奏模型直接从 APK 读。同源让音频图和 GPU 纹理不受跨域限制。
+- **凭据**：在线来源与 AI 翻译的凭据库用一把随机密钥加密，这把密钥由 Android Keystore 里不可导出的密钥包住，启动时交给 Node。
+
+**和第三节的不同：标准输出暂时仍在页面里（Web Audio）。** 探针实测页面的声音在回到桌面和锁屏后都能持续（第四节第 3 项），而且这样经典界面的音量平衡、空间声场和分析整套照旧。系统的媒体控制（通知栏、锁屏、蓝牙按键）与前台服务在下一步接上；之后在测试机上比较，再决定是否仍需要 Media3。
+
+**这一阶段还没有的**（契约里的方法都在，状态报告「不支持」或返回空）：Hi-Fi、本机推理（页面的 WebGPU 核心照常可用）、悬浮窗歌词、导出、回收站、清空重来、酷狗的验证页面。
+
+**Rust 音频程序的安卓版是下一块要补的。** 曲库里有几件事交给桌面的原生音频程序（`native/cadenza-audio`，子进程）：歌曲的内容指纹（`audio-identity.cjs`，节奏与响度的缓存靠它对上同一首歌）、ALAC 解码、给分析和标准输出的 PCM。安卓上现在没有这个程序，指纹失败后曲库退回按文件状态的临时键，ALAC 放不了。打算把它交叉编译成 `aarch64-linux-android` 的可执行文件，按安卓的规定放进 APK 的原生库目录（以 `lib*.so` 命名），Node 照旧以子进程调用，桌面的这几条路就原样可用。
+
 ## 资料
 
 - [Chrome 121 起在安卓上默认开启 WebGPU](https://developer.chrome.com/blog/new-in-webgpu-121)，[WebGPU on Android 的 Intent to Ship](https://groups.google.com/a/chromium.org/g/blink-dev/c/YFWuDlCKTP4)，[WebGPU 兼容模式的 Intent to Ship](https://groups.google.com/a/chromium.org/g/blink-dev/c/N3RlLGCOTJ4)

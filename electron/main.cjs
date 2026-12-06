@@ -20,7 +20,6 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 const { openExport, stamp: exportStamp } = require('./export-file.cjs');
-const { replace: replaceFile } = require('./library-storage.cjs');
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('enable-features', 'PlatformHEVCEncoderSupport'); // H.265 export where the GPU can encode it
@@ -36,28 +35,13 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 const isolatedProfile = !!process.env.CADENZA_USER_DATA;
-const library = require('./library.cjs');
-const keptStore = require('./kept.cjs');
-let kept = null;
 const audio = require('./audio.cjs');
 const inferHost = require('./inferHost.cjs');
-protocol.registerSchemesAsPrivileged([library.scheme]);
-
+const { createHostCore } = require('./host-core.cjs');
 const desk = require('./desk.cjs');
 const { cleanRetiredMusic } = require('./cleanup-retired-music.cjs');
 const fromMain = (event) =>
   !!win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame;
-let editing = false;
-const { credentialVault } = require('./credential-vault.cjs');
-const { chatgptAuth } = require('./chatgpt-auth.cjs');
-const { aiLyrics } = require('./ai-lyrics.cjs');
-const aiRoot = path.join(app.getPath('userData'), 'library');
-const vault = credentialVault(path.join(aiRoot, 'credentials'), safeStorage);
-const chatgpt = chatgptAuth(vault, (url) => shell.openExternal(url));
-const translation = aiLyrics(aiRoot, vault, chatgpt, (...args) => fetch(...args));
-const { onlineHost, reason: onlineReason } = require('./online.cjs');
-// (the online sources' warnings kept in a file too, to be read after a failure: <userData>/logs/online.log)
-require('./online-log.cjs').keepOnlineNotes(path.join(app.getPath('userData'), 'logs'));
 // (a test points the sources at its own stand-in services; an installed app never reads these)
 const onlineTest =
   !app.isPackaged &&
@@ -77,18 +61,26 @@ const onlineTest =
         bodian: process.env.CADENZA_TEST_BODIAN,
       }
     : null;
-const online = onlineHost({
-  vault,
-  library,
-  cacheRoot: path.join(app.getPath('userData'), 'online-cache'),
-  catalogueFile: path.join(app.getPath('userData'), 'library', 'online-songs.json'),
-  queueFile: path.join(app.getPath('userData'), 'library', 'kept', 'queue.json'),
-  settings: () => settings,
+// What the page reads beside the settings. `hints`: the one-time hints (the online sources' place) — off in an isolated
+// profile, a test's or a diagnosis's, where one would stand over what the test clicks; CADENZA_HINTS=1 turns them on.
+const hostFacts = () => ({
+  platform: process.platform,
+  version: app.getVersion(),
+  hints: !isolatedProfile || process.env.CADENZA_HINTS === '1',
+});
+const core = createHostCore({
+  ipcMain,
+  userData: app.getPath('userData'),
+  isolated: isolatedProfile,
+  facts: hostFacts,
   send: (channel, data) => {
     if (win && !win.isDestroyed()) win.webContents.send(channel, data);
   },
+  fromMain,
+  safeStorage,
+  openExternal: (url) => shell.openExternal(url),
   fetch: (...args) => fetch(...args),
-  test: onlineTest,
+  onlineTest,
   // (KuGou's verification, answered by the listener in a window over the main one)
   verifier: ({ info, ids }) =>
     require('./kugou-verify.cjs').verifyByListener({
@@ -99,114 +91,18 @@ const online = onlineHost({
       lang: settings.lang || app.getLocale(),
       dark: nativeTheme.shouldUseDarkColors,
     }),
+  applied: () => {
+    applySettings();
+    desk.sync();
+  },
+  onSet: (patch) => {
+    if (win) win.setBackgroundColor(bgColor());
+    if (hifi && ['audioOut', 'audioDevice'].some((k) => k in patch)) hifi.apply();
+  },
 });
-// (the library's lists may hold online songs not fetched yet: it asks the catalogue)
-library.useOnline(online);
-// (a source's playlist kept in the library when the listener asks: followed, or copied once)
-const playlistSync = require('./playlist-sync.cjs').createPlaylistSync({ online, library });
-const onlineOperations = {
-  state: () => online.summary(),
-  catalogue: () => online.catalogued(),
-  pin: (ids) => online.pin(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string').slice(0, 5000) : []),
-  signIn: (source) => online.signIn(source),
-  cancelSignIn: (source) => online.cancelSignIn(source),
-  signOut: (source) => online.signOut(source),
-  search: (source, q, page) => online.search(source, q, page),
-  playlists: (source) => online.playlists(source),
-  playlist: (source, list, offset) => online.playlist(source, list, offset),
-  discover: (source) => online.discover(source),
-  take: (source, list, name, follow) => playlistSync.take(source, String(list), String(name || ''), !!follow),
-  syncPreview: (id) => playlistSync.preview(String(id)),
-  syncApply: (id, token) => playlistSync.apply(String(id), String(token)),
-  fetch: (id, token) => online.fetchSong(id, token),
-  cancel: (token) => online.cancel(token),
-  cacheUsage: () => online.cacheUsage(),
-  clearCache: (keep) => online.clearCache(Array.isArray(keep) ? keep.filter((id) => typeof id === 'string') : []),
-  keepOffline: (id, on) => (typeof id === 'string' ? online.keepOffline(id, !!on) : false),
-};
-for (const [name, operation] of Object.entries(onlineOperations)) {
-  ipcMain.handle('online:' + name, async (event, ...args) => {
-    if (!fromMain(event)) return { ok: false, why: 'service' };
-    try {
-      return { ok: true, value: await operation(...args) };
-    } catch (error) {
-      const why = onlineReason(error);
-      if (why === 'service') console.warn('[online]', name, online.sourceOf(name, args[0]), error?.message);
-      return { ok: false, why };
-    }
-  });
-}
-const aiOperations = {
-  state: () => translation.state(),
-  signIn: () => chatgpt.signIn(),
-  cancelSignIn: () => chatgpt.cancel(),
-  signOut: () => chatgpt.signOut(),
-  save: (_sender, input) => translation.save(input),
-  remove: (_sender, id) => translation.remove(id),
-  models: (_sender, id) => translation.models(id),
-  preferences: (_sender, input) => translation.preferences(input),
-  translate: (sender, input) => translation.translate(sender, input),
-  cancel: (sender) => translation.cancel(sender),
-};
-const aiErrors = new Set([
-  'address',
-  'authorization',
-  'canceled',
-  'configuration',
-  'credential',
-  'identity',
-  'incomplete',
-  'input',
-  'invalid-result',
-  'model',
-  'model-list',
-  'new-key',
-  'not-found',
-  'permission',
-  'plan-access',
-  'quota',
-  'rate-limit',
-  'request',
-  'result-size',
-  'revocation-failed',
-  'service',
-  'sign-in-required',
-  'storage',
-  'storage-unavailable',
-  'stream-format',
-  'timeout',
-]);
-for (const [name, operation] of Object.entries(aiOperations)) {
-  ipcMain.handle('lyrics-ai:' + name, async (event, input) => {
-    if (!fromMain(event) || (!editing && !['cancel', 'cancelSignIn'].includes(name)))
-      return { ok: false, why: 'editing-disabled' };
-    try {
-      const value = await operation(event.sender, input);
-      if (!editing && !['cancel', 'cancelSignIn'].includes(name)) return { ok: false, why: 'editing-disabled' };
-      return { ok: true, value };
-    } catch (error) {
-      return {
-        ok: false,
-        why: aiErrors.has(error?.code)
-          ? error.code
-          : error?.name === 'AbortError'
-            ? 'canceled'
-            : error?.name === 'TimeoutError'
-              ? 'timeout'
-              : 'network',
-      };
-    }
-  });
-}
-ipcMain.handle('editing:set', (event, on) => {
-  if (!fromMain(event) || typeof on !== 'boolean') return false;
-  editing = on;
-  if (!on) {
-    translation.cancel(event.sender);
-    chatgpt.cancel();
-  }
-  return true;
-});
+const { library, settings, saveSettings } = core;
+protocol.registerSchemesAsPrivileged([library.scheme]);
+
 let win = null,
   tray = null,
   quitting = false,
@@ -217,29 +113,6 @@ const chosenExports = new Map();
 const open = new Map();
 let nextId = 1;
 
-/* ---------- the app's own settings ---------- */
-const SETTINGS = () => path.join(app.getPath('userData'), 'settings.json');
-// (every setting is declared in src/app/settings/schema.ts; this file is generated from it: npm run gen:settings)
-const DEFAULTS = require('./settings.defaults.json');
-let settings = { ...DEFAULTS };
-// (settings kept in the file only once the listener has chosen them, so a new default reaches everyone else: the
-// interface theme and tone, and the frame-rate cap)
-const CHOSEN_ONLY = ['theme', 'tone', 'fps'];
-let explicitLook = {};
-try {
-  explicitLook = JSON.parse(fs.readFileSync(SETTINGS(), 'utf8')) || {};
-  // (4.0.0-alpha.16: the cap's default went from none to 120 frames. Files before then kept every setting, so a stored
-  // "none" cannot tell a choice from the old default; it is read as the default. A cap of 30, 60 or 120 was chosen.)
-  if (explicitLook.fps === 0) delete explicitLook.fps;
-  // (settings taken away — how the rhythm is read, the Hi-Fi mode, pre-rendering… 4.0.0 phase 7 — are dropped as read,
-  // so they are neither used nor written back)
-  for (const key of Object.keys(explicitLook)) if (!(key in DEFAULTS)) delete explicitLook[key];
-  // (the rhythm's pin is the tests' alone: a listener's old choice of a reading is let go)
-  if (!isolatedProfile) delete explicitLook.rhythmEngine;
-  settings = { ...DEFAULTS, ...explicitLook };
-} catch (e) {
-  /* first run */
-}
 function applySettings() {
   nativeTheme.themeSource = settings.theme === 'light' || settings.theme === 'dark' ? settings.theme : 'system';
   if (!isolatedProfile && process.platform !== 'linux')
@@ -348,7 +221,7 @@ function showWin() {
 }
 
 function createWindow() {
-  editing = false;
+  core.stopEditing();
   win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -384,9 +257,7 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.on('did-start-loading', () => {
-    editing = false;
-  });
+  win.webContents.on('did-start-loading', () => core.stopEditing());
   // on Windows isFullScreen() can still report the old state while its own event fires: each event says what it means,
   // and the state is read again once the window has settled
   const send = (o = {}) =>
@@ -422,8 +293,7 @@ function createWindow() {
   const contents = win.webContents;
   const owner = contents.id;
   contents.once('destroyed', () => {
-    translation.cancel(contents);
-    chatgpt.cancel();
+    core.pageGone(contents);
     void cancelOwnedExports(owner);
   });
   win.on('closed', () => {
@@ -566,57 +436,6 @@ ipcMain.handle('lib:resetAll', () => {
   app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== '--reset-data'), '--reset-data'] });
   app.quit();
 });
-// What the page reads beside the settings. `hints`: the one-time hints (the online sources' place) — off in an isolated
-// profile, a test's or a diagnosis's, where one would stand over what the test clicks; CADENZA_HINTS=1 turns them on.
-const hostFacts = () => ({
-  platform: process.platform,
-  version: app.getVersion(),
-  hints: !isolatedProfile || process.env.CADENZA_HINTS === '1',
-});
-ipcMain.handle('settings:get', () => ({ ...settings, ...hostFacts() }));
-// The settings file is replaced whole (a temporary file synced, then renamed over it: a crash or a power cut mid-write
-// leaves the old file, never half of one, which read back as no settings at all). One write at a time; changes made
-// while it runs — a slider dragged — are taken by the next, which writes only the latest.
-let settingsNext = null,
-  settingsWriting = null;
-function writeSettings(body) {
-  settingsNext = body;
-  settingsWriting ??= (async () => {
-    while (settingsNext !== null) {
-      const next = settingsNext;
-      settingsNext = null;
-      await replaceFile(SETTINGS(), next).catch(() => {
-        /* read-only profile */
-      });
-    }
-    settingsWriting = null;
-  })();
-}
-const settingsSettled = () => settingsWriting ?? Promise.resolve();
-function saveSettings(patch) {
-  for (const key of CHOSEN_ONLY) if (Object.hasOwn(patch || {}, key)) explicitLook[key] = patch[key];
-  for (const k of Object.keys(patch || {})) if (k in DEFAULTS) settings[k] = patch[k];
-  const saved = { ...settings };
-  for (const key of CHOSEN_ONLY) if (!Object.hasOwn(explicitLook, key)) delete saved[key];
-  writeSettings(JSON.stringify(saved));
-  applySettings();
-  if (Object.hasOwn(patch || {}, 'rhythmEngine')) library.analysisSettingsChanged();
-  if (Object.keys(patch || {}).some((key) => key.startsWith('src'))) online.settingsChanged();
-  desk.sync();
-  // (the page hears of every change, wherever it was made: the desktop lyrics' own buttons, another window)
-  if (win && !win.isDestroyed()) win.webContents.send('settings:pushed', { ...settings });
-}
-ipcMain.handle('settings:set', (_e, patch) => {
-  if (!editing || !fromMain(_e)) {
-    patch = { ...patch };
-    for (const key of ['mvDark', 'mvBlur', 'mvDesat']) delete patch[key];
-  }
-  saveSettings(patch);
-  if (win) win.setBackgroundColor(bgColor());
-  if (hifi && ['audioOut', 'audioDevice'].some((k) => k in (patch || {}))) hifi.apply();
-  return { ...settings, ...hostFacts() };
-});
-
 /* ---------- exports: the user picks a path, then the page streams positional writes to it ---------- */
 ipcMain.handle('save-dialog', async (_e, opts) => {
   if (!fromMain(_e)) return null;
@@ -697,15 +516,7 @@ app
     applySettings();
     if ((await cleanRetiredMusic(app.getPath('userData'))).length)
       console.warn('[profile] retired local data cleanup will be retried');
-    await library.start(
-      ipcMain,
-      () => win,
-      settings,
-      (event) => editing && fromMain(event),
-      fromMain,
-    );
-    kept = keptStore.createKept(path.join(app.getPath('userData'), 'library', 'kept'));
-    keptStore.register(ipcMain, kept, { fromMain, canEdit: (event) => editing && fromMain(event) });
+    await core.start(() => win);
     hifi = audio.start(ipcMain, () => win, settings, library);
     infer = inferHost.start(ipcMain, () => win, { fetch: !isolatedProfile });
     createWindow();
@@ -735,8 +546,7 @@ app.on('before-quit', (event) => {
   if (libraryClosing) return;
   libraryClosing = true;
   quitting = true;
-  online.close();
-  void Promise.all([library.close(), kept?.settled(), cancelOwnedExports(), settingsSettled()])
+  void Promise.all([core.close(), cancelOwnedExports()])
     .catch((error) => console.error('[library close]', error))
     .finally(() => {
       libraryClosed = true;

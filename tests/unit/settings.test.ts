@@ -15,9 +15,12 @@ describe('the settings schema', () => {
     expect(allowed('spaceWalk', 9)).toBe(false);
     expect(allowed('volBalance', 'yes')).toBe(false);
   });
+  // (since the Android host, 2026-12-07: the settings live in the part every platform's host shares)
   it('the main process keeps no list of its own, and reads the generated one', () => {
+    const core = readFileSync(new URL('../../electron/host-core.cjs', import.meta.url), 'utf8');
+    expect(core).toContain("const DEFAULTS = require('./settings.defaults.json');");
     const main = readFileSync(new URL('../../electron/main.cjs', import.meta.url), 'utf8');
-    expect(main).toContain("const DEFAULTS = require('./settings.defaults.json');");
+    expect(main).not.toContain('DEFAULTS');
   });
   it('a setting drawn from its declaration has its name, note and every option named, in every language', () => {
     const D = (dict as { dict: Record<string, Record<string, string>> }).dict,

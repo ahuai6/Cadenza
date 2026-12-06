@@ -40,6 +40,8 @@ const globals = {
       saveText: invoke('save-text', 'path', 'text'),
       showItem: desktop(invoke('show-item', 'path')),
       platform: value('process.platform'),
+      // (where the library's covers, audio and models are fetched from: the desktop's own scheme)
+      mediaBase: value("'cadenza://'"),
       win: desktop(invoke('win:op', 'op')),
       onWin: desktop(on('win:state')),
       onMedia: on('media'),
@@ -219,4 +221,43 @@ function preloadSource() {
   return out.join('\n') + '\n';
 }
 
-module.exports = { globals, preloadSource };
+/** What another platform's host says where the desktop reads a constant in its preload (`value` methods). */
+const hostValues = {
+  android: { platform: "'android'", mediaBase: "location.origin + '/cadenza/'" },
+};
+
+/** The page's side of a host that is not Electron: the same globals the preload gives, each request and message sent
+ *  over the host's transport (`window.cadenzaTransport`: invoke, send, on), which the host puts on the page before this.
+ *  The desktop's own methods are left out; `values` gives what the host says in place of the preload's constants. */
+function pageBridgeSource(host) {
+  const values = hostValues[host];
+  const out = [
+    '// Generated from electron/ipc.contract.cjs by `npm run gen:ipc`: edit the contract, not this file.',
+    `// The page's side of the ${host} host: the desktop preload's globals over window.cadenzaTransport.`,
+    '(() => {',
+    '  const T = window.cadenzaTransport;',
+    '  const L = (...a) => T.invoke(...a);',
+    '  const on = (ch) => (f) => T.on(ch, f);',
+  ];
+  for (const [name, g] of Object.entries(globals)) {
+    if (g.scope === 'desktop') continue;
+    out.push(`  // ${g.note}`, `  window.${name} = Object.freeze({`);
+    for (const [key, m] of Object.entries(g.api)) {
+      if (m.scope === 'desktop') continue;
+      const params = `(${(m.args || []).join(', ')})`,
+        sent = (m.pass || m.args || []).map((a) => ', ' + a).join('');
+      if (m.kind === 'invoke') out.push(`    ${key}: ${params} => L('${m.channel}'${sent}),`);
+      else if (m.kind === 'send') out.push(`    ${key}: ${params} => T.send('${m.channel}'${sent}),`);
+      else if (m.kind === 'on') out.push(`    ${key}: on('${m.channel}'),`);
+      else {
+        if (!(key in values)) throw new Error(`the ${host} host gives no value for ${name}.${key}`);
+        out.push(`    ${key}: ${values[key]},`);
+      }
+    }
+    out.push('  });');
+  }
+  out.push('})();');
+  return out.join('\n') + '\n';
+}
+
+module.exports = { globals, preloadSource, hostValues, pageBridgeSource };

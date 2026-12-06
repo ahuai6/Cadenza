@@ -9,7 +9,7 @@ import {
   type RhythmPreviewUpdate,
   type RhythmTaskStage,
 } from '../../engine';
-import { Infer, Lib, mediaUrl, type AnalysisToken } from '../bridge';
+import { Infer, Lib, hostUrl, mediaUrl, type AnalysisToken } from '../bridge';
 import { lib, settings, trackOf } from '../state';
 
 /** A song's kept rhythm reading, if it is one this version of the analysis made for this length of song. */
@@ -112,7 +112,7 @@ async function analyzeJob(
   signal: AbortSignal,
 ) {
   const track = trackOf(id);
-  const url = 'cadenza://analysis-pcm/' + id + '?rev=' + encodeURIComponent(token.source);
+  const url = hostUrl('analysis-pcm', id + '?rev=' + encodeURIComponent(token.source));
   const progress = (value: number) => lib.set({ analysisNow: value, analysisFor: id });
   const stage = (value: RhythmTaskStage) => {
     const task = lib.get().analysisTask;

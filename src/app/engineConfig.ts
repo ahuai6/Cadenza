@@ -2,7 +2,7 @@
 // into how the engine works. Applied whole at start, and again with each change of the settings it covers.
 import { engine } from './playback/stage';
 import { configure, type EngineConfig } from '../engine';
-import { Infer, type Settings } from './bridge';
+import { Infer, hostUrl, type Settings } from './bridge';
 import type { NativeRuntime } from '../engine';
 
 export function engineConfig(n: Partial<Settings>): EngineConfig {
@@ -19,12 +19,12 @@ export function engineConfig(n: Partial<Settings>): EngineConfig {
     },
     gfx,
     mv: { dark: n.mvDark ?? 0.34, blur: n.mvBlur ?? 0.12, desat: n.mvDesat ?? 0 },
-    // (the desktop app serves the neural engine's models as cadenza://model/. How the rhythm is read is no longer the
+    // (the host serves the neural engine's models: hostUrl('model'). How the rhythm is read is no longer the
     // listener's to choose — 4.0.0 phase 7 — the engine's own best: the neural engine with the drum stem, natively where
     // the models are, else on the page's WebGPU kernels, else the built-in analysis)
     rhythm: {
       engine: n.rhythmEngine === 'dsp' ? 'dsp' : 'auto',
-      models: 'cadenza://model/',
+      models: hostUrl('model'),
       native: nativeRuntime(),
     },
   };

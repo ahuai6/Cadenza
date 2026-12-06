@@ -1,0 +1,166 @@
+package app.cadenza
+
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.system.Os
+import android.util.Base64
+import android.util.Log
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.SecureRandom
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * The host's Node side (android/host, bundled as assets/node/main.cjs), started once in the process — nodejs-mobile
+ * cannot start Node twice — and the line to it: a loopback socket this side listens on, which Node opens with the
+ * secret given on its command line (android/host/channel.cjs has the frames).
+ *
+ * The page's frames pass through untouched; answers and messages for the page go to [page]; Node's requests for what
+ * only the app can do go to [services]. Frames the page sends before Node has connected wait for it.
+ */
+object NodeHost {
+    private const val TAG = "CadenzaHost"
+    /** (Node's own stack wants more than a Java thread's default) */
+    private const val NODE_STACK_BYTES = 8L * 1024 * 1024
+    /** how long a media request waits for the library to come up before it is answered as missing */
+    private const val READY_WAIT_SECONDS = 20L
+
+    init {
+        System.loadLibrary("node")
+        System.loadLibrary("cadenza")
+    }
+
+    @JvmStatic
+    private external fun start(args: Array<String>): Int
+
+    /** the page's end: frames for it, posted on the main thread by the activity (null while there is no page) */
+    @Volatile
+    var page: ((String) -> Unit)? = null
+
+    lateinit var services: HostServices
+        private set
+
+    /** the secret Node and the media proxy present */
+    val token: String = ByteArray(32).also { SecureRandom().nextBytes(it) }.let {
+        Base64.encodeToString(it, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    /** the port the library's files are served on, once it answers */
+    @Volatile
+    var mediaPort = 0
+        private set
+    private val ready = CountDownLatch(1)
+
+    private var started = false
+    private var out: OutputStreamWriter? = null
+    private val pending = mutableListOf<String>()
+
+    /** Start Node and its line, once per process. */
+    @Synchronized
+    fun ensureStarted(context: Context) {
+        if (started) return
+        started = true
+        val app = context.applicationContext
+        services = HostServices(app)
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        Thread({ listen(server) }, "host-line").start()
+        val script = unpackScript(app)
+        val data = File(app.filesDir, "profile").apply { mkdirs() }
+        File(app.cacheDir, "host").mkdirs()
+        Os.setenv("CADENZA_VAULT_KEY", VaultKey.get(app), true)
+        val args = arrayOf(
+            "node", script.absolutePath,
+            "--port", server.localPort.toString(),
+            "--token", token,
+            "--data", data.absolutePath,
+            "--music", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath,
+            "--videos", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES).absolutePath,
+            "--version", app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0",
+            "--locale", Locale.getDefault().toLanguageTag(),
+        )
+        Thread(null, {
+            val code = runCatching { start(args) }.getOrElse { Log.e(TAG, "node failed", it); -1 }
+            Log.w(TAG, "node ended with $code")
+        }, "node", NODE_STACK_BYTES).start()
+        Log.i(TAG, "starting on ${Build.MODEL}")
+    }
+
+    /** The bundle, copied out of the APK when the app was installed or updated since (Node reads files, not assets). */
+    private fun unpackScript(context: Context): File {
+        val dir = File(context.filesDir, "node").apply { mkdirs() }
+        val script = File(dir, "main.cjs")
+        val stamp = File(dir, "stamp")
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+        if (!script.exists() || !stamp.exists() || stamp.readText() != installed) {
+            context.assets.open("node/main.cjs").use { input -> script.outputStream().use { input.copyTo(it) } }
+            stamp.writeText(installed)
+        }
+        return script
+    }
+
+    private fun listen(server: ServerSocket) {
+        val socket: Socket = server.accept()
+        server.close()
+        socket.tcpNoDelay = true
+        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8), 1 shl 16)
+        if (reader.readLine() != token) {
+            Log.e(TAG, "the host line was opened without the secret")
+            socket.close()
+            return
+        }
+        synchronized(this) {
+            out = OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8)
+            pending.forEach { writeLine(it) }
+            pending.clear()
+        }
+        while (true) {
+            val line = reader.readLine() ?: break
+            if (line.isEmpty()) continue
+            // (only a frame's kind is read here: the page's frames go on as they came)
+            val kind = line.substringAfter("\"t\":\"", "").substringBefore('"')
+            when (kind) {
+                "r", "e" -> page?.invoke(line)
+                "q" -> services.handle(JSONObject(line)) { answer -> toNode(answer.toString()) }
+                "ready" -> {
+                    mediaPort = JSONObject(line).getInt("media")
+                    ready.countDown()
+                    Log.i(TAG, "library ready, files on $mediaPort")
+                }
+                "failed" -> Log.e(TAG, "host failed: " + JSONObject(line).optString("e"))
+                else -> Log.w(TAG, "unknown frame: ${line.take(80)}")
+            }
+        }
+        Log.w(TAG, "the host line closed")
+    }
+
+    /** A frame for Node: the page's, or an answer to its request. */
+    @Synchronized
+    fun toNode(frame: String) {
+        if (out == null) pending.add(frame) else writeLine(frame)
+    }
+
+    private fun writeLine(frame: String) {
+        try {
+            out!!.write(frame)
+            out!!.write("\n")
+            out!!.flush()
+        } catch (e: Exception) {
+            Log.e(TAG, "write to host failed", e)
+        }
+    }
+
+    /** The media port once the library answers (0 if it did not in time). */
+    fun awaitMedia(): Int {
+        ready.await(READY_WAIT_SECONDS, TimeUnit.SECONDS)
+        return mediaPort
+    }
+}

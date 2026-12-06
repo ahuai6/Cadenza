@@ -13,9 +13,12 @@ interface Method {
 const ROOT = resolve(__dirname, '../..');
 // (the checkout may have Windows line ends)
 const read = (p: string) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
-const { globals, preloadSource } = createRequire(import.meta.url)(join(ROOT, 'electron/ipc.contract.cjs')) as {
+const { globals, preloadSource, pageBridgeSource } = createRequire(import.meta.url)(
+  join(ROOT, 'electron/ipc.contract.cjs'),
+) as {
   globals: Record<string, { type: string; scope?: 'desktop'; api: Record<string, Method> }>;
   preloadSource(): string;
+  pageBridgeSource(host: string): string;
 };
 const methods = Object.values(globals).flatMap((g) => Object.values(g.api));
 const channels = (kind: Method['kind']) => new Set(methods.filter((m) => m.kind === kind).map((m) => m.channel!));
@@ -26,20 +29,34 @@ const MAIN = readdirSync(join(ROOT, 'electron'))
   .map((f) => read(join(ROOT, 'electron', f)))
   .join('\n');
 
+// the Android host's: its own sources (android/host) and the shared ones it runs (electron/host-core.cjs starts the
+// library and what the listener keeps)
+const ANDROID = [
+  ...readdirSync(join(ROOT, 'android/host'))
+    .filter((f) => f.endsWith('.cjs'))
+    .map((f) => join('android/host', f)),
+  'electron/host-core.cjs',
+  'electron/library.cjs',
+  'electron/kept.cjs',
+]
+  .map((f) => read(join(ROOT, f)))
+  .join('\n');
+
 /** Every channel the main process answers: literal ones, and those registered in a loop over an object of operations
  *  (`ipcMain.handle('online:' + name, ...)` for each key of `onlineOperations`). */
-function handled(kind: 'handle' | 'on') {
+function handled(kind: 'handle' | 'on', source = MAIN) {
   const out = new Set<string>();
-  for (const m of MAIN.matchAll(new RegExp(`ipcMain\\.${kind}\\('([^']+)'\\s*,`, 'g'))) out.add(m[1]);
-  for (const m of MAIN.matchAll(
+  for (const m of source.matchAll(new RegExp(`ipcMain\\.${kind}\\('([^']+)'\\s*,`, 'g'))) out.add(m[1]);
+  for (const m of source.matchAll(
     new RegExp(
       `for \\(const \\[name[^\\]]*\\] of Object\\.entries\\((\\w+)\\)\\) \\{\\s*ipcMain\\.${kind}\\('([^']+)' \\+ name`,
       'g',
     ),
   )) {
-    const block = MAIN.match(new RegExp(`const ${m[1]} = \\{\\n([\\s\\S]*?)\\n\\};`));
+    // (the object may sit inside a function, as in electron/host-core.cjs: its members are one level in from it)
+    const block = source.match(new RegExp(`\\n( *)const ${m[1]} = \\{\\n([\\s\\S]*?)\\n\\1\\};`));
     expect(block, `the operations object ${m[1]}`).toBeTruthy();
-    for (const k of block![1].matchAll(/^ {2}(\w+):/gm)) out.add(m[2] + k[1]);
+    for (const k of block![2].matchAll(new RegExp(`^${block![1]} {2}(\\w+):`, 'gm'))) out.add(m[2] + k[1]);
   }
   return out;
 }
@@ -63,6 +80,16 @@ describe('the desktop contract (electron/ipc.contract.cjs)', () => {
     expect(read(join(ROOT, 'electron/preload.cjs'))).toBe(preloadSource());
   });
 
+  it("the Android host's page bridge is written from it too, without the desktop's own methods", () => {
+    const bridge = read(join(ROOT, 'android/app/src/main/assets/host/bridge.js'));
+    expect(bridge).toBe(pageBridgeSource('android'));
+    for (const g of Object.values(globals))
+      for (const [key, m] of Object.entries(g.api)) {
+        const given = new RegExp(`^ {4}${key}: `, 'm');
+        if (m.scope === 'desktop') expect(bridge).not.toMatch(given);
+      }
+  });
+
   it('every request has its handler in the main process, and every handler is in the contract', () => {
     const asked = channels('invoke'),
       answered = handled('handle');
@@ -79,6 +106,32 @@ describe('the desktop contract (electron/ipc.contract.cjs)', () => {
 
   it('every subscription is something the main process sends', () => {
     expect([...channels('on')].filter((c) => !MAIN.includes(`'${c}'`))).toEqual([]);
+  });
+
+  it("the Android host answers every request and message but the desktop's own, and nothing outside the contract", () => {
+    const every = (kind: Method['kind']) =>
+      new Set(
+        Object.values(globals)
+          .filter((g) => g.scope !== 'desktop')
+          .flatMap((g) => Object.values(g.api))
+          .filter((m) => m.kind === kind && m.scope !== 'desktop')
+          .map((m) => m.channel!),
+      );
+    for (const [kind, ipc] of [
+      ['invoke', 'handle'],
+      ['send', 'on'],
+    ] as const) {
+      const asked = every(kind),
+        answered = handled(ipc, ANDROID);
+      expect(
+        [...asked].filter((c) => !answered.has(c)),
+        kind,
+      ).toEqual([]);
+      expect(
+        [...answered].filter((c) => !asked.has(c)),
+        kind,
+      ).toEqual([]);
+    }
   });
 
   it("each global's methods are the ones its type in bridge.ts declares", () => {

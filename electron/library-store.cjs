@@ -142,9 +142,13 @@ function createLibraryStore(file, options = {}) {
   /** Test aid: the index read back from disk must equal the one in memory once nothing is left to save. */
   async function verify() {
     if (pending()) return;
+    // (the index as it stands now, while it matches what was written: reading the disk takes a while, and the library
+    // may change meanwhile — an analysis saved under load — which the next save writes and checks; compared live, that
+    // change read as the disk differing, 2026-12-07)
+    const memory = JSON.parse(JSON.stringify(db));
     const reread = createLibraryStore(file, { readOnly: true });
     const disk = await reread.open();
-    if (!isDeepStrictEqual(JSON.parse(JSON.stringify(disk)), JSON.parse(JSON.stringify(db))))
+    if (!isDeepStrictEqual(JSON.parse(JSON.stringify(disk)), memory))
       console.error('[library store] the index on disk differs from the one in memory');
   }
 

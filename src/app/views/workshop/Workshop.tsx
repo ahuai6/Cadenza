@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { tx, LANGS, currentLang, type Lang } from '../../../i18n';
 import type { Session } from '../../../engine';
-import { desktop, offerFile, pickSavePath, D, Lib, toggleFullscreen, type Track } from '../../bridge';
+import { desktop, offerFile, pickSavePath, D, Lib, hostUrl, toggleFullscreen, type Track } from '../../bridge';
 import { ui, useStore, toast } from '../../state';
 import { Icon } from '../../ui/icons';
 import {
@@ -70,7 +70,7 @@ async function prepareWorkshopSong(t: Track) {
     const style = { preset: 'cover', aspect: DEFAULT_LYRIC_ASPECT, ...(x.song?.style as object | undefined) };
     const clean = (v: string) => String(v || '').replace(/[[\]<>#|]/g, ' ');
     const coverData = t.cover
-      ? await fetch(`cadenza://cover/${t.cover}`)
+      ? await fetch(hostUrl('cover', t.cover))
           .then((r) => r.blob())
           .then(
             (b) =>
