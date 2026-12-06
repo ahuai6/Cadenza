@@ -67,7 +67,8 @@
 ## 六、仓库与环境
 
 - 安卓工程放在同一个仓库的 `android/` 下（Gradle），界面仍由 Vite 构建，打包时拷进 APK 的资源。
-- 这台 Windows 机器需要装 JDK 与 Android SDK／命令行工具；构建与测试仍全部在本机，和 4.0.0 一样。
+- 工具链已装好（2026-12-06，用户批准下载）：GraalVM JDK 21、Android SDK 命令行工具与 platform-tools、Android 36 平台、build-tools 36.0.0、NDK r28c、CMake 3.22.1，以及 nodejs-mobile v18.20.4 的安卓预编译包。位置与注意事项见 `MAINTENANCE.md`「Windows 本机」。构建与测试仍全部在本机，和 4.0.0 一样。
+- nodejs-mobile 的现状（2026-12-06 查）：最新发布仍是 v18.20.4（2024-10），仓库仍有提交；「16 KB 页修复」的发布请求已合上但没有出新的发布包，升级到 Node 24 的请求还开着。发布包的 `libnode.so` 按 4 KB 页对齐（实测 LOAD 段对齐 0x1000），测试机若是 16 KB 页（`adb shell getconf PAGE_SIZE`）就要自己用修复后的源码编译。Node 18 已停止上游维护，这是 A 路线要在第四节第 4 项一起评估的风险。
 - 契约测试（`tests/unit/ipc-contract.test.ts`）扩展到安卓宿主：每个非桌面专有的方法在安卓宿主里都要有实现。
 
 ## 资料
