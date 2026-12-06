@@ -9,6 +9,9 @@ const fs = require('node:fs');
 const readline = require('node:readline');
 
 function binPath() {
+  // (a host that keeps the program elsewhere says where: the Android app, in its native library folder, the one place
+  // it may run a program from)
+  if (process.env.CADENZA_AUDIO_BIN) return process.env.CADENZA_AUDIO_BIN;
   const exe = process.platform === 'win32' ? 'cadenza-audio.exe' : 'cadenza-audio';
   if (app.isPackaged) return path.join(process.resourcesPath, exe);
   const root = path.join(__dirname, '..', 'native', 'cadenza-audio', 'target');

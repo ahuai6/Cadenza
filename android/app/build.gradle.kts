@@ -64,6 +64,22 @@ val gatherAssets = tasks.register<GatherAssets>("gatherAssets") {
     models.set(File(repo, "models"))
 }
 
+// The audio program (native/cadenza-audio, built per ABI by npm run build:native:android), packed as a native library
+// (lib*.so): the system unpacks those where the app may run a program, and Node starts it as on the desktop.
+val rustTargets = mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android")
+val audioLibs = layout.buildDirectory.dir("generated/cadenza-audio")
+val gatherAudio = tasks.register<Copy>("gatherAudio") {
+    for (abi in abis) {
+        val target = rustTargets[abi] ?: error("no Rust target for $abi")
+        from(File(repo, "native/cadenza-audio/target/$target/release/cadenza-audio")) {
+            into(abi)
+            rename { "libcadenza_audio.so" }
+        }
+    }
+    into(audioLibs)
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(gatherAudio) }
+
 extensions.getByType<ApplicationAndroidComponentsExtension>().onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(gatherAssets, GatherAssets::out)
 }
@@ -98,15 +114,19 @@ android {
         }
     }
     sourceSets {
-        getByName("main") { jniLibs.directories.add(File(nodeMobile, "bin").path) }
+        getByName("main") {
+            jniLibs.directories.add(File(nodeMobile, "bin").path)
+            jniLibs.directories.add(audioLibs.get().asFile.path)
+        }
     }
     androidResources {
         // (the models and the fonts are served straight from the APK: stored, not compressed, so a range is a seek)
         noCompress += listOf("bin", "woff2", "ttf", "otf")
     }
     packaging {
-        // (libnode.so is loaded from the APK as it stands: stored, not compressed)
-        jniLibs.useLegacyPackaging = false
+        // (the native libraries are unpacked on install: the audio program is run as a file, which a library left in
+        // the APK is not; libnode.so is unpacked with it)
+        jniLibs.useLegacyPackaging = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

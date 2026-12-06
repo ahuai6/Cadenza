@@ -1,7 +1,18 @@
 // The app's own settings, in the order they are looked for: appearance, music folders, the picture, the sound, online
 // sources, the desktop lyrics, the system; then, folded, the diagnostics and the stored data. What acts in one view is set
 // in that view (4.0.0 phase 7): the effect lyrics' captions and the MV's look in the effect view's song panel.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// On a phone the same parts are a menu first, each opened on a page of its own (the listener, 2026-12-07): the same
+// rows as the desktop's, only laid out for the hand.
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { tx, LANGS, currentLang, words, type Lang } from '../../i18n';
 import { UI_FONTS, applyUiFont } from '../uifont';
 import { D, Lib, Online, type OnlineCache, type Settings } from '../bridge';
@@ -17,6 +28,8 @@ import { readAllRhythmsAgain, clearStoredData, resetEverything } from '../action
 import type { SettingKey } from '../settings/schema';
 import { SettingField as SharedField } from '../ui/SettingField';
 import { viewTop } from '../ui/rows-window';
+import { form, usePhone } from '../form';
+import { go } from '../actions/boot';
 import { online, sourceName, signOut } from '../online';
 import { connectSource } from '../ui/OnlineSignIn';
 import { selection, startSelect } from '../selection';
@@ -33,122 +46,244 @@ export function SettingsView() {
   const set = setSettings;
   const [adv, setAdv] = useState(() => remember('setAdv', false));
   const advanced = usePresence(adv);
+  const phone = usePhone(),
+    hasOnline = useStore(online, (x) => x.sources.length > 0);
+  // (what the desktop's window does — its lyrics over other windows, starting with the system, the tray — has no
+  // place on a phone yet)
+  const desktop = st.platform !== 'android';
+  const [part, setPart] = useState<Part | null>(() => {
+    const w = wanted;
+    wanted = null;
+    return phone ? w : null;
+  });
+  useEffect(() => {
+    const f = (p: Part) => {
+      wanted = null;
+      setPart(p);
+    };
+    wants.add(f);
+    return () => void wants.delete(f);
+  }, []);
+  const parts = PARTS.filter(([k]) => (k !== 'online' || hasOnline) && (desktop || (k !== 'desk' && k !== 'system')));
+  const root = useRef<HTMLDivElement>(null);
+  // (each step in or out starts at the top of its page)
+  useLayoutEffect(() => {
+    root.current?.closest<HTMLElement>('[data-scroll]')?.scrollTo({ top: 0 });
+  }, [part]);
+  if (phone && !part) return <PartsMenu parts={parts} open={setPart} box={root} />;
+  const shown = (id: Part) => !phone || id === part;
+  const number = phone ? parts.findIndex(([k]) => k === part) : 0;
   return (
-    <div className={s.settings}>
-      <SettingsIndex />
+    <div className={s.settings} ref={root}>
+      {!phone && <SettingsIndex />}
+      <Shown.Provider value={shown}>
+        <div
+          key={part ?? ''}
+          className={s.doc + ' stagger'}
+          style={number > 0 ? { counterReset: `grp ${number}` } : undefined}
+        >
+          {phone ? (
+            <button type="button" className={s.back} data-test="settings-back" onClick={() => setPart(null)}>
+              <Icon n="chevronLeft" size={18} />
+              {tx('s.settings')}
+            </button>
+          ) : (
+            <header className={s.head}>
+              <h1 className="display">{tx('s.settings')}</h1>
+            </header>
+          )}
+          <Group title={tx('s.set.look')} id="look">
+            <SettingField k="theme" />
+            {st.theme !== 'dark' && <SettingField k="tone" />}
+            <Field label={tx('s.set.uiFont')}>
+              <Dropdown
+                label={tx('s.set.uiFont')}
+                value={st.uiFont || 'default'}
+                options={Object.keys(UI_FONTS).map((k) => option(k, 's.set.uiFont.' + k))}
+                onChange={async (v) => {
+                  await applyUiFont(currentLang(), v, words(currentLang()));
+                  set({ uiFont: v });
+                }}
+              />
+            </Field>
+            <Field label={tx('s.set.lang')}>
+              <Dropdown
+                label={tx('s.set.lang')}
+                value={currentLang()}
+                onChange={(v) => setLang(v as Lang)}
+                options={LANGS.map(([v, n]) => [v, n])}
+              />
+            </Field>
+          </Group>
+          <Group title={tx('s.set.folders')} help={tx('s.set.watchHelp')} id="folders">
+            <div className={s.folders}>
+              {folders.map((f) => (
+                <div key={f} className={s.folder}>
+                  <Icon n="folder" size={18} />
+                  <span title={f}>{f}</span>
+                  <Button kind="ghost" size="sm" onClick={() => Lib!.removeFolder(f).then((v) => lib.set(v))}>
+                    {tx('s.set.remove')}
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <div className={s.btns}>
+              <Button kind="primary" size="sm" icon="plus" onClick={() => Lib!.addFolder().then((v) => lib.set(v))}>
+                {tx('s.addFolder')}
+              </Button>
+              <Button size="sm" icon="refresh" onClick={() => Lib!.rescan()}>
+                {tx('s.set.rescan')}
+              </Button>
+            </div>
+            <SettingField k="scanOnLaunch" />
+          </Group>
+          {/* (the picture: how it is drawn, its size, its frame rate — the listener's to choose, out of the fold since
+            4.0.0 phase 7) */}
+          <Group title={tx('s.set.perf')} help={tx('s.set.scaleHelp')} id="perf">
+            <SettingField k="gfx" />
+            <Note>
+              {tx('s.set.gfx.' + (st.gfx === 'optimized' || st.gfx === 'lite' ? st.gfx : 'default') + 'Help')}
+            </Note>
+            <SettingField k="scale" />
+            <SettingField k="fps" />
+            <Note>
+              <Icon n="alert" size={14} /> {tx('s.set.photosens')}
+            </Note>
+          </Group>
+          <AudioGroup st={st} />
+          <OnlineGroup />
+          {desktop && (
+            <Group title={tx('s.set.desk')} help={tx('s.set.desk.help')} id="desk">
+              <SettingField k="deskLyrics" />
+              <SettingField k="deskLock" />
+              <SettingField k="deskSize" />
+            </Group>
+          )}
+          {desktop && (
+            <Group title={tx('s.set.system2')} id="system">
+              {st.platform !== 'linux' && <SettingField k="openAtLogin" />}
+              <SettingField k="closeToTray" />
+            </Group>
+          )}
+          {/* what most people never need: the diagnostics and the stored data. One press away, and it stays open once
+            opened */}
+          {!phone && (
+            <button
+              type="button"
+              className={s.adv}
+              aria-expanded={adv}
+              data-test="advanced"
+              onClick={() => {
+                setAdv(!adv);
+                keep('setAdv', !adv);
+              }}
+            >
+              <span>
+                <b>{tx('s.set.advanced')}</b>
+                <small>{tx('s.set.advancedHelp')}</small>
+              </span>
+              <Icon n="chevronDown" size={18} />
+            </button>
+          )}
+          {(advanced.shown || part === 'advanced') && (
+            <div
+              className={s.advancedBody}
+              data-presence=""
+              data-closing={advanced.closing || undefined}
+              inert={advanced.closing}
+            >
+              <Group title={tx('s.set.diag')} help={tx('s.set.diagHelp')} id="advanced">
+                <SettingField k="perfHud" />
+                <SettingField k="debugLog" />
+                {st.debugLog && (
+                  <div>
+                    <Button size="sm" icon="download" onClick={() => saveDebugLog(st.version || '')}>
+                      {tx('s.set.debugExport')}
+                    </Button>
+                  </div>
+                )}
+              </Group>
+              <DataGroup />
+            </div>
+          )}
+          <Group title={tx('s.set.about')} id="about">
+            <Note>{tx('s.set.aboutText', { v: st.version || '' })}</Note>
+          </Group>
+        </div>
+      </Shown.Provider>
+    </div>
+  );
+}
+
+/** The settings' parts, in the page's order, by the id their groups carry: on a phone, the menu's rows. */
+const PARTS = [
+  ['look', 's.set.look'],
+  ['folders', 's.set.folders'],
+  ['perf', 's.set.perf'],
+  ['audio', 's.set.audio'],
+  ['online', 's.ol.group'],
+  ['desk', 's.set.desk'],
+  ['system', 's.set.system2'],
+  ['advanced', 's.set.advanced'],
+  ['about', 's.set.about'],
+] as const;
+type Part = (typeof PARTS)[number][0];
+/** the most frames the settings page is waited for before its group is scrolled to */
+const SEEK_FRAMES = 60;
+/** a part asked for before the page was there to open it (a phone), and the page's ear while it is */
+let wanted: Part | null = null;
+const wants = new Set<(p: Part) => void>();
+/** Open the settings at one of their parts (OnlineHint: the sources): on a phone that part's own page, on the desktop
+ *  the page scrolled to it. */
+export function openSettingsAt(part: Part) {
+  go('settings');
+  if (form.get().phone) {
+    wanted = part;
+    wants.forEach((f) => f(part));
+    return;
+  }
+  let frames = 0;
+  const seek = () => {
+    const group = document.querySelector<HTMLElement>(`[data-group="${part}"]`);
+    if (group)
+      group.scrollIntoView({
+        block: 'start',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      });
+    else if (++frames < SEEK_FRAMES) requestAnimationFrame(seek);
+  };
+  requestAnimationFrame(seek);
+}
+/** Which groups this page shows (a phone: the one part opened; the desktop: all). */
+const Shown = createContext<(id: Part) => boolean>(() => true);
+
+/** A phone's settings, first: the parts as a menu, numbered as the desktop's index numbers them. */
+function PartsMenu({
+  parts,
+  open,
+  box,
+}: {
+  parts: (typeof PARTS)[number][];
+  open: (p: Part) => void;
+  box: React.RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <div className={s.settings} ref={box}>
       <div className={s.doc + ' stagger'}>
         <header className={s.head}>
           <h1 className="display">{tx('s.settings')}</h1>
         </header>
-        <Group title={tx('s.set.look')}>
-          <SettingField k="theme" />
-          {st.theme !== 'dark' && <SettingField k="tone" />}
-          <Field label={tx('s.set.uiFont')}>
-            <Dropdown
-              label={tx('s.set.uiFont')}
-              value={st.uiFont || 'default'}
-              options={Object.keys(UI_FONTS).map((k) => option(k, 's.set.uiFont.' + k))}
-              onChange={async (v) => {
-                await applyUiFont(currentLang(), v, words(currentLang()));
-                set({ uiFont: v });
-              }}
-            />
-          </Field>
-          <Field label={tx('s.set.lang')}>
-            <Dropdown
-              label={tx('s.set.lang')}
-              value={currentLang()}
-              onChange={(v) => setLang(v as Lang)}
-              options={LANGS.map(([v, n]) => [v, n])}
-            />
-          </Field>
-        </Group>
-        <Group title={tx('s.set.folders')} help={tx('s.set.watchHelp')}>
-          <div className={s.folders}>
-            {folders.map((f) => (
-              <div key={f} className={s.folder}>
-                <Icon n="folder" size={18} />
-                <span title={f}>{f}</span>
-                <Button kind="ghost" size="sm" onClick={() => Lib!.removeFolder(f).then((v) => lib.set(v))}>
-                  {tx('s.set.remove')}
-                </Button>
-              </div>
-            ))}
-          </div>
-          <div className={s.btns}>
-            <Button kind="primary" size="sm" icon="plus" onClick={() => Lib!.addFolder().then((v) => lib.set(v))}>
-              {tx('s.addFolder')}
-            </Button>
-            <Button size="sm" icon="refresh" onClick={() => Lib!.rescan()}>
-              {tx('s.set.rescan')}
-            </Button>
-          </div>
-          <SettingField k="scanOnLaunch" />
-        </Group>
-        {/* (the picture: how it is drawn, its size, its frame rate — the listener's to choose, out of the fold since
-            4.0.0 phase 7) */}
-        <Group title={tx('s.set.perf')} help={tx('s.set.scaleHelp')}>
-          <SettingField k="gfx" />
-          <Note>{tx('s.set.gfx.' + (st.gfx === 'optimized' || st.gfx === 'lite' ? st.gfx : 'default') + 'Help')}</Note>
-          <SettingField k="scale" />
-          <SettingField k="fps" />
-          <Note>
-            <Icon n="alert" size={14} /> {tx('s.set.photosens')}
-          </Note>
-        </Group>
-        <AudioGroup st={st} />
-        <OnlineGroup />
-        <Group title={tx('s.set.desk')} help={tx('s.set.desk.help')}>
-          <SettingField k="deskLyrics" />
-          <SettingField k="deskLock" />
-          <SettingField k="deskSize" />
-        </Group>
-        <Group title={tx('s.set.system2')}>
-          {st.platform !== 'linux' && <SettingField k="openAtLogin" />}
-          <SettingField k="closeToTray" />
-        </Group>
-        {/* what most people never need: the diagnostics and the stored data. One press away, and it stays open once
-            opened */}
-        <button
-          type="button"
-          className={s.adv}
-          aria-expanded={adv}
-          data-test="advanced"
-          onClick={() => {
-            setAdv(!adv);
-            keep('setAdv', !adv);
-          }}
-        >
-          <span>
-            <b>{tx('s.set.advanced')}</b>
-            <small>{tx('s.set.advancedHelp')}</small>
-          </span>
-          <Icon n="chevronDown" size={18} />
-        </button>
-        {advanced.shown && (
-          <div
-            className={s.advancedBody}
-            data-presence=""
-            data-closing={advanced.closing || undefined}
-            inert={advanced.closing}
-          >
-            <Group title={tx('s.set.diag')} help={tx('s.set.diagHelp')}>
-              <SettingField k="perfHud" />
-              <SettingField k="debugLog" />
-              {st.debugLog && (
-                <div>
-                  <Button size="sm" icon="download" onClick={() => saveDebugLog(st.version || '')}>
-                    {tx('s.set.debugExport')}
-                  </Button>
-                </div>
-              )}
-            </Group>
-            <DataGroup />
-          </div>
-        )}
-        <Group title={tx('s.set.about')}>
-          <Note>{tx('s.set.aboutText', { v: st.version || '' })}</Note>
-        </Group>
+        <ol className={s.menu} data-test="settings-menu">
+          {parts.map(([k, label], i) => (
+            <li key={k}>
+              <button type="button" data-test={'settings-part-' + k} onClick={() => open(k)}>
+                <span>{String(i + 1).padStart(2, '0')}</span>
+                <b>{tx(label)}</b>
+                <Icon n="chevronRight" size={18} />
+              </button>
+            </li>
+          ))}
+        </ol>
       </div>
     </div>
   );
@@ -159,7 +294,7 @@ function DataGroup() {
   const ask = (k: string, danger = false) =>
     askConfirm(tx(`s.set.data.${k}`), tx(`s.set.data.${k}Ask`), tx(`s.set.data.${k}Yes`), danger);
   return (
-    <Group title={tx('s.set.data')} help={tx('s.set.dataHelp')}>
+    <Group title={tx('s.set.data')} help={tx('s.set.dataHelp')} id="advanced">
       <div className={s.btns}>
         <Button size="sm" icon="refresh" onClick={async () => (await ask('reanalyze')) && readAllRhythmsAgain()}>
           {tx('s.set.data.reanalyze')}
@@ -190,23 +325,27 @@ function AudioGroup({ st }: { st: Settings }) {
   }, []);
   const rates: number[] | null = h.caps && h.caps.rates && h.caps.rates.length ? h.caps.rates : null;
   const khz = (r: number) => (r / 1000).toFixed(r % 1000 ? 1 : 0);
+  // (a phone has the one output: no choice to show, nor a note on why the other is missing)
+  const choice = st.platform !== 'android';
   return (
-    <Group title={tx('s.set.audio')} help={tx('s.set.audioHelp')}>
-      <Field label={tx('s.set.out')}>
-        <div className={s.segWrap}>
-          <Seg
-            size="sm"
-            fit
-            value={on ? 'hifi' : 'standard'}
-            onChange={(v) => {
-              if (v === 'hifi' && !h.supported) return;
-              set({ audioOut: v });
-            }}
-            options={[option('standard', 's.set.out.std'), option('hifi', 's.set.out.hifi')]}
-          />
-        </div>
-      </Field>
-      {!h.supported && <Note>{tx('s.set.hifiNo')}</Note>}
+    <Group title={tx('s.set.audio')} help={tx('s.set.audioHelp')} id="audio">
+      {choice && (
+        <Field label={tx('s.set.out')}>
+          <div className={s.segWrap}>
+            <Seg
+              size="sm"
+              fit
+              value={on ? 'hifi' : 'standard'}
+              onChange={(v) => {
+                if (v === 'hifi' && !h.supported) return;
+                set({ audioOut: v });
+              }}
+              options={[option('standard', 's.set.out.std'), option('hifi', 's.set.out.hifi')]}
+            />
+          </div>
+        </Field>
+      )}
+      {choice && !h.supported && <Note>{tx('s.set.hifiNo')}</Note>}
       {on && h.supported && (
         <>
           <Field label={tx('s.set.device')}>
@@ -235,17 +374,20 @@ function AudioGroup({ st }: { st: Settings }) {
     </Group>
   );
 }
-// a group: its title and what it is for on the left, its controls on the right, a hairline above (`id`: a group the
-// app may open the settings at, showGroup)
-const Group = ({ title, help, id, children }: { title: string; help?: string; id?: string; children: ReactNode }) => (
-  <section className={s.group} data-group={id ?? ''}>
-    <header>
-      <h2>{title}</h2>
-      {help && <Note>{help}</Note>}
-    </header>
-    <div className={s.body}>{children}</div>
-  </section>
-);
+// a group: its title and what it is for on the left, its controls on the right, a hairline above (`id`: its part, the
+// phone's menu row and what openSettingsAt names)
+function Group({ title, help, id, children }: { title: string; help?: string; id: Part; children: ReactNode }) {
+  if (!useContext(Shown)(id)) return null;
+  return (
+    <section className={s.group} data-group={id}>
+      <header>
+        <h2>{title}</h2>
+        {help && <Note>{help}</Note>}
+      </header>
+      <div className={s.body}>{children}</div>
+    </section>
+  );
+}
 /** Accounts and sources: each online source, turned on or off, its account (connect, disconnect), and the quality songs
  *  are fetched at. Its note says what an unofficial interface means. */
 function OnlineGroup() {

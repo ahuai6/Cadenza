@@ -1,5 +1,5 @@
 // The library and the listening dock share a book. The dock opens into the full lyric spread without moving the page.
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { rememberSpot } from '../actions/jump';
 import { tx, lang as langStore } from '../../i18n';
 import { winOp } from '../bridge';
@@ -440,7 +440,17 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
     settingsButton = useRef<HTMLButtonElement>(null);
   const page = useStore(ui, (x) => x.page),
     places = usePlaces(),
-    phone = usePhone();
+    phone = usePhone(),
+    portraitPhone = usePortraitPhone();
+  // (held upright, the settings are along the foot: the hint about the sources points there)
+  const footSettings = useMemo(
+    () => ({
+      get current() {
+        return document.querySelector<HTMLElement>('[data-test="foot-places"] [data-page="settings"]');
+      },
+    }),
+    [],
+  );
   useLayoutEffect(() => {
     refs.titlebar = bar.current;
     refreshSpread();
@@ -525,7 +535,7 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
           >
             <Icon n="settings" size={18} />
           </button>
-          <OnlineHint anchor={settingsButton} />
+          <OnlineHint anchor={portraitPhone ? footSettings : settingsButton} />
         </div>
         {/* (the window's buttons sit at the window's corner — over the player bar's block when it is there — and the
           title bar's own controls end at the page's edge, never across the two) */}

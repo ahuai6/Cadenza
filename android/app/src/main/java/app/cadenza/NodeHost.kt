@@ -83,6 +83,11 @@ object NodeHost {
         val data = File(app.filesDir, "profile").apply { mkdirs() }.canonicalFile
         File(app.cacheDir, "host").mkdirs()
         Os.setenv("CADENZA_VAULT_KEY", VaultKey.get(app), true)
+        // the audio program (native/cadenza-audio: song identity, ALAC, PCM for the analysis), packed as a native
+        // library so the system unpacks it where a program may run (app data is not executable)
+        val audio = File(app.applicationInfo.nativeLibraryDir, "libcadenza_audio.so")
+        if (audio.isFile) Os.setenv("CADENZA_AUDIO_BIN", audio.absolutePath, true)
+        else Log.w(TAG, "no audio program in this build")
         val args = arrayOf(
             "node", script.canonicalPath,
             "--port", server.localPort.toString(),

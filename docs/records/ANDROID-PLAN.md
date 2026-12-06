@@ -112,7 +112,7 @@
 
 **这一阶段还没有的**（契约里的方法都在，状态报告「不支持」或返回空）：Hi-Fi、本机推理（页面的 WebGPU 核心照常可用）、悬浮窗歌词、导出、回收站、清空重来、酷狗的验证页面。
 
-**模拟器的几件事（2026-12-07）**：WebView 是 Chrome 124，不支持 CSS 的 `round()`（Chrome 125 起），`--gutter` 因此先写一个 `clamp()` 的退路，再用 `@supports` 换成取整的版本。模拟器的 GPU 模式会让旧 WebView 崩溃：`-gpu host` 下旋转屏幕时渲染进程空指针崩溃，`swiftshader_indirect` 下横屏画播放页时整个模拟器退出，`angle_indirect` 最稳但偶尔仍崩。所以应用在渲染进程死掉时重新载入页面，不让 Android 连带结束应用（`PageHost.onRenderProcessGone`）。重启模拟器后，媒体请求有时回 409（修订号对不上），页面这时显示的「这个文件无法播放，请改用 MP3…」不对，还没改；根子在没有原生程序时歌曲的键随文件状态变（见下）。
+**模拟器的几件事（2026-12-07）**：WebView 是 Chrome 124，不支持 CSS 的 `round()`（Chrome 125 起），`--gutter` 因此先写一个 `clamp()` 的退路，再用 `@supports` 换成取整的版本。模拟器的 GPU 模式会让旧 WebView 崩溃：`-gpu host` 下旋转屏幕时渲染进程空指针崩溃，`swiftshader_indirect` 下横屏画播放页时整个模拟器退出，`angle_indirect` 最稳但偶尔仍崩。所以应用在渲染进程死掉时重新载入页面，不让 Android 连带结束应用（`PageHost.onRenderProcessGone`）。重启模拟器后，媒体请求有时回 409（修订号对不上），页面这时显示的「这个文件无法播放，请改用 MP3…」不对，还没改；根子在没有原生程序时歌曲的键随文件状态变，原生程序补上以后应随之消失（见下）。
 
 **测试机上跑通（2026-12-07）。** 应用启动后界面直接画出，选文件夹（系统选择器）、扫描 146 首自制的测试曲、封面（经应用的 BitmapFactory 缩小）、播放、拖动进度都正常，品牌色跟着封面走。手机上发现并已修好的几件事，接手时要知道：
 
@@ -125,7 +125,7 @@
 
 **16 KB 页的设备**：Android 15 起有手机使用 16 KB 内存页，预编译的 `libnode.so` 是 4 KB 对齐，在这类设备上载入不了。上面自编 nodejs-mobile 时一并解决。
 
-**Rust 音频程序的安卓版是下一块要补的。** 曲库里有几件事交给桌面的原生音频程序（`native/cadenza-audio`，子进程）：歌曲的内容指纹（`audio-identity.cjs`，节奏与响度的缓存靠它对上同一首歌）、ALAC 解码、给分析和标准输出的 PCM。安卓上现在没有这个程序，指纹失败后曲库退回按文件状态的临时键，ALAC 放不了。打算把它交叉编译成 `aarch64-linux-android` 的可执行文件，按安卓的规定放进 APK 的原生库目录（以 `lib*.so` 命名），Node 照旧以子进程调用，桌面的这几条路就原样可用。
+**Rust 音频程序的安卓版（2026-12-07）。** 曲库里有几件事交给桌面的原生音频程序（`native/cadenza-audio`，子进程）：歌曲的内容指纹（`audio-identity.cjs`，节奏与响度的缓存靠它对上同一首歌）、ALAC 解码、给分析和标准输出的 PCM。它本来就能在 Windows 以外编译（WASAPI 的部分只在 Windows 上编进去），现在交叉编译成 `aarch64-linux-android`（手机）与 `x86_64-linux-android`（模拟器），链接用 NDK 的 clang（API 31）：`npm run build:native:android`（`scripts/native-android.mjs`；先 `rustup target add` 这两个目标）。Gradle 把它按 ABI 放进 APK 的原生库目录，名为 `libcadenza_audio.so`：安卓只允许从这里运行程序（应用的数据目录不能执行），所以原生库改为安装时解出（`useLegacyPackaging = true`，`libnode.so` 也一起解出，多占一些安装后的空间）。应用把路径放进 `CADENZA_AUDIO_BIN`，`electron/audio.cjs` 的 `binPath()` 先看它，桌面的几条路就原样可用。模拟器上实测：两次重新扫描后歌曲的键不变，曲库记下了 `audio-sha256-v1` 的内容指纹（`identityState: verified`）；自己用 ffmpeg 合成的 ALAC 测试曲认得出（编码 ALAC、20 秒），Media3 用系统的解码器直接播放。之前「重新扫描后键变了」「模拟器重启后媒体请求回 409」都来自没有指纹，应随之消失，在真机上还要确认。
 
 ## 资料
 

@@ -23,7 +23,16 @@ const ok = (name, pass, detail) => {
 
 /** The stand-ins the page finds in place of the Android host: its settings and a library of 60 made-up songs. */
 function standIns(theme) {
-  const st = { ui: 'classic', theme, lang: 'zh-Hans', platform: 'android', audioOut: 'standard', gfx: 'default' };
+  const st = {
+    ui: 'classic',
+    theme,
+    lang: 'zh-Hans',
+    platform: 'android',
+    audioOut: 'standard',
+    gfx: 'default',
+    // (a first start: the hint about the online sources comes)
+    hints: true,
+  };
   const off = () => () => {};
   const titles = ['晚风', '灯塔', 'Paper Moon', '回声', '石与光'];
   const tracks = Array.from({ length: 60 }, (_, i) => ({
@@ -78,6 +87,12 @@ function standIns(theme) {
     onWake: off,
   };
   window.cadenzaLib = new Proxy(lib, { get: (t, k) => t[k] || (async () => null) });
+  // one online source, not turned on
+  const sources = [{ id: 'netease', on: false }];
+  window.cadenzaOnline = new Proxy(
+    { state: async () => ({ ok: true, value: sources }), onChanged: off, onSignIn: off, onLyrics: off },
+    { get: (t, k) => t[k] || (async () => ({ ok: false })) },
+  );
 }
 
 const box = (p, sel) =>
@@ -106,6 +121,26 @@ async function run(browser, theme) {
   ok(`${theme}: places at the foot`, foot && Math.abs(foot.b - UPRIGHT.height) < 1, JSON.stringify(foot));
   ok(`${theme}: no places in the title bar`, !(await box(p, '[data-test="places"]'))?.shown);
   ok(`${theme}: no way into the space on a phone`, !(await box(p, '[data-test="enter-space"]')));
+  // the hint about the online sources points at the settings along the foot, above them, on the screen
+  await p.waitForSelector('[data-test="online-hint"]', { timeout: 5000 }).catch(() => {});
+  await settle(p, 500);
+  const hint = await box(p, '[data-test="online-hint"]');
+  ok(
+    `${theme}: the sources' hint above the settings at the foot`,
+    hint && hint.b <= foot.t && hint.t >= 0 && hint.r <= UPRIGHT.width,
+    JSON.stringify(hint),
+  );
+  await shot('library-hint');
+  // its button opens the settings at the sources, on their own page
+  // (its last button: the close one is in its header)
+  await p.evaluate(() => [...document.querySelectorAll('[data-test="online-hint"] button')].pop()?.click());
+  await settle(p, 1000);
+  const opened = await p.evaluate(() =>
+    [...document.querySelectorAll('section[data-group]')].map((g) => g.dataset.group),
+  );
+  ok(`${theme}: the hint opens the sources' own page`, opened.join() === 'online', opened.join());
+  await p.tap('[data-test="foot-places"] [data-page="library"]');
+  await settle(p, 900);
   await shot('library');
 
   // a song chosen (no sound here: the player bar shows it all the same)
@@ -175,6 +210,32 @@ async function run(browser, theme) {
   await p.setViewportSize(UPRIGHT);
   await settle(p, 1200);
   ok(`${theme}: upright again`, (await p.evaluate(() => document.documentElement.dataset.form)) === 'portrait');
+
+  // the settings: the parts as a menu first, each opened on a page of its own, and back (2026-12-07, the listener)
+  await p.tap('[data-test="foot-places"] [data-page="settings"]');
+  await settle(p, 1000);
+  const parts = await p.evaluate(() =>
+    [...document.querySelectorAll('[data-test^="settings-part-"]')].map((b) => b.dataset.test.slice(14)),
+  );
+  ok(
+    `${theme}: the settings a menu of their parts, none of the desktop window's`,
+    parts.includes('audio') && parts.includes('about') && !parts.includes('desk') && !parts.includes('system'),
+    parts.join(','),
+  );
+  await shot('settings');
+  await p.tap('[data-test="settings-part-audio"]');
+  await settle(p, 900);
+  const groups = await p.evaluate(() =>
+    [...document.querySelectorAll('section[data-group]')].map((g) => g.dataset.group),
+  );
+  ok(`${theme}: a part opened alone`, groups.length === 1 && groups[0] === 'audio', groups.join(','));
+  await shot('settings-audio');
+  await p.tap('[data-test="settings-back"]');
+  await settle(p, 700);
+  ok(`${theme}: back to the menu`, !!(await box(p, '[data-test="settings-menu"]')));
+  await p.tap('[data-test="settings-part-look"]');
+  await settle(p, 900);
+  await shot('settings-look');
   ok(`${theme}: no page errors`, errors.length === 0, errors.join(' | '));
   await p.close();
 }

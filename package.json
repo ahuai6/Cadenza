@@ -21,6 +21,7 @@
     "gen:settings": "node scripts/settings.mjs",
     "gen:ipc": "node scripts/ipc.mjs",
     "build:native": "cargo build --release --manifest-path native/cadenza-audio/Cargo.toml --target x86_64-pc-windows-gnu",
+    "build:native:android": "node scripts/native-android.mjs",
     "test:render": "node tests/render.cjs",
     "test:desktop": "node tests/desktop.cjs",
     "test:space": "node tests/space.cjs",

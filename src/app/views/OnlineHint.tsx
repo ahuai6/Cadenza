@@ -7,30 +7,12 @@ import { tx } from '../../i18n';
 import { ui, settings, useStore, remember, keep } from '../state';
 import { online } from '../online';
 import { Button, IconButton, Popover } from '../ui/kit';
-import { go } from '../actions/boot';
+import { openSettingsAt } from './Settings';
 import s from './OnlineHint.module.css';
 
 /** how long after the start the card comes: the library is drawn first, and the card does not arrive with it */
 const DUE_MS = 1600;
-/** the most frames the settings page is waited for before its group is scrolled to */
-const SEEK_FRAMES = 60;
 const SEEN = 'onlineHint';
-
-/** Open the settings at their accounts and sources (Settings.tsx, the group whose id is "online"). */
-function openOnlineSettings() {
-  go('settings');
-  let frames = 0;
-  const seek = () => {
-    const group = document.querySelector<HTMLElement>('[data-group="online"]');
-    if (group)
-      group.scrollIntoView({
-        block: 'start',
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-      });
-    else if (++frames < SEEK_FRAMES) requestAnimationFrame(seek);
-  };
-  requestAnimationFrame(seek);
-}
 
 export function OnlineHint({ anchor }: { anchor: React.RefObject<HTMLElement | null> }) {
   // (the sources are read from the host at the start: none listed yet means not read yet, not none on)
@@ -68,7 +50,7 @@ export function OnlineHint({ anchor }: { anchor: React.RefObject<HTMLElement | n
           icon="settings"
           onClick={() => {
             done();
-            openOnlineSettings();
+            openSettingsAt('online');
           }}
         >
           {tx('s.openSettings')}
