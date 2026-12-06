@@ -14,6 +14,11 @@ val nodeMobile: File =
     (findProperty("cadenza.nodeMobile") as String?)?.let(::File)
         ?: File(System.getenv("LOCALAPPDATA") ?: "", "Android/nodejs-mobile/v18.20.4")
 
+// the ABIs built: the phones' arm64-v8a by default; -Pcadenza.abis=arm64-v8a,x86_64 adds the x86_64 emulator's own
+// (nodejs-mobile ships both; under the emulator's ARM translation Node would run translated, so it gets its own)
+val abis: List<String> =
+    ((findProperty("cadenza.abis") as String?) ?: "arm64-v8a").split(',').map(String::trim).filter(String::isNotEmpty)
+
 // what the app takes from the rest of the repository, built first by its own commands (npm run build:android:
 // the interface, the host bundle; node scripts/models.mjs for the rhythm models)
 val repo: File = rootDir.parentFile
@@ -79,7 +84,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = appVersion
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += abis }
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_shared", "-DNODE_MOBILE=${nodeMobile.invariantSeparatorsPath}")
