@@ -9,7 +9,7 @@ import { buildLyrics, type LyricDoc } from '../lyrics/model';
 import { RhythmMap, Signals, analyzeInBackground, isCurrent, type RhythmAnalysis } from '../rhythm';
 import { emptyRhythm } from '../rhythm/analyze';
 import type { RhythmPreview } from '../rhythm/preview';
-import { planCuesFor, recommendMotion, stagePlan, ASPECTS, type ScenePlan } from '../director';
+import { planCuesFor, stagePlan, ASPECTS, type ScenePlan } from '../director';
 import { planSong, type MapOrigin } from './planner';
 import type { SongInfo } from '../director/titles';
 import {
@@ -23,13 +23,14 @@ import {
   withMotion,
   withSavedMotion,
   pairingStyle,
-  motionOf,
   PROJECT_KEYS,
   KNOB_REBUILD,
   REPLAN,
   RECUE,
   LOOK_KEYS,
   PAIRINGS,
+  DEFAULT_PAIRING,
+  INSTRUMENTAL_PAIRING,
   type Style,
   type SavedMotion,
 } from '../theme/style';
@@ -182,10 +183,15 @@ export class Session {
     s.coverKey = spec.coverUrl || '';
     s.timings.cover = performance.now() - tc;
     {
-      const id = spec.preset || 'cover';
+      // (a song with no style of its own: the default theme — an instrumental's record, a look asked for by itself)
+      const pairing = PAIRINGS.find((p) => p.id === (spec.preset === 'vinyl' ? INSTRUMENTAL_PAIRING : DEFAULT_PAIRING));
+      const id = spec.preset || pairing?.look || 'cover';
       s.style = spec.style
         ? styleFromStored(spec.style)
-        : { ...presetStyle(id), ...(s.cover ? paletteForPreset(id, s.cover) || {} : {}) };
+        : {
+            ...(pairing && (!spec.preset || spec.preset === pairing.look) ? pairingStyle(pairing.id) : presetStyle(id)),
+            ...(s.cover ? paletteForPreset(id, s.cover) || {} : {}),
+          };
     }
     if (spec.aspect) s.style.aspect = spec.aspect;
     if (spec.look) {
@@ -207,11 +213,6 @@ export class Session {
     await s.build(signal, false);
     signal?.throwIfAborted();
     early?.(s);
-    // a song with no style of its own takes the motion style that fits it (director/recommend.ts), not one for all
-    if (!spec.style) {
-      const rec = s.recommended;
-      if (motionOf(s.style) !== rec) s.style = withMotion(s.style, rec);
-    }
     choose?.(s);
     // (a choice that changes what the words are made from — a theme's face — reads them again; else only the plan)
     const d = s.dirty;
@@ -221,11 +222,9 @@ export class Session {
     signal?.throwIfAborted();
     return s;
   }
-  /** Back to what a new song gets: its look (the record for an instrumental, else the cover) and the motion style that fits it. */
+  /** Back to what a new song gets: the default theme (the record and its stage for an instrumental). */
   resetStyle() {
-    this.applyPreset(this.spec.instrumental ? 'vinyl' : 'cover');
-    this.style = withMotion(this.style, this.recommended);
-    this.dirty |= BUILD;
+    this.applyPairing(this.spec.instrumental ? INSTRUMENTAL_PAIRING : DEFAULT_PAIRING);
   }
   analysis: RhythmAnalysis | null = null;
   private libraryAnalysis = false;
@@ -447,7 +446,6 @@ export class Session {
     const before = Object.assign(Object.create(Object.getPrototypeOf(this)), this) as Session;
     Object.assign(this, st);
     this.spec.preview = undefined;
-    this.rec = null;
     this.version++;
     return before;
   }
@@ -668,11 +666,6 @@ export class Session {
     this.dirty |= BUILD | REPLAN;
     return true;
   }
-  /** The motion style that fits this song best (director/recommend.ts), offered beside the others. */
-  get recommended(): string {
-    return (this.rec ??= recommendMotion({ doc: this.doc, map: this.map, analysis: this.analysis }));
-  }
-  private rec: string | null = null;
   applyTheme(stored: unknown, identity?: Pick<Style, 'id' | 'name'>) {
     const snapshot = readVisualPreset(stored);
     if (!snapshot) return false;

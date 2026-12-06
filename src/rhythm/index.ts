@@ -40,13 +40,15 @@ export function analyzePcm(
     /** a first reading of the song's opening (with preview only), long before the whole one */
     opening?: (reading: RhythmAnalysis) => void;
     stage?: (stage: RhythmTaskStage) => void;
+    /** read its drum stem too (the neural engine; default: setNeuralDrums) */
+    drums?: boolean;
   },
   progress?: (value: number) => void,
 ): Promise<{ analysis?: RhythmAnalysis; loudness?: Loudness }> {
   const { signal } = options;
   signal.throwIfAborted();
   const worker = new FileAnalysisWorker();
-  const requestedDrums = neuralDrums();
+  const requestedDrums = options.drums ?? neuralDrums();
   let separate = requestedDrums;
   return new Promise((resolve, reject) => {
     const finish = () => {

@@ -86,6 +86,7 @@ const globals = {
       taskDetails: invoke('lib:taskDetails'),
       nextAnalysis: invoke('lib:nextAnalysis', 'version', 'omit', 'capability'),
       prioritize: invoke('lib:prioritize', 'ids'),
+      drumsFor: invoke('lib:drumsFor', 'id'),
       song: invoke('lib:song', 'id'),
       setSong: invoke('lib:setSong', 'id', 'd'),
       lyrics: invoke('lib:lyrics', 'id'),

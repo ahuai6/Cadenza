@@ -339,8 +339,13 @@ function view() {
     playlists: db.playlists.map(playlistView),
     added: db.added.slice(),
     twins: twinsView(),
+    instrumentals: instrumentalsView(),
   };
 }
+/** the online songs marked as instrumentals that the library holds no record of (only listed, or let go from the
+ *  cache): the page marks its listed songs from it. A kept song carries its mark itself. */
+const instrumentalsView = () =>
+  Object.keys(db.overrides).filter((id) => db.overrides[id]?.instrumental && !db.tracks[id]);
 const identityConflicts = () =>
   Object.values(db.tracks)
     .filter((t) => t.detached && !t.origin)
@@ -358,6 +363,8 @@ function patchView() {
     else patch.removed.push(id);
   }
   if (ids.size) patch.identityConflicts = identityConflicts();
+  // (a song kept or let go takes its mark with it, or leaves it to the list)
+  if (ids.size || toPage.lists.has('instrumentals')) patch.instrumentals = instrumentalsView();
   if (toPage.lists.has('folders')) patch.folders = db.folders.slice();
   if (toPage.lists.has('favorites')) patch.favorites = db.favorites.slice();
   if (toPage.lists.has('added')) patch.added = db.added.slice();
@@ -1489,12 +1496,20 @@ function taskDetails() {
   };
 }
 let upgradeWake;
+/** The song whose drum hits a picture on the screen reads (a Folia theme's drum effect: render/engines.ts needsDrums),
+ *  or null: only it is read with its drum stem. Every other song is read for its beats alone — separating the drums of
+ *  the whole library cost a separation of every song, 4-30 s each, for a picture few of them would show (4.0.0, the
+ *  listener: as Folia does, which separates only the track an effect on the screen reads). */
+let drumsFor = null;
+/** whether the reading for it was given out since it was asked for (a reading that failed is not tried again at once) */
+let drumsTried = false;
 function nextJob(version, omit, capability) {
   const excluded = new Set(Array.isArray(omit) ? omit.filter((id) => typeof id === 'string') : []);
   if (version) want = version;
   const mode = flavor();
   const canUpgrade = !mode.startsWith('dsp-') && /^(web|native):[12]$/.test(capability);
-  const target = canUpgrade ? Math.min(mode.includes('-nodrums-') ? 1 : 2, Number(capability.at(-1))) : 0;
+  const most = canUpgrade ? Math.min(mode.includes('-nodrums-') ? 1 : 2, Number(capability.at(-1))) : 0,
+    target = Math.min(1, most);
   const now = Date.now();
   let nextDue = Infinity;
   const ready = (t) => t && !t.detached && !t.protected && identity.validId(t.audioContentId);
@@ -1503,8 +1518,10 @@ function nextJob(version, omit, capability) {
     const row = rhythmSummary(t);
     if (row?.version !== want) return analysisFailedForVersion(t) ? null : { id: t.id };
     if (!loudnessOf(t) && !t.loudFailed) return { id: t.id, only: 'loudness' };
-    if (row.quality != null && row.quality < target) {
-      const due = row.upgrade?.[capability] ?? 0;
+    const wanted = t.id === drumsFor ? most : target;
+    if (row.quality != null && row.quality < wanted) {
+      // (the song a picture waits on is read at once, whenever it was last tried)
+      const due = t.id === drumsFor && !drumsTried ? 0 : (row.upgrade?.[capability] ?? 0);
       if (due <= now) return { id: t.id, upgrade: true };
       nextDue = Math.min(nextDue, due);
     }
@@ -1531,6 +1548,14 @@ function nextJob(version, omit, capability) {
     }
     const item = pick(t);
     if (item && !item.upgrade) {
+      return issue(item);
+    }
+  }
+  // (then the drums the picture on the screen reads, before any song of the library)
+  if (drumsFor && !excluded.has(drumsFor)) {
+    const item = pick(activeTrack(drumsFor));
+    if (item?.upgrade) {
+      drumsTried = true;
       return issue(item);
     }
   }
@@ -2354,14 +2379,21 @@ async function playlistCover(id, pick, getWin) {
   return true;
 }
 // an instrumental: shown with its own line instead of lyrics, in the record theme unless the song has its own look
+// (an online song is marked by its id whether it is kept or only listed: the mark is the listener's, not the cache's,
+// and needs none of its audio — 4.0.0, the listener)
 function setInstrumental(id, on) {
-  if (!db.tracks[id]) return false;
+  const held = !!db.tracks[id];
+  if (!held && !online.has(id)) return false;
   const o = { ...(db.overrides[id] || {}) };
   if (on) o.instrumental = true;
   else delete o.instrumental;
   if (Object.keys(o).length) db.overrides[id] = o;
   else delete db.overrides[id];
-  touchEdits(id);
+  if (held) touchEdits(id);
+  else {
+    store.mark('overrides', id);
+    toPage.lists.add('instrumentals');
+  }
   changed();
   return true;
 }
@@ -2778,6 +2810,13 @@ function register(ipcMain, getWin, canEdit, fromMain) {
   ipcMain.handle('lib:prioritize', (_e, ids) => {
     priority = [].concat(ids, priority).slice(0, 50);
     send('lib:wake');
+  });
+  ipcMain.handle('lib:drumsFor', (_e, id) => {
+    const next = typeof id === 'string' && activeTrack(id) ? id : null;
+    if (next === drumsFor) return;
+    drumsFor = next;
+    drumsTried = false;
+    if (next) send('lib:wake');
   });
   ipcMain.handle('lib:song', async (_e, id) => {
     const s = activeTrack(id) && (await getSong(id));

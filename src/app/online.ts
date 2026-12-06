@@ -14,7 +14,7 @@ import {
   type Track,
 } from './bridge';
 import { createStore } from '../core/emitter';
-import { lib, listedOnline, patchLibrary, toast, trackOf } from './state';
+import { lib, listedOnline, markedInstrumental, patchLibrary, toast, trackOf } from './state';
 
 export const online = createStore({
   sources: [] as OnlineSource[],
@@ -72,6 +72,7 @@ export function asTrack(s: OnlineSong): Track {
     embedded: false,
     // (a song this account may not play is listed, dimmed, and does not play)
     protected: s.state !== 'ok',
+    instrumental: markedInstrumental(s.id),
     origin: { source: s.source, tier: '' },
     remote: s.state,
     analyzed: 0,

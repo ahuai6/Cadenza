@@ -18,7 +18,8 @@ export interface AudioLike {
 }
 
 let base: string | null = null,
-  drumsOn = true;
+  // (off unless asked: the drum stem is read only for a song whose picture reads its drum hits — app/playback/drums.ts)
+  drumsOn = false;
 /** Where the model files are (a URL ending in '/'), or null to switch the engine off. */
 export function setModelBase(url: string | null) {
   if (url !== base) {

@@ -485,7 +485,6 @@ export function MotionPane({
     custom = st.preset === 'custom',
     set = (k: string, v: unknown) => edit((x) => x.setStyle(k, v));
   const cur = motionOf(st),
-    rec = ss.recommended,
     name = (id: string) => tx('mo.' + id),
     // (the director's styles only: Folia's come with their themes — 4.0.0 — and a world of its own keeps its own)
     builtIn = Object.keys(MOTIONS).filter((id) => !MOTIONS[id].engine),
@@ -530,7 +529,7 @@ export function MotionPane({
   // (all back to the motion style as it comes: its own settings, every knob at 1)
   const resetAll = () =>
     edit((x) => {
-      x.applyMotion(x.recommended);
+      x.applyMotion(motionOf(x.style));
       for (const [k] of [...KNOBS, ...MACROS]) if (k !== 'size') x.setKnob(k, 1);
       x.setStyle('trans', 'auto');
       x.setStyle('transFx', 'frost');
@@ -549,17 +548,14 @@ export function MotionPane({
               label={tx('mo.style')}
               value={own ? 'mine:' + own.id : cur}
               options={[
-                ...builtIn.map((id) => [id, name(id) + (id === rec ? ' · ' + tx('mo.rec') : '')] as [string, string]),
+                ...builtIn.map((id) => [id, name(id)] as [string, string]),
                 ...mine.map((m) => ['mine:' + m.id, m.name] as [string, string]),
               ]}
               onChange={(v) =>
                 choose?.(v.startsWith('mine:') ? { kind: 'saved-motion', id: v.slice(5) } : { kind: 'motion', id: v })
               }
             />
-            <Note>
-              {own ? tx('mo.mineFit', { name: name(own.motion.base) }) : tx('mo.' + cur + '.fit')}
-              {!own && cur !== rec ? ' ' + tx('mo.recNote', { name: name(rec) }) : ''}
-            </Note>
+            <Note>{own ? tx('mo.mineFit', { name: name(own.motion.base) }) : tx('mo.' + cur + '.fit')}</Note>
           </Section>
         )}
         {!paired && part === 'tiles' && (
@@ -575,17 +571,11 @@ export function MotionPane({
                   onClick={() => choose?.({ kind: 'motion', id })}
                 >
                   <MotionGlyph id={id} />
-                  <span>
-                    {name(id)}
-                    {id === rec && <em>{tx('mo.rec')}</em>}
-                  </span>
+                  <span>{name(id)}</span>
                 </button>
               ))}
             </div>
-            <Note>
-              {own ? tx('mo.mineFit', { name: name(own.motion.base) }) : tx('mo.' + cur + '.fit')}
-              {!own && cur !== rec ? ' ' + tx('mo.recNote', { name: name(rec) }) : ''}
-            </Note>
+            <Note>{own ? tx('mo.mineFit', { name: name(own.motion.base) }) : tx('mo.' + cur + '.fit')}</Note>
           </Section>
         )}
         {!paired && custom && part !== 'rest' && (
@@ -766,8 +756,7 @@ export function MotionPane({
 /** The themes (主題): a look and a style chosen together, as each was made to go (theme/style.ts PAIRINGS) — the
  *  director's and Folia's. The look and style tabs adjust what is chosen here. */
 export function PairingPane({ s: ss, choose }: PaneProps) {
-  const st = ss.style,
-    rec = ss.recommended;
+  const st = ss.style;
   return (
     <Section title={tx('pair.h')} note={tx('pair.help')}>
       <div className={s.motions} role="radiogroup" aria-label={tx('pair.h')}>
@@ -782,10 +771,7 @@ export function PairingPane({ s: ss, choose }: PaneProps) {
             onClick={() => choose?.({ kind: 'pairing', id: p.id })}
           >
             <MotionGlyph id={p.motion} />
-            <span>
-              {tx('mo.' + p.motion)}
-              {p.motion === rec && <em>{tx('mo.rec')}</em>}
-            </span>
+            <span>{tx('mo.' + p.motion)}</span>
             <small>{p.bg ? tx('pair.folia') : tx('preset.' + p.look)}</small>
           </button>
         ))}

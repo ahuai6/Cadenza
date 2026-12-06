@@ -61,6 +61,8 @@ interface World {
   params: EngineParam[];
   usesCover: boolean;
   beatEffects?: (tuning: Record<string, unknown>) => Record<string, number>;
+  /** whether it reads the song's drum hits as tuned (the drum stem is then read for the song: app/playback/drums.ts) */
+  drums?: (tuning: Record<string, unknown>) => boolean;
 }
 const worlds = {
   sonnet: { create: (input) => new SonnetEngine(input), params: SONNET_PARAMS, usesCover: false },
@@ -69,6 +71,8 @@ const worlds = {
     params: TEMPERA_PARAMS,
     usesCover: true,
     beatEffects: (tuning) => ({ 'tempera.inkFlash': Number(tuning.inkFlash ?? 1) }),
+    // (the ink flash: struck on the drum hits)
+    drums: (tuning) => Number(tuning.inkFlash ?? 1) > 0,
   },
   hanabi: {
     create: (input) => new HanabiEngine(input),
@@ -96,6 +100,13 @@ function tuningOf(st: RenderFrame['style'], id: EngineId): Record<string, unknow
   return { ...out, ...(st.engp?.[id] ?? {}) };
 }
 export type { EngineParam };
+/** Whether a style's picture reads the song's drum hits (a Folia theme's drum effect, turned up). */
+export function styleReadsDrums(st: RenderFrame['style']) {
+  const id = st.engine;
+  if (!isFoliaEngine(id)) return false;
+  const w: World = worlds[id];
+  return !!w.drums?.(tuningOf(st, id));
+}
 
 /** Whether the frame's lyrics are an engine's (the director's word layers, transitions and dots are then left out). */
 export const engineOf = (f: RenderFrame) => (isFoliaEngine(f.style.engine) ? f.style.engine : null);

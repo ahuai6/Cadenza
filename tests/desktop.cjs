@@ -1283,15 +1283,14 @@ const ok = (name, pass, detail) => {
       window.__cadenza.api.editSong((x) => x.applyMotion(was));
       await s.flush();
       return {
-        rec: s.recommended,
         opts: opts.slice(0, 2),
         same: after.bg === look.bg && after.font === look.font && after.bgStyle === look.bgStyle,
         after,
       };
     });
     ok(
-      'style pane: a motion style is chosen apart from the look (the look stays), one recommended for the song',
-      r.same && r.after.cut === 'hover' && r.after.ltype === 'orbit' && !!r.rec,
+      'style pane: a motion style is chosen apart from the look (the look stays)',
+      r.same && r.after.cut === 'hover' && r.after.ltype === 'orbit',
       JSON.stringify(r),
     );
   }

@@ -424,6 +424,10 @@ export const isPairing = (st: Pick<Style, 'preset' | 'motion' | 'cut' | 'bgStyle
 export const pairedMotion = (st: Pick<Style, 'engine'>) => !!st.engine;
 /** A built-in theme as it comes (locked, as a look's preset is): its look's preset — the project's own settings kept
  *  from `keep` — with its style, and a backdrop of its own where it has one (Folia's, without Cadenza's effects). */
+/** The theme a new song takes (4.0.0: 商籁 for every song, the listener's choice — the song's rhythm no longer picks a
+ *  style for it), and an instrumental's: the record and its stage. */
+export const DEFAULT_PAIRING = 'sonnet',
+  INSTRUMENTAL_PAIRING = 'stage';
 export function pairingStyle(id: string, keep?: Partial<Style>): Style {
   const p = PAIRINGS.find((x) => x.id === id) ?? PAIRINGS[0],
     out = withMotion(presetStyle(p.look, keep), p.motion);

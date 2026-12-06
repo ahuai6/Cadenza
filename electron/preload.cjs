@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('cadenzaLib', {
   taskDetails: () => L('lib:taskDetails'),
   nextAnalysis: (version, omit, capability) => L('lib:nextAnalysis', version, omit, capability),
   prioritize: (ids) => L('lib:prioritize', ids),
+  drumsFor: (id) => L('lib:drumsFor', id),
   song: (id) => L('lib:song', id),
   setSong: (id, d) => L('lib:setSong', id, d),
   lyrics: (id) => L('lib:lyrics', id),

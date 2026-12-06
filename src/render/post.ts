@@ -389,7 +389,8 @@ export function drawCaptions(
   bottom: number,
   show: { subs: boolean; reads: boolean; orig?: boolean; independent?: boolean } = { subs: true, reads: true },
 ) {
-  if (f.cam.ov >= 1 || !f.plan.hasSubs || (!show.subs && !show.reads && !show.orig)) return;
+  // (the line's own words are shown whether or not the song has a translation or reading — 4.0.0, the listener)
+  if (f.cam.ov >= 1 || (!show.orig && (!f.plan.hasSubs || (!show.subs && !show.reads)))) return;
   const w = f.W,
     h = f.H,
     T = f.pal.text; // (going over the ending's ramp: below)
@@ -405,11 +406,8 @@ export function drawCaptions(
     const L = current,
       below: { s: string; kind: CapKind }[] = subLines(show.subs ? L : { ...L, subs: [] }, show.reads),
       // (the line's own words above its translation and reading, as a reference to read them against — the listener's
-      // wish, 4.0.0-alpha.37; only where there is something under it, or it is all the captions shown)
-      subs =
-        show.orig && L.text.trim() && (below.length || (!show.subs && !show.reads))
-          ? [{ s: L.text.trim(), kind: 'orig' as const }, ...below]
-          : below;
+      // wish, 4.0.0-alpha.37 — and on their own where the song has neither, 4.0.0)
+      subs = show.orig && L.text.trim() ? [{ s: L.text.trim(), kind: 'orig' as const }, ...below] : below;
     if (!subs.length) return;
     const o =
       (f.t >= L.t ? clamp((f.t - L.t - 0.1) / 0.3) : 0) *

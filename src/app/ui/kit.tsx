@@ -381,6 +381,8 @@ export function Dropdown({
     </>
   );
 }
+/** the widest a list grows to fit its options (px; wider than its button only as far as they need) */
+const DROP_MOST = 320;
 function DropList({
   open,
   anchor,
@@ -406,16 +408,24 @@ function DropList({
   useLayoutEffect(() => {
     if (!open || !anchor.current) return;
     const a = anchor.current.getBoundingClientRect(),
-      H = Math.min(360, options.length * 34 + 10);
+      // (an option's own height — the --item row, a pixel between — and the list's padding: a short list fits whole,
+      // with no scroll bar beside four options)
+      item = parseFloat(getComputedStyle(anchor.current).getPropertyValue('--item')) || 36,
+      H = Math.min(360, options.length * (item + 1) + 12);
     const chrome = anchor.current.closest('.space-root')?.querySelector('.hud.top');
     const top = (chrome?.getBoundingClientRect().bottom || 0) + 8;
     const roomAbove = a.top - top - 6,
       roomBelow = innerHeight - a.bottom - 14,
       below = roomBelow >= H || roomBelow >= roomAbove,
-      w = Math.min(innerWidth - 16, Math.max(a.width, wide ? 260 : 0));
+      w = Math.min(innerWidth - 16, Math.max(a.width, wide ? 260 : 0)),
+      // (as wide as its options need, from the button's width up to a bound: a narrow button's list cut its own
+      // options short — 16:10 read "16…" under the effect lyrics' frame shape, 4.0.0 — the listener)
+      most = Math.min(innerWidth - 16, Math.max(w, DROP_MOST));
     setPos({
       left: Math.max(8, Math.min(a.left, innerWidth - w - 8)),
-      width: w,
+      minWidth: w,
+      width: 'max-content',
+      maxWidth: most,
       ...(below
         ? { top: a.bottom + 6, transformOrigin: 'top' }
         : { bottom: innerHeight - a.top + 6, transformOrigin: 'bottom' }),
@@ -428,6 +438,13 @@ function DropList({
       ),
     );
   }, [open]);
+  // (wider than its button: kept inside the window)
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!open || !el || !pos) return;
+    const r = el.getBoundingClientRect();
+    if (r.right > innerWidth - 8) el.style.left = Math.max(8, innerWidth - 8 - r.width) + 'px';
+  }, [open, pos]);
   useEffect(() => {
     if (!open) return;
     const sel = box.current?.querySelector('[aria-selected="true"]');

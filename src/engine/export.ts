@@ -368,7 +368,7 @@ async function renderVideo(
       await hostsReady();
       await prepareWorld(f);
       // (and for the captions' faces: frames drawn before they came had their captions in a stand-in face)
-      if (s.plan.hasSubs) await captionFacesReady(s.plan.doc.lines);
+      if (s.plan.hasSubs || caps.capOrig !== false) await captionFacesReady(s.plan.doc.lines);
     }
     for (let i = 0; i < total; i++) {
       if (sig?.aborted || encErr || sinkErr) break;

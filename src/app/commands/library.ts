@@ -187,7 +187,8 @@ define({
   icon: 'note',
   label: (t) => tx(t.track.instrumental ? 's.instr.off' : 's.instr.on'),
   when: (t) => !t.track.protected,
-  run: (t) => kept(t.track, (k) => setInstrumental(k.id, !k.instrumental)),
+  // (an online song is marked as it is listed: none of its audio is needed — electron/library.cjs setInstrumental)
+  run: (t) => setInstrumental(t.track.id, !t.track.instrumental),
 });
 define({
   id: 'track.addToLibrary',

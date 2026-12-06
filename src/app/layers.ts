@@ -401,10 +401,47 @@ function placeCarried(a: CarriedBox, b: CarriedBox, p: number) {
   // (the corners in the copy's own px: it is scaled as a whole)
   carried.style.borderRadius = (mix(a.radius, b.radius) / k).toFixed(2) + 'px';
 }
+/** The copy's pictures as canvases drawn from the page's own, already on the screen: a cloned <img> is a picture of
+ *  its own, and even decoded first, the graphics card left it out of the copy's first frame — the cover's empty grey
+ *  ground showed for a frame as the copy set off, every time (4.0.0, the listener). A canvas has its pixels at once. */
+function paintedCopy(cover: HTMLElement, box: Box) {
+  const el = cover.cloneNode(true) as HTMLElement,
+    from = cover.querySelectorAll('img'),
+    to = el.querySelectorAll('img'),
+    // (at most the box's own device pixels, the picture's shape kept: object-fit crops it as the <img> was)
+    most = Math.max(box.width, box.height) * Math.min(2, devicePixelRatio || 1);
+  to.forEach((img, i) => {
+    const src = from[i];
+    if (!src?.complete || !src.naturalWidth) return;
+    const k = Math.min(1, most / Math.max(src.naturalWidth, src.naturalHeight)),
+      cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(src.naturalWidth * k));
+    cv.height = Math.max(1, Math.round(src.naturalHeight * k));
+    const g = cv.getContext('2d');
+    if (!g) return;
+    g.drawImage(src, 0, 0, cv.width, cv.height);
+    for (const a of img.getAttributeNames())
+      if (a !== 'src' && a !== 'srcset' && a !== 'alt') cv.setAttribute(a, img.getAttribute(a)!);
+    cv.setAttribute('aria-hidden', 'true');
+    // (laid where the <img> was and as strong: a picture still crossing from the one before — Cover's under — included)
+    const cs = getComputedStyle(src);
+    Object.assign(cv.style, {
+      width: '100%',
+      height: '100%',
+      objectFit: 'cover',
+      display: 'block',
+      position: cs.position,
+      inset: cs.position === 'absolute' ? '0' : '',
+      opacity: cs.opacity,
+    });
+    img.replaceWith(cv);
+  });
+  return el;
+}
 function carry(home: CarriedBox) {
   dropCarried();
   const cover = refs.npCover!,
-    el = cover.cloneNode(true) as HTMLElement;
+    el = paintedCopy(cover, home);
   el.dataset.test = 'cover-carried';
   Object.assign(el.style, {
     position: 'fixed',
@@ -466,6 +503,15 @@ async function coverSwap(into: boolean, my: number) {
   if (leaving) placeCarried(home, leaving, 1);
   await handOver(el);
   if (my !== tok) return stop();
+  // (going in to a picture with no cover of its own, the cover has nowhere to fly: it goes with the page's words, a
+  // touch ahead of them — 4.0.0: it faded over the longer swap, two frames after them, and stayed behind them)
+  const flies = !into || !!pictureCover();
+  if (!flies) {
+    // (styled as it stands first: a copy put in and faded in the same frame has no strength to fade from — it went at once)
+    void el.offsetWidth;
+    el.style.transition = `opacity ${duration('--t-fast')}ms var(--ease)`;
+    el.style.opacity = '0';
+  }
   panel.dataset.mid = 'out';
   // (out: the effect lyrics' controls are gone before the page is shown again under them — shown at once, it showed
   // through for the length of its own fade)
@@ -482,15 +528,14 @@ async function coverSwap(into: boolean, my: number) {
       // (measured each frame: the picture's camera moves its cover a little while the copy flies)
       const flight = flyCarried(home, () => pictureCover() ?? there, 1);
       if (!(await flight.near) || my !== tok) return stop();
-    } else {
-      el.style.transition = `opacity ${duration('--t-menu')}ms var(--ease)`;
-      el.style.opacity = '0';
     }
     // (the still crosses into the effect lyrics, their cover under the copy, which fades as it lands)
     panel.dataset.mid = 'in';
     dropStill(tSwap);
-    el.style.transition = `opacity ${tSwap}ms var(--ease)`;
-    el.style.opacity = '0';
+    if (there) {
+      el.style.transition = `opacity ${tSwap}ms var(--ease)`;
+      el.style.opacity = '0';
+    }
     const done = await after(tSwap, my);
     dropCarried();
     if (done) delete panel.dataset.mid;

@@ -1,5 +1,5 @@
 // The three layers of a style (theme/style.ts): a look, a motion style and the knobs, taken in apart; the five tuning
-// knobs over the detailed ones; styles saved before the layers had names unchanged; and the style recommended for a song.
+// knobs over the detailed ones; styles saved before the layers had names unchanged; and the theme a new song takes.
 import { describe, it, expect } from 'vitest';
 import {
   presetStyle,
@@ -16,11 +16,10 @@ import {
   MACROS,
   KNOBS,
   PRESETS,
+  pairingStyle,
+  DEFAULT_PAIRING,
+  INSTRUMENTAL_PAIRING,
 } from '../../src/theme/style';
-import { recommendMotion } from '../../src/director/recommend';
-import { parse } from '../../src/lyrics/parse';
-import { buildLyrics } from '../../src/lyrics/model';
-import { RhythmMap } from '../../src/rhythm/map';
 
 const custom = (id = 'cover') => normalizeStyle({ ...presetStyle(id), preset: 'custom' });
 
@@ -110,50 +109,16 @@ describe('the five tuning knobs', () => {
   });
 });
 
-describe('the style recommended for a song', () => {
-  const doc = (src: string, map: RhythmMap) => buildLyrics(parse(src), map, 60);
-  const lines = (n: number, per: number, text: string) =>
-    Array.from({ length: n }, (_, i) => `[00:${String(2 + i * per).padStart(2, '0')}.00]${text}`).join('\n');
-  const A = (o: object) =>
-    ({
-      version: 3,
-      duration: 60,
-      rate: 10,
-      tempo: { bpm: 100, confidence: 1 },
-      beats: [],
-      meter: 4,
-      downbeat: 0,
-      phrase: 0,
-      halfTime: false,
-      events: [],
-      sections: [],
-      builds: [],
-      level: [],
-      loud: [],
-      odf: [],
-      ...o,
-    }) as any;
-  it('reads tempo, metre, drums and how dense the lyrics are', () => {
-    const slow = RhythmMap.grid(80, 0, 60),
-      fast = RhythmMap.grid(140, 0, 60),
-      waltz = RhythmMap.grid(100, 0, 60, 3),
-      mid = RhythmMap.grid(105, 0, 60);
-    const some = lines(6, 5, '我們 沿著 街道'),
-      dense = lines(6, 2, '一二三四五六七八九十一二三四五六');
-    expect(recommendMotion({ doc: doc('[00:02.00]純音樂，請欣賞', mid), map: mid, analysis: null })).toBe('stage');
-    expect(recommendMotion({ doc: doc(some, mid), map: mid, analysis: A({ stems: 'drumless' }) })).toBe('float');
-    expect(recommendMotion({ doc: doc(dense, mid), map: mid, analysis: null })).toBe('close');
-    expect(recommendMotion({ doc: doc(some, waltz), map: waltz, analysis: null })).toBe('waltz');
-    expect(recommendMotion({ doc: doc(some, slow), map: slow, analysis: null })).toBe('waltz');
-    expect(
-      recommendMotion({
-        doc: doc(some, fast),
-        map: fast,
-        analysis: A({ source: 'audio', drums: { t: Array.from({ length: 300 }, (_, i) => i * 0.2), s: [], k: [] } }),
-      }),
-    ).toBe('groove');
-    expect(recommendMotion({ doc: doc(some, fast), map: fast, analysis: null })).toBe('story'); // (fast, but nothing says it drives)
-    expect(recommendMotion({ doc: doc(some, mid), map: mid, analysis: null })).toBe('story');
+describe('the theme a new song takes', () => {
+  // (4.0.0: one theme for every new song, the listener's choice — no style is picked off the song's rhythm any more)
+  it('is 商籁, and the record with its stage for an instrumental', () => {
+    const st = pairingStyle(DEFAULT_PAIRING);
+    expect(st.pairing).toBe('sonnet');
+    expect(st.motion).toBe('sonnet');
+    expect(st.bgStyle).toBe('f-latent');
+    const rec = pairingStyle(INSTRUMENTAL_PAIRING);
+    expect(rec.bgStyle).toBe('vinyl');
+    expect(rec.motion).toBe('stage');
   });
 });
 

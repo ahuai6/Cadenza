@@ -98,6 +98,8 @@ export interface LibView {
   /** library songs with a twin on an online source, by the library song */
   twins?: Record<TrackId, Twin>;
   identityConflicts?: { id: TrackId; file: string; reason: 'missing' | 'changed' }[];
+  /** online songs marked as instrumentals that are not kept (listed only, or let go from the cache) */
+  instrumentals?: TrackId[];
 }
 /** What changed in the library since the last update: songs whose view changed (new ones join at the end), songs that
  *  left it, and any list that changed. */
@@ -238,6 +240,8 @@ export interface LibApi {
     capability?: string,
   ): Promise<{ id: string; only?: 'loudness'; upgrade?: true } | null>;
   prioritize(ids: string[]): Promise<void>;
+  /** the one song to read with its drum stem (a picture on the screen reads its drum hits), or null */
+  drumsFor(id: string | null): Promise<void>;
   song(id: string): Promise<SongData | null>;
   setSong(id: string, d: SongData): Promise<boolean>;
   /** the lyrics that play, and the translation and reading kept beside them in files of their own (playback/lyric-text.ts

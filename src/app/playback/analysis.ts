@@ -18,6 +18,15 @@ export async function readRhythm(id: string, duration: number) {
   return isCurrent(analysis, duration || undefined) ? analysis : null;
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The one song read with its drum stem (the picture on the screen reads its drum hits: playback/drums.ts), or null. */
+let drumsSong: string | null = null;
+export function setDrumsFor(id: string | null) {
+  if (id === drumsSong) return;
+  // (a separation for a picture no longer shown stops: the next song, or another theme, does not wait behind it)
+  if (drumsSong && active?.id === drumsSong && active.drums) active.abort.abort();
+  drumsSong = id;
+  void Lib?.drumsFor(id).catch(() => {});
+}
 const requests = new Set<{
   id: string;
   deliver: (value: RhythmAnalysis | null) => void;
@@ -42,6 +51,8 @@ let active: {
   source: string;
   content: string;
   abort: AbortController;
+  /** read with its drum stem (setDrumsFor) */
+  drums?: boolean;
   /** the reading of the song's opening, once given: for a request that comes after it (the song played while the
    *  background was already reading it) */
   opening?: RhythmAnalysis;
@@ -119,6 +130,7 @@ async function analyzeJob(
         onlyLoudness: only === 'loudness',
         urgent: id === focused,
         stage,
+        drums: upgrade && id === drumsSong,
         // Automatic mode first produces a usable baseline for unanalysed content. The same cache row
         // remains eligible for both neural stages once the rest of the library has received its baseline.
         engine: !upgrade && settings.get().rhythmEngine !== 'dsp' ? 'dsp' : undefined,
@@ -198,7 +210,13 @@ async function loop() {
       }
       if (blockedByUser()) break;
       const abort = new AbortController();
-      active = { id: job.id, source: token.source, content: token.content, abort };
+      active = {
+        id: job.id,
+        source: token.source,
+        content: token.content,
+        abort,
+        drums: !!job.upgrade && job.id === drumsSong,
+      };
       lib.set({
         analysisTask: { phase: job.upgrade ? 'upgrade' : job.only || 'rhythm', id: job.id },
         analysisFor: job.id,

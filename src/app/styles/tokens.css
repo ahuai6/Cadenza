@@ -320,6 +320,9 @@
   --bg: var(--spread-bg);
   --menu-bg: var(--float);
   --menu-fg: #fff;
+  /* (taken again from this surface's own inks: the root's, under a light theme, was a dark fill on the dark glass — the
+     effect lyrics' export bar barely showed, 4.0.0) */
+  --brand: linear-gradient(90deg, var(--fg), var(--fg-2));
   color-scheme: dark;
   color: var(--fg);
 }

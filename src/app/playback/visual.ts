@@ -17,6 +17,7 @@ import { lib, settings, trackOf, ui } from '../state';
 import { SCHEMA } from '../settings/schema';
 import { engine, sessionEnv } from './stage';
 import { onAnalysisUpgrade, readRhythm, requestAnalysis } from './analysis';
+import './drums';
 import { traceBegin, traceEnd, tracePhase } from './trace';
 import type { PlaybackRequest } from './coordinator';
 import type { PreparedOutput } from './outputs';
