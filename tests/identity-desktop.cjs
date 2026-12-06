@@ -202,7 +202,12 @@ async function run() {
       const alternative = await lib.nextAnalysis(76, omit, 'native:1');
       const backedOff = await lib.nextAnalysis(76, omit, 'web:1');
       const checkpoint = await lib.saveAnalysis(id, partial, t);
+      // (4.0.0: the drum stem is read only for the song whose picture reads it — playback/drums.ts — not for every song
+      // the library holds; with stems available and no such song, the neural reading is the end of it)
+      const stemsUnasked = await lib.nextAnalysis(76, omit, 'web:2');
+      await lib.drumsFor(id);
       const stemsAvailable = await lib.nextAnalysis(76, omit, 'web:2');
+      await lib.drumsFor(null);
       const completed = await lib.saveAnalysis(id, strong, t);
       const stale = await lib.saveAnalysis(id, dsp, t);
       return {
@@ -213,6 +218,7 @@ async function run() {
         alternative,
         backedOff,
         checkpoint,
+        stemsUnasked,
         stemsAvailable,
         completed,
         stale,
@@ -226,6 +232,7 @@ async function run() {
     assert.deepEqual(upgrade.alternative, { id: b.id, upgrade: true });
     assert.equal(upgrade.backedOff, null);
     assert.equal(upgrade.checkpoint, true);
+    assert.equal(upgrade.stemsUnasked, null);
     assert.deepEqual(upgrade.stemsAvailable, { id: b.id, upgrade: true });
     assert.equal(upgrade.completed, true);
     assert.equal(upgrade.stale, false);

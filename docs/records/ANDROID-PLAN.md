@@ -1,0 +1,77 @@
+# 安卓版方案（草案，待用户过目）
+
+4.0.0 发布后移植安卓版，之后 Windows 与安卓双线开发（用户 2026-12-04 决定）。技术路线发布后单独请用户过目（`HANDOVER.md` 阶段表「4.0.0 之后」）。本文是这份方案：先写已经决定的事和现有代码能带走多少，再给推荐路线、要先在真手机上验证的事，以及需要用户拍板的几项。
+
+## 一、已经决定的事
+
+- 安卓版要有：桌面歌词（标准悬浮窗，厂商的岛上歌词与背屏暂不做）、节奏识别、接入安卓原生通路的 Hi-Fi（2026-12-05，待复核清单第 27 条）。只有窗口按钮和在文件夹中显示是桌面专有。
+- 界面层只经 `src/app/bridge.ts` 使用宿主能力，宿主能给什么写在 `electron/ipc.contract.cjs`。安卓另写一个宿主，实现同一份契约，界面层不改（`ARCHITECTURE.md`「平台边界」）。
+- 整帧 GPU 合成是两个平台共用的第一项，放在 4.0.0 之后；动工前先在真手机上测一次，按实际开销排顺序（`DIRECTION.md`）。用户 2026-12-06 确认：合成层不进 4.0.0，先发布，再开始安卓的准备。
+- 严格遵守平台授权与 DRM；在线来源只播账号权限内的版本，这一条在安卓上不变。
+
+## 二、现有代码能带走多少
+
+| 部分 | 规模 | 安卓上 |
+| --- | --- | --- |
+| 界面与逻辑（`src/`：React、播放协调器、节奏、歌词、导演、渲染、Session） | 主体 | 原样运行在系统 WebView 里。协调器只依赖 `Output` 接口，渲染用 WebGL2 与 Canvas2D |
+| 宿主契约 | 7 个全局、119 个方法 | 安卓宿主逐项实现：`cadenzaLib` 53、`cadenzaOnline` 22、`cadenzaDesktop` 21（其中 3 个桌面专有）、`cadenzaLyricAI` 10、`cadenzaInfer` 5、`cadenzaKept` 4、`cadenzaAudio` 4 |
+| 主进程（`electron/*.cjs`） | 约 14,500 行 | 大部分是纯 Node：曲库、在线来源、歌词服务、标签读写（`node-taglib-sharp` 是纯 JS）。直接用到 Electron 的只有 8 个文件，`library.cjs` 只用了对话框、图片缩放、回收站、协议处理和 `getPath` |
+| 高保真输出（`native/cadenza-audio`，Rust + WASAPI） | — | 不能带走，安卓上改用 AudioTrack 与 USB 首选混音属性 |
+| 本机推理（`onnxruntime-node` + DirectML） | — | 不能带走，改用 ONNX Runtime 的安卓版 |
+| 节奏模型 | beat_this 191 MB、htdemucs 166 MB | 体积要重新考虑，见第五节 |
+| 字体 | 136 MB | 同上 |
+
+## 三、推荐路线
+
+**宿主：原生安卓外壳（Kotlin）承载系统 WebView，跑同一套界面。** 不用 React Native 或 Flutter 重写界面，那等于再做一遍 4.0.0。Capacitor 能省一些桥接样板，但我们本来就要按自己的契约写宿主，也要自己管播放服务与悬浮窗，它带来的主要是一层依赖。所以推荐直接写外壳；外壳里的桥接按契约生成，和桌面的 `npm run gen:ipc` 同一个思路。
+
+**主进程逻辑：两条路，推荐先验证 A。**
+
+- A：用 nodejs-mobile 在应用里跑一份 Node，把曲库、在线来源、歌词服务这些纯 Node 代码原样带过去，只替换那几处 Electron 调用。好处是这一万多行不必重写，两个平台的曲库与在线行为天然一致。风险：nodejs-mobile 目前能找到的最新发布跟的是 Node 18（18.20.4），Node 22 的更新还在进行中，需要确认它的维护状态；原生模块（`onnxruntime-node`）不能用，推理要另走。
+- B：用 Kotlin 重写这些服务。没有额外运行时，但工作量大，而且以后每改一处要改两遍。
+
+**播放：标准输出放在宿主里，不放在 WebView 里。** 手机上播放要在后台、锁屏、通知栏和蓝牙耳机按键下都能继续，WebView 在应用退到后台时的音频行为不可靠（这一点还要实测）。推荐用 Media3（ExoPlayer + MediaSessionService）做标准输出，页面经 `Output` 接口拿播放时钟，画面照旧跟着它走；歌与歌之间无缝由 Media3 的播放列表负责。
+
+**Hi-Fi：AudioTrack + Android 14 的 USB 首选混音属性。** 先 `getSupportedMixerAttributes` 看这只 USB DAC 支持什么，再选 `BIT_PERFECT` 用 `setPreferredMixerAttributes` 设置。比特完美在 Android 14 上是可选的，只有 AIDL 音频 HAL 支持，而且只对 USB 设备生效；做不到时在 `AudioApi.state` 里说明，和契约约定的一样。
+
+**节奏识别：宿主里跑 ONNX Runtime 安卓版**（加速后端按机型试），跑不动时页面的 WebGPU 核心接替，再退回信号分析。WebView 里的 WebGPU：Chrome 121 起在 Android 12 及以上、Adreno 与 Mali 显卡上默认开启，较旧的设备要靠兼容模式（列在 Chrome 146），所以不能假设每台手机都有。分离鼓轨现在只为正在用凝彩「鼓点墨迹」的那首歌做，这在手机上更重要。
+
+**桌面歌词：标准悬浮窗**（用户授予「显示在其他应用上层」），数据就是现有的 `deskFeed`，不另起格式。
+
+**文件：** 音乐在共享存储里。安卓 11 起，取得 `READ_MEDIA_AUDIO` 后可以用文件路径直接读媒体库里的音频，这正好让 Node 的 `fs` 能用；写回标签要经 MediaStore 请求用户同意，具体能做到哪一步要实测。导出视频写到用户选的位置（存储访问框架），契约里「导出的路径」本来就允许是宿主自己的句柄。
+
+**在线来源：** 酷狗的身份验证窗口（现在是 `BrowserWindow`）改成一个应用内的 WebView 页面；凭据保险箱（现在是 `safeStorage`）改用 Android Keystore。
+
+## 四、先在真手机上验证的事
+
+动工之前，用一台真手机做下面几项，按结果再排顺序。这些都是测量，不改产品代码。
+
+1. 能力探针页：在 WebView 里检查 WebGL2、WebGPU、WebCodecs、AudioWorklet、字体加载与内存上限。
+2. 渲染：现有的帧探针在手机上跑一遍，量各风格的帧时间；这同时是整帧 GPU 合成的「先测一次」。
+3. 后台播放：WebView 里的 Web Audio 退到后台、锁屏后还能不能播，作为「标准输出放宿主」的依据。
+4. nodejs-mobile：在手机上跑曲库扫描，量一千首歌的扫描时间和内存。
+5. 文件路径直读：取得音频权限后，Node 能不能直接读共享存储里的音乐文件。
+6. 推理：beat_this 在手机上读一首 4 分钟的歌要多久，耗电和发热如何。
+7. USB DAC：手头的 DAC 在这台手机上能不能拿到 `BIT_PERFECT`。
+
+## 五、需要用户决定的事
+
+1. 宿主路线：原生外壳 + WebView（推荐），还是别的。
+2. 主进程逻辑：先验证 nodejs-mobile 带走（推荐），还是直接用 Kotlin 重写。
+3. 最低安卓版本：推荐 Android 12（API 31），WebGPU 也从这里开始；Hi-Fi 的比特完美需要 Android 14，低于 14 的机器只有标准输出。
+4. 测试手机：需要一台真机（品牌、型号、安卓版本、有没有 USB DAC），第四节全部依赖它。
+5. 安装包体积：模型（约 360 MB）与字体（136 MB）随包附带，还是首次使用时下载。手机上我倾向于首次需要时下载，并在设置里能删。
+6. 发布渠道：只出 APK，还是要上应用商店（商店对悬浮窗、存储权限有额外审核）。
+7. 空间界面在手机上做不做、怎么做：它是为键鼠和大屏设计的，手机上要另做交互设计，倾向于第一版不带。
+
+## 六、仓库与环境
+
+- 安卓工程放在同一个仓库的 `android/` 下（Gradle），界面仍由 Vite 构建，打包时拷进 APK 的资源。
+- 这台 Windows 机器需要装 JDK 与 Android SDK／命令行工具；构建与测试仍全部在本机，和 4.0.0 一样。
+- 契约测试（`tests/unit/ipc-contract.test.ts`）扩展到安卓宿主：每个非桌面专有的方法在安卓宿主里都要有实现。
+
+## 资料
+
+- [Chrome 121 起在安卓上默认开启 WebGPU](https://developer.chrome.com/blog/new-in-webgpu-121)，[WebGPU on Android 的 Intent to Ship](https://groups.google.com/a/chromium.org/g/blink-dev/c/YFWuDlCKTP4)，[WebGPU 兼容模式的 Intent to Ship](https://groups.google.com/a/chromium.org/g/blink-dev/c/N3RlLGCOTJ4)
+- [USB 设备的首选混音属性（AOSP）](https://source.android.com/docs/core/audio/preferred-mixer-attr)，[改善音频播放（Android 开发者）](https://developer.android.com/media/platform/improve-audio-playback)
+- [nodejs-mobile 发布页](https://github.com/nodejs-mobile/nodejs-mobile/releases)

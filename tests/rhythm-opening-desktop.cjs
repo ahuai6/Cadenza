@@ -100,6 +100,8 @@ async function play(seek, engine = 'dsp') {
               ms: Math.round(ms),
               t: +t.toFixed(2),
               atPassage: !!passage,
+              atLine: s.plan.doc.lines.some((L) => Math.abs(L.t - t) < 0.2),
+              motion: s.style.motion,
               seeking: out.seekAt !== undefined,
             };
           }
@@ -126,7 +128,14 @@ async function main() {
   const steady = await play(false);
   console.log('steady', JSON.stringify(steady));
   assert.ok(steady.partialAtScene, 'the scene shows on the reading of the opening');
-  assert.ok(steady.swap?.atPassage, 'the whole reading takes its place at a blur transition');
+  // (where the whole reading goes in is the world's own: the director's at the peak of a blur transition; a Folia world
+  // — the default theme is 商籁 since 4.0.0 — as the next line begins, or at once when the reading leaves its words as
+  // they were: render/worlds.ts caps.swap, engine.ts trySwap)
+  const folia = ['sonnet', 'tempera', 'hanabi'].includes(steady.swap?.motion);
+  assert.ok(
+    folia ? !!steady.swap : steady.swap?.atPassage,
+    'the whole reading takes its place where the world takes it (a blur transition for the director)',
+  );
 
   // (the neural engine, where the machine has its models: CADENZA_NATIVE_MODELS, or the profile's own are not used)
   const models = process.env.CADENZA_NATIVE_MODELS;
