@@ -237,6 +237,20 @@ async function run(browser, theme) {
   await p.tap('[data-test="settings-part-look"]');
   await settle(p, 900);
   await shot('settings-look');
+  // the system's back, as the app asks it (window.cadenzaBack): a part back to the menu, then nowhere left — the app
+  // goes to the background
+  const backs = await p.evaluate(async () => {
+    const wait = () => new Promise((r) => setTimeout(r, 300));
+    const first = window.cadenzaBack();
+    await wait();
+    const menu = !!document.querySelector('[data-test="settings-menu"]');
+    return { first, menu, second: window.cadenzaBack() };
+  });
+  ok(
+    `${theme}: the system's back steps back in the page, then leaves`,
+    backs.first === true && backs.menu && backs.second === false,
+    JSON.stringify(backs),
+  );
   ok(`${theme}: no page errors`, errors.length === 0, errors.join(' | '));
   await p.close();
 }

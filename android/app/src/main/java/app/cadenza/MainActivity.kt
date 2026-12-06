@@ -5,11 +5,13 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.view.WindowInsets
+import android.window.OnBackInvokedDispatcher
 import android.webkit.WebView
 import android.widget.FrameLayout
 import java.io.File
@@ -41,6 +43,9 @@ class MainActivity : Activity(), HostServices.Picker {
         }
         setContentView(root)
         PageHost.attach(this, root)
+        // (from Android 16 on, the system no longer calls onBackPressed for an app made for it: the back comes here)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
     }
 
     override fun onStart() {
@@ -60,11 +65,12 @@ class MainActivity : Activity(), HostServices.Picker {
         super.onDestroy()
     }
 
-    // (back leaves the app as it is, playing on: the page's own back steps come with the phone layout)
-    @Deprecated("Activity's own back handling")
-    override fun onBackPressed() {
-        moveTaskToBack(true)
-    }
+    // (back is the page's first, one step as Esc takes it; with nowhere to go back to, the app goes to the background as
+    // it is, playing on — not ended)
+    private fun back() = PageHost.back { moveTaskToBack(true) }
+
+    @Deprecated("Activity's own back handling, where the system still calls it")
+    override fun onBackPressed() = back()
 
     /* ---------- the system's pickers, for the host ---------- */
 

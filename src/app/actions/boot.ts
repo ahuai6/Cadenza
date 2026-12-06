@@ -102,8 +102,31 @@ export function stepBack(): boolean {
   else if (u.layer !== 'none') back();
   else if (u.page === 'library' && u.detail) ui.set({ detail: null });
   else if (u.page === 'online' && online.get().view.list) online.set({ view: { ...online.get().view, list: null } });
-  else return false;
+  else if (![...pageSteps].reverse().some((f) => f())) return false;
   return true;
+}
+/** steps back inside a page whose sub-page is its own state (a phone's settings part): each true when it took one */
+const pageSteps = new Set<() => boolean>();
+/** A page's own step back, last of all (stepBack); returns the function that removes it. */
+export function onPageStep(f: () => boolean): () => void {
+  pageSteps.add(f);
+  return () => void pageSteps.delete(f);
+}
+/** what the last Esc did in the key binding (bindKeys): stepBack's answer; null while none reached it */
+let escaped: boolean | null = null;
+/** The system's back (a phone's gesture or key, asked by the app: window.cadenzaBack): one step back as Esc takes it —
+ *  an open menu or dialog first, which stop the key on its way, then stepBack. False when there was nowhere to go
+ *  back to: the app then goes to the background, the music playing on. */
+export function systemBack(): boolean {
+  const at = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
+  // (a field being typed in lets go of the keyboard first)
+  if (at.closest('input,textarea,select,[contenteditable]')) {
+    at.blur();
+    return true;
+  }
+  escaped = null;
+  at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  return escaped ?? true;
 }
 /** The keys: the player's own (space plays or pauses: commands/playback.ts) wherever no page takes the key for itself,
  *  Esc steps back (stepBack), arrows seek in the playing page and the effect view. The mouse's back button steps back
@@ -114,7 +137,7 @@ export function bindKeys(): () => void {
     const u = ui.get();
     let key: string | null = null;
     if (e.key === 'Escape') {
-      stepBack();
+      escaped = stepBack();
     } else if ((key = commandForKey(e.code, PLAYER)) && (u.page !== 'workshop' || u.layer !== 'none')) {
       // (the workshop page takes space for its own preview; over it, a layer gives it back to the player)
       e.preventDefault();
@@ -134,6 +157,8 @@ export function bindKeys(): () => void {
   };
   addEventListener('keydown', k);
   addEventListener('mousedown', mouse);
+  // (the app asks the page for the system's back before leaving: AndroidHost's MainActivity)
+  if (D?.platform === 'android') window.cadenzaBack = systemBack;
   const offEdit = bindEditingKey(),
     offInput = trackInputMode();
   return () => {
@@ -141,6 +166,7 @@ export function bindKeys(): () => void {
     offInput();
     removeEventListener('keydown', k);
     removeEventListener('mousedown', mouse);
+    if (window.cadenzaBack === systemBack) delete window.cadenzaBack;
   };
 }
 /** Go to a page (closing the now-playing and effect layers). */

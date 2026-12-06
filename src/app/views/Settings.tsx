@@ -29,7 +29,7 @@ import type { SettingKey } from '../settings/schema';
 import { SettingField as SharedField } from '../ui/SettingField';
 import { viewTop } from '../ui/rows-window';
 import { form, usePhone } from '../form';
-import { go } from '../actions/boot';
+import { go, onPageStep } from '../actions/boot';
 import { online, sourceName, signOut } from '../online';
 import { connectSource } from '../ui/OnlineSignIn';
 import { selection, startSelect } from '../selection';
@@ -64,6 +64,14 @@ export function SettingsView() {
     wants.add(f);
     return () => void wants.delete(f);
   }, []);
+  // (back — Esc, a phone's back — from a part to the list of parts)
+  useEffect(() => {
+    if (!part) return;
+    return onPageStep(() => {
+      setPart(null);
+      return true;
+    });
+  }, [part]);
   const parts = PARTS.filter(([k]) => (k !== 'online' || hasOnline) && (desktop || k !== 'system'));
   const root = useRef<HTMLDivElement>(null);
   // (each step in or out starts at the top of its page)

@@ -62,6 +62,15 @@ object PageHost {
         shownIn = parent
     }
 
+    /** The system's back, asked of the page first (window.cadenzaBack: an open menu, a dialog, the playing page, a page
+     *  below another); `leave` when it had nowhere to go back to, or no page answers. */
+    fun back(leave: () -> Unit) {
+        val view = web ?: return leave()
+        view.evaluateJavascript("window.cadenzaBack ? window.cadenzaBack() : false") { taken ->
+            if (taken != "true") leave()
+        }
+    }
+
     /** The screen goes: the page stays, on no screen, until the next one. */
     fun detach(parent: ViewGroup) {
         val view = web ?: return
