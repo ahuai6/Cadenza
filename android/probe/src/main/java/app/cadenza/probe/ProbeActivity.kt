@@ -3,6 +3,7 @@ package app.cadenza.probe
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -122,6 +123,24 @@ class ProbeActivity : Activity() {
 
         @JavascriptInterface
         fun scanMusic() = runOnUiThread { if (hasAudioPermission()) this@ProbeActivity.scanMusic() }
+
+        /** The rhythm networks' timing (ModelTiming), on a thread of its own; the report fills in as each run ends. */
+        @JavascriptInterface
+        fun models() {
+            report.put("models", JSONObject().put("state", "running"))
+            Thread {
+                val result = ModelTiming.measure(this@ProbeActivity) { partial -> report.put("models", partial); refreshPage() }
+                report.put("models", result)
+                refreshPage()
+            }.start()
+        }
+
+        /** Landscape, as the effect lyrics are watched (the frame times are taken so), or back to portrait. */
+        @JavascriptInterface
+        fun landscape(on: Boolean) = runOnUiThread {
+            requestedOrientation =
+                if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
 
         @JavascriptInterface
         fun tick(audioTime: Double) {

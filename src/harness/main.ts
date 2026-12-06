@@ -10,7 +10,7 @@ import {
   type SessionSpec,
 } from '../engine';
 import { DEMO_LYRICS, DEMO_SONG } from '../theme/demo';
-import { presetStyle, normalizeStyle, type Style } from '../theme/style';
+import { presetStyle, normalizeStyle, pairingStyle, PAIRINGS, type Style } from '../theme/style';
 import * as director from '../director';
 import * as lyrics from '../render/lyrics';
 import { drawFrame, PROFILE } from '../render/renderer';
@@ -92,6 +92,8 @@ async function open(spec: Partial<SessionSpec> & { theme?: string; cut?: string;
   setGfx,
   gfx,
   setLiquidGpu,
+  // (the themes as the panel offers them, for a session opened with one: the Android probe's frame times)
+  pairings: { list: PAIRINGS.map((p) => p.id), style: (id: string) => pairingStyle(id) },
   // (the Folia styles' runtimes on their own: tests/folia-compare.cjs measures them against Folia's)
   folia: {
     SonnetEngine,

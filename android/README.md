@@ -49,4 +49,7 @@ adb logcat -s CadenzaProbe CadenzaNode
 
 WebView 开着调试，电脑上的 Chrome 打开 `chrome://inspect` 可以看探针页。
 
-第 2 项（各风格的帧时间）和第 6 项（手机上跑节奏模型）要把界面和模型装进来，放在探针的下一版。
+第二版加了两项，都要先在仓库根目录构建好要装进来的东西（`npm run build:harness`、`npm run build:app`（字体）、`node scripts/models.mjs`（两个模型）），Gradle 的 `gatherAssets` 再把它们收进 APK，安装包约 570 MB：
+
+- 节奏模型（第 6 项）：页面里调用 `Probe.models()`，Beat This! 与 HTDemucs 各在 CPU、XNNPACK、NNAPI 上跑，结果在 `models`。
+- 各主题的帧时间（第 2 项）：页面跳到 `https://appassets.androidplatform.net/assets/harness/harness.html`（渲染测试页，`window.H`），再由电脑经 `chrome://inspect` 的同一个调试端口运行测量脚本，结果用 `Probe.put('frames', …)` 写进报告。`H.pairings` 给出面板上的全部主题。
