@@ -356,6 +356,22 @@
   scrollbar-width: auto;
   scrollbar-color: auto;
 }
+/* The window's foot rounds the song list it cuts (ui/foot-cut.ts): the page masks two corners out of its foot at the
+   list's edges (--cut-l, --cut-r: from the page's left and right edges), opaque everywhere else. A mask on the page,
+   which does not move, stays at the foot while the rows scroll under it. */
+.page[data-foot-cut] {
+  --cut: var(--r-3);
+  mask:
+    linear-gradient(#000 0 0) left top / 100% calc(100% - var(--cut)) no-repeat,
+    linear-gradient(#000 0 0) left bottom / var(--cut-l) var(--cut) no-repeat,
+    radial-gradient(circle at 100% 0, #000 calc(var(--cut) - 0.75px), transparent var(--cut)) left var(--cut-l) bottom 0 /
+      var(--cut) var(--cut) no-repeat,
+    linear-gradient(#000 0 0) left calc(var(--cut-l) + var(--cut)) bottom 0 /
+      calc(100% - var(--cut-l) - var(--cut-r) - 2 * var(--cut)) var(--cut) no-repeat,
+    radial-gradient(circle at 0 0, #000 calc(var(--cut) - 0.75px), transparent var(--cut)) right var(--cut-r) bottom 0 /
+      var(--cut) var(--cut) no-repeat,
+    linear-gradient(#000 0 0) right bottom / var(--cut-r) var(--cut) no-repeat;
+}
 .page::-webkit-scrollbar-track {
   margin-top: var(--tb-h);
 }

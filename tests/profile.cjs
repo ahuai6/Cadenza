@@ -203,6 +203,7 @@ test("the app's own songs and lyrics, and the stores added in the alphas, are cl
     'library/online-lyrics/abc/song.lrc',
     'library/auto-lyrics/def/lyrics.ttml',
     'library/auto-lyrics/def/translation.lrc',
+    'library/kept-lyrics/ghi/lyrics.lrc',
     'DIPS-wal',
     'DIPS-shm',
   ];

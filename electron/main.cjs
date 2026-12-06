@@ -702,6 +702,7 @@ app
       () => win,
       settings,
       (event) => editing && fromMain(event),
+      fromMain,
     );
     kept = keptStore.createKept(path.join(app.getPath('userData'), 'library', 'kept'));
     keptStore.register(ipcMain, kept, { fromMain, canEdit: (event) => editing && fromMain(event) });

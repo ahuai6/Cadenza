@@ -843,6 +843,22 @@ add({
     '{name}에 저장합니다.',
     'Se guardará en {name}.',
   ],
+  'ly.kept': [
+    'Cadenza 裡的歌詞',
+    'Cadenza 里的歌词',
+    'Kept in Cadenza',
+    'Cadenza 内の歌詞',
+    'Cadenza의 가사',
+    'Guardada en Cadenza',
+  ],
+  'ly.keptOnly': [
+    '儲存後只存在 Cadenza 裡；寫進歌曲檔案需要編輯模式。',
+    '保存后只存在 Cadenza 里；写进歌曲文件需要编辑模式。',
+    'Saved here, they stay in Cadenza; writing them into the song file needs Edit mode.',
+    '保存すると Cadenza の中だけに残ります。曲のファイルに書き込むには編集モードが必要です。',
+    '저장하면 Cadenza 안에만 남습니다. 곡 파일에 기록하려면 편집 모드가 필요합니다.',
+    'Al guardarla queda solo en Cadenza; para escribirla en el archivo hace falta el modo de edición.',
+  ],
   'ly.editThis': ['編輯這份', '编辑这份', 'Edit these', 'この歌詞を編集', '이 가사 편집', 'Editar esta'],
   'ly.nowUsed': [
     '已用於播放。',
@@ -851,6 +867,14 @@ add({
     '再生に使います。',
     '재생에 사용합니다.',
     'Ahora en uso.',
+  ],
+  'ly.draftKept': [
+    '已在 Cadenza 裡建立草稿（{format}），改好後儲存即可用於播放。',
+    '已在 Cadenza 里建立草稿（{format}），改好后保存即可用于播放。',
+    'A draft ({format}) is ready in Cadenza: edit it, then keep it to play it.',
+    'Cadenza に下書き（{format}）を作りました。編集して保存すると再生に使われます。',
+    'Cadenza에 초안({format})을 만들었습니다. 편집하고 저장하면 재생에 사용됩니다.',
+    'Hay un borrador ({format}) en Cadenza: edítalo y guárdalo para usarlo.',
   ],
   'ly.draftFor': [
     '已在 {name} 建立草稿（{format}），編輯後寫入即可。',

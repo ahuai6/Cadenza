@@ -64,11 +64,13 @@ export async function switchLyricSource(id: string, source: string) {
   if (!Lib || !(await Lib.selectLyrics(id, source))) return false;
   return refreshLyrics(id, await songLyrics(id));
 }
-export async function commitLyricField(id: string, request: LyricMutation) {
-  if (!Lib || !canEdit()) return { ok: false, why: 'editing-disabled' };
+/** `kept`: lyrics kept in Cadenza (LyricTarget.kept), written without edit mode — no music file is changed, so nothing
+ *  of the playing file is held either */
+export async function commitLyricField(id: string, request: LyricMutation, kept = false) {
+  if (!Lib || (!canEdit() && !kept)) return { ok: false, why: 'editing-disabled' };
   return editTask(async () => {
     const write = () => Lib!.mutateLyrics(id, request);
-    const result = await (request.source.startsWith('sidecar:') ? write() : writeIntoFile(id, write));
+    const result = await (kept || request.source.startsWith('sidecar:') ? write() : writeIntoFile(id, write));
     if (result.ok) await refreshLyrics(id, await songLyrics(id));
     return result;
   });

@@ -66,7 +66,21 @@ const P = {
   onlineLyrics: () => path.join(root(), 'online-lyrics'),
   // lyrics found for songs by themselves (electron/auto-lyrics.cjs): the profile's, never beside the music
   autoLyrics: () => path.join(root(), 'auto-lyrics'),
+  // lyrics the listener edited and kept in Cadenza for a library song (no music file or file beside it changed, so no
+  // edit mode asked): user data, kept with the library like an online song's own lyrics
+  keptLyrics: () => path.join(root(), 'kept-lyrics'),
 };
+/** the formats a library song's lyrics kept in Cadenza can take, one file each under kept-lyrics/<id>/ */
+const KEPT_FORMATS = ['ttml', 'lrc', 'yrc', 'krc'];
+const keptLyricFile = (t, format) => path.join(P.keptLyrics(), t.id, 'lyrics.' + format);
+/** Whether writing to a lyric source changes nothing of the listener's music: lyrics kept in Cadenza (a library song's
+ *  kept:…, an online song's own lyric files, which are the profile's). Those are written without edit mode, which
+ *  guards the music files and the files beside them. */
+function keptSource(track, source) {
+  if (typeof source !== 'string') return false;
+  if (source.startsWith('kept:')) return !track.origin && KEPT_FORMATS.includes(source.slice('kept:'.length));
+  return !!track.origin && source.startsWith('sidecar:') && !source.startsWith('sidecar:download-');
+}
 /**
  * Where a song's own lyric files are looked for and written, as if beside it: the audio file itself for a library
  * song; for an online song a name of its own under online-lyrics/<id>/, fixed when it was first kept (so a new fetch,
@@ -1669,6 +1683,21 @@ async function lyricSources(id) {
       if (error.code !== 'ENOENT') errors.push(source);
     }
   }
+  // a library song's lyrics kept in Cadenza (keptSource): one per format, made when first written
+  if (!track.origin)
+    for (const format of KEPT_FORMATS) {
+      const file = keptLyricFile(track, format);
+      const source = 'kept:' + format;
+      try {
+        const stat = await fsp.lstat(file);
+        if (stat.isFile() && stat.size <= 8 * 1024 * 1024)
+          add(source, 'Cadenza', decodeLyricFile(await fsp.readFile(file)), true);
+        else errors.push(source);
+      } catch (error) {
+        if (error.code === 'ENOENT') targets.push({ id: source, label: 'Cadenza', format });
+        else errors.push(source);
+      }
+    }
   // an online song: its source's own lyrics, as they came (read-only; the listener's edits go to its own files above).
   // Its audio file is the cache's, not the listener's: no lyrics are read from or written into its tags.
   if (track.origin)
@@ -1809,8 +1838,13 @@ async function lyricSources(id) {
     sung.find((field) => field.format === 'ttml') ||
     sung.find((field) => !auxiliaryRoleOf(field.id));
   return {
-    fields: fields.map((field) => ({ ...field, writable: field.writable && !track.protected })),
-    targets: track.protected ? [] : targets,
+    // (`kept`: written without edit mode — keptSource)
+    fields: fields.map((field) => ({
+      ...field,
+      writable: field.writable && !track.protected,
+      kept: keptSource(track, field.id),
+    })),
+    targets: track.protected ? [] : targets.map((target) => ({ ...target, kept: keptSource(track, target.id) })),
     primary: primary?.id,
     // (the translation and reading chosen to show, and for which lyrics: setLyricTracks)
     tracks: db.overrides[id]?.lyricTracks,
@@ -1853,7 +1887,7 @@ async function readLyrics(id) {
   }
   // the translation and reading kept beside the lyrics that play, in files of their own (a song's own .translation.lrc,
   // an online source's): laid into them where they play (src/app/playback/lyric-text.ts), the same for every song
-  const family = field.format === 'ttml' ? null : field.id.match(/^(sidecar|platform|auto):/)?.[1];
+  const family = field.format === 'ttml' ? null : field.id.match(/^(sidecar|kept|platform|auto):/)?.[1];
   const companion = (role) =>
     (family && sources.fields.find((item) => item.id === family + ':' + role)?.text.trim()) || undefined;
   const translation = companion('translation'),
@@ -1868,7 +1902,7 @@ async function readLyrics(id) {
       ? { translation: chosen.translation, transliteration: chosen.transliteration }
       : undefined;
   return {
-    source: field.format === 'ttml' ? 'ttml' : /^(sidecar|platform|auto):/.test(field.id) ? 'lrc' : 'embedded',
+    source: field.format === 'ttml' ? 'ttml' : /^(sidecar|kept|platform|auto):/.test(field.id) ? 'lrc' : 'embedded',
     tracks,
     text: field.text,
     translation,
@@ -1950,7 +1984,22 @@ async function applyLyricMutation(id, { source, revision, text } = {}) {
   const format = field?.format || target.format;
   if (text !== null && format !== 'either' && !/^(mp4:0|id3:)/.test(source) && documentFormat(text) !== format)
     return { ok: false, why: 'format' };
-  if (source.startsWith('sidecar:')) {
+  if (source.startsWith('kept:')) {
+    if (!keptSource(track, source)) return { ok: false, why: 'unsupported' };
+    const file = keptLyricFile(track, source.slice('kept:'.length));
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await assertDirectory(path.dirname(file));
+    const stamp = await fsp.lstat(file).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (stamp && !stamp.isFile()) return { ok: false, why: 'unsupported' };
+    const verified = stamp && lyricRevision(decodeLyricFile(await fsp.readFile(file)));
+    if (verified !== (revision || undefined) || activeTrack(id) !== track) return { ok: false, why: 'changed' };
+    if (text === null) await fsp.rename(file, file + '.cadenza-backup-' + crypto.randomBytes(6).toString('hex'));
+    else
+      await writeLyricSidecar(file, format === 'krc' ? encodeKrc(text) : format === 'lrc' ? '﻿' + text : text, stamp);
+    track.lyricsRevision = (track.lyricsRevision || 0) + 1;
+  } else if (source.startsWith('sidecar:')) {
     const home = lyricHome(track);
     const base = home.slice(0, -path.extname(home).length);
     const role = source.slice('sidecar:'.length);
@@ -2004,7 +2053,7 @@ async function applyLyricMutation(id, { source, revision, text } = {}) {
   }
   // (lyrics written are the ones the song plays from then on — 4.0.0 phase 7 — a translation or reading of their own
   // apart; a tag field made new has an id only once it is read, and is found as the song's lyrics by its format)
-  if (text !== null && !auxiliaryRoleOf(source) && (field || source.startsWith('sidecar:'))) {
+  if (text !== null && !auxiliaryRoleOf(source) && (field || /^(sidecar|kept):/.test(source))) {
     const preference = (db.overrides[id] ||= {});
     if (preference.lyricsSource !== source) {
       preference.lyricsSource = source;
@@ -2014,7 +2063,7 @@ async function applyLyricMutation(id, { source, revision, text } = {}) {
   }
   touch(id);
   changed();
-  return { ok: true, target: source.startsWith('sidecar:') ? format : 'tag' };
+  return { ok: true, target: /^(sidecar|kept):/.test(source) ? format : 'tag' };
 }
 /** Compatibility entry for integrations that address the conventional field by format. */
 async function writeLyrics(id, text, target = 'lrc') {
@@ -2476,7 +2525,7 @@ function registerProtocol() {
 }
 
 /* ---------- the page's requests ---------- */
-function register(ipcMain, getWin, canEdit) {
+function register(ipcMain, getWin, canEdit, fromMain) {
   send = (ch, data) => {
     const w = getWin();
     if (w && !w.isDestroyed()) w.webContents.send(ch, data);
@@ -2741,9 +2790,13 @@ function register(ipcMain, getWin, canEdit) {
   ipcMain.handle('lib:selectLyrics', (_e, id, source) => selectLyrics(id, source));
   ipcMain.handle('lib:lyricTracks', (_e, id, source, tracks) => setLyricTracks(id, source, tracks));
   ipcMain.handle('lib:useFoundLyrics', (_e, id, item) => useFoundLyrics(id, item));
-  ipcMain.handle('lib:mutateLyrics', (event, id, request) =>
-    canEdit(event) ? mutateLyrics(id, request) : { ok: false, why: 'editing-disabled' },
-  );
+  // (lyrics kept in Cadenza change no music file: written from the window without edit mode — keptSource)
+  ipcMain.handle('lib:mutateLyrics', (event, id, request) => {
+    const track = activeTrack(id);
+    return canEdit(event) || (fromMain(event) && track && keptSource(track, request?.source))
+      ? mutateLyrics(id, request)
+      : { ok: false, why: 'editing-disabled' };
+  });
   ipcMain.handle('lib:exportLyrics', async (event, id, text) => {
     if (!canEdit(event) || typeof text !== 'string' || Buffer.byteLength(text) > 8 * 1024 * 1024) return false;
     const native = documentFormat(text);
@@ -2856,8 +2909,10 @@ function register(ipcMain, getWin, canEdit) {
     await setSong(id, s, true);
     return { name: s.mv.name, offset: s.mv.offset };
   });
+  // (reading a file the listener picks into a draft changes nothing: from the window, edit mode or not — a draft kept in
+  // Cadenza is edited without it)
   ipcMain.handle('lib:importLyricsFile', async (event) => {
-    if (!canEdit(event)) return null;
+    if (!canEdit(event) && !fromMain(event)) return null;
     const r = await dialog.showOpenDialog(getWin(), {
       properties: ['openFile'],
       filters: [{ name: 'Lyrics', extensions: ['lrc', 'ttml', 'yrc', 'krc', 'txt'] }],
@@ -2898,12 +2953,12 @@ const fillLibrary = () =>
       .map((t) => t.id),
   );
 
-async function start(ipcMain, getWin, settings, canEdit) {
+async function start(ipcMain, getWin, settings, canEdit, fromMain) {
   preferences = settings;
   await load();
   wakeForRetry();
   registerProtocol();
-  register(ipcMain, getWin, canEdit);
+  register(ipcMain, getWin, canEdit, fromMain);
   watchAll();
   setTimeout(() => {
     const work = settings.scanOnLaunch !== false && db.folders.length ? scan() : indexExisting();

@@ -122,34 +122,7 @@
   background: var(--block);
   box-shadow: var(--block-edge);
 }
-/* Where the window's foot cuts the list, the cut is rounded too, as the list's own end is (4.0.0-alpha.28): the list
-   clips itself there. Clipped, not painted over — the corners were once drawn in the page's ground and showed as pale
-   squares over a wash behind the page. Under the title bar the list runs on square: the bar lies over it, it is not cut
-   there (4.0.0-alpha.29).
-   The cut follows the scroll in the browser itself, as an animation on the list's way through the page's view (a view
-   timeline, its inset none — not the scroller's padding under the title bar): from the list's top at the window's foot
-   (all of it cut) to its foot at the window's top (none of it), the cut moving down it exactly as the page scrolls
-   (--port: the page's view, the window's height). Set from script on each scroll, it came a frame late and, inherited
-   by every row, restyled them all (4.0.0, the listener: the list's update lagged behind the scroll). */
-.tracks {
-  --port: 100vh;
-  animation: foot-cut linear both;
-  animation-timeline: view(block 0px);
-}
-@keyframes foot-cut {
-  from {
-    clip-path: inset(0 0 100% 0 round var(--r-3));
-  }
-  to {
-    clip-path: inset(0 0 calc(-1 * var(--port)) 0 round var(--r-3));
-  }
-}
-/* (not a motion but where the page's foot is: kept to the scroll when motion is reduced — base.css shortens every animation then) */
-@media (prefers-reduced-motion: reduce) {
-  .tracks {
-    animation-duration: auto !important;
-  }
-}
+/* (where the window's foot cuts the list, the page rounds the cut: ui/foot-cut.ts, Shell.module.css .page[data-foot-cut]) */
 .row {
   display: grid;
   grid-template-columns: 24px 54px minmax(100px, 1.45fr) minmax(65px, 1fr) clamp(72px, 6vw, 100px) 36px 36px 44px 40px;

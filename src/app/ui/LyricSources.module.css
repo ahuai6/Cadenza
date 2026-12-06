@@ -458,3 +458,11 @@ input.wordTime {
 .group[hidden] {
   display: none;
 }
+/* edit mode off on the editor's page: what is saved stays in Cadenza; the switch to write into the song beside it */
+.keptOnly {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}

@@ -31,6 +31,7 @@ import {
   isLrcTime,
   withLrcLines,
   asTimedLrc,
+  dropCredits,
 } from '../../engine';
 import { currentLang, has, tx } from '../../i18n';
 import {
@@ -42,7 +43,7 @@ import {
   type LyricTracks,
   type LyricsFound,
 } from '../bridge';
-import { canEdit, stageLyricDraft, useEditing, useEditingDraft } from '../editing';
+import { canEdit, stageLyricDraft, toggleEditing, useEditing, useEditingDraft, useEditSwitch } from '../editing';
 import {
   commitLyricField,
   lyricWhy,
@@ -77,20 +78,30 @@ export function lyricFormat(text: string): LyricTarget['format'] {
  *  holds lyrics of the same format is written over; else a new one of that format; a tag that takes any format (an
  *  ID3 USLT, an MP4 ©lyr) also does. (A place is fixed to one format — FLAC's TTML field takes TTML only — so the
  *  place follows the lyrics, never the other way: an LRC written to a TTML place was refused, 4.0.0-alpha.19.) */
-export type LyricPlace = 'tag' | 'file';
+/** `kept`: kept in Cadenza, no music file changed (LyricTarget.kept): a library song's own copy, an online song's own
+ *  lyrics files (which then are its `file` too). */
+export type LyricPlace = 'tag' | 'file' | 'kept';
 export function lyricPlace(data: LyricSources, format: LyricTarget['format'], place: LyricPlace) {
   const inFile = (id: string) => id.startsWith('sidecar:');
-  const here = (id: string) =>
-    (place === 'file' ? inFile(id) : !inFile(id)) && !/translation|transliteration|download/.test(id);
+  const at = (item: LyricTarget) =>
+    place === 'kept'
+      ? !!item.kept
+      : place === 'file'
+        ? inFile(item.id)
+        : !inFile(item.id) && !item.id.startsWith('kept:');
+  const here = (item: LyricTarget) => at(item) && !/translation|transliteration|download/.test(item.id);
   const anyFormat = (id: string) => /^(mp4:0|id3:)/.test(id);
-  const fields = data.fields.filter((f) => f.writable && here(f.id));
+  const fields = data.fields.filter((f) => f.writable && here(f));
   const field =
     fields.find((f) => f.id === data.primary && f.format === format) ??
     fields.find((f) => f.format === format) ??
     fields.find((f) => anyFormat(f.id));
-  if (field) return { id: field.id, label: field.label, revision: field.revision as string | undefined };
-  const target = data.targets.find((t) => here(t.id) && (t.format === format || t.format === 'either'));
-  return target ? { id: target.id, label: target.label, revision: undefined as string | undefined } : null;
+  if (field)
+    return { id: field.id, label: field.label, revision: field.revision as string | undefined, kept: !!field.kept };
+  const target = data.targets.find((t) => here(t) && (t.format === format || t.format === 'either'));
+  return target
+    ? { id: target.id, label: target.label, revision: undefined as string | undefined, kept: !!target.kept }
+    : null;
 }
 
 type Choice = { kind: 'field'; id: string } | { kind: 'hit'; id: string };
@@ -110,11 +121,45 @@ function fieldLabel(f: { id: string; label: string }) {
   // (an online song's own source's, and lyrics found by themselves — electron/auto-lyrics.cjs — both by the source they
   // are from: an online source's name in the listener's language, another's — AMLL, LRCLIB — as it is called; found
   // lyrics are no longer marked "matched", 4.0.0: the same source read twice over)
+  // (a library song's own copy kept in Cadenza: named as that, not by its file)
+  if (f.id.startsWith('kept:')) return tx('ly.kept');
   const m = /^(platform|auto):(.+)$/.exec(f.id);
   if (!m) return f.label;
   const from = f.label.split(' · ')[0],
     name = /^[a-z]+$/.test(from) && has('s.ol.' + from) ? sourceName(from) : from;
   return m[2] === 'translation' || m[2] === 'transliteration' ? name + ' · ' + tx('ly.' + m[2]) : name;
+}
+
+/** A platform's lyrics, and lyrics found by themselves, without the credits at their top (src/lyrics/credits.ts), as
+ *  they play: shown, heard and edited so (4.0.0: the panel showed them, and an edit kept them, the listener). The
+ *  listener's own lyrics are never changed. */
+function withoutCredits(data: LyricSources, title?: string): LyricSources {
+  return {
+    ...data,
+    fields: data.fields.map((f) => (/^(platform|auto):/.test(f.id) ? { ...f, text: dropCredits(f.text, title) } : f)),
+  };
+}
+function hitWithoutCredits(item: LyricsFound, title?: string): LyricsFound {
+  const drop = (text?: string) => (text ? dropCredits(text, title) : text);
+  return {
+    ...item,
+    synced: drop(item.synced),
+    plain: drop(item.plain),
+    translation: drop(item.translation),
+    transliteration: drop(item.transliteration),
+  };
+}
+/** Edit mode off on the editor's page: what is saved is kept in Cadenza; writing into the song asks for edit mode. */
+function KeptOnly() {
+  const switching = useEditSwitch();
+  return (
+    <div className={s.keptOnly}>
+      <Note>{tx('ly.keptOnly')}</Note>
+      <Button size="sm" icon="pencil" disabled={switching} onClick={() => void toggleEditing()}>
+        {tx('edit.turnOn')}
+      </Button>
+    </div>
+  );
 }
 
 /** A song's lyrics: the ones that play, the ones it has (each a choice), lyrics found online on request — the chosen
@@ -149,7 +194,7 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
   async function reload() {
     const run = ++request.current;
     const next = await Lib?.lyricSources(id).catch(() => null);
-    if (run === request.current) setData(next ?? null);
+    if (run === request.current) setData(next && withoutCredits(next, trackOf(id)?.title));
     return next;
   }
   useEffect(() => {
@@ -171,11 +216,15 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
           ? { kind: 'field', id: own[0].id }
           : null;
   // the editor's source: what it was last set to, or the chosen lyrics' own, or the one that plays
-  const options = [...data.fields, ...data.targets];
+  // (edit mode off: only lyrics kept in Cadenza can be written — no music file changes)
+  const options = [...data.fields, ...data.targets].filter((item) => editing || item.kept);
   const target =
     options.find((field) => field.id === selected) ??
     (choice?.kind === 'field' ? options.find((f) => f.id === choice.id) : undefined) ??
     options.find((field) => field.id === data.primary) ??
+    // (edit mode off: the copy kept in Cadenza, else a new one in the format of the lyrics that play)
+    options.find((item) => 'revision' in item) ??
+    options.find((item) => item.format === data.fields.find((f) => f.id === data.primary)?.format) ??
     options[0];
   const field = data.fields.find((field) => field.id === target?.id);
   const sourceOptions: Opt[] = options.map((item) => [
@@ -188,13 +237,22 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
   ]);
   // (a draft whose lyrics are of another format than its source takes: kept, in a source that takes them)
   const retarget = (value: string, prefer?: LyricPlace) => {
-    const near: LyricPlace = prefer ?? (target && target.id.startsWith('sidecar:') ? 'file' : 'tag'),
+    const near: LyricPlace =
+        prefer ?? (target?.kept ? 'kept' : target && target.id.startsWith('sidecar:') ? 'file' : 'tag'),
       format = lyricFormat(value),
-      place = lyricPlace(data, format, near) ?? lyricPlace(data, format, near === 'tag' ? 'file' : 'tag');
+      // (a file or the song itself only in edit mode; lyrics kept in Cadenza always)
+      places: LyricPlace[] = editing ? [near, near === 'tag' ? 'file' : 'tag', 'kept'] : ['kept'],
+      place = places.map((p) => lyricPlace(data, format, p)).find((p) => p !== null);
     if (!place) return false;
-    if (!stageLyricDraft('lyric-source:' + id + ':' + place.id + ':' + (place.revision ?? 'new'), value)) return false;
+    if (!stageLyricDraft('lyric-source:' + id + ':' + place.id + ':' + (place.revision ?? 'new'), value, place.kept))
+      return false;
     choose(place.id);
-    notice(tx(prefer ? 'ly.draftFor' : 'ly.retargeted', { format: format.toUpperCase(), name: place.label }));
+    notice(
+      tx(place.kept && !trackOf(id)?.origin ? 'ly.draftKept' : prefer ? 'ly.draftFor' : 'ly.retargeted', {
+        format: format.toUpperCase(),
+        name: fieldLabel(place),
+      }),
+    );
     return true;
   };
   // (the chosen lyrics — their lines, their tracks, what can be done with them — under the group they are in)
@@ -217,13 +275,15 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
       })
       .catch(() => notice(tx('ly.previewFailed')));
   };
-  // (editing the chosen lyrics: the song's own in their own source; found ones in a draft where they would be kept)
+  // (editing the chosen lyrics: the song's own in their own source where it can be written — a file only in edit mode;
+  // any other — found ones, a platform's, a file while edit mode is off — in a draft kept in Cadenza, saved and used
+  // without edit mode: 4.0.0, the listener could edit found lyrics but had nowhere to keep them)
   const edit = (text: string) => {
-    if (choice?.kind === 'field') {
-      choose(choice.id);
+    const own = choice?.kind === 'field' ? data.fields.find((f) => f.id === choice.id) : undefined;
+    if (own?.writable && (editing || own.kept)) {
+      choose(own.id);
       notice('');
-    } else if (!retarget(text, trackOf(id)?.origin ? 'file' : 'tag'))
-      return notice(tx('ly.noPlace', { format: lyricFormat(text).toUpperCase() }));
+    } else if (!retarget(text, 'kept')) return notice(tx('ly.noPlace', { format: lyricFormat(text).toUpperCase() }));
     setPage('edit');
   };
   const chosen = choice && (
@@ -297,7 +357,10 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
         <h4 className={s.kicker}>{tx('ly.online')}</h4>
         <LyricLookup
           id={id}
-          found={(items) => {
+          found={(found) => {
+            // (a platform's credits at the top are not offered, as they do not play: lyric-text.ts takes them off)
+            const title = trackOf(id)?.title,
+              items = found.map((item) => hitWithoutCredits(item, title));
             setHits(items);
             if (items[0]) pick({ kind: 'hit', id: items[0].id });
           }}
@@ -313,12 +376,11 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
           ones sit right under the song's own (4.0.0: they stood under the chosen lyrics' long list, the listener) */}
       {page === 'choose' && chosen}
       {message && <Note>{message}</Note>}
-      {page !== 'choose' &&
-        (!editing ? (
-          <>
-            <EditRequired />
-          </>
-        ) : (
+      {page === 'translate' && !editing && <EditRequired />}
+      {page === 'edit' && !editing && <KeptOnly />}
+      {(page === 'edit' || editing) &&
+        page !== 'choose' &&
+        (!options.length ? null : (
           <>
             <Dropdown
               label={tx('ly.editSource')}
@@ -370,7 +432,8 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
                 }
                 saved={async () => {
                   await reload();
-                  notice(tx('ly.saved'));
+                  // (kept in Cadenza: saved is what plays now — library.cjs makes them the song's lyrics)
+                  notice(tx(target.kept ? 'ly.nowUsed' : 'ly.saved'));
                 }}
               />
             )}
@@ -668,11 +731,10 @@ function LyricChoice({
         <Button size="sm" aria-pressed={listening} onClick={() => listen(listening ? null : text)}>
           {tx(listening ? 'ly.listenEnd' : 'ly.listen')}
         </Button>
-        {editing && (
-          <Button size="sm" kind="ghost" icon="pencil" onClick={() => edit(text)}>
-            {tx('ly.editThis')}
-          </Button>
-        )}
+        {/* (always: lyrics edited with edit mode off are kept in Cadenza — LyricSourcesEditor's edit) */}
+        <Button size="sm" kind="ghost" icon="pencil" onClick={() => edit(text)}>
+          {tx('ly.editThis')}
+        </Button>
       </div>
       {hit && editing && (
         <div className={s.keep}>
@@ -1423,10 +1485,12 @@ function LyricDraft({
   stageTranslation?: (value: string, destination: string, replace: boolean) => boolean;
   translationTargets: LyricTarget[];
 }) {
+  const editing = useEditing();
   const original = field?.text ?? (target.format === 'ttml' ? emptyTtml : '');
   const [text, setText, clear] = useEditingDraft(
     'lyric-source:' + id + ':' + target.id + ':' + (field?.revision ?? 'new'),
     () => original,
+    !!target.kept,
   );
   const modeKey = id + ':' + target.id,
     [mode, setMode0] = useState<Mode>(() => lastModes.get(modeKey) ?? 'rows'),
@@ -1437,6 +1501,7 @@ function LyricDraft({
   const [timedText, setTimedText, clearTimed, syncTimed] = useEditingDraft(
     'lyric-source:timed:' + id + ':' + target.id + ':' + (field?.revision ?? 'new'),
     () => timedTtmlText(original),
+    !!target.kept,
   );
   const [lane, setLane] = useState('main:');
   const [undo, setUndo] = useState<string[]>([]);
@@ -1473,12 +1538,13 @@ function LyricDraft({
   const fits = (value: string) => target.format === 'either' || lyricFormat(value) === target.format;
   function take(value: string) {
     if (fits(value) || !value.trim()) return update(value);
-    if (!retarget(value)) notice(tx('ly.formatMismatch', { name: target.label, format: target.format.toUpperCase() }));
+    if (!retarget(value))
+      notice(tx('ly.formatMismatch', { name: fieldLabel(target), format: target.format.toUpperCase() }));
   }
   async function mutate(next: string | null) {
-    if (busy || !canEdit() || !writable) return;
+    if (busy || (!canEdit() && !target.kept) || !writable) return;
     if (next !== null && !fits(next)) {
-      notice(tx('ly.formatMismatch', { name: target.label, format: target.format.toUpperCase() }));
+      notice(tx('ly.formatMismatch', { name: fieldLabel(target), format: target.format.toUpperCase() }));
       return;
     }
     if (next !== null && ttml && !openTtml(next)) {
@@ -1487,7 +1553,11 @@ function LyricDraft({
     }
     setBusy(true);
     try {
-      const result = await commitLyricField(id, { source: target.id, revision: field?.revision, text: next });
+      const result = await commitLyricField(
+        id,
+        { source: target.id, revision: field?.revision, text: next },
+        !!target.kept,
+      );
       if (!result.ok) {
         notice(tx('ly.writeFailedWhy', { why: lyricWhy(result.why) }));
         return;
@@ -1509,7 +1579,7 @@ function LyricDraft({
   return (
     <fieldset className={s.draft} disabled={busy}>
       <header className={s.draftHead}>
-        <b>{target.label}</b>
+        <b>{fieldLabel(target)}</b>
         {!writable && <Badge>{tx('ly.readOnly')}</Badge>}
         <span className={s.draftTools}>
           <IconButton
@@ -1593,7 +1663,7 @@ function LyricDraft({
                 const run = editorRun.current;
                 try {
                   const imported = await Lib!.importLyricsFile();
-                  if (imported !== null && run === editorRun.current && canEdit()) take(imported);
+                  if (imported !== null && run === editorRun.current && (canEdit() || target.kept)) take(imported);
                 } catch {
                   if (run === editorRun.current) notice(tx('ly.importFailed'));
                 }
@@ -1601,25 +1671,28 @@ function LyricDraft({
             >
               {tx('ly.import')}
             </Button>
-            <Button
-              size="sm"
-              icon="download"
-              onClick={async () => {
-                if (ttml && !openTtml(text)) return notice(tx('ly.badXml'));
-                try {
-                  const done = await Lib!.exportLyrics(id, text);
-                  if (done === 'bound') {
-                    await saved();
-                    await resetLyricPreview(id);
+            {/* (a copy written where the listener picks, and bound to the song: edit mode's) */}
+            {editing && (
+              <Button
+                size="sm"
+                icon="download"
+                onClick={async () => {
+                  if (ttml && !openTtml(text)) return notice(tx('ly.badXml'));
+                  try {
+                    const done = await Lib!.exportLyrics(id, text);
+                    if (done === 'bound') {
+                      await saved();
+                      await resetLyricPreview(id);
+                    }
+                    if (done) notice(tx(done === 'bound' ? 'ly.exportedBound' : 'ly.exported'));
+                  } catch {
+                    notice(tx('ly.exportFailed'));
                   }
-                  if (done) notice(tx(done === 'bound' ? 'ly.exportedBound' : 'ly.exported'));
-                } catch {
-                  notice(tx('ly.exportFailed'));
-                }
-              }}
-            >
-              {tx('ly.export')}
-            </Button>
+                }}
+              >
+                {tx('ly.export')}
+              </Button>
+            )}
           </Row>
         </>
       )}
@@ -1754,7 +1827,8 @@ function LyricDraft({
       {/* writing back: to this source alone */}
       <div className={s.draftFoot}>
         <Button kind="primary" disabled={!writable || (!!field && text === original)} onClick={() => mutate(text)}>
-          {tx('ly.write', { name: target.label })}
+          {/* (kept in Cadenza: what is saved plays — library.cjs makes it the song's lyrics) */}
+          {target.kept ? tx('ly.saveUse') : tx('ly.write', { name: target.label })}
         </Button>
         {text !== original && (
           <Button
@@ -1776,7 +1850,7 @@ function LyricDraft({
       </div>
       {part === 'edit' && confirmDelete && (
         <Row>
-          <Note>{tx('ly.deleteOnly', { name: target.label })}</Note>
+          <Note>{tx('ly.deleteOnly', { name: fieldLabel(target) })}</Note>
           <Button kind="danger" size="sm" onClick={() => mutate(null)}>
             {tx('ly.confirmDelete')}
           </Button>

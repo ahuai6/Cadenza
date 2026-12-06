@@ -27,6 +27,13 @@ describe('credits at the top of a platform’s lyrics', () => {
     ]);
   });
 
+  it('takes off credits written with a space after the stamp and around the colon, as one source gives them', () => {
+    const lrc = ['[00:00.00] 作词 : 某作者', '[00:00.00] 作曲 : 某作者', '[00:12.34]第一句', '[00:15.00]第二句'].join(
+      '\n',
+    );
+    expect(dropCredits(lrc, '别的歌名')).toBe('[00:12.34]第一句\n[00:15.00]第二句');
+  });
+
   it('reads word-timed lines without their stamps, and YRC’s JSON credits', () => {
     const yrc = [
       '{"t":0,"c":[{"tx":"作词: "},{"tx":"某人"}]}',

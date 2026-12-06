@@ -264,6 +264,23 @@ async function quiet(win) {
     assert.equal(original.primary, original.fields[0].id);
     assert.equal((await mutate(win, track.id, { source: original.primary, text: 'blocked' })).why, 'editing-disabled');
     assert.equal((await win.evaluate(() => window.cadenzaLyricAI.state())).why, 'editing-disabled');
+    // (4.0.0: lyrics kept in Cadenza change no music file — written without edit mode, and then they play; a file beside
+    // the song still asks for edit mode)
+    const keptText = '[00:01.00]留在 Cadenza 里的一行';
+    assert.equal((await mutate(win, track.id, { source: 'kept:lrc', text: keptText })).ok, true);
+    const keptCopy = await source(win, track.id);
+    assert.equal(keptCopy.primary, 'kept:lrc');
+    assert.equal(keptCopy.fields.find((field) => field.id === 'kept:lrc')?.kept, true);
+    assert.equal((await mutate(win, track.id, { source: 'sidecar:lrc', text: keptText })).why, 'editing-disabled');
+    const keptField = keptCopy.fields.find((field) => field.id === 'kept:lrc');
+    assert.equal(
+      (await mutate(win, track.id, { source: 'kept:lrc', revision: keptField.revision, text: null })).ok,
+      true,
+    );
+    assert.equal(
+      await win.evaluate(({ id, s }) => window.cadenzaLib.selectLyrics(id, s), { id: track.id, s: original.primary }),
+      true,
+    );
     await activate(win, track);
     await setEditing(win, true);
     await win.locator('#p-extra button').first().click();
@@ -488,7 +505,8 @@ async function quiet(win) {
       await showPage(panel, '选用');
       await card.waitFor();
       const tags = await card.innerText();
-      assert.ok(tags.includes('译文') && tags.includes('音译'), tags);
+      // (4.0.0: the reading is called 读音, as the copy glossary has it — once 音译)
+      assert.ok(tags.includes('译文') && tags.includes('读音'), tags);
       const lines = panel.getByRole('list', { name: '歌词行', exact: true }).first().locator('li');
       assert.equal(await lines.count(), 9);
       // (each line's translation and reading listed under it)

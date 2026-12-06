@@ -928,7 +928,10 @@ const ok = (name, pass, detail) => {
     await W(2500);
     await shot('fx-sonnet');
     // (one's own theme from it, named first: the create button waits for a name)
-    await sp.locator('[data-test=theme-from]').first().click();
+    // (the panel back first: it retracts during the screenshots and the wait above, as openSongPanel says; then the
+    // button on the page shown — the theme page keeps its own, hidden. 4.0.0: clicked with the panel gone, it timed out)
+    await openSongPanel(sp);
+    await sp.locator('[data-test=theme-from]:visible').first().click();
     const create = sp.locator('[data-test=theme-create]').first(),
       waited = await create.isDisabled();
     await sp.getByLabel('主題名稱').first().fill('我的商籟');

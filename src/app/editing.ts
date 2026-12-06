@@ -11,8 +11,9 @@ let draftTimer = 0;
 let draftError = false;
 const persistentDraft = (key: string) => key.startsWith('lyric-source:');
 const draftPrefix = 'cadenza-draft-v1:';
-export function stageLyricDraft(key: string, value: string) {
-  if (!canEdit() || !persistentDraft(key) || draftValue(key, () => null) !== null) return false;
+/** `kept`: a draft for lyrics kept in Cadenza, which change no music file and are staged without edit mode */
+export function stageLyricDraft(key: string, value: string, kept = false) {
+  if ((!canEdit() && !kept) || !persistentDraft(key) || draftValue(key, () => null) !== null) return false;
   drafts.set(key, value);
   stageDraft(key, value);
   return true;
@@ -121,13 +122,14 @@ export function bindEditingKey() {
 }
 
 /** Uncommitted input belongs to its document even if changing tabs, songs or UI capability unmounts the field. */
-export function useEditingDraft<T>(key: string, read: () => T) {
+/** `kept`: a draft of lyrics kept in Cadenza (stageLyricDraft), edited without edit mode */
+export function useEditingDraft<T>(key: string, read: () => T, kept = false) {
   const [value, setValue] = useState(() => draftValue(key, read));
   useEffect(() => {
     setValue(draftValue(key, read));
   }, [key]);
   const update = (next: T) => {
-    if (!canEdit()) return;
+    if (!canEdit() && !kept) return;
     drafts.set(key, next);
     if (typeof next === 'string') stageDraft(key, next);
     setValue(next);

@@ -62,7 +62,7 @@ const owned = new Set(OWNED.map((name) => name.toLowerCase()));
 // Inside these the app keeps songs and lyrics of its own (online songs fetched for playing, the listener's lyrics of
 // them, lyrics found for songs by themselves): media there are expected, not a sign of the listener's files in the
 // wrong place. Paths are relative to a profile root, or to the retirement directory that mirrors it.
-const OWN_MEDIA = ['online-cache', 'library/online-lyrics', 'library/auto-lyrics'];
+const OWN_MEDIA = ['online-cache', 'library/online-lyrics', 'library/auto-lyrics', 'library/kept-lyrics'];
 const ownIn = (base) => OWN_MEDIA.map((p) => path.join(base, ...p.split('/')));
 const media =
   '\\.(mp3|m4a|m4p|aac|flac|ogg|oga|opus|wav|aiff|ape|wma|alac|mka|dsf|dff|ncm|mflac|mgg|kgm|lrc|ttml|srt|mp4|mkv|webm|mov|avi|m4v|wmv|flv|mpg|mpeg|ts|m2ts)$';

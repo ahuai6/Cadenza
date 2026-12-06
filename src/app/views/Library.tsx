@@ -23,6 +23,7 @@ import { LiveEq } from '../ui/LiveEq';
 import { quality, QualityTag } from '../ui/quality';
 import { useReorder } from '../ui/reorder';
 import { useRowsWindow, viewTop } from '../ui/rows-window';
+import { useFootCut } from '../ui/foot-cut';
 import { initialOf, railOrder } from '../ui/initials';
 import { LetterRail } from '../ui/LetterRail';
 import { applies, label as commandLabel, menuFor, run as runCommand, type Target } from '../commands';
@@ -764,6 +765,7 @@ export const TrackList = memo(function TrackList({
   });
   // (a list being reordered keeps every row drawn: the drag moves the rows it passes)
   const win = useRowsWindow(shown.length, !onReorder, listProps.ref);
+  useFootCut(listProps.ref);
   const [entering, setEntering] = useState(true);
   useEffect(() => {
     const timer = setTimeout(() => setEntering(false), ENTRANCE_MS);

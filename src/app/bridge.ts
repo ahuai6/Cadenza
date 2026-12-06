@@ -312,6 +312,9 @@ export interface LyricTarget {
   id: string;
   label: string;
   format: 'ttml' | 'lrc' | 'yrc' | 'krc' | 'either';
+  /** kept in Cadenza (a library song's kept:…, an online song's own files): written without edit mode, no music file
+   *  changed (electron/library.cjs keptSource) */
+  kept?: boolean;
 }
 export interface LyricField extends LyricTarget {
   text: string;
