@@ -438,6 +438,9 @@ const GLYPHS: Record<string, string> = {
   sonnet: 'M6 3v12M11 3v8M17 9h20M17 13h12M38 3l3 3',
   // (colour blocks, one cut through, hatched)
   tempera: 'M4 3h16v12H4zM24 6h16v9H24zM8 7l4 4M12 7l4 4M30 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  // (a firework opening above its trail, a smaller one beside it)
+  hanabi:
+    'M22 17V9M22 5V2M22 5l-3-2.5M22 5l3-2.5M22 5l-3.5 1.5M22 5l3.5 1.5M33 8v-2M33 8l-2 1M33 8l2 1M33 8v2M12 10h.01M8 6h.01',
 };
 function MotionGlyph({ id }: { id: string }) {
   return (

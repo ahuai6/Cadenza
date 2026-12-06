@@ -9,7 +9,8 @@ Folia（https://github.com/chthollyphile/folia-major，AGPL-3.0，与 Cadenza �
 | `src/folia/upstream.json` | 钉住的上游版本、要搬的文件、要抽出的声明、转接（shim）、少数必要的修补 | Cadenza |
 | `src/folia/vendor/` | 上游文件，路径与上游相同（去掉开头的 `src/`）；**不手改** | `scripts/folia-sync.mjs` 产生 |
 | `src/folia/host.ts` | Pixi 宿主（4.0.0 阶段 5 起）：上游代码直接用真正的 Pixi 8（`pixi.js` 钉在上游锁定的 8.21.0），渲染器不挂进页面、由 Cadenza 的帧驱动；按用途（屏幕、离线）和上下文属性共享，画面作为独立的透明图层交给合成器（[世界图层](records/WORLD-LAYERS.md)）。带回读缓冲的渲染器每次渲染前清空自己的画布（不挂进页面的画布不会被浏览器清空）；只对 8.21.0 修正 `FilterSystem` 的两处（回读复制的取整、复用栈条目里已销毁的纹理）。此前的 Pixi 兼容舞台 `src/folia/pixi/` 已退役 | Cadenza |
-| `src/folia/shim/` | 上游依赖、Cadenza 另有来源的模块：动态信号、节拍来源、图标、framer-motion 的类型 | Cadenza |
+| `src/folia/shim/` | 上游依赖、Cadenza 另有来源的模块：动态信号、节拍来源、图标、framer-motion 的类型、按网格取字号的 pretext | Cadenza |
+| `src/folia/pixi.ts`、`textSize.ts`、`warm.ts` | 各风格共用的一层：交给上游代码的 Pixi 模块对象，其中 `Text` 与 `TextStyle` 把字号取到 2% 一档的网格上（量测经 `shim/pretext.ts` 用同一网格，排版和绘制的字号一致）；场景缓存里的文字在显示前每帧花 1.5 毫秒以内先画好字形并上传 | Cadenza |
 | `src/folia/adapt.ts` | Cadenza 的歌词模型 → Folia 的 `Line`（用 Cadenza 的分词，含用户自订）；外观 → Folia 的 `Theme` | Cadenza |
 | `src/folia/live.ts` | 每个视觉实例各自推进节拍状态。频段和节拍按当前媒体时间采样，实际音乐特征优先取已覆盖的分析区间 | Cadenza |
 | `src/folia/engines/` | 各风格的执行层（取代上游的 `create…PixiRuntime.ts`） | Cadenza |
@@ -41,6 +42,11 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `components/visualizer/tempera/*.ts`、`compositions/*.ts`（构图、色块、排线、反相滤镜、景深、墨迹、转场、片尾） | `src/folia/vendor/components/visualizer/tempera/`（原样） |
 | `tempera/createTemperaPixiRuntime.ts` | `src/folia/engines/tempera.ts`（重写：场景缓存、预卷、色块扫过、墨迹与景深开关照搬；换歌与用户图层交给 Cadenza） |
 | `tempera/tuning.ts`、`Tempera*Panel/Controls/Dialog*.tsx`、`useTemperaLayerImageThumbnails.ts` | Cadenza 的风格页（不搬） |
+| `components/visualizer/hanabi/**`（编排、镜头、烟花、拼贴、贴纸、夜空、画框、全屏光晕、片尾） | `src/folia/vendor/components/visualizer/hanabi/`（原样） |
+| `hanabi/createHanabiPixiRuntime.ts` | `src/folia/engines/hanabi.ts`（重写：场景缓存与每帧至多一项重活的顺序、随拍绽放、随拍推镜、全屏光晕、片尾照搬；换歌、尺寸防抖和时钟交给 Cadenza） |
+| `hanabi/VisualizerHanabi.tsx`、`HanabiSettingsPanel.tsx`、`entry.tsx`、`tuning.ts` | Cadenza 的风格页（不搬）；画质跟随 Cadenza 自己的画面设置 |
+| `services/lucideIconResolver.ts`（动态载入 lucide-react） | `src/folia/shim/lucideIconResolver.ts`（从内置的 Lucide SVG 解析，只给有内置的图标） |
+| `@chenglou/pretext` | `src/folia/shim/pretext.ts`（转出原套件，`prepare` 的字号取到同一网格） |
 | `services/analysis/drumHits.ts`（浏览器内分离鼓轨） | `src/folia/shim/drumHits.ts`（鼓点来自 Cadenza 节奏分析的 htdemucs 鼓轨） |
 | `pixi.js` 的 `Mesh` + 自订着色器（墨迹闪光） | 真正的 Pixi 8（原样） |
 | `services/beatFx/beatFxLive.ts`、`clock.ts` | 拍点来自 `src/folia/live.ts`。同步清单补上可选的绝对媒体时间接入，复用上游包络常数和重音曲线 |
@@ -80,7 +86,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 
 ## 还没搬的
 
-上游 `components/visualizer/` 下其余风格（cappella、claddagh、classic、diorama、fume、hanabi、lumiere、machi、metaphor、nebbia、partita、pendolo、still、tilt…）保留在后续积压。4.0.0 重构优先保证现有风格的还原、效果组合和上游同步，见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
+按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火已接入，绘光（lumiere）其次；自己画 canvas／WebGL 的 fume、nebbia、pendolo 再次；three.js 的 diorama、machi、metaphor 要先由用户决定依赖与 GPU 上下文；DOM 加 framer-motion 的 classic、still、tilt、partita、claddagh、cappella 要先由用户决定改写到画布、跳过还是用不可导出的 DOM 图层。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
 
 ## 授权与注意
 

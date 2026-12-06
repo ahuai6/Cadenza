@@ -4,7 +4,9 @@
 // with its neighbour pre-roll and the incoming scene's pre-roll under a transition, the per-shot hand-off, the
 // block wipe on the overlay, the ink flash on drum hits and the depth switch's ease. Upstream's song hand-over and
 // the user's layer images are left to Cadenza (its own song change; its backdrop).
-import * as pixi from 'pixi.js';
+import type * as Pixi from 'pixi.js';
+import { foliaPixi as pixi } from '../pixi';
+import { TextWarmer } from '../warm';
 import type { WorldLayer } from '../../core/layer';
 import { HostHandle } from '../host';
 import type { TemperaTuning, Theme } from '../vendor/types';
@@ -208,7 +210,7 @@ export class TemperaEngine implements FoliaEngine {
   private readonly program: TemperaProgram;
   private readonly sceneCache: PixiSceneCache<TemperaSceneView>;
   private readonly host = { clientWidth: 1280, clientHeight: 720 };
-  private readonly imageTextures = new Map<string, pixi.Texture>();
+  private readonly imageTextures = new Map<string, Pixi.Texture>();
   private tuning: TemperaTuning;
   private readonly theme: Theme;
   private activeParagraphIndex = -1;
@@ -220,6 +222,8 @@ export class TemperaEngine implements FoliaEngine {
   private lastT: number | null = null;
   private depthChange: { t: number; mix: number } | null = null;
   private destroyed = false;
+  /** the glyphs of the scenes built, made a little each frame before they show */
+  private readonly warmer = new TextWarmer();
 
   constructor(private readonly spec: TemperaOptions) {
     this.tuning = tuningOf(spec.tuning);
@@ -290,6 +294,7 @@ export class TemperaEngine implements FoliaEngine {
 
   private clearScenes() {
     this.sceneCache.clear();
+    this.warmer.clear();
     this.activeParagraphIndex = -1;
   }
 
@@ -383,6 +388,8 @@ export class TemperaEngine implements FoliaEngine {
       else if (next < this.program.paragraphs.length && !this.sceneCache.has(next)) this.sceneCache.ensure(next);
       else if (previous >= 0 && !this.sceneCache.has(previous)) this.sceneCache.ensure(previous);
     }
+    this.sceneCache.forEach((scene) => this.warmer.add(scene.container));
+    this.warmer.run(this.gpu.renderer);
     const width = this.width;
     const height = this.height;
     const finalParagraph = this.program.paragraphs.at(-1);
@@ -487,6 +494,7 @@ export class TemperaEngine implements FoliaEngine {
     if (this.destroyed) return;
     this.destroyed = true;
     this.sceneCache.destroyAll();
+    this.warmer.clear();
     this.creditsLayer.dispose();
     this.overlay.release();
     this.inkFlash.destroy();

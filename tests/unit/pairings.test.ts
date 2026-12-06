@@ -42,6 +42,7 @@ describe('themes', () => {
       stage: 'vinyl',
       sonnet: 'f-latent',
       tempera: 'f-latent',
+      hanabi: 'f-latent',
     });
   });
   // (4.0.0: a theme chosen is locked as a look's preset is — it was an unsaved custom copy, and edits went into it

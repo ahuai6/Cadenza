@@ -137,11 +137,11 @@
 
 ## Folia 对照
 
-参考页（`tests/folia-ref/`）在 Folia 的 checkout 里建置，用真正的 Pixi 8 与 Folia 自己的 React 背景；Cadenza 这边用测试页（`npm run build:harness`）。参考页需要的套件照 Folia 的 lockfile 版本另外装进 checkout 的 `node_modules`（在 checkout 里直接 `npm install` 会被它的 git 依赖挡住）；依赖不在了时，`CADENZA_FOLIA_REF_BUILT=1` 复用 checkout 里已建好且与 `tests/folia-ref/` 一致的参考页。
+参考页（`tests/folia-ref/`）在 Folia 的 checkout 里建置，用真正的 Pixi 8 与 Folia 自己的 React 背景；Cadenza 这边用测试页（`npm run build:harness`；脚本不会重建它，改了代码先重建，否则比的是旧版本）。参考页需要的套件照 Folia 的 lockfile 版本另外装进 checkout 的 `node_modules`（在 checkout 里直接 `npm install` 会被它的 git 依赖挡住）；依赖不在了时，`CADENZA_FOLIA_REF_BUILT=1` 复用 checkout 里已建好且与 `tests/folia-ref/` 一致的参考页。
 
 ```
-node tests/folia-compare.cjs <checkout> <输出> sonnet,tempera 0.5                    # 全曲逐格（静止）
-node tests/folia-compare.cjs <checkout> <输出> sonnet-beat,tempera-beat 2.1          # 播放中、拍点特效打开
+node tests/folia-compare.cjs <checkout> <输出> sonnet,tempera,hanabi 0.5             # 全曲逐格（静止）
+node tests/folia-compare.cjs <checkout> <输出> sonnet-beat,hanabi-beat 2.1            # 播放中、拍点特效打开（任一风格加 -beat）
 node tests/folia-bg-compare.cjs <checkout> <输出>                                   # 五种背景（静止）＋动态（几何图形、莫奈漂移）
 ```
 
@@ -155,12 +155,16 @@ node tests/folia-bg-compare.cjs <checkout> <输出>                             
 
 最近的结果（粗略重合率，越大越像）：
 
-| 对照 | 3.5.0（兼容舞台） | alpha.15（真正的 Pixi 8） |
-| --- | --- | --- |
-| 商籁，静止 | 95% | 94.8%（中位 96.5%） |
-| 凝彩，静止 | 98% | 93.6%（中位 98.8%；低出来的部分见上一条） |
-| 五种背景（静止，平均色差） | 0.00%–0.14% | |
-| 通用背景的几何图形／莫奈的漂移（平均色差） | 0.02%／0.25% | |
+| 对照 | 3.5.0（兼容舞台） | alpha.15（真正的 Pixi 8） | 2026-12-06（字号网格、字形预画） |
+| --- | --- | --- | --- |
+| 商籁，静止 | 95% | 94.8%（中位 96.5%） | 93.4%（中位 94.0%）；同一环境关掉字号网格为 94.6%（中位 96.8%） |
+| 凝彩，静止 | 98% | 93.6%（中位 98.8%；低出来的部分见上一条） | 89.6%（中位 98.9%）；关掉字号网格为 89.7%，与网格无关，低的几帧是近乎空白的画面，见下 |
+| 商籁／凝彩，播放中拍点打开 | | | 92.4%（中位 93.4%）／95.3%（中位 97.4%） |
+| 花火，静止（每秒一格）／播放中拍点打开 | | | 99.9%（中位 100%，平均色差 0.04%）／99.9%（平均色差 0.05%） |
+| 五种背景（静止，平均色差） | 0.00%–0.14% | | |
+| 通用背景的几何图形／莫奈的漂移（平均色差） | 0.02%／0.25% | | |
+
+字号网格让字号与上游最多差 1%，字的轮廓随之略移，商籁的重合率因此低约 1 个百分点，画面上看不出差别。凝彩在 2.75–3.75、24.75、29.25 秒等几乎没有字的画面上重合率很低：可比的像素太少，参考页三次叠加的暗角差异就占了大半，截图并排看两边一致。
 
 ## 帧时探针
 

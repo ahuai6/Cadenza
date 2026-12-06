@@ -2,7 +2,11 @@
   "repo": "https://github.com/chthollyphile/folia-major",
   "commit": "a82d000d",
   "vendor": "src/folia/vendor",
-  "packages": ["@chenglou/pretext", "@paper-design/shaders", "pixi.js"],
+  "packages": [
+    "@chenglou/pretext",
+    "@paper-design/shaders",
+    "pixi.js"
+  ],
   "copy": [
     "src/components/visualizer/sonnet/*.ts",
     "!src/components/visualizer/sonnet/createSonnetPixiRuntime.ts",
@@ -14,6 +18,13 @@
     "!src/components/visualizer/tempera/temperaDialogTokens.ts",
     "!src/components/visualizer/tempera/useTemperaLayerImageThumbnails.ts",
     "src/components/visualizer/tempera/compositions/*.ts",
+    "src/components/visualizer/hanabi/*.ts",
+    "!src/components/visualizer/hanabi/createHanabiPixiRuntime.ts",
+    "!src/components/visualizer/hanabi/tuning.ts",
+    "src/components/visualizer/hanabi/collage/*.ts",
+    "src/components/visualizer/hanabi/mg/*.ts",
+    "src/components/visualizer/hanabi/text/*.ts",
+    "src/components/visualizer/pixi/bloomFilter.ts",
     "src/components/visualizer/pixiFilterVertex.ts",
     "src/components/visualizer/pixiSceneCache.ts",
     "src/components/visualizer/visualizerSeedHash.ts",
@@ -33,7 +44,11 @@
     "src/components/visualizer/backgrounds/nomand/nomandShaderAdjustments.ts",
     "src/components/visualizer/backgrounds/monet/monetBackgroundDrift.ts",
     "src/components/visualizer/monet/monetBackgroundPaint.ts",
-    "src/utils/lyrics/estimatedLineTiming.ts"
+    "src/utils/lyrics/estimatedLineTiming.ts",
+    "src/components/visualizer/lucidePath2d.ts",
+    "src/components/visualizer/paragraphStructure.ts",
+    "src/utils/lyricRenderQuality.ts",
+    "src/components/visualizer/pixi/pixiTextureBudget.ts"
   ],
   "extract": [
     {
@@ -56,16 +71,22 @@
         "DEFAULT_MONET_BACKGROUND_TUNING",
         "DEFAULT_NOMAND_BACKGROUND_TUNING",
         "DEFAULT_LATENT_BACKGROUND_TUNING",
-        "DEFAULT_SORA_BACKGROUND_TUNING"
+        "DEFAULT_SORA_BACKGROUND_TUNING",
+        "LyricRenderQuality",
+        "LyricRenderOverride"
       ]
     },
     {
       "file": "src/services/analysis/beatAccents.ts",
-      "names": ["BeatAccents"]
+      "names": [
+        "BeatAccents"
+      ]
     },
     {
       "file": "src/services/beatFx/beatEffects.ts",
-      "names": ["BEAT_EFFECT_IDS"]
+      "names": [
+        "BEAT_EFFECT_IDS"
+      ]
     },
     {
       "file": "src/components/visualizer/backgrounds/latent/LatentBackground.tsx",
@@ -83,15 +104,34 @@
     },
     {
       "file": "src/components/visualizer/backgrounds/sora/SoraBackground.tsx",
-      "names": ["PARTICLE_COUNT", "VERTEX_SHADER", "FRAGMENT_SHADER"]
+      "names": [
+        "PARTICLE_COUNT",
+        "VERTEX_SHADER",
+        "FRAGMENT_SHADER"
+      ]
     },
     {
       "file": "src/components/visualizer/backgrounds/common/FluidBackground.tsx",
-      "names": ["COVER_CANVAS_WIDTH", "COVER_SOURCE_MAX", "bakeBlurredCover", "drawCover"]
+      "names": [
+        "COVER_CANVAS_WIDTH",
+        "COVER_SOURCE_MAX",
+        "bakeBlurredCover",
+        "drawCover"
+      ]
     },
     {
       "file": "src/components/visualizer/backgrounds/common/GeometricBackground.tsx",
-      "names": ["getShapeScaleKey", "BackgroundShape", "BackgroundParticle"]
+      "names": [
+        "getShapeScaleKey",
+        "BackgroundShape",
+        "BackgroundParticle"
+      ]
+    },
+    {
+      "file": "src/components/visualizer/tuningDefinition.ts",
+      "names": [
+        "numberWithin"
+      ]
     }
   ],
   "shims": {
@@ -102,7 +142,9 @@
     "src/services/beatFx/beatFxSource.ts": "src/folia/shim/beatFxSource.ts",
     "src/components/visualizer/sonnet/sonnetIcons.ts": "src/folia/shim/sonnetIcons.ts",
     "src/services/analysis/drumHits.ts": "src/folia/shim/drumHits.ts",
-    "@cadenza/scene-random": "src/folia/shim/sceneRandom.ts"
+    "@cadenza/scene-random": "src/folia/shim/sceneRandom.ts",
+    "@chenglou/pretext": "src/folia/shim/pretext.ts",
+    "src/services/lucideIconResolver.ts": "src/folia/shim/lucideIconResolver.ts"
   },
   "patches": [
     {
@@ -220,6 +262,18 @@
       "find": "Math.random()",
       "replace": "sceneRandom()",
       "count": 2
+    },
+    {
+      "file": "src/components/visualizer/pixi/bloomFilter.ts",
+      "why": "override modifier (noImplicitOverride): the bloom filter overrides Filter.apply",
+      "find": "        apply(filterManager: FilterSystem, input: Texture, output: RenderSurface, clearMode: boolean) {",
+      "replace": "        override apply(filterManager: FilterSystem, input: Texture, output: RenderSurface, clearMode: boolean) {"
+    },
+    {
+      "file": "src/components/visualizer/pixi/bloomFilter.ts",
+      "why": "override modifier (noImplicitOverride): the bloom filter overrides Filter.destroy",
+      "find": "        destroy() {\n            down.destroy();",
+      "replace": "        override destroy() {\n            down.destroy();"
     }
   ]
 }

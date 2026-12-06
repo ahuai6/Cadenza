@@ -969,13 +969,17 @@ const ok = (name, pass, detail) => {
     await W(1500);
     const eng2 = await C(() => window.__cadenza.player.get().session.style.engine);
     await shot('fx-tempera');
+    await sp.locator('[data-test=pairing-hanabi]').click();
+    await W(1500);
+    const eng3 = await C(() => window.__cadenza.player.get().session.style.engine);
+    await shot('fx-hanabi');
     await sp.locator('[data-test=pairing-story]').click();
     await W(600);
     const back = await C(() => window.__cadenza.player.get().session.style.engine ?? null);
     ok(
-      'themes: 凝彩 takes the words; 敘事 gives them back',
-      eng2 === 'tempera' && back === null,
-      JSON.stringify({ eng2, back }),
+      'themes: 凝彩 and 花火 take the words; 敘事 gives them back',
+      eng2 === 'tempera' && eng3 === 'hanabi' && back === null,
+      JSON.stringify({ eng2, eng3, back }),
     );
     // (one's own theme again for what follows: its knobs are set below)
     await C(() => window.__cadenza.api.editSong((s) => s.makeCustom()));

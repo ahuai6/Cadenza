@@ -280,8 +280,10 @@ async function run(route, crash = false) {
     await run(async () => {
       const { api, player, engine } = window.__cadenza;
       await engine.setView('effect', {}, { instant: true });
-      for (const id of ['sonnet', 'tempera', 'story']) {
-        api.chooseSongPreset({ kind: 'motion', id });
+      // (chosen as themes: since 4.0.0 (a80136e) a style with a world of its own comes only as its theme, never as a
+      // motion style put on one's own theme)
+      for (const id of ['sonnet', 'tempera', 'hanabi', 'story']) {
+        api.chooseSongPreset({ kind: 'pairing', id });
         await player.get().session.flush();
         if ((player.get().session.style.engine ?? null) !== (id === 'story' ? null : id))
           throw new Error('wrong visual world after applying ' + id);

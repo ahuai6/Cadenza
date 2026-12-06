@@ -21,6 +21,7 @@ import { neuralRhythm } from '../rhythm/neural';
 import { setGfx, gfx, setGpuLyrics } from '../render/gfx';
 import { SonnetEngine } from '../folia/engines/sonnet';
 import { TemperaEngine } from '../folia/engines/tempera';
+import { HanabiEngine } from '../folia/engines/hanabi';
 import { foliaLines, foliaTheme } from '../folia/adapt';
 import * as backgrounds from '../folia/backgrounds';
 import * as beat from '../folia/vendor/services/beatFx/beatFxLive';
@@ -92,7 +93,18 @@ async function open(spec: Partial<SessionSpec> & { theme?: string; cut?: string;
   gfx,
   setLiquidGpu,
   // (the Folia styles' runtimes on their own: tests/folia-compare.cjs measures them against Folia's)
-  folia: { SonnetEngine, TemperaEngine, foliaLines, foliaTheme, backgrounds, beat, engineFor, HostHandle, pixi },
+  folia: {
+    SonnetEngine,
+    TemperaEngine,
+    HanabiEngine,
+    foliaLines,
+    foliaTheme,
+    backgrounds,
+    beat,
+    engineFor,
+    HostHandle,
+    pixi,
+  },
 };
 // (the neural engine is off unless a test points it at its models: the other render tests stay on the built-in analysis)
 rhythm.setRhythmEngine('dsp');

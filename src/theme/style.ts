@@ -64,7 +64,7 @@ export interface Style {
   /** how a transition looks (render/transitions.ts); the frosted blur by default */
   transFx?: string;
   /** the lyric type (director/lyrictypes.ts): how the lyrics are presented and come in; 'flow' by default */ ltype?: string;
-  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera') that lays out, moves and
+  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera', 'hanabi') that lays out, moves and
    *  draws the lyrics itself over Cadenza's backdrop (render/engines.ts) */
   engine?: string;
   /** each lyric engine's own settings, by engine id (missing values take the engine's defaults) */
@@ -382,6 +382,9 @@ export const MOTIONS: Record<string, MotionRecipe> = {
   /** 凝彩 (Folia's Tempera): flat colour blocks with cut-outs and hatching, the type inverting against them; paragraphs
    *  changed by block wipes, ink flashes on the drums */
   tempera: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'tempera' },
+  /** 花火 (Folia's Hanabi): a lyric PV — the words popping in on bright blocks, fireworks and stickers blooming along
+   *  them, the camera rising and turning shot after shot under a night sky */
+  hanabi: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'hanabi' },
 };
 export const DEFAULT_MOTION = 'story';
 /* ---- themes (主題, 4.0.0 phase 6): a look and a style chosen together, as each was made to go — the director's styles
@@ -405,6 +408,7 @@ export const PAIRINGS: Pairing[] = [
   { id: 'stage', motion: 'stage', look: 'vinyl' },
   { id: 'sonnet', motion: 'sonnet', look: 'cover', bg: 'f-latent' },
   { id: 'tempera', motion: 'tempera', look: 'cover', bg: 'f-latent' },
+  { id: 'hanabi', motion: 'hanabi', look: 'cover', bg: 'f-latent' },
 ];
 /** Whether a style is the theme `p` as it comes: one chosen as that theme, or a look's own preset with that style (a
  *  new song's — the cover with 敘事 is the first theme). A custom theme is never a built-in one, whatever it holds. */

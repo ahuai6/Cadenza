@@ -1,6 +1,7 @@
 // How close Cadenza's Folia styles are to Folia itself: the same lyrics, theme and times drawn by Folia's own runtimes
 // with real Pixi (tests/folia-ref, built inside a Folia checkout) and by Cadenza's port, compared frame by frame.
 //   node tests/folia-compare.cjs <folia checkout> <out dir> [sonnet,tempera] [step s]
+// (modes: sonnet, tempera, hanabi, each also as <mode>-beat)
 // The checkout needs Folia's visualizer dependencies (pixi.js, framer-motion, react, react-dom, lucide-react,
 // @chenglou/pretext, vite) at the versions its lockfile pins; npx vite build --mode harness first for Cadenza's side.
 // Per frame: the share of the picture whose ink (anything off the ground colour) both sides agree on (IoU), and the
@@ -213,7 +214,11 @@ class Side {
     // ('sonnet-beat', 'tempera-beat': the same style playing, its beat effects on, the same beats on both sides)
     const base = mode.replace(/-beat$/, ''),
       beat = mode !== base,
-      EFFECTS = base === 'tempera' ? { 'tempera.inkFlash': 1 } : { 'sonnet.lensTear': 1 };
+      EFFECTS = {
+        tempera: { 'tempera.inkFlash': 1 },
+        hanabi: { 'hanabi.beatBursts': 1, 'hanabi.beatPulse': 1 },
+        sonnet: { 'sonnet.lensTear': 1 },
+      }[base];
     const EVENTS = [];
     for (let i = 0, t = 1; t < song.dur; i++, t += 0.5)
       EVENTS.push({
@@ -287,7 +292,9 @@ class Side {
             window.__eng =
               base === 'tempera'
                 ? new H.folia.TemperaEngine({ ...spec, coverColors: [] })
-                : new H.folia.SonnetEngine(spec);
+                : base === 'hanabi'
+                  ? new H.folia.HanabiEngine(spec)
+                  : new H.folia.SonnetEngine(spec);
             for (let i = 0; i < 100 && !window.__eng.ready; i++) await new Promise((r) => setTimeout(r, 30));
           },
           { mode, base, lines: song.lines, theme: THEME, dur: song.dur, meta: META },

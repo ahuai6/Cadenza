@@ -92,7 +92,8 @@ function specTo(fromRel, targetFromRoot) {
 
 const problems = [];
 function rewrite(fromRel, source) {
-  return source.replace(/((?:from|import)\s*\(?\s*)'([^']+)'/g, (whole, lead, spec) => {
+  // (a keyword of its own, not a method: Array.from('…') holds a string, not a module — Hanabi's glyph sets)
+  return source.replace(/((?<![.\w$])(?:from|import)\s*\(?\s*)'([^']+)'/g, (whole, lead, spec) => {
     if (!spec.startsWith('.')) {
       if (spec in shims) return `${lead}'${specTo(fromRel, shims[spec])}'`;
       if (

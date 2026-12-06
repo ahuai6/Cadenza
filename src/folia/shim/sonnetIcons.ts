@@ -5,7 +5,7 @@
 const SONNET_FALLBACK_ICON = 'Flower';
 
 /** Lucide icon bodies (24×24 viewBox), ISC licence: https://lucide.dev */
-const ICONS: Record<string, string> = {
+export const LUCIDE_BODIES: Record<string, string> = {
   Flower:
     '<circle cx="12" cy="12" r="3"/><path d="M12 16.5A4.5 4.5 0 1 1 7.5 12 4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 1 1 4.5 4.5 4.5 4.5 0 1 1-4.5 4.5"/><path d="M12 7.5V9"/><path d="M7.5 12H9"/><path d="M16.5 12H15"/><path d="M12 16.5V15"/><path d="m8 8 1.88 1.88"/><path d="M14.12 9.88 16 8"/><path d="m8 16 1.88-1.88"/><path d="M14.12 14.12 16 16"/>',
   Music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
@@ -19,7 +19,7 @@ const ICONS: Record<string, string> = {
 };
 
 export const loadSonnetIconNames = async (names: string[] | undefined): Promise<string[]> => {
-  const resolved = (names ?? []).filter((n) => n in ICONS);
+  const resolved = (names ?? []).filter((n) => n in LUCIDE_BODIES);
   return resolved.length > 0 ? resolved : [SONNET_FALLBACK_ICON];
 };
 
@@ -70,7 +70,7 @@ export const buildSonnetIconTextureKey = (
 
 /** The icon as an SVG data URL, drawn like lucide-react with `absoluteStrokeWidth`. */
 export const buildSonnetIconDataUrl = (name: string, color: string, strokeWidth: number, size: number) => {
-  const body = ICONS[name];
+  const body = LUCIDE_BODIES[name];
   if (!body) return null;
   const sw = (strokeWidth * 24) / Math.max(1, size);
   const markup =

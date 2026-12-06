@@ -5,7 +5,9 @@
 // size and canvas. What is kept line for line: the scene cache and its neighbour pre-roll, strict
 // one-scene visibility, the per-shot update, the transition frame (blur, glitch, beat tear), and the
 // outro blur under the credits poster.
-import * as pixi from 'pixi.js';
+import type * as Pixi from 'pixi.js';
+import { foliaPixi as pixi } from '../pixi';
+import { TextWarmer } from '../warm';
 import type { WorldLayer } from '../../core/layer';
 import { HostHandle } from '../host';
 import type { Line, SonnetTuning, Theme } from '../vendor/types';
@@ -214,7 +216,7 @@ export class SonnetEngine implements FoliaEngine {
   private readonly creditsContainer = new pixi.Container();
   private readonly overlayContainer = new pixi.Container();
   private readonly outroBlur = new SonnetOutroBlur(pixi);
-  private readonly iconTextures = new Map<string, pixi.Texture>();
+  private readonly iconTextures = new Map<string, Pixi.Texture>();
   private readonly iconUrls = new Set<string>();
   private readonly readBeatFx = createSonnetBeatFxReader();
   private readonly program: SonnetProgram;
@@ -230,6 +232,8 @@ export class SonnetEngine implements FoliaEngine {
   /** the icons loading (a preparation waits for them) */
   private readonly assets: Promise<void>;
   private destroyed = false;
+  /** the glyphs of the scenes built, made a little each frame before they show */
+  private readonly warmer = new TextWarmer();
 
   constructor(private readonly spec: SonnetOptions) {
     this.tuning = { ...DEFAULT_SONNET_TUNING, ...(spec.tuning ?? {}) };
@@ -307,6 +311,7 @@ export class SonnetEngine implements FoliaEngine {
   private clearScenes() {
     this.outroBlur.clear();
     this.sceneCache.clear();
+    this.warmer.clear();
     this.activeParagraphIndex = -1;
   }
 
@@ -369,6 +374,8 @@ export class SonnetEngine implements FoliaEngine {
       if (next < this.program.paragraphs.length && !this.sceneCache.has(next)) this.sceneCache.ensure(next);
       else if (previous >= 0 && !this.sceneCache.has(previous)) this.sceneCache.ensure(previous);
     }
+    this.sceneCache.forEach((scene) => this.warmer.add(scene.container));
+    this.warmer.run(this.gpu.renderer);
     const width = this.width;
     const height = this.height;
     const finalParagraph = this.program.paragraphs.at(-1);

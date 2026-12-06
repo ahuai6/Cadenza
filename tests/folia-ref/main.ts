@@ -6,6 +6,9 @@ import { SonnetPixiRuntime } from '../src/components/visualizer/sonnet/createSon
 import { TemperaPixiRuntime } from '../src/components/visualizer/tempera/createTemperaPixiRuntime';
 import { compileSonnetProgram } from '../src/components/visualizer/sonnet/sonnetProgram';
 import { compileTemperaProgram } from '../src/components/visualizer/tempera/temperaProgram';
+import { HanabiPixiRuntime } from '../src/components/visualizer/hanabi/createHanabiPixiRuntime';
+import { compileHanabiProgram } from '../src/components/visualizer/hanabi/hanabiProgram';
+import { DEFAULT_HANABI_TUNING } from '../src/components/visualizer/hanabi/types';
 import { DEFAULT_SONNET_TUNING, DEFAULT_TEMPERA_TUNING } from '../src/types';
 import * as beatFxLive from '../src/services/beatFx/beatFxLive';
 
@@ -55,7 +58,20 @@ const time = motionValue(0);
       songArtist: o.artist,
       songAlbum: o.album,
     };
-    if (o.mode === 'tempera') {
+    if (o.mode === 'hanabi') {
+      rt = await HanabiPixiRuntime.create({
+        host,
+        song: { seed: o.seed, program: compileHanabiProgram(o.lines, o.seed), theme: o.theme },
+        tuning: { ...DEFAULT_HANABI_TUNING, ...(o.tuning || {}) },
+        currentTime: time,
+        staticMode: false,
+        showText: true,
+        paused: !o.beat,
+        metadata: { title: o.title, artist: o.artist, album: o.album },
+        renderScale: 1,
+        antialias: true,
+      } as any);
+    } else if (o.mode === 'tempera') {
       const tuning = { ...DEFAULT_TEMPERA_TUNING, textureResolution: 1, ...(o.tuning || {}) };
       const program = compileTemperaProgram(o.lines, o.seed, { wholeLineLyrics: tuning.wholeLineLyrics });
       rt = await TemperaPixiRuntime.create({ ...common, program, tuning, coverColors: o.coverColors || [] } as any);

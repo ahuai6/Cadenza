@@ -8,6 +8,7 @@ import type { RenderFrame } from './frame';
 import type { ScenePlan } from '../director/types';
 import { SonnetEngine, SONNET_PARAMS } from '../folia/engines/sonnet';
 import { TemperaEngine, TEMPERA_PARAMS } from '../folia/engines/tempera';
+import { HanabiEngine, HANABI_PARAMS } from '../folia/engines/hanabi';
 import type { EngineParam, FoliaEngine } from '../folia/engines/types';
 import { foliaLines, foliaTheme, rgbHex } from '../folia/adapt';
 import { FoliaFrameMusic, sonnetLineLift } from '../folia/live';
@@ -68,6 +69,15 @@ const worlds = {
     params: TEMPERA_PARAMS,
     usesCover: true,
     beatEffects: (tuning) => ({ 'tempera.inkFlash': Number(tuning.inkFlash ?? 1) }),
+  },
+  hanabi: {
+    create: (input) => new HanabiEngine(input),
+    params: HANABI_PARAMS,
+    usesCover: false,
+    beatEffects: (tuning) => ({
+      'hanabi.beatBursts': Number(tuning.beatBursts ?? 1),
+      'hanabi.beatPulse': Number(tuning.beatPulse ?? 1),
+    }),
   },
 } satisfies Record<string, World>;
 export type EngineId = keyof typeof worlds;
