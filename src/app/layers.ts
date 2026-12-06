@@ -418,9 +418,16 @@ function carry(home: CarriedBox) {
     willChange: 'transform, opacity',
   });
   document.body.appendChild(el);
-  cover.style.visibility = 'hidden';
   carried = el;
   return el;
+}
+/** The page's own cover hidden under the copy once the copy's picture is decoded: the copy is a picture of its own, and
+ *  a large cover not yet decoded for it drew nothing for a frame or two — the cover blinked as it set off, the first
+ *  times only (4.0.0). Until then both show, one exactly over the other. */
+async function handOver(el: HTMLElement) {
+  const img = el.querySelector('img');
+  if (img) await Promise.race([img.decode().catch(() => {}), new Promise((r) => setTimeout(r, 150))]);
+  if (carried === el && refs.npCover) refs.npCover.style.visibility = 'hidden';
 }
 /** The flight of the copy on the sheet's spring (it lands without passing its mark), toward 1 (the picture) or 0
  *  (home): `near` once it is all but there (what follows it starts then — the spring's last few per cent are a slow
@@ -455,6 +462,8 @@ async function coverSwap(into: boolean, my: number) {
       return false;
     };
   if (leaving) placeCarried(home, leaving, 1);
+  await handOver(el);
+  if (my !== tok) return stop();
   panel.dataset.mid = 'out';
   // (out: the effect lyrics' controls are gone before the page is shown again under them — shown at once, it showed
   // through for the length of its own fade)
@@ -583,7 +592,13 @@ async function go(target: 'none' | 'np' | 'fx') {
     if (engine.view === 'effect') await coverSwap(false, my);
     return;
   }
-  if (engine.view !== 'effect') await coverSwap(true, my);
+  if (engine.view !== 'effect') {
+    // (the effect lyrics' first picture made before anything moves — engine.readyEffect: a moment's delay the first time,
+    // not a stall in the opening)
+    await engine.readyEffect();
+    if (my !== tok) return;
+    await coverSwap(true, my);
+  }
 }
 /* The sheet's first picture is drawn before it moves. Shown for the first time, the whole page — the large lyric type,
    the cover, the shadows, the faded edges of the lyric column — is rasterised by the graphics card in the first frames,

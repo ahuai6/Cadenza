@@ -1,10 +1,11 @@
 // The engine's picture sits within the listening spread. The cover and song information share it with the lyric column.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { tx } from '../../i18n';
 import { ui, useStore, trackOf, openMenu, lib } from '../state';
 import { Icon } from '../ui/icons';
-import { IconButton, Cover, Swap, Badge, Popover } from '../ui/kit';
+import { IconButton, Cover, Swap, Badge, Popover, usePictureKey } from '../ui/kit';
 import { engine } from '../playback/stage';
+import { coverUrl } from '../bridge';
 import { player } from '../playback/player';
 import { refs, openFx, refreshSpread } from '../layers';
 import { NpLyrics } from '../ui/NpLyrics';
@@ -37,7 +38,24 @@ export function Stage() {
       data-vis="false"
       data-backdrop={backdrop}
       aria-hidden="true"
-    />
+    >
+      <StageWait />
+    </div>
+  );
+}
+/** Until the engine's picture is up (the song's scene made, its backdrop drawn), the page is a pale grey with the
+ *  song's cover blurred into it — not the bare dark ground; the picture comes in under it as it fades (user 2026-12-06:
+ *  the page was black while it loaded). Within the stage, over the engine's canvas by its z-index. */
+function StageWait() {
+  const pictured = useSyncExternalStore(
+    (on) => engine.on('picture', on),
+    () => engine.pictured,
+  );
+  const cover = useStore(player, (x) => trackOf(x.shownId || x.id)?.cover ?? null);
+  return (
+    <div className={s.wait} data-up={!pictured} data-test="np-wait">
+      {cover && <img src={coverUrl(cover, true)} alt="" draggable={false} />}
+    </div>
   );
 }
 
@@ -71,6 +89,7 @@ export function NowPlaying() {
   // full screen: the controls rest out of sight while the pointer does (any move, key or wheel brings them back) — the
   // one idle the whole window shares (Shell keeps it), so the player bar goes with them
   const idle = useStore(ui, (x) => x.idle) && layer === 'np';
+  const pictureKey = usePictureKey(t?.id, t?.cover);
   if (!t) return null;
   // (the song's own menu, as in the library; its lyrics have their own button beside it, and the song playing is not
   // played again)
@@ -98,7 +117,7 @@ export function NowPlaying() {
               <div className={s.coverBox}>
                 <div className={s.cover} ref={cover} data-test="np-cover">
                   <div className={s.coverClip} data-clip>
-                    <Swap k={t.cover || ''} dir={dir} fill>
+                    <Swap k={pictureKey} dir={dir} fill>
                       <Cover k={t.cover} full eager />
                     </Swap>
                   </div>

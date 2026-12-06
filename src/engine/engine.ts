@@ -15,8 +15,9 @@ import { drawFrame, PROFILE } from '../render/renderer';
 import { ENGINE_WAIT, drawsSame, prepareWorld, releaseWorld, retainWorld } from '../render/engines';
 import { hostsReady } from '../folia/host';
 import { layoutOf, worldOf } from '../render/worlds';
-import { observeWebgl, webglDevice } from '../core/webgl';
+import { observeWebgl } from '../core/webgl';
 import { setGpuLyrics, gpuLyrics } from '../render/gfx';
+import { warmGpuQuads } from '../render/gpu';
 import { MV_LOOK, type RenderFrame, type MvLook, type BackdropPose } from '../render/frame';
 import { makeCanvas } from '../render/palette';
 import type { RhythmSample } from '../rhythm/signals';
@@ -48,6 +49,9 @@ const idle = (fn: (d?: { timeRemaining(): number }) => void, urgent = true) =>
     : setTimeout(() => fn(), urgent ? 30 : 120);
 
 export type View = 'hidden' | 'ambient' | 'effect';
+/** how long the effect lyrics' opening over the playing page moves, at most (the cover's flight and the cross-fade
+ *  after it, layers.ts coverSwap), ms */
+const OPENING_MS = 1200;
 export type AspectBox = 'fill' | number | { cover: number };
 export interface Tick {
   t: number;
@@ -715,8 +719,34 @@ export class Engine extends Emitter<EngineEvents> {
    *  in the frames (the waiting cover covers a world not in yet). `at`: the song time to prepare (else where the song
    *  playing is — a song made ahead is prepared where it will begin). */
   async prepare(s: Session, signal: AbortSignal, within = 1500, at?: number) {
-    // (only while the effect lyrics show: what the other views draw is light, and the effect lyrics prepare on opening)
+    // (only while the effect lyrics show: what the other views draw is light, and the effect lyrics prepare on opening —
+    // readyEffect)
     if (this.view !== 'effect') return;
+    this.effectReady.add(s);
+    return this.makeFirst(s, signal, within, at);
+  }
+  /** The sessions whose effect lyrics' first picture has been made (prepare, readyEffect). */
+  private effectReady = new WeakSet<Session>();
+  /** Make the effect lyrics' first picture before they open over another view, out of sight: the lyric layer's GPU
+   *  program, then — once a song — one frame drawn where the song is, so its glyphs, distance fields, cover and backdrop
+   *  are made before anything moves. Made in the opening's first frames instead, they stalled them (450 ms the first
+   *  time, 4.0.0) while the page's fades ran on: the cover blinked and the fades left the picture behind, the first
+   *  openings only. Gives up after `within` ms (the rest is then made in the frames, as before). */
+  async readyEffect(within = 800) {
+    const s = this.session;
+    if (!s || this.view === 'effect') return;
+    const t0 = performance.now();
+    if (gpuLyrics()) await Promise.race([warmGpuQuads(), new Promise((r) => setTimeout(r, within))]);
+    if (this.session !== s || (this.view as View) === 'effect' || this.effectReady.has(s) || s.needsFlush) return;
+    this.effectReady.add(s);
+    const left = within - (performance.now() - t0);
+    if (left > 0) await this.makeFirst(s, new AbortController().signal, left);
+    // (and the bake left as it is off screen while the opening plays: made urgent the moment the view changed, it drew
+    // whole frames in the opening's flight — 125 ms the first time — though its first picture was made already)
+    this.bakeQuietUntil = performance.now() + OPENING_MS;
+  }
+  private bakeQuietUntil = 0;
+  private async makeFirst(s: Session, signal: AbortSignal, within: number, at?: number) {
     const t0 = performance.now();
     const when = at;
     const now = () =>
@@ -1365,9 +1395,9 @@ export class Engine extends Emitter<EngineEvents> {
       light = new Set<number>();
     const pxK = this.canvas.height / plan.H,
       gpu = gpuLyrics();
-    // (the lyric layer's GPU context, made once a run: in a quiet moment now, not in the effect lyrics' first frame,
-    // where its making was 137 ms, 4.0.0)
-    if (gpu) idle(() => void webglDevice(), false);
+    // (the lyric layer's GPU context and program, made once a run: in a quiet moment now, not in the effect lyrics'
+    // first frame, where the context's making was 137 ms and the program's 230 — the program compiled off the page)
+    if (gpu) idle(() => void warmGpuQuads(), false);
     // (on the GPU lyric layer the words are drawn from distance fields: those first, as they are made off the page —
     // only their masks are drawn here. Last in line, behind the blur levels, they were not ready when the effect lyrics
     // came up a few seconds into a song, and the first frames made them on the page: half a second, 4.0.0)
@@ -1485,7 +1515,7 @@ export class Engine extends Emitter<EngineEvents> {
      in a frame that had no time to spare, it was the stutter of a song change in the library (32 forced slices, up to
      38 ms each, in the half second after it). Once the effect lyrics are up it is urgent again, as it was. */
   private bakeSlice() {
-    return this.view === 'effect' ? 3 : 1;
+    return this.view === 'effect' && performance.now() >= this.bakeQuietUntil ? 3 : 1;
   }
   private runBake = (dl?: { timeRemaining(): number }) => {
     const b = this.bake,
@@ -1497,7 +1527,7 @@ export class Engine extends Emitter<EngineEvents> {
     // at 144 or 240 Hz the time between frames is never 16 ms, and the bake waited for it for ever (so the first blur and
     // the first shatter were made in the frames that showed them, as if never baked); and one left waiting over a second
     // and a half runs anyway, between two frames
-    const shown = this.view === 'effect',
+    const shown = this.view === 'effect' && performance.now() >= this.bakeQuietUntil,
       room = Math.min(16, Math.max(3, this.ema * 1.5)),
       overdue = shown && performance.now() - b.since > 1500;
     let n = 0;

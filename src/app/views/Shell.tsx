@@ -164,7 +164,23 @@ export function Shell() {
       const t = e.target;
       if (t instanceof Element && inBars(t) && t.closest('button, input, [role="slider"]')) used = true;
     };
-    const onOther = () => {
+    const onOther = (e: Event) => {
+      // (a click on the bare picture of the effect lyrics puts the bars and the pointer away at once — user 2026-12-06;
+      // the pointer settling after it does not bring them back. A second click of a double one does the same, and the
+      // double click itself plays, pauses or seeks: Effect.tsx onPictureDouble)
+      if (
+        e.type === 'pointerdown' &&
+        layer === 'fx' &&
+        e.target instanceof Element &&
+        e.target.matches('[data-test="fx"]') &&
+        !busy()
+      ) {
+        used = false;
+        quietUntil = performance.now() + QUIET_MS;
+        clearTimeout(tm);
+        setIdle(true);
+        return;
+      }
       quietUntil = 0;
       wake();
     };

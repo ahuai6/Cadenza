@@ -4,7 +4,15 @@
 // first, each line after the lyric line of its time), so a library song and an online one read the same. Lyrics that
 // carry a translation (or reading) of their own keep it and take no second one.
 import { Lib } from '../bridge';
-import { asTimedLrc, dropCredits, parseLyrics, retimeLrc, ttmlWithTracks, withLrcLines } from '../../engine';
+import {
+  asTimedLrc,
+  dropCompanionCredits,
+  dropCredits,
+  parseLyrics,
+  retimeLrc,
+  ttmlWithTracks,
+  withLrcLines,
+} from '../../engine';
 import { lib } from '../state';
 
 export type SongLyrics = Awaited<ReturnType<NonNullable<typeof Lib>['lyrics']>>;
@@ -39,14 +47,23 @@ function withTracks(lyr: NonNullable<SongLyrics>): NonNullable<SongLyrics> {
  *  listener's own lyrics are never changed. */
 function withoutCredits(id: string, lyr: NonNullable<SongLyrics>): NonNullable<SongLyrics> {
   const L = lib.get(),
-    title = (L.tracks.find((t) => t.id === id) ?? L.online?.find((t) => t.id === id))?.title;
-  const drop = (text: string | undefined) => (text ? dropCredits(text, title) : text);
+    t = L.tracks.find((x) => x.id === id) ?? L.online?.find((x) => x.id === id);
+  const drop = (text: string | undefined) => (text ? dropCredits(text, t?.title, t?.artist) : text);
+  // (a translation or reading also loses its lines before the first sung one: the credits' translations)
+  const text = drop(lyr.text)!,
+    timing = drop(lyr.timing),
+    base = lyr.timing ?? lyr.text,
+    kept = timing ?? text,
+    beside = (extra: string | undefined) => {
+      const own = drop(extra);
+      return own && dropCompanionCredits(own, base, kept);
+    };
   return {
     ...lyr,
-    text: drop(lyr.text)!,
-    translation: drop(lyr.translation),
-    transliteration: drop(lyr.transliteration),
-    timing: drop(lyr.timing),
+    text,
+    translation: beside(lyr.translation),
+    transliteration: beside(lyr.transliteration),
+    timing,
   };
 }
 export function withCompanions(lyr: NonNullable<SongLyrics>): string {

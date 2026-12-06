@@ -135,8 +135,9 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
     const el = box.current;
     const scroller = el?.closest<HTMLElement>('[data-scroll]');
     if (!el || !scroller) return 0;
+    // (the list's own padding above its first row: in a long list its padding is that plus the rows not drawn)
     const h = strideOf(el, height.current),
-      pad = on ? 0 : parseFloat(getComputedStyle(el).paddingTop) || 0;
+      pad = (parseFloat(getComputedStyle(el).paddingTop) || 0) - (on ? from * height.current : 0);
     // (the line read: the top of the view at the top of the page, its foot at the end, moving down the view as the
     // page scrolls — read at the top alone, the list ended before its last letters ever came up, 4.0.0-alpha.24)
     const top = viewTop(scroller),
@@ -145,7 +146,7 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
       k = room > 0 ? Math.min(1, scroller.scrollTop / room) : 0;
     const line = top + 1 + (bottom - top - h) * k * k;
     return Math.max(0, Math.min(count - 1, Math.floor((line - el.getBoundingClientRect().top - pad) / h)));
-  }, [box, on, count]);
+  }, [box, on, count, from]);
   return {
     toTop,
     topIndex,

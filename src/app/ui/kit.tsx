@@ -878,12 +878,24 @@ export const Cover = memo(function Cover({
 }) {
   const [bad, setBad] = useState(false);
   useEffect(() => setBad(false), [k]);
+  // (the last picture shown, kept under a new one until the new one has come: an online song's cover turns from its
+  // source's address into the kept file as it starts to play, and the same picture went blank and faded in again —
+  // 4.0.0, the listener. Any other change of picture crosses the same way, never through an empty cover.)
+  const [shown, setShown] = useState<string | null>(null);
+  const img = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    if (k && img.current?.complete && img.current.naturalWidth) setShown(k);
+  }, [k]);
+  const under = k && !bad && shown && shown !== k ? shown : null;
+  const url = (key: string) => coverUrl(key, row ? 'row' : full);
   return (
     <span
       className={s.cover + (className ? ' ' + className : '')}
       data-round={round || undefined}
       style={radius ? { ['--cover-r' as string]: radius } : undefined}
     >
+      {/* (keyed as it was shown: the same element stays, decoded — a new one drew nothing until it was decoded again) */}
+      {under && <img key={under} data-under="" data-fade="" data-ready="" src={url(under)} alt="" draggable={false} />}
       {k && !bad ? (
         // (a picture still on its way fades in when it comes, over no ground of its own; one already there shows at
         // once — see .cover in kit.module.css)
@@ -891,13 +903,18 @@ export const Cover = memo(function Cover({
           key={k}
           data-fade=""
           ref={(el) => {
+            img.current = el;
             if (el?.complete && el.naturalWidth) el.dataset.ready = '';
           }}
           onLoad={(e) => {
             e.currentTarget.dataset.ready = '';
             if (row) keepRowPicture(e.currentTarget);
+            // (the picture under it goes once this one has faded in over it, not as it starts to)
+            const done = () => setShown(k);
+            if (!under) done();
+            else window.setTimeout(done, duration('--t-fast') + 48);
           }}
-          src={coverUrl(k, row ? 'row' : full)}
+          src={url(k)}
           alt=""
           // (a list's rows are drawn only near its view, ahead of the way it scrolls — rows-window.ts: their pictures
           // are asked for as soon as they are drawn, not when they reach the view, so they are there when they do)
@@ -914,6 +931,14 @@ export const Cover = memo(function Cover({
     </span>
   );
 });
+/** The key a song's picture swaps by (Swap): its cover, held while the song stays the same — an online song's cover
+ *  turns from its source's address into the kept file as it starts to play, and the swap played the same picture out
+ *  and in again (4.0.0). A song's own new cover then crosses inside Cover. */
+export function usePictureKey(id: string | undefined, cover: string | null | undefined) {
+  const last = useRef({ id, key: cover || '' });
+  if (last.current.id !== id) last.current = { id, key: cover || '' };
+  return last.current.key;
+}
 export function Mosaic({ keys, className }: { keys: (string | null)[]; className?: string }) {
   const u = [...new Set(keys.filter(Boolean))].slice(0, 4) as string[];
   if (u.length < 4) return <Cover k={u[0]} className={className} />;

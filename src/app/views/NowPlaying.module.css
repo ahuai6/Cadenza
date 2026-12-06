@@ -32,6 +32,38 @@
 :global(html[data-fxmode='true']) .stage {
   opacity: 1;
 }
+/* the stage's waiting ground (NowPlaying StageWait): a pale grey, the cover blurred into it with little colour; over the
+   engine's canvas until its first picture, then it fades and the picture is there under it */
+.wait {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: var(--np-wait, #a9a9a9);
+  opacity: 0;
+  transition: opacity var(--t-slow) var(--ease);
+}
+.wait[data-up='true'] {
+  opacity: 1;
+  transition-duration: var(--t-fast);
+}
+.wait > img {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+  filter: blur(88px) saturate(0.35) brightness(1.1);
+  opacity: 0.55;
+}
+:global(html[data-gfx='lite']) .wait > img {
+  filter: saturate(0.35) brightness(1.1);
+  opacity: 0.3;
+}
+/* (the effect lyrics wait with their own cover card: Effect's Waiting) */
+:global(html[data-fxmode='true']) .wait {
+  display: none;
+}
 .np {
   z-index: 3;
   pointer-events: none;

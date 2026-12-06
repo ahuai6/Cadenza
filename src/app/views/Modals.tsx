@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { tx } from '../../i18n';
 import type { Track } from '../bridge';
-import { ui, lib, useStore, keep, toast } from '../state';
+import { ui, lib, useStore, keep, toast, NP_BACKDROP } from '../state';
 import { Button, Cover } from '../ui/kit';
 import { openDialog as open, closeDialog as close, DialogHead as Head, addDialogs } from '../ui/dialogs';
 import { engine } from '../playback/stage';
@@ -64,7 +64,7 @@ export function NpViewOptions() {
     <>
       <Select
         label={tx('np.bg')}
-        value={o.bg || 'ambient'}
+        value={o.bg || NP_BACKDROP}
         options={NP_BACKDROPS.map((v) => option(v, v === 'ambient' ? 'np.bg.ambient' : 'bg.' + v))}
         onChange={(v) => set({ bg: v })}
       />
@@ -97,7 +97,7 @@ export function NpViewOptions() {
         <Button
           kind="ghost"
           size="sm"
-          onClick={() => set({ size: 1, blur: true, subs: true, reads: true, font: 'ui', bg: 'ambient' })}
+          onClick={() => set({ size: 1, blur: true, subs: true, reads: true, font: 'ui', bg: NP_BACKDROP })}
         >
           {tx('reset.all')}
         </Button>

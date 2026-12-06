@@ -413,3 +413,59 @@
     transition: none;
   }
 }
+/* the sign of a double click on the picture (Effect.tsx onPictureDouble): in the middle, the play or pause it gave; on
+   a side, the seconds gone back or on, in that side's middle. It swells a little and fades (GESTURE_MS). */
+.gesture {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  min-width: 88px;
+  height: 88px;
+  padding: 0 var(--s-4);
+  border-radius: var(--r-pill);
+  color: #fff;
+  background: rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(12px);
+  font-size: 20px;
+  font-weight: 600;
+  pointer-events: none;
+  translate: -50% -50%;
+  animation: gesture var(--t-gesture) var(--ease) both;
+}
+.gesture[data-kind='back'] {
+  left: calc(100% / 6);
+}
+.gesture[data-kind='on'] {
+  left: calc(100% * 5 / 6);
+}
+@keyframes gesture {
+  from {
+    opacity: 0;
+    scale: 0.86;
+  }
+  20% {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 1.06;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gesture {
+    animation-name: gesture-still;
+  }
+  @keyframes gesture-still {
+    from,
+    70% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+}

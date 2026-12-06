@@ -72,6 +72,8 @@ const shownSong = new Map<string, string>();
 // (the dots' curves: soft, no overshoot — Apple Music's)
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
 const easeIn = (x: number) => x ** 3;
+/** how long the lines stay where the wheel left them once it rests, before they come back to the line sung (ms) */
+const LOOK_HOLD_MS = 3000;
 export function NpLyrics({
   lines,
   live,
@@ -401,6 +403,9 @@ export function NpLyrics({
     return engine.on('tick', (p) => {
       const i = findLine(p.t);
       if (i !== S.cur) {
+        // (while the listener looks around the lines, they stay where they were looked at: the look is kept from the
+        // line sung, and moved on with it — 4.0.0: each new line moved the whole list by a line under the reader)
+        if (S.manual) S.manual += (S.tops[Math.max(0, i)] || 0) - (S.tops[Math.max(0, S.cur)] || 0);
         S.cur = i;
         mark(i);
         aim(i, !S.manual, false);
@@ -525,7 +530,7 @@ export function NpLyrics({
       S.manual = 0;
       aim(S.cur, false, false);
       if (box.current) box.current.dataset.manual = 'false';
-    }, 2600);
+    }, LOOK_HOLD_MS);
   };
   // (the wheel looks around the lines; on the player bar it is taken from the bar's own scrolling while the pointer is
   // over the lines — a listener that may stop the default, which React's wheel handler cannot — 4.0.0-alpha.23)

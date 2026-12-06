@@ -2,7 +2,7 @@
 // the chosen source edited line by line (its times, its words and their own times; for TTML also its language tracks),
 // or as text, then written back to that source. Every control here is one of the shared kit's; every word goes through
 // the dictionary (lyric-words.ts).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   addTranslations,
   appendTtmlLine,
@@ -31,6 +31,7 @@ import {
   isLrcTime,
   withLrcLines,
   asTimedLrc,
+  dropCompanionCredits,
   dropCredits,
 } from '../../engine';
 import { currentLang, has, tx } from '../../i18n';
@@ -43,7 +44,7 @@ import {
   type LyricTracks,
   type LyricsFound,
 } from '../bridge';
-import { canEdit, stageLyricDraft, toggleEditing, useEditing, useEditingDraft, useEditSwitch } from '../editing';
+import { canEdit, stageLyricDraft, useEditing, useEditingDraft } from '../editing';
 import {
   commitLyricField,
   lyricWhy,
@@ -104,7 +105,8 @@ export function lyricPlace(data: LyricSources, format: LyricTarget['format'], pl
     : null;
 }
 
-type Choice = { kind: 'field'; id: string } | { kind: 'hit'; id: string };
+/** `quiet`: chosen for the listener (a search's first result), not by them — not brought into view */
+type Choice = { kind: 'field'; id: string; quiet?: boolean } | { kind: 'hit'; id: string; quiet?: boolean };
 
 /** A lyric source's name: its file's, or for an online song's own lyrics as its source gave them, the source's name
  *  (with "translation" or "reading" for those). */
@@ -133,33 +135,65 @@ function fieldLabel(f: { id: string; label: string }) {
 /** A platform's lyrics, and lyrics found by themselves, without the credits at their top (src/lyrics/credits.ts), as
  *  they play: shown, heard and edited so (4.0.0: the panel showed them, and an edit kept them, the listener). The
  *  listener's own lyrics are never changed. */
-function withoutCredits(data: LyricSources, title?: string): LyricSources {
+function withoutCredits(data: LyricSources, title?: string, artist?: string): LyricSources {
+  const auto = (id: string) => /^(platform|auto):/.test(id);
+  // (the lyrics of each source's family as they were and as kept, for its translation and reading: the lines before
+  // the first sung one were the credits' — dropCompanionCredits)
+  const main = data.fields.find((f) => auto(f.id) && !/translation|transliteration/.test(f.id) && f.format === 'lrc');
+  const kept = main && dropCredits(main.text, title, artist);
   return {
     ...data,
-    fields: data.fields.map((f) => (/^(platform|auto):/.test(f.id) ? { ...f, text: dropCredits(f.text, title) } : f)),
+    fields: data.fields.map((f) => {
+      if (!auto(f.id)) return f;
+      const own = dropCredits(f.text, title, artist);
+      const companion = /translation|transliteration/.test(f.id) && main && kept !== undefined;
+      return { ...f, text: companion ? dropCompanionCredits(own, main.text, kept) : own };
+    }),
   };
 }
-function hitWithoutCredits(item: LyricsFound, title?: string): LyricsFound {
-  const drop = (text?: string) => (text ? dropCredits(text, title) : text);
+/** A translation and a reading laid into lyrics line by line (lrc-rows withLrcLines: each under its own line, the
+ *  reading marked as one), as they play; word-timed lyrics are read as their timed LRC first. */
+function laidIn(text: string, translation?: string, reading?: string) {
+  const extras = [
+    [translation, false],
+    [reading, true],
+  ].filter((x): x is [string, boolean] => !!x[0]);
+  if (!extras.length) return text;
+  return extras.reduce((lrc, [extra, r]) => withLrcLines(lrc, extra, { reading: r }).text, asTimedLrc(text));
+}
+/** a source's translation or reading kept beside its lyrics (an online song's platform, lyrics found by themselves) */
+const COMPANION = /^(platform|auto):(translation|transliteration)$/;
+/** Those laid into their source's lyrics, shown, heard and edited with them line by line — never offered as lyrics of
+ *  their own (4.0.0: they stood in the list as two more lyrics, each line apart from its line, the listener). `tracks`:
+ *  what each source's lyrics now carry, for their card's tags. The fields stay, as places to write to. */
+function withCompanions(data: LyricSources) {
+  const tracks = new Map<string, { translation: boolean; reading: boolean }>();
+  const fields = data.fields.map((f) => {
+    const m = /^(platform|auto):/.exec(f.id);
+    if (!m || COMPANION.test(f.id) || f.format === 'ttml') return f;
+    const of = (kind: string) => data.fields.find((c) => c.id === m[1] + ':' + kind)?.text || undefined;
+    const translation = of('translation'),
+      reading = of('transliteration');
+    if (!translation && !reading) return f;
+    tracks.set(f.id, { translation: !!translation, reading: !!reading });
+    return { ...f, text: laidIn(f.text, translation, reading) };
+  });
+  return { data: { ...data, fields }, tracks };
+}
+function hitWithoutCredits(item: LyricsFound, title?: string, artist?: string): LyricsFound {
+  const drop = (text?: string) => (text ? dropCredits(text, title, artist) : text);
+  const synced = drop(item.synced),
+    beside = (text?: string) => {
+      const own = drop(text);
+      return own && item.synced && synced !== undefined ? dropCompanionCredits(own, item.synced, synced) : own;
+    };
   return {
     ...item,
-    synced: drop(item.synced),
+    synced,
     plain: drop(item.plain),
-    translation: drop(item.translation),
-    transliteration: drop(item.transliteration),
+    translation: beside(item.translation),
+    transliteration: beside(item.transliteration),
   };
-}
-/** Edit mode off on the editor's page: what is saved is kept in Cadenza; writing into the song asks for edit mode. */
-function KeptOnly() {
-  const switching = useEditSwitch();
-  return (
-    <div className={s.keptOnly}>
-      <Note>{tx('ly.keptOnly')}</Note>
-      <Button size="sm" icon="pencil" disabled={switching} onClick={() => void toggleEditing()}>
-        {tx('edit.turnOn')}
-      </Button>
-    </div>
-  );
 }
 
 /** A song's lyrics: the ones that play, the ones it has (each a choice), lyrics found online on request — the chosen
@@ -169,7 +203,8 @@ function KeptOnly() {
 export type LyricPage = 'choose' | 'edit' | 'translate';
 let lastPage: LyricPage = 'choose';
 export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partial<Record<LyricPage, ReactNode>> }) {
-  const [data, setData] = useState<LyricSources | null>();
+  const [view, setView] = useState<ReturnType<typeof withCompanions> | null>();
+  const data = view === undefined ? undefined : view && view.data;
   const [selected, choose] = useState('');
   const [picked, pick] = useState<Choice | null>(null);
   const [hits, setHits] = useState<LyricsFound[]>([]);
@@ -194,7 +229,8 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
   async function reload() {
     const run = ++request.current;
     const next = await Lib?.lyricSources(id).catch(() => null);
-    if (run === request.current) setData(next && withoutCredits(next, trackOf(id)?.title));
+    if (run === request.current)
+      setView(next && withCompanions(withoutCredits(next, trackOf(id)?.title, trackOf(id)?.artist)));
     return next;
   }
   useEffect(() => {
@@ -206,7 +242,7 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
   if (data === undefined) return <Note>{tx('s.searching')}</Note>;
   if (!data) return <Note>{tx('ly.unreadable')}</Note>;
   // (lyrics with no line to show are not offered: they cannot play — electron/library.cjs leaves them out too)
-  const own = data.fields.filter((f) => hasLines(f.text));
+  const own = data.fields.filter((f) => hasLines(f.text) && !COMPANION.test(f.id));
   const choice: Choice | null =
     picked && (picked.kind === 'hit' ? hits.some((h) => h.id === picked.id) : own.some((f) => f.id === picked.id))
       ? picked
@@ -216,25 +252,24 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
           ? { kind: 'field', id: own[0].id }
           : null;
   // the editor's source: what it was last set to, or the chosen lyrics' own, or the one that plays
-  // (edit mode off: only lyrics kept in Cadenza can be written — no music file changes)
-  const options = [...data.fields, ...data.targets].filter((item) => editing || item.kept);
+  const options = [...data.fields, ...data.targets];
   const target =
     options.find((field) => field.id === selected) ??
     (choice?.kind === 'field' ? options.find((f) => f.id === choice.id) : undefined) ??
     options.find((field) => field.id === data.primary) ??
-    // (edit mode off: the copy kept in Cadenza, else a new one in the format of the lyrics that play)
-    options.find((item) => 'revision' in item) ??
-    options.find((item) => item.format === data.fields.find((f) => f.id === data.primary)?.format) ??
     options[0];
   const field = data.fields.find((field) => field.id === target?.id);
-  const sourceOptions: Opt[] = options.map((item) => [
-    item.id,
-    fieldLabel(item),
-    undefined,
-    'revision' in item
-      ? item.format.toUpperCase() + (item.id === data.primary ? ' · ' + tx('ly.playing') : '')
-      : tx('ly.new'),
-  ]);
+  // (a source's translation and reading are edited with its lyrics, line by line: not as sources of their own)
+  const sourceOptions: Opt[] = options
+    .filter((item) => !COMPANION.test(item.id))
+    .map((item) => [
+      item.id,
+      fieldLabel(item),
+      undefined,
+      'revision' in item
+        ? item.format.toUpperCase() + (item.id === data.primary ? ' · ' + tx('ly.playing') : '')
+        : tx('ly.new'),
+    ]);
   // (a draft whose lyrics are of another format than its source takes: kept, in a source that takes them)
   const retarget = (value: string, prefer?: LyricPlace) => {
     const near: LyricPlace =
@@ -289,7 +324,7 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
   const chosen = choice && (
     <LyricChoice
       key={choiceKey}
-      reveal={choice === picked}
+      reveal={choice === picked && !picked.quiet}
       id={id}
       data={data}
       field={choice.kind === 'field' ? own.find((f) => f.id === choice.id) : undefined}
@@ -340,7 +375,7 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
                 title={fieldLabel(f)}
                 tags={[
                   f.format.toUpperCase(),
-                  ...trackTags(f.text),
+                  ...trackTags(f.text, view?.tracks.get(f.id)?.translation, view?.tracks.get(f.id)?.reading),
                   ...(f.id === data.primary ? [tx('ly.playing')] : []),
                 ]}
                 text={f.text}
@@ -357,12 +392,11 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
         <h4 className={s.kicker}>{tx('ly.online')}</h4>
         <LyricLookup
           id={id}
-          found={(found) => {
-            // (a platform's credits at the top are not offered, as they do not play: lyric-text.ts takes them off)
-            const title = trackOf(id)?.title,
-              items = found.map((item) => hitWithoutCredits(item, title));
+          found={(items) => {
             setHits(items);
-            if (items[0]) pick({ kind: 'hit', id: items[0].id });
+            // (the first chosen, quietly: the results are brought into view, their first at the top — LyricLookup — not
+            // the chosen lyrics below them, 4.0.0: a search scrolled the panel down past its results, the listener)
+            if (items[0]) pick({ kind: 'hit', id: items[0].id, quiet: true });
           }}
           picked={choice?.kind === 'hit' ? choice.id : ''}
           onPick={(item) => {
@@ -376,10 +410,10 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
           ones sit right under the song's own (4.0.0: they stood under the chosen lyrics' long list, the listener) */}
       {page === 'choose' && chosen}
       {message && <Note>{message}</Note>}
-      {page === 'translate' && !editing && <EditRequired />}
-      {page === 'edit' && !editing && <KeptOnly />}
-      {(page === 'edit' || editing) &&
-        page !== 'choose' &&
+      {/* (the editor is edit mode's, as every editing is: off, its pages say so — the listener, 4.0.0) */}
+      {page !== 'choose' && !editing && <EditRequired />}
+      {page !== 'choose' &&
+        editing &&
         (!options.length ? null : (
           <>
             <Dropdown
@@ -571,20 +605,19 @@ function LyricChoice({
         out[row.kind].push(row.lang);
     return out;
   }, [ttml, base]);
-  const lrcTracks: [Track, string][] = [
-    ['main', tx('ly.trackMain')],
-    ...(hit?.translation ? [['translation', tx('ly.withTranslation')] as [Track, string]] : []),
-    ...(hit?.transliteration ? [['transliteration', tx('ly.withReading')] as [Track, string]] : []),
-    ...(hit?.translation && hit?.transliteration ? [['both', tx('ly.withBoth')] as [Track, string]] : []),
-  ];
+  // an online result's translation and reading, each shown or not
+  const withTranslation = track === 'translation' || track === 'both',
+    withReading = track === 'transliteration' || track === 'both',
+    setTracks = (t: boolean, r: boolean) =>
+      setTrack(t && r ? 'both' : t ? 'translation' : r ? 'transliteration' : 'main');
   const text = useMemo(() => {
     if (ttml) return ttmlWithTracks(base, tracksOf(shown.translation, shown.transliteration));
-    const extras = [
-      ...(track === 'translation' || track === 'both' ? [hit?.translation] : []),
-      ...(track === 'transliteration' || track === 'both' ? [hit?.transliteration] : []),
-    ].filter((x): x is string => !!x);
-    // (a translation is laid in as lines of the lyric's own LRC: word-timed YRC and KRC are read as theirs first)
-    return extras.reduce((lrc, extra) => withLrcLines(lrc, extra).text, extras.length ? asTimedLrc(base) : base);
+    // (laid in as lines of the lyric's own LRC, the reading marked as one: it was laid in as a second translation)
+    return laidIn(
+      base,
+      track === 'translation' || track === 'both' ? hit?.translation : undefined,
+      track === 'transliteration' || track === 'both' ? hit?.transliteration : undefined,
+    );
   }, [base, ttml, track, hit, shown]);
   // (the lyrics just chosen come into view: they lie below both lists, and one chosen far up a list left them, and
   // their "use", out of sight — 4.0.0, the listener)
@@ -701,8 +734,26 @@ function LyricChoice({
               )}
             </div>
           )
-        : lrcTracks.length > 1 && (
-            <Seg fit size="sm" label={tx('ly.track')} value={track} onChange={setTrack} options={lrcTracks} />
+        : (hit?.translation || hit?.transliteration) && (
+            // (found lyrics' translation and reading, each on or off: two short switches — 4.0.0: four segments named
+            // for every mix, the last cut off in a narrow panel, the listener)
+            <div className={s.trackChecks} role="group" aria-label={tx('ly.track')}>
+              <span>{tx('ly.track')}</span>
+              {hit?.translation && (
+                <Check
+                  label={tx('ly.translation')}
+                  checked={withTranslation}
+                  onChange={(v) => setTracks(v, withReading)}
+                />
+              )}
+              {hit?.transliteration && (
+                <Check
+                  label={tx('ly.transliteration')}
+                  checked={withReading}
+                  onChange={(v) => setTracks(withTranslation, v)}
+                />
+              )}
+            </div>
           )}
       <div className={s.actions}>
         {field &&
@@ -731,10 +782,11 @@ function LyricChoice({
         <Button size="sm" aria-pressed={listening} onClick={() => listen(listening ? null : text)}>
           {tx(listening ? 'ly.listenEnd' : 'ly.listen')}
         </Button>
-        {/* (always: lyrics edited with edit mode off are kept in Cadenza — LyricSourcesEditor's edit) */}
-        <Button size="sm" kind="ghost" icon="pencil" onClick={() => edit(text)}>
-          {tx('ly.editThis')}
-        </Button>
+        {editing && (
+          <Button size="sm" kind="ghost" icon="pencil" onClick={() => edit(text)}>
+            {tx('ly.editThis')}
+          </Button>
+        )}
       </div>
       {hit && editing && (
         <div className={s.keep}>
@@ -821,7 +873,8 @@ function LyricLookup({
   const [result, setResult] = useState<Awaited<ReturnType<NonNullable<typeof Lib>['searchLyrics']>>>([]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const request = useRef(0);
+  const request = useRef(0),
+    results = useRef<HTMLDivElement>(null);
   useEffect(
     () => () => {
       request.current++;
@@ -829,6 +882,12 @@ function LyricLookup({
     },
     [],
   );
+  // (a search's results come into view with their first at the top of the panel)
+  useLayoutEffect(() => {
+    if (!result.length) return;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    results.current?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+  }, [result]);
   const search = async () => {
     if (busy || !title.trim()) return;
     const run = ++request.current;
@@ -836,13 +895,15 @@ function LyricLookup({
     setResult([]);
     setNote('');
     try {
-      const items = await Lib!.searchLyrics({
+      const got = await Lib!.searchLyrics({
         title,
         artist,
         album: track?.album,
         duration: track?.duration,
         isrc: track?.isrc?.[0],
       });
+      // (a platform's credits at the top are not offered, as they do not play: lyric-text.ts takes them off)
+      const items = got.map((item) => hitWithoutCredits(item, track?.title, track?.artist));
       if (run === request.current) {
         setResult(items);
         found?.(items.filter((item) => item.synced || item.plain));
@@ -878,7 +939,7 @@ function LyricLookup({
       </div>
       {busy && <Note>{tx('s.searching')}</Note>}
       {onPick && result.length > 0 && (
-        <div className={s.choices + ' stagger'} role="radiogroup" aria-label={tx('ly.online')}>
+        <div ref={results} className={s.choices + ' stagger'} role="radiogroup" aria-label={tx('ly.online')}>
           {result.map((item) => {
             const text = item.synced || item.plain;
             if (!text) return null;

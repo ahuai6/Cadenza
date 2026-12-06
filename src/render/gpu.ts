@@ -287,6 +287,50 @@ void main() {
 }`;
 const F = 32; // floats per quad
 
+/** The lyric program, its compiling and linking asked for. With KHR_parallel_shader_compile the driver does it off the
+ *  page, and asking its status before it is done waits for it: 210 ms in the effect lyrics' first frame, the first time
+ *  they opened (4.0.0). So it is started in a quiet moment (warmGpuQuads) and its status asked only once it is done. */
+interface Compiling {
+  gl: WebGL2RenderingContext;
+  generation: number;
+  program: WebGLProgram;
+  vertex: WebGLShader;
+  fragment: WebGLShader;
+  /** the extension's COMPLETION_STATUS_KHR; null without it (then the status is asked at once) */
+  done: number | null;
+}
+function startProgram(gl: WebGL2RenderingContext, generation: number): Compiling {
+  const ext = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
+  const sh = (type: number, src: string) => {
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  };
+  const program = gl.createProgram()!,
+    vertex = sh(gl.VERTEX_SHADER, VS),
+    fragment = sh(gl.FRAGMENT_SHADER, FS);
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, fragment);
+  gl.linkProgram(program);
+  return { gl, generation, program, vertex, fragment, done: ext ? ext.COMPLETION_STATUS_KHR : null };
+}
+/** The program linked, or the reason it is not (asked once it is done; before then this waits for the driver). */
+function finishProgram(c: Compiling): WebGLProgram {
+  const { gl, program, vertex, fragment } = c;
+  const fail = !gl.getProgramParameter(program, gl.LINK_STATUS)
+    ? gl.getShaderInfoLog(vertex) || gl.getShaderInfoLog(fragment) || gl.getProgramInfoLog(program) || 'link'
+    : '';
+  gl.deleteShader(vertex);
+  gl.deleteShader(fragment);
+  if (fail) {
+    gl.deleteProgram(program);
+    throw new Error(fail);
+  }
+  return program;
+}
+let compiling: Compiling | null = null;
+
 export class GpuLyrics {
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   readonly ctx: Ctx;
@@ -319,26 +363,10 @@ export class GpuLyrics {
     draws: 0,
     skipped: 0,
   };
-  private constructor(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext) {
+  private constructor(canvas: HTMLCanvasElement | OffscreenCanvas, gl: WebGL2RenderingContext, p: WebGLProgram) {
     this.canvas = canvas;
     this.gl = gl;
     this.ctx = new Rec(this) as unknown as Ctx;
-    const sh = (type: number, src: string) => {
-      const s = gl.createShader(type)!;
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
-      return s;
-    };
-    const p = gl.createProgram()!;
-    const vertex = sh(gl.VERTEX_SHADER, VS),
-      fragment = sh(gl.FRAGMENT_SHADER, FS);
-    gl.attachShader(p, vertex);
-    gl.attachShader(p, fragment);
-    gl.linkProgram(p);
-    gl.deleteShader(vertex);
-    gl.deleteShader(fragment);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'link');
     this.prog = p;
     this.uSize = gl.getUniformLocation(p, 'size')!;
     this.uRows = gl.getUniformLocation(p, 'rowDirection')!;
@@ -366,7 +394,14 @@ export class GpuLyrics {
   static create(): GpuLyrics | null {
     try {
       const device = webglDevice();
-      return device && !device.lost ? new GpuLyrics(device.canvas, device.gl) : null;
+      if (!device || device.lost) return null;
+      // (the program started in a quiet moment, if it was: done or not, it is taken now — a frame needs it)
+      const c =
+        compiling && compiling.gl === device.gl && compiling.generation === device.generation
+          ? compiling
+          : startProgram(device.gl, device.generation);
+      compiling = null;
+      return new GpuLyrics(device.canvas, device.gl, finishProgram(c));
     } catch (e) {
       console.warn('GPU lyrics unavailable', e);
       return null;
@@ -694,6 +729,23 @@ export class GpuLyrics {
 
 let active: GpuLyrics | null = null;
 let activeGeneration: number | undefined;
+/** Make the lyric layer's GPU context and program ahead of the effect lyrics' first frame, the program compiled off
+ *  the page where the driver can (KHR_parallel_shader_compile): resolves once gpuQuads() is quick, or at once when
+ *  there is no GPU lyric layer to make. */
+export async function warmGpuQuads(): Promise<void> {
+  const device = webglDevice();
+  if (!device || device.lost || device.gl.isContextLost()) return;
+  if (activeGeneration === device.generation && active) return;
+  if (!compiling || compiling.gl !== device.gl || compiling.generation !== device.generation)
+    compiling = startProgram(device.gl, device.generation);
+  const c = compiling;
+  if (c.done != null) {
+    // (polled between frames until the driver is done: asking its status never waits then)
+    for (let i = 0; i < 300 && compiling === c && !device.gl.getProgramParameter(c.program, c.done); i++)
+      await new Promise((r) => setTimeout(r, 16));
+  }
+  if (compiling === c) gpuQuads();
+}
 export function gpuQuads(): GpuLyrics | null {
   const device = webglDevice();
   if (!device || device.lost || device.gl.isContextLost()) return null;

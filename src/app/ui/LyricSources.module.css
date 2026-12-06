@@ -458,11 +458,14 @@ input.wordTime {
 .group[hidden] {
   display: none;
 }
-/* edit mode off on the editor's page: what is saved stays in Cadenza; the switch to write into the song beside it */
-.keptOnly {
+/* an online result's translation and reading switches, after the tracks' name */
+.trackChecks {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s-2);
+  gap: var(--s-2) var(--s-4);
+}
+.trackChecks > span {
+  font-size: var(--type-note);
+  color: var(--fg-2);
 }

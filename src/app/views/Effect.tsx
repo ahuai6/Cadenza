@@ -14,7 +14,8 @@ import { SettingField } from '../ui/SettingField';
 import { Button, IconButton, Row, Slider, Note, Section, Dropdown, Cover, usePresence } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { engine } from '../playback/stage';
-import { player } from '../playback/player';
+import { duration } from '../motion';
+import { player, seekBy, toggle } from '../playback/player';
 import { editSong, chooseSongPreset, saveSong, setLyricOffset, spacedLines, saveSpacing } from '../playback/song-data';
 import { setMvOn, unbindMv } from '../playback/mv';
 import { fxAspect, FX_ASPECTS, setFxAspect } from '../playback/visual';
@@ -45,6 +46,11 @@ fxParts.subscribe((s, prev) => {
 });
 const movedSinceClose = (e: React.PointerEvent) => e.clientX !== closedAt.x || e.clientY !== closedAt.y;
 const closeParts = () => fxParts.set({ panel: false, list: false });
+/** A double click on the picture: in its middle it plays or pauses; in its left or right part it goes back or on by
+ *  SEEK_S seconds (user 2026-12-06). The sides are SIDE of the width each. */
+const SEEK_S = 5,
+  SIDE = 1 / 3;
+type Gesture = { kind: 'back' | 'on' | 'play' | 'pause'; n: number };
 export function EffectView() {
   const hud = useStore(settings, (x) => !!x.perfHud);
   const layer = useStore(ui, (x) => x.layer),
@@ -57,6 +63,28 @@ export function EffectView() {
     root = useRef<HTMLDivElement>(null);
   const on = layer === 'fx';
   const listPresence = usePresence(list && on);
+  const [gesture, setGesture] = useState<Gesture | null>(null),
+    gestureTm = useRef(0);
+  useEffect(() => () => clearTimeout(gestureTm.current), []);
+  // (on the bare picture only: the bars, the panel, the list and the edge strip keep their own double clicks)
+  const onPictureDouble = (e: React.MouseEvent) => {
+    if (e.target !== root.current || !session) return;
+    const x = e.clientX / innerWidth;
+    let kind: Gesture['kind'];
+    if (x < SIDE) {
+      seekBy(-SEEK_S);
+      kind = 'back';
+    } else if (x > 1 - SIDE) {
+      seekBy(SEEK_S);
+      kind = 'on';
+    } else {
+      kind = player.get().playing ? 'pause' : 'play';
+      toggle();
+    }
+    setGesture((g) => ({ kind, n: (g?.n ?? 0) + 1 }));
+    clearTimeout(gestureTm.current);
+    gestureTm.current = window.setTimeout(() => setGesture(null), duration('--t-gesture'));
+  };
   useLayoutEffect(() => {
     refs.fxUi = root.current;
   });
@@ -101,8 +129,18 @@ export function EffectView() {
       data-cursor={cursor}
       aria-hidden={!on}
       inert={!on}
+      onDoubleClick={onPictureDouble}
     >
       <Waiting shown={on} cover={t.cover} title={t.title} artist={t.artist} />
+      {gesture && (
+        <div key={gesture.n} className={s.gesture} data-kind={gesture.kind} aria-hidden="true">
+          {gesture.kind === 'play' || gesture.kind === 'pause' ? (
+            <Icon n={gesture.kind} size={34} />
+          ) : (
+            <span>{tx('fxg.seek', { n: (gesture.kind === 'back' ? '−' : '+') + SEEK_S })}</span>
+          )}
+        </div>
+      )}
       {hud && on && <PerfHud />}
       <div
         className={s.edge}

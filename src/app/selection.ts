@@ -21,6 +21,8 @@ export function registerPrimary(owner: string) {
     if (selection.get().owner === owner) endSelect();
   };
 }
+/** the page's main list (the newest registered), or null */
+export const mainList = () => primary.at(-1) ?? null;
 /** Start choosing in a list (the page's main list when none is named), with these songs chosen. */
 export function startSelect(owner = primary.at(-1), ids: string[] = []) {
   if (!owner) return;

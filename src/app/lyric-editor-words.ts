@@ -657,9 +657,6 @@ add({
   ],
   'ly.online': ['線上歌詞', '在线歌词', 'Lyrics online', 'オンラインの歌詞', '온라인 가사', 'Letras en línea'],
   'ly.chosen': ['所選歌詞', '所选歌词', 'Chosen lyrics', '選んだ歌詞', '선택한 가사', 'Letra elegida'],
-  'ly.trackMain': ['僅原文', '仅原文', 'Lyrics only', '原文のみ', '원문만', 'Solo la letra'],
-  'ly.withTranslation': ['原文與譯文', '原文与译文', 'With translation', '原文と訳文', '원문과 번역', 'Con traducción'],
-  'ly.withReading': ['原文與讀音', '原文与读音', 'With reading', '原文と読み', '원문과 읽는 법', 'Con pronunciación'],
   'ly.place': ['儲存位置', '保存位置', 'Keep in', '保存先', '저장 위치', 'Guardar en'],
   'ly.place.tag': ['內嵌到歌曲', '内嵌到歌曲', 'The song file', '曲のファイル', '곡 파일', 'El archivo'],
   'ly.place.file': ['歌詞檔案', '歌词文件', 'A lyrics file', '歌詞ファイル', '가사 파일', 'Un archivo de letra'],
@@ -816,14 +813,6 @@ add({
 
 // (4.0.0-alpha.21: one main action a choice, a preview that is on or off, editing the chosen lyrics, all three tracks)
 add({
-  'ly.withBoth': [
-    '原文、譯文與讀音',
-    '原文、译文与读音',
-    'With both',
-    '原文・訳文・読み',
-    '원문, 번역, 읽는 법',
-    'Con ambas',
-  ],
   'ly.listen': ['試聽', '试听', 'Try it', '試聴', '미리 듣기', 'Probar'],
   'ly.listenEnd': ['結束試聽', '结束试听', 'Stop trying', '試聴を終了', '미리 듣기 끝내기', 'Dejar de probar'],
   'ly.listening': [
@@ -850,14 +839,6 @@ add({
     'Cadenza 内の歌詞',
     'Cadenza의 가사',
     'Guardada en Cadenza',
-  ],
-  'ly.keptOnly': [
-    '儲存後只存在 Cadenza 裡；寫進歌曲檔案需要編輯模式。',
-    '保存后只存在 Cadenza 里；写进歌曲文件需要编辑模式。',
-    'Saved here, they stay in Cadenza; writing them into the song file needs Edit mode.',
-    '保存すると Cadenza の中だけに残ります。曲のファイルに書き込むには編集モードが必要です。',
-    '저장하면 Cadenza 안에만 남습니다. 곡 파일에 기록하려면 편집 모드가 필요합니다.',
-    'Al guardarla queda solo en Cadenza; para escribirla en el archivo hace falta el modo de edición.',
   ],
   'ly.editThis': ['編輯這份', '编辑这份', 'Edit these', 'この歌詞を編集', '이 가사 편집', 'Editar esta'],
   'ly.nowUsed': [

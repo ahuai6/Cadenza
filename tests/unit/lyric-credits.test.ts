@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropCredits, isCredit } from '../../src/lyrics/credits';
+import { dropCompanionCredits, dropCredits, isCredit } from '../../src/lyrics/credits';
 
 // (made-up lyrics and names: no song's real text)
 describe('credits at the top of a platform’s lyrics', () => {
@@ -53,7 +53,48 @@ describe('credits at the top of a platform’s lyrics', () => {
     expect(isCredit('Composer: Someone')).toBe(true);
     expect(isCredit('Lyrics by: Someone')).toBe(true);
     expect(isCredit('作詞：誰か')).toBe(true);
+    // (4.0.0: "beat: …" stayed at the top of a song's lyrics, the listener)
+    expect(isCredit('beat: someone')).toBe(true);
+    expect(isCredit('Beat by: someone')).toBe(true);
+    expect(isCredit('翻译：某人')).toBe(true);
+    expect(isCredit('Prod. by: someone')).toBe(true);
     expect(isCredit('他说：我们走吧')).toBe(false);
     expect(isCredit('晨光 - 测试乐团', '别的歌')).toBe(false);
+  });
+
+  // (4.0.0: a source's title and singer run together stopped the cut at its first line, and the translation kept the
+  // credits' lines — "TITLE -", "//", a notice of the translation's rights — the listener)
+  it('takes off a title and singer run together, a translation-rights notice, and the translation of the credits', () => {
+    const lrc = [
+      '[00:00.00]はるのあさテスト楽団',
+      '[00:01.00]词：某作者',
+      '[00:02.00]曲：某作者',
+      '[00:03.00]编曲：某作者',
+      '[00:12.00]春の朝に',
+      '[00:16.00]歩いていく',
+    ].join('\n');
+    const kept = dropCredits(lrc, 'はるのあさ', 'テスト楽団');
+    expect(kept).toBe('[00:12.00]春の朝に\n[00:16.00]歩いていく');
+    const translation = [
+      '[00:00.00]SPRING MORNING -',
+      '[00:00.50]某公司享有本翻译作品的著作权',
+      '[00:01.00]//',
+      '[00:02.00]//',
+      '[00:12.00]在春天的早晨',
+      '[00:16.00]一路走去',
+    ].join('\n');
+    expect(dropCompanionCredits(dropCredits(translation, 'はるのあさ', 'テスト楽団'), lrc, kept)).toBe(
+      '[00:12.00]在春天的早晨\n[00:16.00]一路走去',
+    );
+    // (lyrics that lost nothing keep their companions whole)
+    expect(dropCompanionCredits(translation, kept, kept)).toBe(translation);
+    expect(isCredit('某公司享有本翻译作品的著作权')).toBe(true);
+    expect(isCredit('//')).toBe(false);
+    // (the title written otherwise than the library has it: the first line naming the singer, credits after it)
+    expect(dropCredits(lrc, 'SPRING MORNING', 'テスト楽団')).toBe(kept);
+    // (a first line naming the singer with no credits after it is sung: kept)
+    expect(dropCredits('[00:01.00]テスト楽団の歌\n[00:05.00]春の朝に', 'x', 'テスト楽団')).toBe(
+      '[00:01.00]テスト楽団の歌\n[00:05.00]春の朝に',
+    );
   });
 });

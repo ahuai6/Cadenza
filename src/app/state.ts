@@ -16,6 +16,9 @@ export const remember = <T>(k: string, d: T): T => {
     return d;
   }
 };
+/** what the play page is drawn over until the listener chooses another: Folia's 隐现 (user 2026-12-06; once the song's
+ *  own ambient field) */
+export const NP_BACKDROP = 'f-latent';
 export const keep = (k: string, v: unknown) => {
   try {
     localStorage.setItem('cz-' + k, JSON.stringify(v));
@@ -53,8 +56,8 @@ export const ui = createStore({
   wallLayout: remember('wallLayout', 'mosaic'),
   wallSource: remember('wallSource', 'all'),
   /** the play page's lyrics: their size, the soft focus on the lines around the sung one, translations shown */
-  npLyr: { font: 'ui', reads: true, bg: 'ambient', ...remember('npLyr', { size: 1, blur: true, subs: true }) } as {
-    /** what the page is drawn over: 'ambient' (the song's own colours) or one of Folia's backdrops */
+  npLyr: { font: 'ui', reads: true, bg: NP_BACKDROP, ...remember('npLyr', { size: 1, blur: true, subs: true }) } as {
+    /** what the page is drawn over: 'ambient' (the song's own colours) or one of Folia's backdrops (NP_BACKDROP) */
     bg: string;
     size: number;
     blur: boolean;

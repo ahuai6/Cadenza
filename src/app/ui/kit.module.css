@@ -608,6 +608,14 @@
 .cover > img[data-fade]:not([data-ready]) {
   opacity: 0;
 }
+/* (the picture before, under a new one still on its way: Cover) */
+.cover > img[data-under] {
+  position: absolute;
+  inset: 0;
+}
+.cover > img[data-under] + img {
+  position: relative;
+}
 .cover[data-round] {
   --cover-r: 50%;
 }

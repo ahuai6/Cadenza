@@ -5,7 +5,7 @@
 import { balanceDb } from '../../engine';
 import { tx } from '../../i18n';
 import { Lib } from '../bridge';
-import { lib, ui, settings, toast, trackOf, keep } from '../state';
+import { lib, ui, settings, toast, trackOf, keep, NP_BACKDROP } from '../state';
 import { kept, setKept } from '../kept';
 import { insertNext, followList } from './queue';
 import { engine } from './stage';
@@ -379,9 +379,9 @@ export function setVolume(v: number) {
   engine.setVolume(v);
 }
 engine.setVolume(player.get().volume);
-engine.setPageBackdrop(ui.get().npLyr.bg || 'ambient');
+engine.setPageBackdrop(ui.get().npLyr.bg || NP_BACKDROP);
 ui.subscribe((x, y) => {
-  if (x.npLyr.bg !== y.npLyr.bg) engine.setPageBackdrop(x.npLyr.bg || 'ambient');
+  if (x.npLyr.bg !== y.npLyr.bg) engine.setPageBackdrop(x.npLyr.bg || NP_BACKDROP);
 });
 
 /* ---------- transport and queue ---------- */

@@ -40,18 +40,38 @@ export function OnlineView() {
     view = useStore(online, (x) => x.view);
   const src = sources.find((x) => x.id === view.source) ?? sources[0];
   if (!src) return null;
+  // (turned as the library's page is: a playlist opened, or the shelves, the outer turn; within the shelves the source,
+  // then the shelf. Everything that changes with a turn is inside it — the source pills, a shelf's search box — so the
+  // page never takes its next layout before the old one has gone: 4.0.0, the pills left and the box came at once and
+  // the old page jumped as it faded, the listener)
   return (
     <div className={L.libWrap} data-test="online">
-      {/* (more than one source on: one at a time, chosen here — each with its own search, lists and sign-in;
-          4.0.0-alpha.30.1, the page showed the first source only. Over a playlist opened they stand beside its way
-          back, at the page's top as an album's way back does — ListSongs) */}
-      {!view.list && sources.length > 1 && (
-        <div className={s.sources}>
-          <SourcePills current={src.id} />
-        </div>
-      )}
-      <Turn k={src.id}>
-        <SourcePage src={src} />
+      <Turn k={view.list ? 'list:' + src.id + ':' + view.list.id : 'shelves'}>
+        {view.list ? (
+          src.status === 'connected' ? (
+            <ListSongs
+              source={src.id}
+              list={view.list}
+              kicker={[tx('s.online'), sourceName(src.id), src.account?.name].filter(Boolean).join(' · ')}
+            />
+          ) : (
+            <SourcePage src={src} />
+          )
+        ) : (
+          <>
+            {/* (more than one source on: one at a time, chosen here — each with its own search, lists and sign-in;
+                4.0.0-alpha.30.1, the page showed the first source only. Over a playlist opened they stand beside its
+                way back, at the page's top as an album's way back does — ListSongs) */}
+            {sources.length > 1 && (
+              <div className={s.sources}>
+                <SourcePills current={src.id} />
+              </div>
+            )}
+            <Turn k={src.id}>
+              <SourcePage src={src} />
+            </Turn>
+          </>
+        )}
       </Turn>
     </div>
   );
@@ -87,31 +107,24 @@ function SourcePage({ src }: { src: ReturnType<typeof sourcesOn>[number] }) {
     );
   const kicker = [tx('s.online'), name, src.account?.name].filter(Boolean).join(' · ');
   return (
-    <>
-      <Turn k={view.list ? 'list:' + view.list.id : 'shelves'}>
-        {view.list ? (
-          <ListSongs source={src.id} list={view.list} kicker={kicker} />
+    <ShelfBase>
+      <ShelfPills
+        label={tx('s.online')}
+        items={SHELVES}
+        current={view.shelf}
+        choose={(k) => setView({ shelf: k as 'search' | 'lists' })}
+      >
+        {/* (the search box turns with its shelf: in at once, it moved the old shelf down as it faded) */}
+        <Turn k={view.shelf}>{view.shelf === 'search' && <SearchBox source={src.id} />}</Turn>
+      </ShelfPills>
+      <Turn k={view.shelf}>
+        {view.shelf === 'search' ? (
+          <Found source={src.id} kicker={kicker} />
         ) : (
-          <ShelfBase>
-            <ShelfPills
-              label={tx('s.online')}
-              items={SHELVES}
-              current={view.shelf}
-              choose={(k) => setView({ shelf: k as 'search' | 'lists' })}
-            >
-              {view.shelf === 'search' && <SearchBox source={src.id} />}
-            </ShelfPills>
-            <Turn k={view.shelf}>
-              {view.shelf === 'search' ? (
-                <Found source={src.id} kicker={kicker} />
-              ) : (
-                <Lists source={src.id} kicker={kicker} />
-              )}
-            </Turn>
-          </ShelfBase>
+          <Lists source={src.id} kicker={kicker} />
         )}
       </Turn>
-    </>
+    </ShelfBase>
   );
 }
 

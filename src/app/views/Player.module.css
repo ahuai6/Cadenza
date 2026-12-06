@@ -262,7 +262,11 @@
   z-index: -1;
   inset: -34% -58% -125%;
   pointer-events: none;
-  --wash-a: 0.6;
+  /* (quieter, 4.0.0: less of it, and less coloured — WASH_SAT — the listener found it too present) */
+  --wash-a: 0.46;
+  /* (how long and how evenly it comes in when it first has colours: slow, on an even curve that starts and lands
+     softly — the interface's own curve covered most of it in the first frames, a blink rather than a dawn) */
+  --wash-fade: var(--t-dawn);
   /* (how slowly it comes back once the cover rests, the playing page gone: a breath, not a blink — 4.0.0, the
      listener found the slow transition's 420 ms hasty) */
   --wash-return: var(--t-song);
@@ -276,7 +280,7 @@
     --w2 var(--t-slow) var(--ease),
     --w3 var(--t-slow) var(--ease),
     --wash-on var(--wash-return) var(--ease),
-    --wash-in var(--t-song) var(--ease);
+    --wash-in var(--wash-fade) var(--ease-io);
 }
 /* (it fades in the first time it has colours — at launch, with the window, the song restored or first chosen — rather
    than being there at once, and out when no song is chosen: the listener's wish, 2026-12-06) */
@@ -287,20 +291,21 @@
   }
 }
 :global(html[data-theme='light']) .dockWash {
-  --wash-a: 0.5;
+  --wash-a: 0.38;
 }
 /* While the playing page grows out of the bar or goes back into it, the bar's own cover is hidden and the page's cover
    (on the sheet, under the bar's content) moves in its place; the wash would lie over it all the way. It goes quickly
    as the move starts and comes back once the cover rests (a hole where the cover rests did not follow it: closing, the
-   cover still on its way came out from under the hole, 4.0.0). */
+   cover still on its way came out from under the hole, 4.0.0). It goes at once, in the move's first frame: faded over
+   even a short while, it lay over the cover as the cover set off (the listener, 2026-12-06). */
 .dock[data-riding='true'] .dockWash {
   --wash-on: 0;
   transition:
     --w1 var(--t-slow) var(--ease),
     --w2 var(--t-slow) var(--ease),
     --w3 var(--t-slow) var(--ease),
-    --wash-on var(--t-fast) linear,
-    --wash-in var(--t-song) var(--ease);
+    --wash-on 0s,
+    --wash-in var(--wash-fade) var(--ease-io);
 }
 .dockWash > i {
   position: absolute;

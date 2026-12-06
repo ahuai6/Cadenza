@@ -32,6 +32,7 @@ import {
   chooseRange,
   endSelect,
   invertChosen,
+  mainList,
   registerPrimary,
   selection,
   startSelect,
@@ -759,6 +760,25 @@ export const TrackList = memo(function TrackList({
     addEventListener('keydown', esc, true);
     return () => removeEventListener('keydown', esc, true);
   }, [chosen === null]);
+  // (Ctrl or ⌘ + A chooses every song of the page's main list, or of the list choosing — not while typing, nor under a
+  // menu, a dialog or the playing page; 4.0.0, the listener)
+  useEffect(() => {
+    const all = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'a' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+      const u = ui.get(),
+        mine = selection.get().owner === me;
+      if (u.menu || u.modal || u.layer !== 'none' || (!mine && mainList() !== me)) return;
+      e.preventDefault();
+      // (as the bar's own "all" does: every song listed)
+      const ids = now.current.shown.map((t) => t.id);
+      if (mine) chooseAll(ids);
+      else startSelect(me, ids);
+    };
+    addEventListener('keydown', all);
+    return () => removeEventListener('keydown', all);
+  }, [me]);
   // (a row is dragged by its grip only: pressed anywhere else it is selected, played, its text read — 4.0.0-alpha.35)
   const { shown, down, listProps } = useReorder(tracks, onReorder && ((list) => onReorder(list.map((t) => t.id))), {
     handle: '[data-grip]',
@@ -779,7 +799,7 @@ export const TrackList = memo(function TrackList({
         if (selection.get().owner !== now.current.me) now.current.down(e, i);
       },
       // (choosing: a click chooses or lets go, Shift a run of songs from the last one clicked; not choosing, Ctrl or ⌘
-      // starts it with the song clicked)
+      // starts it with the song clicked, Shift with the run from the song last clicked — as a file list does, 4.0.0)
       click(e, t, i) {
         const n = now.current,
           ids = n.shown.map((x) => x.id);
@@ -787,7 +807,15 @@ export const TrackList = memo(function TrackList({
           if (e.shiftKey && n.anchor >= 0) chooseRange(ids, n.anchor, i);
           else toggleChosen(t.id);
         } else if (e.ctrlKey || e.metaKey) startSelect(n.me, [t.id]);
-        else return;
+        else if (e.shiftKey && n.anchor >= 0) {
+          startSelect(n.me, []);
+          chooseRange(ids, n.anchor, i);
+        }
+        // (a plain click only marks where a run with Shift starts)
+        else {
+          n.anchor = i;
+          return;
+        }
         n.anchor = i;
       },
       play(t) {
@@ -856,7 +884,16 @@ export const TrackList = memo(function TrackList({
       aria-multiselectable={chosen ? true : undefined}
       data-choosing={chosen ? true : undefined}
       data-reorder={!!onReorder && !chosen}
-      style={windowed ? { paddingTop: win.padTop, paddingBottom: win.padBottom } : undefined}
+      // (the rows not drawn are space added to the list's own padding — set in its place, the first row stood flush with
+      // the block's top in a long list, its grey touching the edge, 4.0.0 — the listener)
+      style={
+        windowed
+          ? {
+              paddingTop: `calc(var(--s-2) + ${win.padTop}px)`,
+              paddingBottom: `calc(var(--s-2) + ${win.padBottom}px)`,
+            }
+          : undefined
+      }
       {...listProps}
     >
       {rows}

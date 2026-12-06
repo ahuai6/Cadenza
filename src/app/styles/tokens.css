@@ -128,6 +128,8 @@
   --t-stage: 620ms; /* the sheet rising, the stage stepping back, a drawer sliding */
   --t-breath: 1600ms; /* one breath of a mark that waits */
   --t-song: 1200ms; /* the colours turning to a new song's */
+  --t-dawn: 2600ms; /* a colour coming in the first time it shows, slowly and evenly (the player bar's wash) */
+  --t-gesture: 650ms; /* the sign of a gesture on the effect lyrics swelling and fading */
 
   --tb-h: 76px;
   --card-h: 88px;

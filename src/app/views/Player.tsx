@@ -5,7 +5,7 @@ import { tx } from '../../i18n';
 import { D, Lib } from '../bridge';
 import { ui, lib, settings, useStore, useIndex, fmtTime, trackOf, songOf, openMenu } from '../state';
 import { Icon } from '../ui/icons';
-import { Button, IconButton, Seg, Cover, Swap, usePresence } from '../ui/kit';
+import { Button, IconButton, Seg, Cover, Swap, usePresence, usePictureKey } from '../ui/kit';
 import { LiveEq } from '../ui/LiveEq';
 import { useReorder } from '../ui/reorder';
 import { engine } from '../playback/stage';
@@ -290,6 +290,7 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
       refs.dockCover = null;
     };
   }, [track?.id]);
+  const pictureKey = usePictureKey(track?.id, track?.cover);
   if (!track) return null;
   return (
     <aside className={s.dock} ref={dock} inert={expanded} aria-label={tx('s.nowPlaying')} data-test="listening-dock">
@@ -305,7 +306,7 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
         <button type="button" className={s.dockArtwork} aria-label={tx('s.expand')} onClick={openNp}>
           <DockWash />
           <span ref={artwork} data-test="dock-cover">
-            <Swap k={track.cover || ''} dir={dir} fill>
+            <Swap k={pictureKey} dir={dir} fill>
               <Cover k={track.cover} full eager />
             </Swap>
           </span>
@@ -356,8 +357,9 @@ const MAX_WASH_STEP = 2 / WASH_BEATS;
  *  paused song holds it still and a seek eases it to its new place. Nothing is written while the bar is not shown as
  *  itself — the playing page over it, the compact bar, reduced motion. */
 /** the pools' saturation, low and high (a grey cover stays grey): the block's own grey with the cover's colours showing
- *  through it, as through frosted glass — not coloured lights (the listener's wish, 2026-12-06; it was 0.4–0.8) */
-const WASH_SAT = [0.14, 0.32] as const;
+ *  through it, as through frosted glass — not coloured lights (the listener's wish, 2026-12-06; it was 0.4–0.8, then
+ *  0.14–0.32, still too present the same day) */
+const WASH_SAT = [0.1, 0.22] as const;
 function DockWash() {
   const ambient = useStore(player, (x) => x.session?.ambient ?? (x.face?.id === x.id ? x.face.ambient : null)),
     // (between two songs there is no palette for a moment: the colours stay and then ease to the next song's)

@@ -236,7 +236,9 @@ export function drawIntro(g: Ctx, f: RenderFrame) {
     // character has risen away — it used to go with the small title's fade, at I.t1, and the characters still leaving
     // were cut off mid-rise, 4.0.0 — the listener)
     const t1 = I.t1 - 0.8;
-    if (f.t > t1 + titleGone(graphemes(T.title).length) || f.view.effect <= 0.003) return;
+    // (the view first: off the effect lyrics — on the playing page — the title's graphemes were split every frame for
+    // nothing, the most of the page's own drawing time)
+    if (f.view.effect <= 0.003 || f.t > t1 + titleGone(graphemes(T.title).length)) return;
     bigTitle(g, f, T.title, T.artist ? [['', T.artist]] : [], I.t0, t1, f.view.effect);
     return;
   }
