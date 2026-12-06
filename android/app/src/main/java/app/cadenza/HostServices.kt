@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
@@ -57,7 +58,11 @@ class HostServices(private val context: Context) {
                         )
                         ok(true)
                     }
-                    // (the system's media controls follow playing in the next stage; the theme needs nothing yet)
+                    // an export put in place: into the media index, so the gallery and other apps see it
+                    "media-scan" -> MediaScannerConnection.scanFile(context, arrayOf(args.getString(0)), null) { _, uri ->
+                        ok(uri?.toString())
+                    }
+                    // (the system's media controls follow the app's own player, PlaybackService; the theme needs nothing)
                     "playing", "theme" -> ok(null)
                     else -> fail("'$op' is not available on Android yet")
                 }

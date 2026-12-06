@@ -1,4 +1,5 @@
 const fs = require('node:fs/promises');
+const { constants } = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
@@ -13,9 +14,12 @@ async function stamp(file) {
   }
 }
 
-async function openExport(file, chosenStamp) {
+/** Write an export to `file` through a temporary file beside it, put in place once whole. `tmpDir`: the temporary file
+ *  elsewhere, copied in place at the end — Android's shared storage takes only files of each folder's own kind (a
+ *  video's folder, no .partial), so the Android host writes in its cache. */
+async function openExport(file, chosenStamp, { tmpDir } = {}) {
   if ((await stamp(file)) !== chosenStamp) throw new Error('output changed after selection');
-  const tmp = path.join(path.dirname(file), `.cadenza-export-${randomUUID()}.partial`);
+  const tmp = path.join(tmpDir || path.dirname(file), `.cadenza-export-${randomUUID()}.partial`);
   const handle = await fs.open(tmp, 'wx');
   let chain = Promise.resolve();
   let finished = false;
@@ -49,7 +53,9 @@ async function openExport(file, chosenStamp) {
         await handle.sync();
         await handle.close();
         if ((await stamp(file)) !== chosenStamp) throw new Error('output changed during export');
-        if (chosenStamp == null) {
+        // (copied from elsewhere: never over a file that appeared meanwhile, as the link below)
+        if (tmpDir) await fs.copyFile(tmp, file, chosenStamp == null ? constants.COPYFILE_EXCL : 0);
+        else if (chosenStamp == null) {
           // A file appearing during export never grants permission to overwrite it.
           await fs.link(tmp, file);
         } else await fs.rename(tmp, file);

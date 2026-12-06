@@ -8,6 +8,7 @@
 // and the system's credential key in CADENZA_VAULT_KEY (base64, AES-256; the app keeps it under the Android Keystore).
 // Everything the page asks goes through the app to here (channel.cjs); what only the app can do — pick a folder,
 // decode a picture, show the lyrics over other apps — this asks of the app.
+const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const electron = require('electron');
@@ -19,6 +20,8 @@ const arg = (name) => {
   return at > 0 ? process.argv[at + 1] : undefined;
 };
 const dataDir = arg('data');
+// the app's cache folder for the host (made by the app: NodeHost), beside its files folder (the profile is files/profile)
+const cacheDir = path.join(dataDir, '..', '..', 'cache', 'host');
 const token = arg('token');
 
 let core = null;
@@ -27,7 +30,7 @@ electron.configure({
   paths: {
     userData: dataDir,
     appData: path.dirname(dataDir),
-    temp: path.join(dataDir, '..', 'cache'),
+    temp: cacheDir,
     music: arg('music'),
     videos: arg('videos'),
     home: arg('music') ? path.dirname(arg('music')) : dataDir,
@@ -119,16 +122,69 @@ function registerNotYet(ipcMain, core) {
     hovered: false,
   }));
   ipcMain.handle('desk:op', () => false);
-  // (exports are written where the listener chooses through the system's picker: a later stage)
-  ipcMain.handle('save-dialog', () => null);
-  const noExport = () => {
-    throw new Error('exports are not available on Android yet');
+  exports(ipcMain);
+}
+
+/* Exports on a phone: no place to choose — a video goes where the phone's videos are (Movies/Cadenza), a workshop project
+   where its documents are (Documents/Cadenza), under the name the page proposes, made unique. As on the desktop, the
+   page writes only to a path given it here, and the file is put in place only when whole (electron/export-file.cjs),
+   written first in the app's cache: shared storage takes only files of each folder's own kind. */
+function exports(ipcMain) {
+  const { openExport, stamp } = require('../../electron/export-file.cjs');
+  const chosen = new Map(),
+    texts = new Set(),
+    open = new Map();
+  let nextId = 1;
+  ipcMain.handle('save-dialog', async (_e, opts = {}) => {
+    const video = (opts.filters || []).some((f) => (f.extensions || []).includes('mp4'));
+    const shared = video ? arg('videos') : arg('music') && path.join(path.dirname(arg('music')), 'Documents');
+    if (!shared) return null;
+    const dir = path.join(shared, 'Cadenza');
+    await fs.promises.mkdir(dir, { recursive: true });
+    const proposed = path.basename(String(opts.defaultPath || 'cadenza')).replace(/[\\/:*?"<>|]+/g, '-') || 'cadenza';
+    const ext = path.extname(proposed),
+      base = proposed.slice(0, proposed.length - ext.length);
+    let file = path.join(dir, proposed);
+    for (let n = 2; fs.existsSync(file); n++) file = path.join(dir, `${base} (${n})${ext}`);
+    if (video) chosen.set(file, await stamp(file));
+    else texts.add(file);
+    return file;
+  });
+  ipcMain.handle('open-write', async (_e, p) => {
+    if (!chosen.has(p)) throw new Error('not a chosen export path');
+    const task = await openExport(p, chosen.get(p), { tmpDir: cacheDir });
+    chosen.delete(p);
+    const id = nextId++;
+    open.set(id, { task, file: p });
+    return id;
+  });
+  const task = (id) => {
+    const t = open.get(id);
+    if (!t) throw new Error('closed export');
+    return t.task;
   };
-  ipcMain.handle('open-write', noExport);
-  ipcMain.handle('write', noExport);
-  ipcMain.handle('close', noExport);
-  ipcMain.handle('abort', noExport);
-  ipcMain.handle('save-text', noExport);
+  ipcMain.handle('write', (_e, id, data, pos) => task(id).write(data, pos));
+  ipcMain.handle('close', async (_e, id) => {
+    try {
+      const size = await task(id).close();
+      // (a file written by itself is not in the phone's media index: the gallery would not show the video)
+      await channel.request('media-scan', open.get(id).file).catch(() => {});
+      return size;
+    } finally {
+      open.delete(id);
+    }
+  });
+  ipcMain.handle('abort', async (_e, id) => {
+    try {
+      await task(id).abort();
+    } finally {
+      open.delete(id);
+    }
+  });
+  ipcMain.handle('save-text', async (_e, p, text) => {
+    if (!texts.has(p)) throw new Error('not a chosen path');
+    await fs.promises.writeFile(p, text, 'utf8');
+  });
 }
 
 async function start() {
