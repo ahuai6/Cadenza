@@ -83,8 +83,9 @@ function connect({ port, token, onFrame }) {
       } else onFrame(frame);
     }
   });
-  // (the app is the process: without its line there is nothing to answer, and Node cannot be started again in it)
-  socket.on('close', () => process.exit(0));
+  // (without its line there is nothing to answer; but Node ending would end the app's process with it — exit runs the
+  // process's own teardown under the app's threads — so it stays, idle)
+  socket.on('close', () => console.error('[channel] the line to the app closed'));
   socket.on('error', (error) => console.error('[channel]', error.message));
   return {
     write,

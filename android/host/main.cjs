@@ -93,7 +93,9 @@ function registerNotYet(ipcMain, core) {
     device: null,
     error: null,
   }));
-  ipcMain.handle('audio:cmd', () => false);
+  // (with no Hi-Fi output nothing holds the device: asked to let it go, or whether it has, the answer is yes — the
+  // coordinator asks before every song on the standard output; anything else is refused)
+  ipcMain.handle('audio:cmd', (_e, o) => o?.cmd === 'release' || o?.cmd === 'wait-released');
   ipcMain.handle('audio:clock', () => Number(process.hrtime.bigint() / 100n));
   ipcMain.handle('infer:status', () => ({
     runtime: false,

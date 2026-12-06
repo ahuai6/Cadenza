@@ -19,13 +19,13 @@ val nodeMobile: File =
 val repo: File = rootDir.parentFile
 
 /** The interface, the host's Node bundle and the rhythm models for the page's WebGPU kernels, gathered as the app's
- *  generated assets: app/ (served to the WebView), node/main.cjs, models/. */
+ *  generated assets: app/ (served to the WebView), node/ (boot.cjs, main.cjs), models/. */
 abstract class GatherAssets : DefaultTask() {
     @get:InputDirectory
     abstract val page: DirectoryProperty
 
-    @get:InputFile
-    abstract val host: RegularFileProperty
+    @get:InputDirectory
+    abstract val host: DirectoryProperty
 
     @get:InputDirectory
     abstract val models: DirectoryProperty
@@ -41,7 +41,10 @@ abstract class GatherAssets : DefaultTask() {
         fs.sync {
             into(out)
             from(page) { into("app") }
-            from(host) { into("node") }
+            from(host) {
+                into("node")
+                include("boot.cjs", "main.cjs")
+            }
             from(models) {
                 into("models")
                 include("*-wgsl.bin")
@@ -52,7 +55,7 @@ abstract class GatherAssets : DefaultTask() {
 
 val gatherAssets = tasks.register<GatherAssets>("gatherAssets") {
     page.set(File(repo, "dist-app"))
-    host.set(File(repo, "android/host/dist/main.cjs"))
+    host.set(File(repo, "android/host/dist"))
     models.set(File(repo, "models"))
 }
 

@@ -5,7 +5,7 @@
 - `app`：应用本身。Kotlin 外壳承载系统 WebView，显示和桌面同一份界面（`dist-app`）；桌面主进程的代码由 nodejs-mobile 运行（`android/host`，打包成一个文件）。
 - `probe`：用完即弃的探针，在测试机上量过方案第四节的问题，结果已记进方案。
 
-`android/host` 是宿主的 Node 一侧：`main.cjs`（入口，用两个平台共用的 `electron/host-core.cjs`）、`electron.cjs`（`require('electron')` 的替身）、`channel.cjs`（与应用之间的线路）、`media-server.cjs`（曲库文件）、`build.mjs`（打包，目标 Node 18）。
+`android/host` 是宿主的 Node 一侧：`boot.cjs`（Node 实际运行的启动脚本，先装好异常处理再载入 `main.cjs`）、`main.cjs`（入口，用两个平台共用的 `electron/host-core.cjs`）、`electron.cjs`（`require('electron')` 的替身）、`channel.cjs`（与应用之间的线路）、`media-server.cjs`（曲库文件）、`build.mjs`（打包，目标 Node 18）、`unicode-regexp.mjs`（打包时展开正则里的 `\p{…}`：安卓的 Node 没有 ICU）。
 
 ## 构建
 

@@ -38,11 +38,26 @@ class MediaProxy(private val context: Context) {
         request.requestHeaders["range"]?.let { conn.setRequestProperty("Range", it) }
         val code = conn.responseCode
         val headers = mutableMapOf<String, String>()
-        for ((k, v) in conn.headerFields) if (k != null && v.isNotEmpty()) headers[k] = v.joinToString(", ")
+        // (the type goes as the response's own; given again among the headers, the page read it twice)
+        for ((k, v) in conn.headerFields)
+            if (k != null && v.isNotEmpty() && !k.equals("Content-Type", ignoreCase = true)) headers[k] = v.joinToString(", ")
         val type = (conn.contentType ?: "application/octet-stream").substringBefore(';').trim()
         val body: InputStream = (if (code >= 400) conn.errorStream else conn.inputStream) ?: InputStream.nullInputStream()
         // (the connection let go when the WebView closes the stream: a seek abandons the old range)
+        // The WebView applies a request's range to an intercepted response itself: it takes the stream for the whole file
+        // and skips to the range's first byte. The host has already answered with just the range, so the bytes before
+        // it are skipped as if read, without reading anything (a range not from 0 failed, 2026-12-07: the skip ran past
+        // the end of the part).
+        val before = if (code == 206) rangeStart(conn.getHeaderField("Content-Range")) else 0L
         val stream = object : FilterInputStream(body) {
+            private var unskipped = before
+
+            override fun skip(n: Long): Long {
+                val virtual = minOf(n, unskipped)
+                unskipped -= virtual
+                return virtual + if (n > virtual) super.skip(n - virtual) else 0L
+            }
+
             override fun close() {
                 super.close()
                 conn.disconnect()
@@ -57,6 +72,10 @@ class MediaProxy(private val context: Context) {
         val stream = runCatching { context.assets.open("models/$name") }.getOrNull() ?: return status(404, "Not Found")
         return WebResourceResponse("application/octet-stream", null, 200, "OK", emptyMap(), stream)
     }
+
+    /** The first byte of a "bytes first-last/size" range (0 when there is none). */
+    private fun rangeStart(contentRange: String?): Long =
+        contentRange?.let { Regex("""bytes (\d+)-""").find(it)?.groupValues?.get(1)?.toLongOrNull() } ?: 0L
 
     private fun status(code: Int, reason: String) =
         WebResourceResponse("text/plain", null, code, reason, emptyMap(), InputStream.nullInputStream())

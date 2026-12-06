@@ -17,6 +17,7 @@ import java.net.Socket
 import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -36,7 +37,7 @@ object NodeHost {
 
     init {
         System.loadLibrary("node")
-        System.loadLibrary("cadenza")
+        System.loadLibrary("noderunner")
     }
 
     @JvmStatic
@@ -61,6 +62,9 @@ object NodeHost {
     private val ready = CountDownLatch(1)
 
     private var started = false
+    /** every write to Node, in order, off the main thread (Android refuses socket writes there) */
+    private val writer = Executors.newSingleThreadExecutor { Thread(it, "host-write") }
+    // (both touched only on the writer thread)
     private var out: OutputStreamWriter? = null
     private val pending = mutableListOf<String>()
 
@@ -71,14 +75,16 @@ object NodeHost {
         started = true
         val app = context.applicationContext
         services = HostServices(app)
-        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        // (IPv4 by name: the loopback address Java picks may be ::1, which Node's 127.0.0.1 does not reach)
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         Thread({ listen(server) }, "host-line").start()
         val script = unpackScript(app)
-        val data = File(app.filesDir, "profile").apply { mkdirs() }
+        // (the canonical path: the library checks its folder is no link, and /data/user/0 is one to /data/data)
+        val data = File(app.filesDir, "profile").apply { mkdirs() }.canonicalFile
         File(app.cacheDir, "host").mkdirs()
         Os.setenv("CADENZA_VAULT_KEY", VaultKey.get(app), true)
         val args = arrayOf(
-            "node", script.absolutePath,
+            "node", script.canonicalPath,
             "--port", server.localPort.toString(),
             "--token", token,
             "--data", data.absolutePath,
@@ -94,17 +100,18 @@ object NodeHost {
         Log.i(TAG, "starting on ${Build.MODEL}")
     }
 
-    /** The bundle, copied out of the APK when the app was installed or updated since (Node reads files, not assets). */
+    /** The starter and the bundle, copied out of the APK when the app was installed or updated since (Node reads files,
+     *  not assets); the starter is what Node runs (android/host/boot.cjs). */
     private fun unpackScript(context: Context): File {
         val dir = File(context.filesDir, "node").apply { mkdirs() }
-        val script = File(dir, "main.cjs")
         val stamp = File(dir, "stamp")
         val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
-        if (!script.exists() || !stamp.exists() || stamp.readText() != installed) {
-            context.assets.open("node/main.cjs").use { input -> script.outputStream().use { input.copyTo(it) } }
+        if (!stamp.exists() || stamp.readText() != installed) {
+            for (name in listOf("boot.cjs", "main.cjs"))
+                context.assets.open("node/$name").use { input -> File(dir, name).outputStream().use { input.copyTo(it) } }
             stamp.writeText(installed)
         }
-        return script
+        return File(dir, "boot.cjs")
     }
 
     private fun listen(server: ServerSocket) {
@@ -117,8 +124,9 @@ object NodeHost {
             socket.close()
             return
         }
-        synchronized(this) {
-            out = OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8)
+        val stream = OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8)
+        writer.execute {
+            out = stream
             pending.forEach { writeLine(it) }
             pending.clear()
         }
@@ -142,10 +150,9 @@ object NodeHost {
         Log.w(TAG, "the host line closed")
     }
 
-    /** A frame for Node: the page's, or an answer to its request. */
-    @Synchronized
+    /** A frame for Node: the page's, or an answer to its request (held until Node has connected). */
     fun toNode(frame: String) {
-        if (out == null) pending.add(frame) else writeLine(frame)
+        writer.execute { if (out == null) pending.add(frame) else writeLine(frame) }
     }
 
     private fun writeLine(frame: String) {
