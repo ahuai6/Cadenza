@@ -109,11 +109,14 @@ export function NowPlaying() {
         data-vis="false"
         data-idle={idle}
         aria-hidden={layer === 'none'}
-        inert={layer !== 'np'}
+        data-away={layer !== 'np'}
       >
         <div className={s.sheet} data-in>
           <div className={s.main}>
-            <div className={s.left}>
+            {/* (inert on the page's own part, never on what holds the lyric list: inert set or taken away styles all
+                an element holds again, and a word-timed song's list is three thousand and more elements — 30-70 ms
+                each time the page opened or closed. The list keeps out of reach by itself: NpLyrics' away) */}
+            <div className={s.left} inert={layer !== 'np'}>
               <div className={s.coverBox}>
                 <div className={s.cover} ref={cover} data-test="np-cover">
                   <div className={s.coverClip} data-clip>
@@ -182,6 +185,7 @@ export function NowPlaying() {
                     lines={session?.doc.lines ?? face!.lines}
                     live={live}
                     song={session?.showing ?? face!.showing}
+                    away={layer !== 'np'}
                   />
                 ) : (
                   <NoLyrics />

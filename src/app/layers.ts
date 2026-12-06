@@ -185,6 +185,8 @@ function applyNp(value: number) {
   mark(stage, 'vis', on);
   mark(np, 'vis', on && !fx);
   mark(dock, 'expanding', p > 0);
+  // (the bar wholly under the sheet: its lyrics are not styled or laid out — Player.module.css)
+  mark(dock, 'covered', p >= 1);
   if (flight) fly(p);
 }
 

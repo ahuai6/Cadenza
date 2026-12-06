@@ -68,7 +68,13 @@
   z-index: 3;
   pointer-events: none;
 }
-.np[data-vis='true']:not([inert]) {
+/* (the page wholly out of sight — closed, or under the effect lyrics —: its lyric list is not styled or laid out, kept
+   as it was drawn. A word-timed song's list is three thousand and more elements, styled again whole by each change of
+   the page as it opened and closed: the opening and closing stuttered more with each song, 4.0.0 — the listener) */
+.np[data-vis='false'] :global([data-np-lyr]) {
+  content-visibility: hidden;
+}
+.np[data-vis='true']:not([data-away='true']) {
   pointer-events: auto;
 }
 .sheet {

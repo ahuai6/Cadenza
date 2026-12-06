@@ -433,6 +433,11 @@
 .compactExpand {
   display: none;
 }
+/* (the bar's lyrics while the playing page wholly covers it: not styled or laid out, kept as drawn — as the page's own
+   while it is closed, NowPlaying.module.css) */
+.dock[data-covered='true'] .dockLyrics > :global([data-np-lyr]) {
+  content-visibility: hidden;
+}
 .dockBody > .dockLyrics {
   position: relative;
   flex: 1 0 auto;

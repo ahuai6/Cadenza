@@ -30,6 +30,32 @@ function liftAt(dt: number, dur: number) {
 }
 /** A word lit character by character: any word of several characters that is not Latin (it can wrap onto two rows). */
 const byUnit = (w: Line['words'][number]) => !w.latin && w.units.length > 1;
+/** What the lines draw, as one string: their text, each word's characters as drawn, the spaces, harmonies, readings
+ *  and translations — everything the list's elements are made of, nothing of when they are sung. */
+function shapeOf(lines: Line[], reads: boolean) {
+  // (the parts of a line and the lines kept apart by characters no lyric has)
+  const [UNIT, WORD, SUB, PART] = [1, 2, 3, 4].map((c) => String.fromCharCode(c));
+  return lines
+    .map((L) =>
+      [
+        L.kar ? 1 : 0,
+        L.text,
+        L.words
+          .map(
+            (w) =>
+              (byUnit(w) ? w.units.map((u) => u.c).join(UNIT) : (w.disp ?? w.text)) +
+              (w.gap ? '_' : '') +
+              (w.latin ? 'L' : '') +
+              (w.harm?.text ?? ''),
+          )
+          .join(WORD),
+        subLines(L, reads)
+          .map((x) => x.kind + x.s)
+          .join(SUB),
+      ].join(PART),
+    )
+    .join(String.fromCharCode(10));
+}
 interface LS {
   el: HTMLElement;
   y: number;
@@ -80,6 +106,7 @@ export function NpLyrics({
   compact = false,
   layout,
   song,
+  away = false,
 }: {
   lines: Line[];
   live: boolean;
@@ -88,6 +115,9 @@ export function NpLyrics({
   /** the showing of the song the lines are of (Session.showing): when it changes, its lines come in with a short rise
    *  instead of all at once */
   song?: string;
+  /** the page holding the list is away (closing, or under another layer): its lines are out of the keyboard's reach.
+   *  (The page can't make the list inert: inert set or taken away styles every element under it again.) */
+  away?: boolean;
 }) {
   const dock = layout === 'dock';
   const box = useRef<HTMLDivElement>(null),
@@ -95,8 +125,11 @@ export function NpLyrics({
     lineEls = useRef<(HTMLElement | null)[]>([]),
     view = useStore(ui, (x) => x.npLyr),
     // (each set of lines gets lines of its own: a line of the song before never lends its place — and what was written
-    // on it, its words lifted and lit — to a line of this one)
-    gen = useMemo(() => ++gens, [lines]);
+    // on it, its words lifted and lit — to a line of this one. The same lines timed again — a newer rhythm reading of
+    // the song, which builds its lyric timing anew — keep theirs: made anew, a word-timed song's three thousand and more
+    // elements were made and laid out again several times in its first minute, 100–285 ms each, 4.0.0 — the listener)
+    shape = useMemo(() => shapeOf(lines, view.reads !== false), [lines, view.reads]),
+    gen = useMemo(() => ++gens, [shape]);
   // the lyric face chosen for this page (or the interface's own)
   const faceStyle = useMemo(() => {
     if (!view.font || view.font === 'ui') return { fontFamily: 'var(--font-book)' };
@@ -337,14 +370,16 @@ export function NpLyrics({
         put(el, '--p', '0');
         put(el, '--gl', '0');
       }
-      el.style.setProperty('--d', String(Math.min(5, Math.abs(d))));
+      // (written only when it changes: every write styles the line and all its words and characters again)
+      put(el, '--d', String(Math.min(5, Math.abs(d))));
       // (how a line comes on: the first of the song, or the first after a long wait, softly enough to be seen; any
       // other in a few tens of ms — the singing is already on it)
       if (d === 0) {
         const P = lines[i - 1];
-        el.dataset.soft = String(!P || starts[i] - P.sung >= WAIT_MIN);
+        const soft = String(!P || starts[i] - P.sung >= WAIT_MIN);
+        if (el.dataset.soft !== soft) el.dataset.soft = soft;
       }
-      el.dataset.on = String(d === 0);
+      if (el.dataset.on !== String(d === 0)) el.dataset.on = String(d === 0);
     });
   const measure = () => {
     const S = st.current;
@@ -367,11 +402,26 @@ export function NpLyrics({
     // (the dots of a wait belong to this set of lines: a wait of the song before is not carried over — kept, the new
     // song's first line never got its dots when it was waited for at the same place)
     S.wait = -1;
+    const before = S.ls;
     measure();
+    // (the same elements — the same lines timed again, a new size —: each goes on from where its spring is, not put
+    // there at once)
+    const same = before.length === S.ls.length && S.ls.every((w, k) => (w?.el ?? null) === (before[k]?.el ?? null));
+    if (same)
+      S.ls.forEach((w, k) => {
+        const o = before[k];
+        if (w && o) {
+          w.y = o.y;
+          w.v = o.v;
+          w.shown = o.shown;
+          // (back where it was before this frame is painted: measuring took its place off)
+          place(w);
+        }
+      });
     const i = findLine(engine.time);
     S.cur = i;
     mark(i);
-    aim(i, false, true);
+    aim(i, false, !same);
     const ro = new ResizeObserver(() => {
       const keep = S.ls;
       measure();
@@ -395,14 +445,20 @@ export function NpLyrics({
     if (!live) return;
     const S = st.current,
       i0 = findLine(engine.time);
+    // catch up after being away: at once, the lines' light too — eased, every line of the list changed its light
+    // together, and a word-timed song's list (three thousand and more elements, each line's light inherited by all its
+    // words and characters) was styled again whole in every frame of the page opening or closing, 4.0.0 — the listener.
+    // The light eases again from the next line on.
     if (i0 !== S.cur) {
+      if (box.current) box.current.dataset.now = '';
       S.cur = i0;
       mark(i0);
       aim(i0, false, true);
-    } // catch up after being away
+    }
     return engine.on('tick', (p) => {
       const i = findLine(p.t);
       if (i !== S.cur) {
+        if (box.current?.dataset.now != null) delete box.current.dataset.now;
         // (while the listener looks around the lines, they stay where they were looked at: the look is kept from the
         // line sung, and moved on with it — 4.0.0: each new line moved the whole list by a line under the reader)
         if (S.manual) S.manual += (S.tops[Math.max(0, i)] || 0) - (S.tops[Math.max(0, S.cur)] || 0);
@@ -546,6 +602,10 @@ export function NpLyrics({
     el.addEventListener('wheel', on, { passive: !dock });
     return () => el.removeEventListener('wheel', on);
   }, [dock]);
+  // (a line holding the focus as the page goes away lets it go, as inert would have made it)
+  useEffect(() => {
+    if (away && box.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }, [away]);
   // (4.0.0-alpha.6: lines arrive once the song's scene is ready; they used to appear in a single frame)
   useLayoutEffect(() => {
     const el = box.current,
@@ -585,6 +645,7 @@ export function NpLyrics({
         <button
           key={gen + ':' + i}
           type="button"
+          tabIndex={away ? -1 : undefined}
           data-test="line"
           className={s.line}
           data-whole={!L.kar || undefined}

@@ -78,6 +78,11 @@
     --onk var(--t-slow) var(--ease),
     background var(--t-fast) var(--ease);
 }
+/* (the list catching up after being away — the page closed, the bar covered —: the lines take their light at once;
+   NpLyrics.tsx) */
+.lyr[data-now] .line {
+  transition: none !important;
+}
 .line:hover,
 .lyr[data-manual='true'] .line,
 .lyr[data-blur='false'] .line {
