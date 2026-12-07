@@ -71,6 +71,8 @@ class HostServices(private val context: Context) {
                     "media-scan" -> MediaScannerConnection.scanFile(context, arrayOf(args.getString(0)), null) { _, uri ->
                         ok(uri?.toString())
                     }
+                    // Hi-Fi: the USB outputs and what the setting's one can do (UsbOutput; the page's AudioApi.state)
+                    "hifi:state" -> ok(UsbOutput.state(args.optString(0, "")))
                     // (the system's media controls follow the app's own player, PlaybackService; the theme needs nothing)
                     "playing", "theme" -> ok(null)
                     else -> fail("'$op' is not available on Android yet")

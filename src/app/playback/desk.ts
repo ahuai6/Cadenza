@@ -6,6 +6,7 @@ import { settings, ui } from '../state';
 import { engine } from './stage';
 import { player } from './player';
 import { clockBudgetMs } from './hifi';
+import { nativeOn } from './native-out';
 
 let off: (() => void) | null = null,
   lastAt = 0,
@@ -36,7 +37,8 @@ function feed(t: number, force = false) {
     id: p.shownId,
     t,
     playing: p.playing,
-    advanceMs: hifi ? clockBudgetMs() : 300,
+    // (the desktop's Hi-Fi core says how far its clock may run ahead; the Android player keeps the native clock)
+    advanceMs: hifi && !nativeOn() ? clockBudgetMs() : 300,
     revision,
     cur: cur < 0 ? -1 : 0,
     paired,

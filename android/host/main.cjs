@@ -84,20 +84,13 @@ function keystoreVault() {
 }
 
 // The capabilities this host does not give yet answer as a device without them does (the contract's rule: a method
-// is always there, its state says what it can do). Hi-Fi and the native rhythm networks come in later stages of the
-// port (docs/records/ANDROID-PLAN.md); the lyrics over other apps and exports are registered here beside them.
+// is always there, its state says what it can do). The native rhythm networks come in a later stage of the port
+// (docs/records/ANDROID-PLAN.md); Hi-Fi, the lyrics over other apps and exports are registered here beside them.
 function registerNotYet(ipcMain, core) {
-  ipcMain.handle('audio:state', () => ({
-    supported: false,
-    processEpoch: 0,
-    running: false,
-    devices: [],
-    caps: null,
-    device: null,
-    error: null,
-  }));
-  // (with no Hi-Fi output nothing holds the device: asked to let it go, or whether it has, the answer is yes — the
-  // coordinator asks before every song on the standard output; anything else is refused)
+  // Hi-Fi: the app's own player sent to a USB audio device (UsbOutput.kt), driven by the page as the standard output is
+  // (native-out.ts): its state comes from the app; there is no core of its own to command. Nothing holds the device
+  // apart from the player, so asked to let it go, or whether it has, the answer is yes; anything else is refused.
+  ipcMain.handle('audio:state', () => channel.request('hifi:state', core.settings.audioDevice || ''));
   ipcMain.handle('audio:cmd', (_e, o) => o?.cmd === 'release' || o?.cmd === 'wait-released');
   ipcMain.handle('audio:clock', () => Number(process.hrtime.bigint() / 100n));
   ipcMain.handle('infer:status', () => ({

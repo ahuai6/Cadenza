@@ -17,9 +17,10 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.TeeAudioProcessor
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
@@ -37,6 +38,9 @@ import kotlin.math.log10
  * reports where the song is (pos, a few times a second, with its level for the picture) and what happened (ready,
  * joined, ended, error). The system's controls do not act on the player: they are passed to the page as commands, so
  * the page's state stays the only one (PageCommands).
+ *
+ * Hi-Fi is the same player sent to a USB audio device, the system's mixer set for each song ([UsbOutput]): a song
+ * loaded with `hifi` (the setting's device) goes there, and what its stream got is reported (format).
  *
  * Messages are JSON strings over the page's `cadenzaPlayer` object (androidx.webkit addWebMessageListener), only on the
  * main thread, where the player lives.
@@ -83,12 +87,16 @@ object NativePlayer {
     fun ensure(context: Context) {
         if (::exo.isInitialized) return
         app = context.applicationContext
+        UsbOutput.init(app)
+        // (a USB output plugged in or out: the page asks again what Hi-Fi can do)
+        UsbOutput.onDevices = { tell(JSONObject().put("e", "devices")) }
+        // (float output: a 24-bit song reaches the system as 32-bit float, not cut to 16 bits; 16-bit songs stay 16-bit)
         val renderers = object : DefaultRenderersFactory(app) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioOutputPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(TeeAudioProcessor(Meter))).build()
+            ): AudioSink = Sink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build())
         }
         // (the library's files from the host's media server, as the page's own come: MediaProxy)
         val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(mapOf("x-cadenza-token" to NodeHost.token))
@@ -135,9 +143,23 @@ object NativePlayer {
         }
     }
 
+    /** The output for what follows: Hi-Fi to the setting's USB device (`id`; "" the first), or the standard (null). */
+    private fun useHifi(id: String?, seq: Int) {
+        val to = id?.let { UsbOutput.pick(it) }
+        if (id != null && to == null) {
+            tell(JSONObject().put("e", "error").put("seq", seq).put("msg", "no USB output"))
+            return
+        }
+        if (to?.id != UsbOutput.device?.id) {
+            UsbOutput.use(to)
+            exo.setPreferredAudioDevice(to)
+        }
+    }
+
     /** A song in place of whatever was there, at `at` seconds, paused; `ready` follows once it can play. */
     private fun load(o: JSONObject, seq: Int) {
         clear()
+        useHifi(if (o.has("hifi") && !o.isNull("hifi")) o.getString("hifi") else null, seq)
         songs[seq] = Song(seq, o.optDouble("balance", 1.0).toFloat(), o.optDouble("fade", 0.0))
         exo.setMediaItem(item(o, seq), (o.optDouble("at", 0.0) * 1000).toLong())
         exo.playWhenReady = false
@@ -320,32 +342,78 @@ object NativePlayer {
             .isSuccess
     }
 
-    /** The level of what plays (dB of its mean square, the page's meter's measure), for the picture. */
-    private object Meter : TeeAudioProcessor.AudioBufferSink {
+    /** What a song's stream got on the Hi-Fi output, for the page (its badge): told once the stream is opened. */
+    private fun tellFormat(seq: Int) {
+        val a = UsbOutput.applied
+        val o = JSONObject().put("e", "format").put("seq", seq).put("name", UsbOutput.device?.productName?.toString() ?: "")
+        if (a != null) o.put("out", UsbOutput.formatJson(a)).put("exact", a.bitPerfect)
+        tell(o)
+    }
+
+    /** The player's sink with two things before it: the level of what plays, for the picture (Media3's float output
+     *  passes no audio processor, so it is read here), and, on the Hi-Fi output, the mixer set for each stream before
+     *  the stream is opened ([UsbOutput.prepareFor]). Called on the playback thread. */
+    private class Sink(sink: AudioSink) : ForwardingAudioSink(sink) {
         private var encoding = C.ENCODING_PCM_16BIT
+        private var last: ByteBuffer? = null
+        private var lastAt = -1
 
-        override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
-            this.encoding = encoding
-        }
-
-        override fun handleBuffer(buffer: ByteBuffer) {
-            val b = buffer.duplicate().order(ByteOrder.nativeOrder())
-            var sum = 0.0
-            var n = 0
-            when (encoding) {
-                C.ENCODING_PCM_16BIT -> while (b.remaining() >= 2) {
-                    val v = b.short / 32768.0
-                    sum += v * v
-                    n++
-                }
-                C.ENCODING_PCM_FLOAT -> while (b.remaining() >= 4) {
-                    val v = b.float.toDouble()
-                    sum += v * v
-                    n++
-                }
-                else -> return
+        override fun configure(config: AudioSink.AudioSinkConfig) {
+            encoding = config.format.pcmEncoding
+            if (UsbOutput.device != null) {
+                UsbOutput.prepareFor(config.format)
+                val seq = seqOf(config)
+                if (seq != null) main.post { tellFormat(seq) }
             }
-            if (n > 0) levelDb = 10 * log10(1e-12 + sum / n)
+            super.configure(config)
         }
+
+        override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+            // (a buffer the sink did not take whole is handed again: measured once)
+            if (buffer !== last || buffer.position() != lastAt) {
+                last = buffer
+                lastAt = buffer.position()
+                measure(buffer, encoding)
+            }
+            return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        }
+
+        /** The page's number of the song a stream is for, from the period it was opened for. */
+        private fun seqOf(config: AudioSink.AudioSinkConfig): Int? = runCatching {
+            val id = config.mediaPeriodId ?: return null
+            val period = config.timeline.getPeriodByUid(id.periodUid, Timeline.Period())
+            config.timeline.getWindow(period.windowIndex, Timeline.Window()).mediaItem.mediaId.toInt()
+        }.getOrNull()
+    }
+
+    /** The level of what plays (dB of its mean square, the page's meter's measure), for the picture. */
+    private fun measure(buffer: ByteBuffer, encoding: Int) {
+        val b = buffer.duplicate().order(ByteOrder.nativeOrder())
+        var sum = 0.0
+        var n = 0
+        when (encoding) {
+            C.ENCODING_PCM_16BIT -> while (b.remaining() >= 2) {
+                val v = b.short / 32768.0
+                sum += v * v
+                n++
+            }
+            C.ENCODING_PCM_24BIT -> while (b.remaining() >= 3) {
+                val v = ((b.get().toInt() and 0xff) or ((b.get().toInt() and 0xff) shl 8) or (b.get().toInt() shl 16)) / 8388608.0
+                sum += v * v
+                n++
+            }
+            C.ENCODING_PCM_32BIT -> while (b.remaining() >= 4) {
+                val v = b.int / 2147483648.0
+                sum += v * v
+                n++
+            }
+            C.ENCODING_PCM_FLOAT -> while (b.remaining() >= 4) {
+                val v = b.float.toDouble()
+                sum += v * v
+                n++
+            }
+            else -> return
+        }
+        if (n > 0) levelDb = 10 * log10(1e-12 + sum / n)
     }
 }

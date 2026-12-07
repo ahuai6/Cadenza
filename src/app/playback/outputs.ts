@@ -30,13 +30,13 @@ export function preload(
   current: PreparedOutput | null,
   album: boolean,
 ) {
+  // (on Android the app's own player, Hi-Fi or not: Media3 queues the next song itself)
+  if (nativeOn() && !(current instanceof PcmOutput)) return preloadNative(track, current, album);
   if (route === 'hifi') {
     clearPreload();
     void native.preload(track && track.id !== current?.id ? track.id : null);
     return;
   }
-  // (on Android the app's own player: Media3 queues the next song itself)
-  if (nativeOn() && !(current instanceof PcmOutput)) return preloadNative(track, current, album);
   keepPreload(track, album);
   const after = current instanceof PcmOutput ? current : null;
   if (ahead) {
@@ -80,6 +80,12 @@ export async function prepareOutput(
   const id = track?.id ?? request.entry.id;
   const trackDuration = track?.duration || 0;
   const revision = track?.mediaRevision;
+  // (Hi-Fi on Android: the app's player sent to the USB device, native-out.ts — no core of its own; a song it cannot
+  // open there is played on the standard output, as the desktop's does)
+  if (route === 'hifi' && nativeOn()) {
+    if (!track) throw new Error('track unavailable');
+    return await openNative(track, at, album, signal, 'hifi');
+  }
   if (route === 'hifi') {
     clearPreload();
     const info = await native.load(id, signal);

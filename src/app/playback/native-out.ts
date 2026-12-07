@@ -1,17 +1,24 @@
-// The standard output on Android: the songs play in the app's own player (android: NativePlayer.kt, Media3), not in
-// the page, so they play on through the lock screen and with the page out of sight, under the system's media controls.
-// The page keeps the queue and decides; the player reports where the song is (a few times a second, with its level)
-// and what happened. The clock between reports is native-clock.ts: one steady clock out of the player's renewals,
-// never back, and a report from before the latest play or seek (its epoch) is not taken.
+// The outputs on Android: the songs play in the app's own player (android: NativePlayer.kt, Media3), not in the page,
+// so they play on through the lock screen and with the page out of sight, under the system's media controls. The page
+// keeps the queue and decides; the player reports where the song is (a few times a second, with its level) and what
+// happened. The clock between reports is native-clock.ts: one steady clock out of the player's renewals, never back,
+// and a report from before the latest play or seek (its epoch) is not taken.
 //
-// page → player  {op:'hello'} · {op:'load', seq, url, at, balance, fade, meta} · {op:'queue', seq, after, url, …}
+// Hi-Fi is the same player sent to a USB audio device, the system's mixer set for each song (UsbOutput.kt): a song
+// opened on the 'hifi' route carries the setting's device, its samples untouched by this side (no balance, no fade at
+// its end — the desktop's Hi-Fi output does the same), and what its stream got is told back for the Hi-Fi state.
+//
+// page → player  {op:'hello'} · {op:'load', seq, url, at, balance, fade, meta, hifi} · {op:'queue', seq, after, url, …}
 //                {op:'play', seq, epoch, at?} · {op:'pause', seq} · {op:'stop', seq} · {op:'gain', seq, g, balance}
 // player → page  {e:'pos', seq, epoch, t, run, limit, db} · {e:'ready', seq, dur} · {e:'joined', seq, dur}
 //                {e:'ended', seq} · {e:'error', seq, msg} · {e:'cmd', op, at?} (the system's controls)
+//                {e:'format', seq, name, out?, exact?} (Hi-Fi: the stream's mixer) · {e:'devices'} (a USB output came or went)
 import { clamp } from '../../core/math';
 import type { AudioLike } from '../../engine';
-import { mediaUrl, NativePlayerLine as L, pictureUrl, type Track } from '../bridge';
-import type { OutputEvent } from './coordinator';
+import { mediaUrl, NativePlayerLine as L, pictureUrl, type HifiFormat, type Track } from '../bridge';
+import { settings } from '../state';
+import type { OutputEvent, Route } from './coordinator';
+import { hifi, refresh as hifiRefresh } from './hifi';
 import { NativeClock } from './native-clock';
 import { decodeFile } from './pcm';
 import { balanceOf, END_FADE_SECONDS } from './pcm-output';
@@ -27,7 +34,9 @@ type Report =
   | { e: 'ready' | 'joined'; seq: number; dur: number }
   | { e: 'ended'; seq: number }
   | { e: 'error'; seq: number; msg: string }
-  | { e: 'cmd'; op: NativeCommand; at?: number };
+  | { e: 'cmd'; op: NativeCommand; at?: number }
+  | { e: 'format'; seq: number; name: string; out?: HifiFormat; exact?: boolean }
+  | { e: 'devices' };
 export type NativeCommand = 'play' | 'pause' | 'next' | 'prev' | 'seek';
 
 /** The app plays the standard output itself (the Android host). */
@@ -38,7 +47,7 @@ let seq = 0,
 const clock = new NativeClock();
 let meter: { level: number; at: number } | null = null;
 /** the song the player holds now, and who hears its events (null until the coordinator starts it) */
-let active: { seq: number; notify: ((event: OutputEvent) => void) | null } | null = null;
+let active: { seq: number; output: NativeOutput; notify: ((event: OutputEvent) => void) | null } | null = null;
 const waiting = new Map<number, { res: (dur: number) => void; rej: (error: Error) => void }>();
 /** the next song, queued after the one the player holds: Media3 plays it on without a gap */
 let ahead: { key: string; album: boolean; after: number; output: NativeOutput } | null = null;
@@ -46,13 +55,36 @@ let commands: ((op: NativeCommand, at?: number) => void) | null = null;
 
 const keyOf = (t: Track) => t.id + '|' + t.mediaRevision;
 const send = (o: Record<string, unknown>) => L?.postMessage(JSON.stringify(o));
-/** What the system's controls show of a song, and where the player reads it. */
-const songOf = (t: Track, album: boolean) => ({
+/** What the system's controls show of a song, where the player reads it, and on which output (Hi-Fi: the setting's
+ *  device, the samples left as they are). */
+const songOf = (t: Track, album: boolean, route: Route) => ({
   url: mediaUrl(t.id, t.mediaRevision),
-  balance: balanceOf(t),
-  fade: album ? 0 : END_FADE_SECONDS,
+  balance: route === 'hifi' ? 1 : balanceOf(t),
+  fade: album || route === 'hifi' ? 0 : END_FADE_SECONDS,
   meta: { title: t.title, artist: t.artist, album: t.album, cover: t.cover ? pictureUrl(t.cover) : '' },
+  hifi: route === 'hifi' ? settings.get().audioDevice || '' : null,
 });
+
+/** What each Hi-Fi song's stream got (by its number), told as its stream opened — for a queued song, ahead of it. */
+const formats = new Map<number, { name: string; out: HifiFormat | null; exact: boolean }>();
+/** The Hi-Fi state for the song the player holds now: its source, and the mixer its stream got (none: the system's own,
+ *  at the system's rate). */
+function showFormat(output: NativeOutput | null) {
+  const f = output?.route === 'hifi' ? formats.get(output.seq) : undefined;
+  if (!output || !f) {
+    if (hifi.get().track || hifi.get().device) hifi.set({ track: null, device: null, exact: false });
+    return;
+  }
+  const t = output.track;
+  const src = { rate: t.sampleRate, bits: t.bits, ch: t.channels || 2, codec: t.codec, lossy: !t.lossless };
+  hifi.set({
+    track: f.out ? { src, out: f.out } : null,
+    device: f.out
+      ? { ...f.out, open: true, epoch: 0, endpoint: null, name: f.name, requestedExclusive: true, latencyMs: 0 }
+      : null,
+    exact: f.exact,
+  });
+}
 
 /** The page's side of the system's media controls: what to do when they are used. */
 export function onNativeCommand(f: (op: NativeCommand, at?: number) => void) {
@@ -64,7 +96,6 @@ export function nativeStdMusic() {
 }
 
 export class NativeOutput {
-  readonly route = 'std' as const;
   readonly audio: AudioLike;
   /** the player began it right after the song before (a queued song): its start takes it over as it plays */
   joined = false;
@@ -77,6 +108,7 @@ export class NativeOutput {
     private readonly t: Track,
     public duration: number,
     at: number,
+    readonly route: Route = 'std',
   ) {
     this.standing = at;
     // export and the workshop read the whole song explicitly; playback never holds it
@@ -84,6 +116,9 @@ export class NativeOutput {
   }
   get id() {
     return this.t.id;
+  }
+  get track() {
+    return this.t;
   }
   private get mine() {
     return active?.seq === this.seq;
@@ -94,12 +129,14 @@ export class NativeOutput {
     if (this.joined) {
       // (already playing: only who hears it changes)
       this.joined = false;
-      active = { seq: this.seq, notify };
+      active = { seq: this.seq, output: this, notify };
+      showFormat(this);
       this.syncGain();
       return;
     }
     const here = this.time();
-    active = { seq: this.seq, notify };
+    active = { seq: this.seq, output: this, notify };
+    showFormat(this);
     const e = ++epoch;
     if (Math.abs(at - here) < RESUME_SLACK_S) send({ op: 'play', seq: this.seq, epoch: e });
     else {
@@ -116,34 +153,45 @@ export class NativeOutput {
     if (this.closed) return;
     this.closed = true;
     this.standing = this.time();
-    if (this.mine) active = null;
+    if (this.mine) {
+      active = null;
+      showFormat(null);
+    }
+    formats.delete(this.seq);
     send({ op: 'stop', seq: this.seq });
   }
   running = () => this.joined && !this.closed;
   time = () => (this.mine ? clock.time(performance.now()) : this.standing);
   syncGain = () => {
-    send({ op: 'gain', seq: this.seq, g: engine.muted ? 0 : engine.volume, balance: balanceOf(this.t) });
+    const balance = this.route === 'hifi' ? 1 : balanceOf(this.t);
+    send({ op: 'gain', seq: this.seq, g: engine.muted ? 0 : engine.volume, balance });
   };
 }
 
-/** Open a song in the player at `at` seconds, paused; resolves once it can play. A queued song that has begun is taken
- *  over as it plays. */
-export async function openNative(t: Track, at: number, album: boolean, signal: AbortSignal): Promise<NativeOutput> {
+/** Open a song in the player at `at` seconds, paused, on `route`; resolves once it can play. A queued song that has
+ *  begun is taken over as it plays. */
+export async function openNative(
+  t: Track,
+  at: number,
+  album: boolean,
+  signal: AbortSignal,
+  route: Route = 'std',
+): Promise<NativeOutput> {
   signal.throwIfAborted();
-  if (ahead && ahead.output.joined && ahead.key === keyOf(t) && ahead.album === album) {
+  if (ahead && ahead.output.joined && ahead.key === keyOf(t) && ahead.album === album && ahead.output.route === route) {
     const output = ahead.output;
     ahead = null;
-    active = { seq: output.seq, notify: null };
+    active = { seq: output.seq, output, notify: null };
     clock.reset(0, performance.now());
     return output;
   }
   clearNativeAhead();
   const s = ++seq;
-  const output = new NativeOutput(s, t, t.duration || 0, at);
-  active = { seq: s, notify: null };
+  const output = new NativeOutput(s, t, t.duration || 0, at, route);
+  active = { seq: s, output, notify: null };
   meter = null;
   clock.reset(at, performance.now());
-  send({ op: 'load', seq: s, at, ...songOf(t, album) });
+  send({ op: 'load', seq: s, at, ...songOf(t, album, route) });
   output.syncGain();
   const dur = await new Promise<number>((res, rej) => {
     const abort = () => {
@@ -175,8 +223,10 @@ export function preloadNative(track: Track | null, current: unknown, album: bool
     clearNativeAhead();
   if (ahead || !track || !after || track.id === after.id) return;
   const s = ++seq;
-  ahead = { key: keyOf(track), album, after: after.seq, output: new NativeOutput(s, track, track.duration || 0, 0) };
-  send({ op: 'queue', seq: s, after: after.seq, ...songOf(track, album) });
+  // (the next song on the output of the one it follows: the player's queue is one stream of songs)
+  const output = new NativeOutput(s, track, track.duration || 0, 0, after.route);
+  ahead = { key: keyOf(track), album, after: after.seq, output };
+  send({ op: 'queue', seq: s, after: after.seq, ...songOf(track, album, after.route) });
 }
 export function keepNativeAhead(track: Track | null, album: boolean) {
   if (ahead && (!track || ahead.key !== keyOf(track) || ahead.album !== album)) clearNativeAhead();
@@ -187,6 +237,9 @@ export function clearNativeAhead(id?: string) {
   ahead = null;
   output.stop();
 }
+
+/** the output the player holds now (the one loaded, or the queued one that took over) */
+const activeOutput = () => active?.output ?? null;
 
 function heard(r: Report) {
   const now = performance.now();
@@ -221,6 +274,13 @@ function heard(r: Report) {
     }
     case 'cmd':
       commands?.(r.op, r.at);
+      return;
+    case 'format':
+      formats.set(r.seq, { name: r.name, out: r.out ?? null, exact: !!r.exact });
+      if (active?.seq === r.seq) showFormat(activeOutput());
+      return;
+    case 'devices':
+      void hifiRefresh().catch(() => {});
   }
 }
 

@@ -1,7 +1,14 @@
 // Renderer side of the native output. Load and run identities are separate: a seek or
 // resume on the same decoder must not accept reports about samples queued before it.
 import { createStore } from '../../core/emitter';
-import { AudioOut as A, type HifiCaps, type HifiDevice, type HifiFormat, type HifiSource } from '../bridge';
+import {
+  AudioOut as A,
+  NativePlayerLine,
+  type HifiCaps,
+  type HifiDevice,
+  type HifiFormat,
+  type HifiSource,
+} from '../bridge';
 import { settings } from '../state';
 import type { OutputEvent } from './coordinator';
 import { HifiClock, type NativeObservation } from './hifi-clock';
@@ -31,6 +38,9 @@ export const hifi = createStore<HifiState>({
   hw: null,
 });
 export const hifiOn = () => !!A && settings.get().audioOut === 'hifi' && hifi.get().supported;
+/** The Hi-Fi output has a core of its own to command and release (the desktop's native/cadenza-audio); on Android it is
+ *  the app's player, driven as the standard output is (native-out.ts), and nothing else holds the device. */
+const ownCore = !NativePlayerLine;
 const cmd = (o: Record<string, unknown>) => A?.cmd(o).catch(() => false) ?? Promise.resolve(false);
 
 type Ready = {
@@ -237,7 +247,7 @@ async function acknowledge(o: Record<string, unknown>) {
   }
 }
 export async function release() {
-  if (!hifiOn()) return await waitReleased();
+  if (!hifiOn() || !ownCore) return await waitReleased();
   if (!(await cmd({ cmd: 'release' })) || !(await acknowledge({ cmd: 'barrier' }))) throw new Error('hifi-release');
 }
 export async function closeFile(seq: number) {

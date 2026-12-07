@@ -331,8 +331,15 @@ function AudioGroup({ st }: { st: Settings }) {
   }, []);
   const rates: number[] | null = h.caps && h.caps.rates && h.caps.rates.length ? h.caps.rates : null;
   const khz = (r: number) => (r / 1000).toFixed(r % 1000 ? 1 : 0);
-  // (a phone has the one output: no choice to show, nor a note on why the other is missing)
-  const choice = st.platform !== 'android';
+  // (a phone has Hi-Fi only with a USB audio device plugged in: the choice shows then, and else a line on how to get
+  // it; its devices are the USB ones alone, the first of them standing for none chosen — a list only for two or more)
+  const phone = st.platform === 'android';
+  const choice = !phone || h.supported;
+  const devices: [string, string][] = phone
+    ? h.devices.map((d) => [d.id, d.name])
+    : [['', tx('s.set.device.def')], ...h.devices.map((d) => [d.id, d.name] as [string, string])];
+  const device =
+    phone && !h.devices.some((d) => d.id === st.audioDevice) ? (h.devices[0]?.id ?? '') : st.audioDevice || '';
   return (
     <Group title={tx('s.set.audio')} help={tx('s.set.audioHelp')} id="audio">
       {choice && (
@@ -351,17 +358,19 @@ function AudioGroup({ st }: { st: Settings }) {
           </div>
         </Field>
       )}
-      {choice && !h.supported && <Note>{tx('s.set.hifiNo')}</Note>}
+      {!h.supported && <Note>{tx(phone ? 's.set.hifiNo.phone' : 's.set.hifiNo')}</Note>}
       {on && h.supported && (
         <>
-          <Field label={tx('s.set.device')}>
-            <Dropdown
-              label={tx('s.set.device')}
-              value={st.audioDevice || ''}
-              onChange={(v) => set({ audioDevice: v })}
-              options={[['', tx('s.set.device.def')], ...h.devices.map((d) => [d.id, d.name] as [string, string])]}
-            />
-          </Field>
+          {(!phone || devices.length > 1) && (
+            <Field label={tx('s.set.device')}>
+              <Dropdown
+                label={tx('s.set.device')}
+                value={device}
+                onChange={(v) => set({ audioDevice: v })}
+                options={devices}
+              />
+            </Field>
+          )}
           <Note>
             {!h.running
               ? tx('s.set.hifiStart')
@@ -371,6 +380,8 @@ function AudioGroup({ st }: { st: Settings }) {
                   ? `${h.caps.name}${rates ? ' · ' + tx('s.set.rates', { r: rates.map(khz).join(' / ') + ' kHz' }) : ''}`
                   : ''}
           </Note>
+          {/* (a phone whose audio system offers no untouched path: what Hi-Fi does there instead) */}
+          {h.caps?.why === 'no-bit-perfect' && <Note>{tx('s.set.noBitPerfect')}</Note>}
         </>
       )}
       <SettingField k="volBalance" />
