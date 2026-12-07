@@ -716,8 +716,11 @@
 :global(html[data-form='portrait']) .tools {
   margin: 0 calc(var(--phone-edge) - var(--s-2)) 12px;
 }
-:global(html[data-form='portrait']) .tracks {
-  padding: var(--s-2) var(--phone-edge);
+/* (a row's grey block stands as far from the list's edge on every side — 8, as on the desktop; what is on the row one
+   more step in, so the covers keep to the content's line: 2026-12-07, the listener — the block 16 in at the side but 8
+   at the top read as crooked) */
+:global(html[data-form='portrait']) .row {
+  padding-inline: calc(var(--phone-edge) - var(--s-2));
 }
 :global(html[data-form='portrait']) .lettered {
   gap: var(--s-2);
