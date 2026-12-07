@@ -5,6 +5,10 @@ import { RhythmMap } from '../../src/rhythm/map';
 
 const map = RhythmMap.grid(120, 0, 120);
 describe('lyrics', () => {
+  it('a translation the source has not written ("//") is none', () => {
+    const p = parse(`[00:01.00]hello\n[00:01.00]//\n[00:03.00]world | //\n[00:05.00]again\n[00:05.00]又一次`);
+    expect(p.lines.map((l) => l.subs)).toEqual([[], [], ['又一次']]);
+  });
   it('parses plain, word-timed, repeated and translated lines', () => {
     const p = parse(
       `[ti:Song]\n[00:01.00]hello world\n[00:01.00]你好世界\n[00:04.00]<00:04.00>sing <00:04.50>a<00:05.00>long <00:06.00>\n[00:08.00][00:20.00]chorus line\n[00:10.00]\n[00:12.00]next`,

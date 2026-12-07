@@ -144,7 +144,8 @@
   align-self: stretch;
   cursor: grab;
 }
-.row:hover,
+:global(html:not([data-wheel])) .row:hover,
+.row[data-hot],
 .row:focus-within,
 .row[data-cur='true'] {
   background: var(--surface-2);
@@ -194,7 +195,8 @@
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.row:hover .lead .playOver,
+:global(html:not([data-wheel])) .row:hover .lead .playOver,
+.row[data-hot] .lead .playOver,
 .lead .playOver:focus-visible {
   opacity: 1;
 }
@@ -319,10 +321,11 @@
   }
 }
 
-/* cards: albums, artists, genres, playlists — the cover is the card */
+/* cards: albums, artists, genres, playlists — the cover is the card. Never fewer than two to a row: a narrow phone
+   (some 330 px inside its margins) had room for one card and a half, and showed one (4.1.0, the listener) */
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 154px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(154px, calc((100% - 26px) / 2)), 1fr));
   gap: 34px 26px;
 }
 /* playlists followed from an online source: a wall for each source, under its name */
@@ -358,7 +361,8 @@
     box-shadow var(--t-med) var(--ease);
   margin-bottom: 10px;
 }
-.cardWrap:hover .card > span:first-child {
+:global(html:not([data-wheel])) .cardWrap:hover .card > span:first-child,
+.cardWrap[data-hot] .card > span:first-child {
   transform: translateY(-2px);
   box-shadow: var(--shadow-2);
 }
@@ -419,7 +423,8 @@
     opacity var(--t-med) var(--ease),
     transform var(--t-med) var(--ease);
 }
-.cardWrap:hover .cardPlay,
+:global(html:not([data-wheel])) .cardWrap:hover .cardPlay,
+.cardWrap[data-hot] .cardPlay,
 .cardWrap:focus-within .cardPlay,
 .cardPlay:focus-visible {
   opacity: 1;

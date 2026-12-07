@@ -1,7 +1,7 @@
 // The engine's picture sits within the listening spread. The cover and song information share it with the lyric column.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { tx } from '../../i18n';
-import { ui, useStore, trackOf, openMenu, lib } from '../state';
+import { ui, useStore, useTrack, trackOf, openMenu, lib } from '../state';
 import { Icon } from '../ui/icons';
 import { IconButton, Cover, Swap, Badge, Popover, usePictureKey } from '../ui/kit';
 import { engine } from '../playback/stage';
@@ -146,8 +146,7 @@ export function NowPlaying() {
     face = useStore(player, (x) => (!x.session && x.face && x.face.id === (x.shownId || x.id) ? x.face : null)),
     hasLyrics = useStore(player, (x) => x.hasLyrics) || !!face?.hasLyrics,
     instr = useStore(lib, () => !!trackOf(shownId)?.instrumental);
-  useStore(lib, (x) => x.tracks);
-  const t = trackOf(shownId);
+  const t = useTrack(shownId);
   const spread = useRef<HTMLDivElement>(null),
     root = useRef<HTMLElement>(null),
     cover = useRef<HTMLDivElement>(null);
@@ -226,10 +225,18 @@ export function NowPlaying() {
                       </div>
                     </Swap>
                     <span className={s.heart}>
-                      {/* (on a phone the song's own buttons are three quiet icons by its title, the cover the page's one
-                          large thing: the effect lyrics, the heart, and the ⋯ with the lyrics in it) */}
+                      {/* (on a phone the song's own buttons are three icons by its title, the cover the page's one large
+                          thing: the effect lyrics — filled in the colour of the desktop's own pill for them, the way
+                          into the app's own picture (4.1.0, the listener: it was lost among the quiet ones) —, the
+                          heart, and the ⋯ with the lyrics in it) */}
                       {phone && (
-                        <IconButton n="sparkles" label={tx('s.fxLyrics')} data-test="open-fx" onClick={openFx} />
+                        <IconButton
+                          n="sparkles"
+                          className={s.fxPhone}
+                          label={tx('s.fxLyrics')}
+                          data-test="open-fx"
+                          onClick={openFx}
+                        />
                       )}
                       <Heart id={t.id} />
                       {phone && <IconButton n="more" label={tx('s.more')} onClick={more} />}

@@ -3143,6 +3143,8 @@ export function createWorld(
     sources: () => SOURCES.map((s) => s.id),
     station: () => station && station.source,
     tune: () => tuneRadio(),
+    // (where one stands and faces now: x, z, yaw)
+    pose: () => [me.pos.x, me.pos.z, me.yaw],
     stand: (x: number, z: number, yaw: number, pitch = 0) => {
       me.pos.set(x, EYE, z);
       me.yaw = yaw;

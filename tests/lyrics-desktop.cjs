@@ -291,8 +291,11 @@ async function quiet(win) {
     await showPage(panel, '译文');
     await pick(panel, '参考来源', original.fields[1].label);
     await panel.getByRole('button', { name: '生成匹配预览' }).click();
-    await panel.getByText('3 / 3 行已匹配', { exact: false }).waitFor();
-    await panel.getByRole('button', { name: '加入草稿', exact: true }).click();
+    // (4.1.0: the translations are taken in place of what the lines have, under "从其他歌词取用")
+    await panel.getByText('3 / 3 行有对应', { exact: false }).waitFor();
+    await panel.screenshot({ path: path.join(scratch, 'translation-import.png') });
+    await panel.getByRole('button', { name: '替换到草稿', exact: true }).click();
+    await panel.getByText('已替换 3 行。', { exact: true }).waitFor();
     await showPage(panel, '编辑');
     await panel.getByRole('radio', { name: '时间戳文本', exact: true }).click();
     const timed = panel.getByRole('textbox', { name: '时间戳文本', exact: true });

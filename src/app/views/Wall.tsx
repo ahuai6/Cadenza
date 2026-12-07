@@ -41,15 +41,29 @@ export function PosterWall() {
     stored = useStore(ui, (x) => x.wallLayout),
     layout = SHOWN.some(([k]) => k === stored) ? stored : DEFAULT_LAYOUT,
     source = useStore(ui, (x) => x.wallSource);
-  const list = useMemo(() => {
-    const ids =
-      source === 'all'
-        ? tracks.map((t) => t.id)
-        : source === 'fav'
-          ? favorites
-          : (playlists.find((p) => p.id === source) || { tracks: [] }).tracks;
-    return ids.map((id) => songOf(idx, id)).filter((t): t is Track => !!t && !t.protected);
-  }, [tracks, favorites, playlists, source, idx]);
+  const songsOf = useCallback(
+    (from: string) => {
+      const ids =
+        from === 'all'
+          ? tracks.map((t) => t.id)
+          : from === 'fav'
+            ? favorites
+            : (playlists.find((p) => p.id === from) || { tracks: [] }).tracks;
+      return ids.map((id) => songOf(idx, id)).filter((t): t is Track => !!t && !t.protected);
+    },
+    [tracks, favorites, playlists, idx],
+  );
+  const list = useMemo(() => songsOf(source), [songsOf, source]);
+  // A wall opened on a list with nothing to show (all songs on a phone whose songs are all online, an emptied list)
+  // shows the first list that has songs instead — all, the favourites, then the lists in order — rather than an empty
+  // page. Only for the wall as it opens: a list chosen here stays chosen, empty or not. The choice kept for next time is
+  // left as it was, so the wall goes back to it once it has songs.
+  const picked = useRef(false);
+  useEffect(() => {
+    if (picked.current || list.length) return;
+    const other = ['all', 'fav', ...playlists.map((p) => p.id)].find((k) => k !== source && songsOf(k).length);
+    if (other) ui.set({ wallSource: other });
+  }, [list, source, playlists, songsOf]);
   const play = useCallback(
     (t: Track) => {
       const ids = list.map((x) => x.id);
@@ -88,6 +102,7 @@ export function PosterWall() {
             label={tx('s.wall.source')}
             value={source}
             onChange={(v) => {
+              picked.current = true;
               ui.set({ wallSource: v });
               keep('wallSource', v);
             }}

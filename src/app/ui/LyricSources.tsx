@@ -15,7 +15,12 @@ import {
   removeTtmlLanguage,
   replaceTtmlTrack,
   timedTtmlText,
-  translationPlan,
+  importTargets,
+  importSources,
+  alignImport,
+  applyImport,
+  type ImportSource,
+  type ImportMatch,
   updateTtml,
   isTtml,
   ttmlTracks,
@@ -253,23 +258,36 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
           : null;
   // the editor's source: what it was last set to, or the chosen lyrics' own, or the one that plays
   const options = [...data.fields, ...data.targets];
+  // (lyrics kept in Cadenza are one place to the listener, whatever their format — a draft goes to the format it is in,
+  // retarget below: one new one is offered, none once some are there; and a file's empty translation and reading
+  // fields are where the translation page writes, not lyrics to start — 4.1.0: three "Cadenza" entries and the tags'
+  // own names, the listener)
+  const keptNew = data.fields.some((f) => f.id.startsWith('kept:'))
+    ? null
+    : (data.targets.find((t) => t.id === 'kept:lrc') ?? data.targets.find((t) => t.id.startsWith('kept:')));
+  const offered = options.filter(
+    (item) =>
+      !COMPANION.test(item.id) &&
+      ('revision' in item ||
+        ((!item.id.startsWith('kept:') || item === keptNew) && !/translation|transliteration/.test(item.id)) ||
+        // (…unless the translation page has just put a translation there, and the editor is on it)
+        (item.id === selected && /translation|transliteration/.test(item.id))),
+  );
   const target =
     options.find((field) => field.id === selected) ??
     (choice?.kind === 'field' ? options.find((f) => f.id === choice.id) : undefined) ??
     options.find((field) => field.id === data.primary) ??
-    options[0];
+    offered[0];
   const field = data.fields.find((field) => field.id === target?.id);
   // (a source's translation and reading are edited with its lyrics, line by line: not as sources of their own)
-  const sourceOptions: Opt[] = options
-    .filter((item) => !COMPANION.test(item.id))
-    .map((item) => [
-      item.id,
-      fieldLabel(item),
-      undefined,
-      'revision' in item
-        ? item.format.toUpperCase() + (item.id === data.primary ? ' · ' + tx('ly.playing') : '')
-        : tx('ly.new'),
-    ]);
+  const sourceOptions: Opt[] = offered.map((item) => [
+    item.id,
+    fieldLabel(item),
+    undefined,
+    'revision' in item
+      ? item.format.toUpperCase() + (item.id === data.primary ? ' · ' + tx('ly.playing') : '')
+      : tx('ly.new'),
+  ]);
   // (a draft whose lyrics are of another format than its source takes: kept, in a source that takes them)
   const retarget = (value: string, prefer?: LyricPlace) => {
     const near: LyricPlace =
@@ -418,7 +436,11 @@ export function LyricSourcesEditor({ id, extras }: { id: string; extras?: Partia
           <>
             <Dropdown
               label={tx('ly.editSource')}
-              value={target?.id || ''}
+              value={
+                target && !offered.includes(target) && target.id.startsWith('kept:') && keptNew
+                  ? keptNew.id
+                  : target?.id || ''
+              }
               options={sourceOptions}
               onChange={(v) => {
                 if (busy) return;
@@ -1519,6 +1541,21 @@ type Mode = 'rows' | 'text' | 'timed';
 /** The way each source's draft was last edited (line by line, as text…): a draft drawn again — the edit mode turned
  *  off and on, the panel opened again — comes back the way it was left, not reset to its lines. */
 const lastModes = new Map<string, Mode>();
+/** The language a TTML writes a lane (its translations or its readings) in already: the first it has, '' for none. */
+function laneLanguage(text: string, lane: Aux) {
+  return readableTtml(text)?.find((row) => row.kind === lane && row.lang)?.lang ?? '';
+}
+/** A lookup's hit as one text to take from: its translation (or reading) laid under the lines it belongs to, where
+ *  both are LRC, so the lines pair by their words as well as by their times. */
+function onlineText(found: { original: string; auxiliary: string }, lane: Aux) {
+  if (!found.auxiliary.trim()) return found.original;
+  if (!isTtml(found.original)) {
+    const laid = withLrcLines(found.original, found.auxiliary, { reading: lane === 'transliteration' });
+    if (laid.added) return laid.text;
+  }
+  return found.auxiliary;
+}
+
 function LyricDraft({
   part,
   id,
@@ -1570,13 +1607,56 @@ function LyricDraft({
   const [message, notice] = useState('');
   const [reference, setReference] = useState('');
   const [remoteReference, setRemoteReference] = useState<{ original: string; auxiliary: string } | null>(null);
+  const [paste, setPaste] = useState('');
   const [role, setRole] = useState<Aux>('translation');
-  const [language, setLanguage] = useState('zh-Hans');
-  const [plan, setPlan] = useState<ReturnType<typeof translationPlan> | null>(null);
-  const [extraRows, setExtraRows] = useState<Record<number, number>>({});
+  // (the language a TTML takes them in: the one it has for that lane already, unless the listener writes another)
+  const [language, setLanguage] = useState<string | null>(null);
+  const [plan, setPlan] = useState<{
+    sources: ImportSource[];
+    matches: ImportMatch[];
+    picks: (number | null)[];
+  } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const ttml = isTtml(text);
   const writable = field?.writable ?? true;
+  const targets = useMemo(() => (part === 'translate' ? importTargets(text, role) : []), [part, text, role]);
+  const lang = language ?? ((ttml && laneLanguage(text, role)) || 'zh-Hans');
+  const sourceChoices = useMemo<Opt[]>(
+    () => [
+      ['', tx('ly.keepLine')],
+      ...(plan?.sources ?? []).map((src, j) => [String(j), src.text ? src.value + ' · ' + src.text : src.value] as Opt),
+    ],
+    [plan?.sources],
+  );
+  /** the lyrics the chosen reference holds */
+  function referenceText() {
+    if (reference === '@online') return remoteReference ? onlineText(remoteReference, role) : '';
+    if (reference === '@paste') return paste;
+    return fields.find((f) => f.id === reference)?.text ?? '';
+  }
+  function matchWith(other: string, lane: Aux) {
+    const lines = lane === role ? targets : importTargets(text, lane);
+    const sources = importSources(other, lane, lines);
+    if (!sources.length) {
+      setPlan(null);
+      return notice(tx('ly.nothingBrought'));
+    }
+    const matches = alignImport(lines, sources);
+    setPlan({ sources, matches, picks: matches.map((m) => m.source) });
+    notice('');
+  }
+  /** the draft with the picked lines' translations (or readings) in place of their own */
+  function replaced() {
+    if (!plan) return null;
+    const result = applyImport(
+      text,
+      role,
+      lang,
+      plan.picks.map((j) => (j === null ? null : plan.sources[j].value)),
+    );
+    if (!result) notice(tx('ly.applyFailed'));
+    return result;
+  }
   const editorRun = useRef(0);
   useEffect(
     () => () => {
@@ -1591,7 +1671,6 @@ function LyricDraft({
     setRedo([]);
     setText(value);
     setPlan(null);
-    setExtraRows({});
     notice('');
   }
   // (lyrics of another format than the source takes go to a source that takes them: never written where they would be
@@ -1757,52 +1836,69 @@ function LyricDraft({
           </Row>
         </>
       )}
-      {/* the translations: from lyrics found online, from the song's own LRC, or written by an AI */}
-      {part === 'translate' && ttml && writable && (
+      {/* the translations: from lyrics found online, from the song's other sources or pasted text, or written by an AI */}
+      {part === 'translate' && writable && targets.length > 0 && (
         <section className={s.group} aria-label={tx('ly.fromOnline')}>
           <h4 className={s.kicker}>{tx('ly.fromOnline')}</h4>
           <LyricLookup
             id={id}
             matchTrack={(original, auxiliary, kind) => {
-              setRemoteReference({ original, auxiliary });
+              const found = { original, auxiliary };
+              setRemoteReference(found);
               setReference('@online');
               setRole(kind);
-              setPlan(translationPlan(text, original, auxiliary));
+              matchWith(onlineText(found, kind), kind);
             }}
           />
         </section>
       )}
-      {part === 'translate' && ttml && (remoteReference || fields.some((f) => f.format === 'lrc')) && (
-        <section className={s.group} aria-label={tx('ly.migrate')}>
-          <h4 className={s.kicker}>{tx('ly.migrate')}</h4>
+      {part === 'translate' && writable && targets.length > 0 && (
+        <section className={s.group} aria-label={tx('ly.borrow')}>
+          <h4 className={s.kicker}>{tx('ly.borrow')}</h4>
+          <Note>{tx('ly.borrow.d')}</Note>
           <Dropdown
             label={tx('ly.reference')}
             value={reference}
             options={[
               ['', tx('ly.pickSource')],
               ...(remoteReference ? [['@online', tx('lyricLookup.onlineReference')] as Opt] : []),
-              ...fields.filter((f) => f.format === 'lrc').map((f) => [f.id, f.label] as Opt),
+              ...fields.filter((f) => f.id !== target.id && f.text?.trim()).map((f) => [f.id, f.label] as Opt),
+              ['@paste', tx('ly.pasted')],
             ]}
             onChange={(v) => {
               setReference(v);
               setPlan(null);
             }}
           />
+          {reference === '@paste' && (
+            <TextArea
+              label={tx('ly.pasteHere')}
+              placeholder={tx('ly.pasteHere')}
+              value={paste}
+              onChange={(v) => {
+                setPaste(v);
+                setPlan(null);
+              }}
+              rows={6}
+            />
+          )}
           <Row>
-            <Seg size="sm" value={role} onChange={setRole} options={auxOptions()} />
-            <Input label={tx('ly.langCode')} value={language} onChange={setLanguage} width={110} />
+            <Seg
+              size="sm"
+              value={role}
+              onChange={(v) => {
+                setRole(v);
+                setPlan(null);
+              }}
+              options={auxOptions()}
+            />
+            {ttml && <Input label={tx('ly.langCode')} value={lang} onChange={setLanguage} width={110} />}
           </Row>
           <Row>
             <Button
               size="sm"
-              disabled={!reference}
-              onClick={() =>
-                setPlan(
-                  reference === '@online' && remoteReference
-                    ? translationPlan(text, remoteReference.original, remoteReference.auxiliary)
-                    : translationPlan(text, fields.find((f) => f.id === reference)?.text ?? ''),
-                )
-              }
+              disabled={!reference || (reference === '@paste' && !paste.trim())}
+              onClick={() => matchWith(referenceText(), role)}
             >
               {tx('ly.matchPreview')}
             </Button>
@@ -1810,44 +1906,36 @@ function LyricDraft({
           {plan && (
             <>
               <Note>
-                {tx('ly.matched', { n: plan.rows.filter((row) => row.row != null).length, of: plan.rows.length })}
+                {tx('ly.matched', {
+                  n: plan.picks.filter((j) => j !== null).length,
+                  of: targets.filter((line) => line.text).length,
+                })}
               </Note>
               <ol className={s.plan}>
-                {plan.rows.map((match, i) => {
-                  const anchors = plan.anchors.map(
-                    (anchor, row) =>
-                      [
-                        String(row),
-                        (match.suggested.includes(row) ? tx('ly.suggested') + ' · ' : '') +
-                          (anchor.time ?? '—') +
-                          ' · ' +
-                          anchor.text,
-                      ] as Opt,
-                  );
+                {targets.map((line, k) => {
+                  // (a line with no words, an instrumental gap, has nothing to translate)
+                  if (!line.text) return null;
+                  const pick = plan.picks[k];
+                  const how =
+                    pick === null ? undefined : pick === plan.matches[k]?.source ? plan.matches[k].evidence : undefined;
                   return (
-                    <li key={i}>
+                    <li key={k} className={s.planRow}>
                       <small>
-                        {match.line} · {match.time.toFixed(2)} s
+                        {line.at === null ? '—' : line.at.toFixed(2) + ' s'} · {line.text}
+                        {how && <Badge>{tx('ly.by.' + how)}</Badge>}
                       </small>
-                      <span>{match.translation}</span>
+                      {line.current && <span className={pick === null ? undefined : s.planOld}>{line.current}</span>}
                       <Dropdown
-                        label={tx('ly.matchFor', { n: i + 1 })}
-                        value={match.row == null ? '' : String(match.row)}
-                        options={[['', tx('ly.skip')], ...anchors]}
+                        wide
+                        label={tx('ly.lineN', { n: k + 1 })}
+                        value={pick === null ? '' : String(pick)}
+                        options={sourceChoices}
                         onChange={(v) =>
                           setPlan({
                             ...plan,
-                            rows: plan.rows.map((item, n) =>
-                              n === i ? { ...item, row: v === '' ? null : Number(v) } : item,
-                            ),
+                            picks: plan.picks.map((j, n) => (n === k ? (v === '' ? null : Number(v)) : j)),
                           })
                         }
-                      />
-                      <Dropdown
-                        label={tx('ly.alsoFor', { n: i + 1 })}
-                        value={String(extraRows[i] ?? -1)}
-                        options={[['-1', tx('ly.noSecond')], ...anchors.map(([v, l]) => [v, l] as Opt)]}
-                        onChange={(v) => setExtraRows({ ...extraRows, [i]: Number(v) })}
                       />
                     </li>
                   );
@@ -1856,17 +1944,26 @@ function LyricDraft({
               <Row>
                 <Button
                   size="sm"
+                  disabled={!plan.picks.some((j) => j !== null)}
                   onClick={() => {
-                    const matches = plan.rows.flatMap((row, index) =>
-                      extraRows[index] >= 0 ? [row, { ...row, row: extraRows[index] }] : [row],
-                    );
-                    const result = addTranslations(text, language, matches, role);
-                    if (!result) return notice(tx('ly.applyFailed'));
-                    update(result.text);
-                    notice(tx('ly.applied', { n: result.added }));
+                    const next = replaced();
+                    if (!next) return;
+                    update(next.text);
+                    notice(tx('ly.linesReplaced', { n: next.changed }));
                   }}
                 >
-                  {tx('ly.addToDraft')}
+                  {tx('ly.replaceDraft')}
+                </Button>
+                <Button
+                  size="sm"
+                  kind="primary"
+                  disabled={!plan.picks.some((j) => j !== null)}
+                  onClick={() => {
+                    const next = replaced();
+                    if (next) void mutate(next.text);
+                  }}
+                >
+                  {tx(target.kept ? 'ly.replaceUse' : 'ly.replaceWrite')}
                 </Button>
               </Row>
             </>

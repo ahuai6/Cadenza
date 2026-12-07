@@ -14,7 +14,7 @@
    background line, a duet) stays up as long as it is sung. The XML is read by a small reader of its own (the lyrics are
    also read where no DOM parser is, in the tests and the planning worker's tools). */
 import type { Parsed, RawLine, RawUnit, RawWord } from './parse';
-import { plainWords } from './words';
+import { PENDING_SUB as PLACEHOLDER, plainWords } from './words';
 
 interface El {
   tag: string;
@@ -93,9 +93,6 @@ export function ttmlTime(v: string | undefined): number | null {
       ? parts[0] * 60 + s + frames
       : s + frames;
 }
-/** Text that stands in for a translation not written yet. */
-const PLACEHOLDER =
-  /^\s*(待翻[译譯]|翻[译譯]待[补補]|暂无翻[译譯]|暫無翻譯|无翻[译譯]|無翻譯|translation pending|tbd|n\/a|-+|…+|\.\.\.)\s*$/i;
 /** Is this TTML (rather than LRC or plain text)? */
 /** Which tracks a TTML carries besides its lines: a translation, a reading (in the head, Apple's way, or beside each
  *  line, AMLL's), so a list can say so before the lyrics are opened. */

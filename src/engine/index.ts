@@ -63,10 +63,18 @@ export {
   removeTtmlLanguage,
   replaceTtmlTrack,
   timedTtmlText,
-  translationPlan,
   updateTtml,
 } from '../lyrics/document';
 export { subLines, splitBrackets } from '../lyrics/subs';
+export {
+  alignImport,
+  applyImport,
+  importSources,
+  importTargets,
+  type ImportMatch,
+  type ImportSource,
+  type ImportTarget,
+} from '../lyrics/translation-import';
 export {
   parseLrcRows,
   editLrc,

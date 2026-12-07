@@ -98,3 +98,8 @@ export function plainWords(body: string): RawWord[] {
   }
   return out;
 }
+
+/** Text that stands in for a translation not written yet: a source's "//", "待翻译", "n/a" and the like. Such a line
+ *  has no translation (not one that reads "//"). */
+export const PENDING_SUB =
+  /^\s*(待翻[译譯]|翻[译譯]待[补補]|暂无翻[译譯]|暫無翻譯|无翻[译譯]|無翻譯|translation pending|tbd|n\/a|\/+|-+|…+|\.\.\.)\s*$/i;

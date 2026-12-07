@@ -225,6 +225,10 @@ export const trackOf = (id: string | null | undefined) => {
   const k = online?.length ? positionsOf(online).get(id) : undefined;
   return k !== undefined ? online![k] : (listedOnline.get(id) ?? null);
 };
+/** A song by id, kept current: the view redraws when that song changes — a library song's, or an online one's kept
+ *  apart from the library (lib.online: its cover, laid in after it started, left the playing bar on the stand-in when
+ *  only the library's songs were watched — 4.1.0). */
+export const useTrack = (id: string | null | undefined) => useStore(lib, () => trackOf(id));
 /** A song a list holds, by id: the library's (through its index), or an online song (kept, or listed). Every list that
  *  can hold both reads its songs through this. */
 export const songOf = (idx: { byId: Map<string, Track> }, id: string) => idx.byId.get(id) ?? trackOf(id) ?? undefined;

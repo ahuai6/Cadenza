@@ -1,0 +1,132 @@
+/* Settings › About (About.tsx): inside the group's block, as the other parts are */
+.about {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0 10px;
+  min-width: 0;
+}
+.head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.head b {
+  font-size: 30px;
+  font-weight: var(--display-wm, 500);
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+}
+.head span {
+  color: var(--fg-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.text {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--fg-2);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.about a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--t-fast) var(--ease);
+}
+.about a:hover {
+  text-decoration-color: currentColor;
+}
+.about a:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+  border-radius: var(--r-1);
+}
+.part {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.part h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.note {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--fg-3);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+/* the projects, in columns of their kind: as many as the width takes */
+.credits {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 14px 24px;
+  margin-top: 4px;
+}
+.creditGroup h4 {
+  margin: 0 0 6px;
+  color: var(--fg-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+.creditGroup ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.creditGroup li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.by {
+  color: var(--fg-2);
+  font-size: 12px;
+}
+.creditGroup small {
+  color: var(--fg-3);
+  font-size: 11px;
+}
+.codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 4px;
+}
+.codes img {
+  width: 180px;
+  height: auto;
+  border-radius: var(--r-2);
+  box-shadow: var(--block-edge);
+  background: #fff;
+}
+.sponsors {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.sponsorList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 4px 0 0;
+  list-style: none;
+  font-size: 13px;
+}
+.sponsorList small {
+  margin-inline-start: 6px;
+  color: var(--fg-3);
+  font-size: 11.5px;
+}

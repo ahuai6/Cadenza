@@ -71,6 +71,10 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 150px;
 }
+/* (each poster its own size's container: a small one's caption is made to fit it — below) */
+.poster {
+  container-type: inline-size;
+}
 .poster img {
   width: 100%;
   height: 100%;
@@ -127,6 +131,20 @@
   opacity: 1;
   transform: none;
 }
+/* a small poster (a mosaic's small tile, a drift's on a phone): the caption only the name, in less of its height — the
+   large one's took more than the poster had, and showed a letter of the name at its top (4.1.0, the listener) */
+@container (max-width: 130px) {
+  .cap {
+    padding: 14px 6px 5px;
+  }
+  .cap b {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .cap small {
+    display: none;
+  }
+}
 .now {
   position: absolute;
   top: 10px;
@@ -146,7 +164,8 @@
 }
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  /* (never fewer than two posters to a row, however narrow the screen) */
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, calc((100% - 2px) / 2)), 1fr));
   gap: 2px;
 }
 .grid .poster,
@@ -156,7 +175,9 @@
 }
 .mosaic {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  /* (never fewer than four tiles to a row, so two of the large ones side by side: on a narrow phone it was two tiles,
+     a large one the whole row — 4.1.0, the listener) */
+  grid-template-columns: repeat(auto-fill, minmax(min(118px, calc((100% - 6px) / 4)), 1fr));
   grid-auto-flow: dense;
   gap: 2px;
 }
@@ -261,6 +282,20 @@
   to {
     transform: translateY(-50%);
   }
+}
+
+/* on a phone the drift is three columns across the whole width: five between margins left covers of a thumb's size
+   (4.1.0, the listener) */
+:global(html[data-form]) .drift {
+  margin: 0;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+:global(html[data-form]) .dtrack {
+  gap: 6px;
+}
+:global(html[data-form='landscape']) .drift {
+  grid-template-columns: repeat(5, 1fr);
 }
 
 @media (hover: none) {

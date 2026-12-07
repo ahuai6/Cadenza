@@ -3,7 +3,7 @@
 // its bottom line; the lyrics stay clickable (a line plays from itself).
 import { tx } from '../../i18n';
 import { winOp } from '../bridge';
-import { useStore, trackOf, lib } from '../state';
+import { useStore, useTrack } from '../state';
 import { Icon } from './icons';
 import { NpLyrics } from './NpLyrics';
 import { player, toggle } from '../playback/player';
@@ -26,9 +26,8 @@ export function MiniLyrics() {
     hasLyrics = useStore(player, (x) => x.hasLyrics),
     playing = useStore(player, (x) => x.playing),
     id = useStore(player, (x) => x.shownId || x.id);
-  useStore(lib, (x) => x.tracks);
   // (before the song's own colours are known: the house's warm tones, so the liquid is never a flat fill)
-  const t = trackOf(id),
+  const t = useTrack(id),
     amb = session?.ambient || HOUSE,
     cols = [amb.base, ...amb.cols];
   const pick = (k: number) => (cols.length ? cols[k % cols.length] : undefined);

@@ -43,7 +43,8 @@
   position: fixed;
   inset: auto;
   margin: 0;
-  width: min(320px, 95vw);
+  /* (POPUP_W and POPUP_EDGE in BackgroundActivity.tsx) */
+  width: min(320px, 100vw - 16px);
   max-height: min(70vh, 500px);
   overflow: auto;
   border: 0;

@@ -199,6 +199,26 @@ test('translation defaults are isolated by service and retained across restart',
   });
 });
 
+test('a ChatGPT sign-in lists the plan models as the service orders them, listed ones only', async (t) => {
+  const dir = await isolated(t);
+  const ai = aiLyrics(
+    dir,
+    mockVault(),
+    { state: async () => ({ connected: true, inference: true }), access: async () => 'chatgpt-token' },
+    async (url) => {
+      assert.equal(url, 'https://api.openai.com/v1/models');
+      return Response.json({
+        models: [
+          { slug: 'plan-model-b', display_name: 'B', visibility: 'list' },
+          { slug: 'plan-model-hidden', display_name: 'H', visibility: 'hide' },
+          { slug: 'plan-model-a', display_name: 'A', visibility: 'list' },
+        ],
+      });
+    },
+  );
+  assert.deepEqual(await ai.models('chatgpt'), ['plan-model-b', 'plan-model-a']);
+});
+
 test('ChatGPT login uses PKCE, validates the signed identity, refreshes and revokes', async () => {
   const vault = mockVault();
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -235,6 +255,9 @@ test('ChatGPT login uses PKCE, validates the signed identity, refreshes and revo
       assert.equal((await fetch(callback)).status, 404);
       callback.searchParams.set('state', browser.searchParams.get('state'));
       callback.searchParams.set('code', 'fixture-code');
+      // (4.1.0: the granted scopes come with the callback; the token response below leaves them out, and plan use
+      // must still be on)
+      callback.searchParams.set('scope', scope);
       assert.equal((await fetch(callback)).status, 200);
     },
     async (url, options) => {
@@ -259,7 +282,6 @@ test('ChatGPT login uses PKCE, validates the signed identity, refreshes and revo
         access_token: 'short',
         refresh_token: 'refresh-1',
         expires_in: 10,
-        scope,
       });
     },
   );

@@ -253,6 +253,14 @@
 }
 .dockArtwork > span {
   opacity: var(--dock-cover, 1);
+  /* (the playing page's stand-in, the picture that moves between the two: NowPlaying.module.css .coverClip) */
+  --cover-start: var(--cover-np-start);
+  --cover-end: var(--cover-np-end);
+  --cover-ink: var(--spread-muted);
+}
+.dockArtwork [data-ph] > svg {
+  width: 44%;
+  height: 44%;
 }
 /* the cover's colours under it (Player.tsx, DockWash): three soft pools of them, larger than the cover and running
    down past it, turning slowly round the cover's middle (--ph, in turns) and breathing with the beat (--pulse). Only
@@ -649,7 +657,8 @@
   cursor: grab;
   transition: background var(--t-fast) var(--ease);
 }
-.qrow:hover {
+:global(html:not([data-wheel])) .qrow:hover,
+.qrow[data-hot] {
   background: var(--hover);
 }
 .qrow[data-cur='true'] {
@@ -721,7 +730,8 @@
 .qx {
   opacity: 0;
 }
-.qrow:hover .qx,
+:global(html:not([data-wheel])) .qrow:hover .qx,
+.qrow[data-hot] .qx,
 .qx:focus-visible {
   opacity: 1;
 }
@@ -834,6 +844,13 @@
   height: var(--dock-phone);
   box-shadow: var(--dock-lift);
   transition: box-shadow var(--t-fast) var(--ease);
+}
+/* (the title bar's glass, the list passing under it: Shell.module.css tbGround — not while the playing page grows out of
+   it, when the sheet's own grey stands in for its ground) */
+:global(html[data-form='portrait']) .dock:not([data-riding='true']) {
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
 }
 /* (as the playing page grows out of it the block's shadow fades, and comes back once the page has gone back into it:
    the sheet's own shadow box (Shell.module.css .npShade) is squeezed to the block's height there, and casts none) */

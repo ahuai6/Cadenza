@@ -20,7 +20,7 @@ import { targetOf } from './targets';
 import { MiniLyrics } from '../ui/MiniLyrics';
 import { lang as langStore, tx } from '../../i18n';
 import { usePhone, usePortraitPhone } from '../form';
-import { useStore, settings, ui, openMenu } from '../state';
+import { useStore, settings, ui, openMenu, toast } from '../state';
 import './space.css';
 import s from './SpaceShell.module.css';
 
@@ -46,20 +46,30 @@ export function SpaceShell() {
     // (dusk or midnight: the scene is built for one of them, and built again when it changes)
     [night, setNight] = useState(() => isNight(settings.get())),
     mini = useStore(ui, (x) => !!x.win.mini),
-    // (the rooms are walked on a phone on its side: held upright, it is asked to turn — docs/design/phone.md)
+    // (the rooms are best walked on a phone on its side: held upright they are walked as they are, and a hint says so
+    // each time they open or the phone is turned upright — as the effect lyrics do; docs/design/phone.md)
     upright = usePortraitPhone(),
     phone = usePhone(),
     away = useStore(ui, (x) => !!x.win.min);
   // on a phone the player is part of the bar along the top, after the search and before the way out (the listener,
-  // 2026-12-07: one bar, the song right after the search, nothing left empty between them — space.css): its element is
-  // moved into the bar, and leaves its own mosaic to the bar's. Each HUD built anew (a language, a scene) is moved again;
-  // the scene finds its parts by id, wherever they are.
+  // 2026-12-07: one bar, the player right after the search, nothing left empty between them — space.css): its element
+  // is moved into the bar, and leaves its own mosaic to the bar's; the song's name and artist leave it for the words
+  // floating at the top left (#now). Each HUD built anew (a language, a scene) is moved again; the scene finds its parts
+  // by id, wherever they are.
   useLayoutEffect(() => {
-    const player = root.current?.querySelector<HTMLElement>('.player'),
-      leave = root.current?.querySelector<HTMLElement>('#leave');
-    if (!phone || !player || !leave?.parentElement) return;
-    leave.parentElement.insertBefore(player, leave);
-    player.removeAttribute('data-mosaic');
+    const at = (id: string) => root.current?.querySelector<HTMLElement>('#' + id),
+      player = root.current?.querySelector<HTMLElement>('.player'),
+      leave = at('leave'),
+      now = at('now'),
+      title = at('p-title'),
+      sub = at('p-sub'),
+      seek = at('p-seek');
+    if (!player || !leave?.parentElement || !now || !title || !sub || !seek) return;
+    if (phone) {
+      leave.parentElement.insertBefore(player, leave);
+      player.removeAttribute('data-mosaic');
+      now.append(title, sub);
+    } else if (now.contains(title)) seek.before(title, sub);
   }, [phone, lang, gen, night]);
   const cfgPresence = usePresence(cfg.open);
   const lastDetail = useRef(detail);
@@ -157,6 +167,9 @@ export function SpaceShell() {
     document.getElementById('mini')?.setAttribute('aria-pressed', String(mini));
     world.current?.pause(mini || away);
   }, [mini, away, gen, lang]);
+  useEffect(() => {
+    if (upright) toast(tx('sp.turnPhone'));
+  }, [upright]);
   const close = () => {
     setCfg({ open: false });
     world.current?.takePointer();
@@ -173,11 +186,6 @@ export function SpaceShell() {
         className={s.hud}
         dangerouslySetInnerHTML={{ __html: hudHtml() }}
       />
-      {upright && (
-        <div className="turn-hint" role="status" data-test="space-turn">
-          {tx('sp.turnPhone')}
-        </div>
-      )}
       {cfgPresence.shown && <SpaceSettings section={cfg.section} closing={cfgPresence.closing} onClose={close} />}
       <PlayerExtras
         host={extra}

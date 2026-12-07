@@ -62,6 +62,15 @@ object PageHost {
         shownIn = parent
     }
 
+    /** The screen is back from the background: the page is drawn again, whole (window.cadenzaShown). On some phones
+     *  it came back black until a touch: its last picture gone with the background and nothing on the page changing to
+     *  draw another (4.1.0, a listener's phone). */
+    fun shown() {
+        val view = web ?: return
+        view.invalidate()
+        view.evaluateJavascript("window.cadenzaShown && window.cadenzaShown()", null)
+    }
+
     /** The system's back, asked of the page first (window.cadenzaBack: an open menu, a dialog, the playing page, a page
      *  below another); `leave` when it had nowhere to go back to, or no page answers. */
     fun back(leave: () -> Unit) {

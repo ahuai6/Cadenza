@@ -26,6 +26,8 @@ import { engine } from './stage';
 
 /** a start this close to where the song stands resumes it without a seek (s) */
 const RESUME_SLACK_S = 0.05;
+/** how long after a play the player's reports may still carry the run before it (ms): later, the two are out of step */
+const EPOCH_GRACE_MS = 1000;
 /** a level older than this is not the music's any more (ms) */
 const METER_STALE_MS = 150;
 
@@ -52,6 +54,10 @@ const waiting = new Map<number, { res: (dur: number) => void; rej: (error: Error
 /** the next song, queued after the one the player holds: Media3 plays it on without a gap */
 let ahead: { key: string; album: boolean; after: number; output: NativeOutput } | null = null;
 let commands: ((op: NativeCommand, at?: number) => void) | null = null;
+/** when the page last asked the player to play, and last asked it again to take the page's run */
+let playedAt = 0,
+  resentAt = 0,
+  warnedEpoch = false;
 
 const keyOf = (t: Track) => t.id + '|' + t.mediaRevision;
 const send = (o: Record<string, unknown>) => L?.postMessage(JSON.stringify(o));
@@ -102,6 +108,8 @@ export class NativeOutput {
   private closed = false;
   /** where it stands while it is not the player's song (s) */
   private standing: number;
+  /** the page means it to play (started, not paused or stopped since) */
+  wanted = false;
 
   constructor(
     readonly seq: number,
@@ -129,6 +137,7 @@ export class NativeOutput {
     if (this.joined) {
       // (already playing: only who hears it changes)
       this.joined = false;
+      this.wanted = true;
       active = { seq: this.seq, output: this, notify };
       showFormat(this);
       this.syncGain();
@@ -138,6 +147,8 @@ export class NativeOutput {
     active = { seq: this.seq, output: this, notify };
     showFormat(this);
     const e = ++epoch;
+    this.wanted = true;
+    playedAt = performance.now();
     if (Math.abs(at - here) < RESUME_SLACK_S) send({ op: 'play', seq: this.seq, epoch: e });
     else {
       clock.reset(at, performance.now());
@@ -146,12 +157,14 @@ export class NativeOutput {
     this.syncGain();
   }
   pause() {
+    this.wanted = false;
     this.standing = this.time();
     send({ op: 'pause', seq: this.seq });
   }
   stop() {
     if (this.closed) return;
     this.closed = true;
+    this.wanted = false;
     this.standing = this.time();
     if (this.mine) {
       active = null;
@@ -245,7 +258,19 @@ function heard(r: Report) {
   const now = performance.now();
   switch (r.e) {
     case 'pos': {
-      if (!active || r.seq !== active.seq || r.epoch !== epoch) return;
+      if (!active || r.seq !== active.seq) return;
+      if (r.epoch !== epoch) {
+        // (the player plays the page's song on a run the page has left behind — a play it did not take: every report
+        // would be dropped and the page's clock stand still while the song played on, until the next pause and play.
+        // The page's run is sent again, once a second at most, only while the page means it to play)
+        if (r.run && active.output.wanted && now - playedAt > EPOCH_GRACE_MS && now - resentAt > EPOCH_GRACE_MS) {
+          resentAt = now;
+          if (!warnedEpoch) console.warn('native player out of step: run', r.epoch, 'page', epoch);
+          warnedEpoch = true;
+          send({ op: 'play', seq: active.seq, epoch });
+        }
+        return;
+      }
       if (!clock.observe({ epoch: r.epoch, t: r.t, run: r.run, limit: r.limit }, now)) return;
       meter = r.run && Number.isFinite(r.db) ? { level: clamp((r.db + 64) / 46), at: now } : null;
       active.notify?.(r.run ? 'running' : 'buffering');

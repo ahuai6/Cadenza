@@ -502,8 +502,8 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
             </button>
           ))}
           {/* the other interface: the rooms to walk through, entered without a restart (actions/shell.ts). On a phone
-            only on its side, where the title bar has its places: the rooms are walked by touch there (space/systems/
-            touch.ts, docs/design/phone.md) */}
+            held upright it is the one place left in the title bar (the others are at the foot); the rooms are walked by
+            touch either way, best on its side (space/systems/touch.ts, docs/design/phone.md) */}
           <button
             type="button"
             data-test="enter-space"

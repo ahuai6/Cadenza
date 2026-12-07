@@ -64,7 +64,8 @@ function chatgptAuth(vault, openBrowser, fetcher = fetch) {
       ...previous,
       access: result.access_token,
       refresh: result.refresh_token || previous.refresh,
-      scopes: typeof result.scope === 'string' ? result.scope.split(/\s+/) : previous.scopes,
+      scopes:
+        typeof result.scope === 'string' && result.scope.trim() ? result.scope.trim().split(/\s+/) : previous.scopes,
       expires: Date.now() + result.expires_in * 1000,
     };
   }
@@ -130,7 +131,10 @@ function chatgptAuth(vault, openBrowser, fetcher = fetch) {
                   'Cache-Control': 'no-store',
                 })
                 .end(valid ? 'Return to Cadenza to finish signing in.' : 'Cadenza authorization did not complete.');
-              if (valid) resolve({ client, code });
+              // (the scopes the account granted, where the callback names them: the token response may leave them
+              // out, and plan use is gated on chatgpt.tokens.use.direct being among them)
+              const granted = url.searchParams.get('scope');
+              if (valid) resolve({ client, code, scopes: granted ? granted.split(/\s+/).filter(Boolean) : [] });
               else reject(problem('authorization'));
             });
           });
@@ -149,7 +153,9 @@ function chatgptAuth(vault, openBrowser, fetcher = fetch) {
             code_challenge_method: 'S256',
             ...(prior?.identityToken ? { id_token_hint: prior.identityToken } : {}),
           });
-          const { client, code } = await Promise.all([result, openBrowser(url.toString())]).then(([value]) => value);
+          const { client, code, scopes } = await Promise.all([result, openBrowser(url.toString())]).then(
+            ([value]) => value,
+          );
           const issued = await token({
             grant_type: 'authorization_code',
             client_id: client,
@@ -160,10 +166,7 @@ function chatgptAuth(vault, openBrowser, fetcher = fetch) {
           const subject = await validateIdentity(issued.id_token, client, nonce, request);
           if (prior?.subject && subject !== prior.subject) throw problem('identity');
           signal.throwIfAborted();
-          await vault.save(
-            scope,
-            session(issued, { host, client, subject, identityToken: issued.id_token, scopes: [] }),
-          );
+          await vault.save(scope, session(issued, { host, client, subject, identityToken: issued.id_token, scopes }));
         } finally {
           clearTimeout(timer);
           server.close();

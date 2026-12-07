@@ -875,6 +875,8 @@ function keepRowPicture(img: HTMLImageElement) {
   rowKept.set(url, held);
   while (rowKept.size > ROW_KEEP) rowKept.delete(rowKept.keys().next().value!);
 }
+/** when a picture that failed to come is asked for again (ms after each failure) */
+const COVER_RETRIES = [1500, 6000];
 export const Cover = memo(function Cover({
   k,
   full,
@@ -893,8 +895,14 @@ export const Cover = memo(function Cover({
   eager?: boolean;
   radius?: string;
 }) {
-  const [bad, setBad] = useState(false);
-  useEffect(() => setBad(false), [k]);
+  const [bad, setBad] = useState(false),
+    [tries, setTries] = useState(0),
+    retry = useRef(0);
+  useEffect(() => {
+    setBad(false);
+    setTries(0);
+    return () => clearTimeout(retry.current);
+  }, [k]);
   // (the last picture shown, kept under a new one until the new one has come: an online song's cover turns from its
   // source's address into the kept file as it starts to play, and the same picture went blank and faded in again —
   // 4.0.0, the listener. Any other change of picture crosses the same way, never through an empty cover.)
@@ -905,6 +913,9 @@ export const Cover = memo(function Cover({
   }, [k]);
   const under = k && !bad && shown && shown !== k ? shown : null;
   const url = (key: string) => coverUrl(key, row ? 'row' : full);
+  // (asked again, as a last resort, after a while: a picture that failed to come is tried COVER_RETRIES more times
+  // before the stand-in stays — a song with no picture at all has no key and never gets here)
+  const again = tries ? (url(k || '').includes('?') ? '&' : '?') + 'retry=' + tries : '';
   return (
     <span
       className={s.cover + (className ? ' ' + className : '')}
@@ -917,7 +928,7 @@ export const Cover = memo(function Cover({
         // (a picture still on its way fades in when it comes, over no ground of its own; one already there shows at
         // once — see .cover in kit.module.css)
         <img
-          key={k}
+          key={k + ':' + tries}
           data-fade=""
           ref={(el) => {
             img.current = el;
@@ -931,17 +942,25 @@ export const Cover = memo(function Cover({
             if (!under) done();
             else window.setTimeout(done, duration('--t-fast') + 48);
           }}
-          src={url(k)}
+          src={url(k) + again}
           alt=""
           // (a list's rows are drawn only near its view, ahead of the way it scrolls — rows-window.ts: their pictures
           // are asked for as soon as they are drawn, not when they reach the view, so they are there when they do)
           loading={eager || row ? 'eager' : 'lazy'}
           decoding={eager ? 'sync' : 'async'}
           draggable={false}
-          onError={() => setBad(true)}
+          onError={() => {
+            setBad(true);
+            if (tries >= COVER_RETRIES.length) return;
+            clearTimeout(retry.current);
+            retry.current = window.setTimeout(() => {
+              setTries((n) => n + 1);
+              setBad(false);
+            }, COVER_RETRIES[tries]);
+          }}
         />
       ) : (
-        <span className={s.coverPh} aria-hidden="true">
+        <span className={s.coverPh} data-ph="" aria-hidden="true">
           <Icon n="note" size={22} />
         </span>
       )}

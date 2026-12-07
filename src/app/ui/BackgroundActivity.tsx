@@ -57,6 +57,9 @@ function useModels(): Models {
   }, []);
   return m;
 }
+/** the panel's width at most, and the room it keeps from the screen's edges (px; BackgroundActivity.module.css) */
+const POPUP_W = 320,
+  POPUP_EDGE = 8;
 export function BackgroundActivity({ className = '' }: { className?: string }) {
   const progress = useStore(lib, (value) => value.progress);
   const task = useStore(lib, (value) => value.analysisTask);
@@ -126,7 +129,11 @@ export function BackgroundActivity({ className = '' }: { className?: string }) {
           const panel = popover.current;
           if (!panel) return;
           const rect = e.currentTarget.getBoundingClientRect();
-          panel.style.right = Math.max(8, innerWidth - rect.right) + 'px';
+          // (its right edge under the button's, as far in as it must be for the whole of it to stay on the screen: on a
+          // phone the button stands well in from the edge, and the panel ran off the left — 4.1.0, the listener)
+          const width = Math.min(POPUP_W, innerWidth - 2 * POPUP_EDGE);
+          panel.style.right =
+            Math.max(POPUP_EDGE, Math.min(innerWidth - rect.right, innerWidth - POPUP_EDGE - width)) + 'px';
           panel.style.top = rect.bottom + 8 + 'px';
           panel.togglePopover();
         }}

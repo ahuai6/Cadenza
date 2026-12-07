@@ -376,6 +376,21 @@
   inset: 0;
   background: radial-gradient(ellipse at 50% 45%, transparent 30%, rgba(0, 0, 0, 0.42) 100%);
 }
+/* (a change of style being made ready: the last frame stays on the canvas under a frosted veil, the song's cover not
+   laid over it — Effect.tsx Waiting) */
+.waiting[data-veil] {
+  background: color-mix(in srgb, var(--spread-bg) 38%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.2);
+  backdrop-filter: blur(28px) saturate(1.2);
+}
+.waiting[data-veil] :is(.waitingGround, .waitingSong) {
+  display: none;
+}
+:global(html[data-gfx='lite']) .waiting[data-veil] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: color-mix(in srgb, var(--spread-bg) 72%, transparent);
+}
 :global(html[data-gfx='lite']) .waitingGround {
   filter: brightness(0.35);
   opacity: 0.6;

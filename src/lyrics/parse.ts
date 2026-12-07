@@ -10,7 +10,7 @@
 //   [offset:+ms], [ti:], [ar:], [al:], [au:]
 // None of the markers (spaces, '#', the brackets) is ever part of the words shown.
 
-import { BOX, BOX_SRC, CLOSE, MARK, NO_BOX, OPEN, plainWords } from './words';
+import { BOX, BOX_SRC, CLOSE, MARK, NO_BOX, OPEN, PENDING_SUB, plainWords } from './words';
 
 export interface RawUnit {
   t: number;
@@ -268,7 +268,8 @@ export function parse(src: string, off = 0, len = Infinity): Parsed {
         .replace(/[()（）]/g, '')
         .trim();
     if (e) {
-      if (plain)
+      // (a translation the source has not written, "//" and the like: the line has none)
+      if (plain && !PENDING_SUB.test(plain))
         (reading ? (e.reads ||= []) : e.subs).push(
           stripped
             .replace(/#[1-3]?/g, '')
@@ -295,7 +296,7 @@ export function parse(src: string, off = 0, len = Infinity): Parsed {
       const bar = body.indexOf('|');
       if (bar >= 0) {
         const s = body.slice(bar + 1).trim();
-        if (s) L.subs.push(s);
+        if (s && !PENDING_SUB.test(s)) L.subs.push(s);
         body = body.slice(0, bar);
       }
       L.words = plainWords(body);

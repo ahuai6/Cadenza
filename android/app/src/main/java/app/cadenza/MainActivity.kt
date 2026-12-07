@@ -52,6 +52,7 @@ class MainActivity : Activity(), HostServices.Picker {
     override fun onStart() {
         super.onStart()
         NativePlayer.visible = true
+        PageHost.shown()
     }
 
     override fun onStop() {

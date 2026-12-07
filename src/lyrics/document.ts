@@ -1,4 +1,3 @@
-import { parse, parseLyrics } from './parse';
 import { ttmlTime } from './ttml';
 
 const TT = 'http://www.w3.org/ns/ttml';
@@ -266,99 +265,6 @@ export function keepTtmlLanguage(text: string, kind: string, lang: string) {
     if (row.kind === kind && row.lang !== lang) row.node.remove();
   }
   return save(doc, text);
-}
-const normalized = (value: string) =>
-  value
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\p{P}\p{Z}\s]/gu, '');
-function similarity(a: string, b: string) {
-  if (a === b) return 1;
-  if (a.length < 5 || b.length < 5) return 0;
-  const bigrams = (value: string) => new Set(Array.from({ length: value.length - 1 }, (_, i) => value.slice(i, i + 2)));
-  const x = bigrams(a),
-    y = bigrams(b);
-  return (2 * [...x].filter((gram) => y.has(gram)).length) / (x.size + y.size);
-}
-export function translationPlan(ttml: string, original: string, auxiliary?: string) {
-  const doc = openTtml(ttml);
-  const anchors = doc
-    ? paragraphs(doc).map((node) => ({
-        time: ttmlTime(attr(node, 'begin')),
-        text: textSlots(node, true)
-          .map((slot) => slot.data)
-          .join(''),
-      }))
-    : [];
-  const indices = new Map<string, number[]>();
-  anchors.forEach((anchor, index) => {
-    const key = normalized(anchor.text);
-    if (key) indices.set(key, [...(indices.get(key) || []), index]);
-  });
-  const lines = (auxiliary === undefined ? parse(original) : parseLyrics(original)).lines;
-  if (auxiliary !== undefined) {
-    const translations = parseLyrics(auxiliary).lines;
-    function uniqueNear(rows: typeof lines, time: number) {
-      let low = 0;
-      let high = rows.length;
-      while (low < high) {
-        const mid = (low + high) >>> 1;
-        if (rows[mid].t < time - 0.12) low = mid + 1;
-        else high = mid;
-      }
-      return rows[low]?.t <= time + 0.12 && !(rows[low + 1]?.t <= time + 0.12) ? rows[low] : null;
-    }
-    for (const line of lines) {
-      const candidate = uniqueNear(translations, line.t);
-      // Several close or simultaneous anchors require manual resolution.
-      line.subs = candidate && uniqueNear(lines, candidate.t) === line ? [candidate.text, ...candidate.subs] : [];
-    }
-  }
-  const offsets = lines
-    .flatMap((line) => {
-      const hits = indices.get(normalized(line.text));
-      const time = hits?.length === 1 ? anchors[hits[0]].time : null;
-      return time == null ? [] : [time - line.t];
-    })
-    .sort((a, b) => a - b);
-  const offset = offsets[Math.floor(offsets.length / 2)] ?? 0;
-  const ordered = new Set<number>();
-  let previous = -1;
-  const rows = lines
-    .filter((line) => line.subs.length)
-    .map((line) => {
-      const candidates = (indices.get(normalized(line.text)) || [])
-        .flatMap((row) => {
-          const time = anchors[row].time;
-          return time == null || row <= previous || ordered.has(row)
-            ? []
-            : [{ row, delta: Math.abs(time - line.t - offset) }];
-        })
-        .sort((a, b) => a.delta - b.delta);
-      const best = candidates[0];
-      const row =
-        best && (candidates.length === 1 ? best.delta <= 6 : best.delta <= 3 && candidates[1].delta - best.delta >= 0.6)
-          ? best.row
-          : null;
-      if (row !== null) {
-        ordered.add(row);
-        previous = row;
-      }
-      return { line: line.text, time: line.t, translation: line.subs.join('\n'), row };
-    });
-  return {
-    anchors,
-    rows: rows.map((row) => ({
-      ...row,
-      suggested:
-        row.row === null
-          ? anchors.flatMap((anchor, i) => {
-              const delta = anchor.time === null ? Infinity : Math.abs(anchor.time - row.time - offset);
-              return delta <= 5 && similarity(normalized(row.line), normalized(anchor.text)) >= 0.55 ? [i] : [];
-            })
-          : [],
-    })),
-  };
 }
 /** Add absent entries and optionally replace plain text in the requested language track. */
 export function addTranslations(

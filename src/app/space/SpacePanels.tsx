@@ -251,6 +251,7 @@ const QUEUE_CHOOSER = 'space-queue';
 function Queue({ onClose, closing }: { onClose: () => void; closing: boolean }) {
   const p = useStore(player);
   useStore(lib, (x) => x.tracks);
+  useStore(lib, (x) => x.online);
   const [, bump] = useState(0);
   useEffect(() => {
     const el = document.querySelector('[data-test="space-queue"] [data-cur="true"]');

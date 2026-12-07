@@ -6,6 +6,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -15,6 +16,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -29,6 +31,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.log10
 import kotlin.math.roundToInt
 
@@ -57,6 +60,9 @@ object NativePlayer {
     private const val SILENT_DB = -120.0
     /** the most the balance raises a song (mB: +12 dB, as on the desktop) */
     private const val MAX_BOOST_MB = 1200
+    /** how long Media3's position may stand still while the song plays before it is carried on by the clock (ms: the
+     *  emulator renews it every 250) */
+    private const val STUCK_MS = 500L
 
     /** One song the page opened: its sequence number (the page's), its volume balance, the seconds it fades out over
      *  at its end (0: none, it runs on into the next of its album). */
@@ -82,6 +88,15 @@ object NativePlayer {
     private var boostSession = C.AUDIO_SESSION_ID_UNSET
     private var boostMb = 0
     private var serviceStarted = false
+    /** how much audio the sink has taken, in all (µs of it, counted on the playback thread) */
+    private val writtenUs = AtomicLong()
+    /** Media3's position as it last changed, when, and how much audio the sink had taken by then */
+    private var stillRaw = -1L
+    private var stillAt = 0L
+    private var stillWritten = 0L
+    private var warnedStill = false
+    /** Media3's position has gone forward since the song last started playing (its start's own wait is not a stall) */
+    private var moved = false
 
     /** the activity is on screen: positions come often, for the picture */
     var visible = true
@@ -313,7 +328,7 @@ object NativePlayer {
         if (seq < 0) return
         val fading = applyVolume()
         val dur = exo.duration
-        val t = exo.currentPosition / 1000.0
+        val t = steady(exo.currentPosition) / 1000.0
         tell(
             JSONObject()
                 .put("e", "pos")
@@ -325,6 +340,33 @@ object NativePlayer {
                 .put("db", if (exo.isPlaying) levelDb else SILENT_DB),
         )
         if (exo.playWhenReady) main.postDelayed(reporter, if (visible || fading) REPORT_MS else REPORT_HIDDEN_MS)
+    }
+
+    /** Media3's position, carried on by the clock where it stands still while the song plays and the sink goes on taking
+     *  its audio: on a phone (2026-12-07, a listener's friend's) the position stopped renewing in the middle of a song
+     *  while it played on — the page's clock, the lyrics and the picture all stood still until a pause and a play. It
+     *  is carried no further than the audio the sink has taken since: a player that really stalls stands still. */
+    private fun steady(raw: Long): Long {
+        val now = SystemClock.elapsedRealtime()
+        val written = writtenUs.get()
+        if (!exo.isPlaying || raw != stillRaw) {
+            // (only a position that has gone forward in this run, then stands still, is carried on: at a start or a
+            // seek the output's own wait before the first sound is not one — carried, the lyrics ran ahead of it)
+            moved = exo.isPlaying && stillRaw >= 0 && raw > stillRaw && (moved || raw - stillRaw < STUCK_MS * 4)
+            stillRaw = raw
+            stillAt = now
+            stillWritten = written
+            return raw
+        }
+        val still = now - stillAt
+        if (still < STUCK_MS || !moved) return raw
+        if (!warnedStill) {
+            warnedStill = true
+            Log.w(TAG, "the player's position stood still at $raw ms while it played: carried on by the clock")
+        }
+        val t = raw + minOf(still, (written - stillWritten) / 1000)
+        val dur = exo.duration
+        return if (dur != C.TIME_UNSET) minOf(t, dur) else t
     }
 
     private val events = object : Player.Listener {
@@ -391,11 +433,16 @@ object NativePlayer {
      *  the stream is opened ([UsbOutput.prepareFor]). Called on the playback thread. */
     private class Sink(sink: AudioSink) : ForwardingAudioSink(sink) {
         private var encoding = C.ENCODING_PCM_16BIT
+        /** bytes in one frame of the stream, and its frames a second (0: not PCM, not counted) */
+        private var frameBytes = 0
+        private var rate = 0
         private var last: ByteBuffer? = null
         private var lastAt = -1
 
         override fun configure(config: AudioSink.AudioSinkConfig) {
             encoding = config.format.pcmEncoding
+            frameBytes = runCatching { Util.getPcmFrameSize(encoding, config.format.channelCount) }.getOrDefault(0)
+            rate = config.format.sampleRate.coerceAtLeast(0)
             if (UsbOutput.device != null) {
                 UsbOutput.prepareFor(config.format)
                 val seq = seqOf(config)
@@ -411,7 +458,11 @@ object NativePlayer {
                 lastAt = buffer.position()
                 measure(buffer, encoding)
             }
-            return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            val before = buffer.remaining()
+            val taken = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            val used = before - buffer.remaining()
+            if (used > 0 && frameBytes > 0 && rate > 0) writtenUs.addAndGet(used.toLong() / frameBytes * 1_000_000L / rate)
+            return taken
         }
 
         /** The page's number of the song a stream is for, from the period it was opened for. */

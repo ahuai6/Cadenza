@@ -1,0 +1,372 @@
+/* The frame's compositing layer on the GPU: layers put together as CSS puts boxes together — each an image (a canvas,
+   a bitmap, a picture, or the result of another pass on the same device) with a blend mode, an opacity and a 2D
+   transform, or a group of layers that is composited apart first and then over what is under it as one (an isolated
+   group: what CSS makes of an element with opacity below 1, a blend mode, or `isolation: isolate`). The blend modes and
+   the source-over step are W3C Compositing and Blending Level 1's, written once in blend.ts.
+
+   It runs on the window's one WebGL2 device (core/webgl.ts), as the lyric layer does (gpu.ts), and keeps nothing of a
+   frame but its surfaces: the result is a surface on the device, which `present` sets into the device's canvas for one
+   copy onto the page (or a later pass on the device reads it as it is).
+
+   How a layer is drawn: in normal mode with the fixed-function blend (premultiplied source-over, one draw); in any other
+   mode the frame so far is first copied (a blit), and the layer's fragments read that copy as their backdrop and write
+   the whole result — CSS's formula, not an approximation by blend factors.
+
+   This is the first part of the frame compositor (docs/DIRECTION.md, 合成层): what the director's and Folia's layers
+   are to be put together with. */
+import { webglDevice, observeWebgl, fitWebglSurface } from '../core/webgl';
+import { BLEND_GLSL, blendIndex, type BlendMode, type RGBA } from './blend';
+
+/** a 2D transform as CSS and the canvas write it: [a, b, c, d, e, f], x' = a·x + c·y + e, y' = b·x + d·y + f (px) */
+export type Matrix = [number, number, number, number, number, number];
+/** A surface on the device: a texture with its framebuffer, `w` × `h` device pixels, top row first. */
+export interface Surface {
+  readonly tex: WebGLTexture;
+  readonly fbo: WebGLFramebuffer;
+  readonly w: number;
+  readonly h: number;
+}
+type Image = HTMLCanvasElement | OffscreenCanvas | ImageBitmap | HTMLImageElement | HTMLVideoElement;
+export interface ImageLayer {
+  source: Image | Surface;
+  blend?: BlendMode;
+  /** 0..1 */
+  opacity?: number;
+  /** where it is drawn: its own top left at the origin, then this (identity if left out) */
+  transform?: Matrix;
+  /** the size it is drawn at before the transform (px; its own size if left out) */
+  width?: number;
+  height?: number;
+}
+export interface GroupLayer {
+  layers: Layer[];
+  blend?: BlendMode;
+  opacity?: number;
+  /** composited apart first, then as one (CSS isolation). Opacity below 1 or a blend mode other than normal isolate
+   *  the group whatever this says, as in CSS. */
+  isolate?: boolean;
+}
+export type Layer = ImageLayer | GroupLayer;
+const isGroup = (l: Layer): l is GroupLayer => 'layers' in l;
+const isSurface = (s: Image | Surface): s is Surface => 'fbo' in s;
+
+/** how many compositions an uploaded image's texture is kept without being used again */
+const IMAGE_KEEP = 3;
+/** spare surfaces kept for the next frame's groups and copies, at most */
+const SPARE_KEEP = 6;
+
+const VERTEX = /* glsl */ `#version 300 es
+layout(location = 0) in vec2 corner;
+uniform mat3 matrix;
+uniform vec2 size;
+uniform vec2 target;
+uniform float flipSource;
+out vec2 uv;
+void main() {
+  vec2 px = (matrix * vec3(corner * size, 1.0)).xy;
+  // (top-down pixels to clip space: the target's top row at +1)
+  gl_Position = vec4(px.x / target.x * 2.0 - 1.0, 1.0 - px.y / target.y * 2.0, 0.0, 1.0);
+  uv = vec2(corner.x, flipSource > 0.5 ? 1.0 - corner.y : corner.y);
+}`;
+const FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D source;
+uniform sampler2D backdrop;
+uniform float opacity;
+uniform int mode;
+in vec2 uv;
+out vec4 color;
+${BLEND_GLSL}
+void main() {
+  vec4 s = texture(source, uv) * opacity;
+  // (normal: the fixed-function blend does source-over; the others write the whole result over a copy of the frame)
+  if (mode == 0) { color = s; return; }
+  color = compositeOver(texelFetch(backdrop, ivec2(gl_FragCoord.xy), 0), s, mode);
+}`;
+
+function compile(gl: WebGL2RenderingContext) {
+  const shader = (type: number, src: string) => {
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
+    return s;
+  };
+  const p = gl.createProgram()!;
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, VERTEX));
+  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, FRAGMENT));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'program');
+  return p;
+}
+
+export class Compositor {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly canvas: HTMLCanvasElement | OffscreenCanvas;
+  private readonly generation: number;
+  private readonly prog: WebGLProgram;
+  private readonly vao: WebGLVertexArrayObject;
+  private readonly u: Record<'matrix' | 'size' | 'target' | 'flipSource' | 'opacity' | 'mode', WebGLUniformLocation>;
+  private readonly images = new Map<Image, { tex: WebGLTexture; used: number }>();
+  private spare: Surface[] = [];
+  private held: Surface[] = [];
+  private frame = 0;
+  private lost = false;
+  private readonly stop: () => void;
+  /** draws, copies and uploads of the last composition (for the profiler and the tests) */
+  stats = { draws: 0, copies: 0, uploads: 0, groups: 0 };
+
+  private constructor(device: NonNullable<ReturnType<typeof webglDevice>>) {
+    const gl = (this.gl = device.gl);
+    this.canvas = device.canvas;
+    this.generation = device.generation;
+    this.prog = compile(gl);
+    const at = (n: string) => gl.getUniformLocation(this.prog, n)!;
+    this.u = {
+      matrix: at('matrix'),
+      size: at('size'),
+      target: at('target'),
+      flipSource: at('flipSource'),
+      opacity: at('opacity'),
+      mode: at('mode'),
+    };
+    gl.useProgram(this.prog);
+    gl.uniform1i(at('source'), 0);
+    gl.uniform1i(at('backdrop'), 1);
+    this.vao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    // (a lost device takes every texture with it: nothing here is used again, a new compositor is made)
+    this.stop = observeWebgl(() => {
+      if (device.lost || device.generation !== this.generation) this.lost = true;
+    });
+  }
+  static create(): Compositor | null {
+    const device = webglDevice();
+    if (!device || device.lost) return null;
+    try {
+      return new Compositor(device);
+    } catch (e) {
+      console.warn('GPU compositor unavailable', e);
+      return null;
+    }
+  }
+  alive() {
+    return !this.lost && !this.gl.isContextLost();
+  }
+
+  /** A surface of its own for a pass to draw into (kept until `release`). */
+  surface(w: number, h: number): Surface {
+    const s = this.take(w, h);
+    this.held.push(s);
+    return s;
+  }
+  release(s: Surface) {
+    this.held = this.held.filter((x) => x !== s);
+    this.give(s);
+  }
+
+  /** Put the layers together, bottom first, over `background` (transparent if left out): the frame, w × h device
+   *  pixels, valid until the next composition. */
+  compose(w: number, h: number, layers: Layer[], background: RGBA = [0, 0, 0, 0]): Surface {
+    const gl = this.gl;
+    this.frame++;
+    this.stats = { draws: 0, copies: 0, uploads: 0, groups: 0 };
+    // (the composition before this one is no longer anyone's to read)
+    const before = this.lastOut;
+    this.lastOut = null;
+    if (before) this.spare.push(before);
+    gl.useProgram(this.prog);
+    gl.bindVertexArray(this.vao);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    const out = this.flatten(w, h, layers, background);
+    gl.bindVertexArray(null);
+    this.trim();
+    // (the result stays out of the spare surfaces until the next composition)
+    this.lastOut = out;
+    return out;
+  }
+  private lastOut: Surface | null = null;
+
+  /** Set a composition into the device's canvas, its top left w × h, for one copy onto the page (drawImage). */
+  present(s: Surface) {
+    const gl = this.gl;
+    const y = fitWebglSurface(this.canvas, s.w, s.h);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, s.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    // (a surface keeps its top row at the bottom, as a framebuffer does; the canvas shows its top at the top)
+    gl.blitFramebuffer(0, 0, s.w, s.h, 0, y, s.w, y + s.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return this.canvas;
+  }
+
+  dispose() {
+    this.stop();
+    if (this.lost) return;
+    const gl = this.gl;
+    for (const { tex } of this.images.values()) gl.deleteTexture(tex);
+    for (const s of [...this.spare, ...this.held, ...(this.lastOut ? [this.lastOut] : [])]) {
+      gl.deleteTexture(s.tex);
+      gl.deleteFramebuffer(s.fbo);
+    }
+    this.images.clear();
+    this.spare = this.held = [];
+    this.lastOut = null;
+    gl.deleteProgram(this.prog);
+    gl.deleteVertexArray(this.vao);
+  }
+
+  /* ---------- inside ---------- */
+  /** The layers composited into a new surface over `background`. */
+  private flatten(w: number, h: number, layers: Layer[], background: RGBA): Surface {
+    const gl = this.gl;
+    let target = this.take(w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(...background);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    for (const layer of this.unwrap(layers)) target = this.draw(target, layer);
+    return target;
+  }
+  /** A group that need not be apart (normal, opaque, not asked to be isolated) is its layers in its parent's place. */
+  private *unwrap(layers: Layer[]): Generator<Layer> {
+    for (const l of layers) {
+      if (isGroup(l) && !l.isolate && (l.opacity ?? 1) >= 1 && (l.blend ?? 'normal') === 'normal')
+        yield* this.unwrap(l.layers);
+      else yield l;
+    }
+  }
+  /** One layer over the target: the target it is in afterwards (another surface when the frame had to be copied). */
+  private draw(target: Surface, layer: Layer): Surface {
+    const gl = this.gl;
+    const opacity = Math.max(0, Math.min(1, layer.opacity ?? 1));
+    const mode = blendIndex(layer.blend ?? 'normal');
+    if (opacity <= 0) return target;
+    let source: Surface | Image,
+      own: Surface | null = null,
+      width: number,
+      height: number,
+      transform: Matrix | undefined;
+    if (isGroup(layer)) {
+      this.stats.groups++;
+      own = this.flatten(target.w, target.h, layer.layers, [0, 0, 0, 0]);
+      source = own;
+      width = target.w;
+      height = target.h;
+    } else {
+      source = layer.source;
+      const [sw, sh] = isSurface(source) ? [source.w, source.h] : sizeOf(source);
+      width = layer.width ?? sw;
+      height = layer.height ?? sh;
+      transform = layer.transform;
+    }
+    let backdrop: Surface | null = null;
+    if (mode !== 0) {
+      // (the frame so far, for the layer's fragments to read; the layer is drawn over that copy in a surface of its
+      // own, which becomes the target)
+      backdrop = target;
+      target = this.take(backdrop.w, backdrop.h);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, backdrop.fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.fbo);
+      gl.blitFramebuffer(0, 0, backdrop.w, backdrop.h, 0, 0, backdrop.w, backdrop.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      this.stats.copies++;
+    }
+    gl.useProgram(this.prog);
+    gl.bindVertexArray(this.vao);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+    gl.viewport(0, 0, target.w, target.h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, isSurface(source) ? source.tex : this.upload(source));
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, backdrop ? backdrop.tex : null);
+    const m = transform ?? [1, 0, 0, 1, 0, 0];
+    gl.uniformMatrix3fv(this.u.matrix, false, [m[0], m[1], 0, m[2], m[3], 0, m[4], m[5], 1]);
+    gl.uniform2f(this.u.size, width, height);
+    gl.uniform2f(this.u.target, target.w, target.h);
+    // (a surface keeps its top row at the bottom: read upside down; an uploaded image keeps its top row first)
+    gl.uniform1f(this.u.flipSource, isSurface(source) ? 1 : 0);
+    gl.uniform1f(this.u.opacity, opacity);
+    gl.uniform1i(this.u.mode, mode);
+    if (mode === 0) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    } else gl.disable(gl.BLEND);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    this.stats.draws++;
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+    if (backdrop) this.give(backdrop);
+    if (own) this.give(own);
+    return target;
+  }
+  private upload(image: Image) {
+    const gl = this.gl;
+    let entry = this.images.get(image);
+    if (!entry) {
+      entry = { tex: gl.createTexture()!, used: 0 };
+      gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.images.set(image, entry);
+    }
+    // (an image is taken as it is now, each composition: a canvas is drawn again between frames)
+    if (entry.used !== this.frame) {
+      gl.bindTexture(gl.TEXTURE_2D, entry.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      this.stats.uploads++;
+      entry.used = this.frame;
+    }
+    return entry.tex;
+  }
+  private take(w: number, h: number): Surface {
+    const i = this.spare.findIndex((s) => s.w === w && s.h === h && s !== this.lastOut);
+    if (i >= 0) return this.spare.splice(i, 1)[0];
+    const gl = this.gl;
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return { tex, fbo, w, h };
+  }
+  private give(s: Surface) {
+    if (s !== this.lastOut) this.spare.push(s);
+  }
+  /** Let go what the last compositions did not use: images not drawn lately, spare surfaces past a few. */
+  private trim() {
+    const gl = this.gl;
+    for (const [image, entry] of this.images)
+      if (this.frame - entry.used > IMAGE_KEEP) {
+        gl.deleteTexture(entry.tex);
+        this.images.delete(image);
+      }
+    while (this.spare.length > SPARE_KEEP) {
+      const s = this.spare.shift()!;
+      gl.deleteTexture(s.tex);
+      gl.deleteFramebuffer(s.fbo);
+    }
+  }
+}
+
+function sizeOf(image: Image): [number, number] {
+  if (typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement)
+    return [image.naturalWidth, image.naturalHeight];
+  if (typeof HTMLVideoElement !== 'undefined' && image instanceof HTMLVideoElement)
+    return [image.videoWidth, image.videoHeight];
+  return [image.width, image.height];
+}

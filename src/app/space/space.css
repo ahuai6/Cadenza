@@ -480,15 +480,19 @@
    (an icon until it is used), the player — the song, the headphones and the player's tools —, and at the right end the
    way out and the settings. The player's element is moved into the bar for it (SpaceShell.tsx) and takes all the
    width the rest leaves, starting right after the search (the listener, 2026-12-07: no room left empty before it). The
-   name, the rooms' second lines, the small window and the volume (the phone's keys) give way. Everything that opened
-   above the player opens under the bar (SpacePanels, SpaceSettings). */
+   bar lies against the screen's top edge, the status bar's room inside it, as the classic title bar does; the song's
+   name and its artist are not in it but float over the rooms at the top left, words with no ground of their own (the
+   listener, 2026-12-07: the bar is narrow enough without them). The name, the rooms' second lines, the small window and
+   the volume (the phone's keys) give way. Everything that opened above the player opens under the bar (SpacePanels,
+   SpaceSettings). */
 :root[data-form] .space-root {
   --space-margin: var(--phone-edge);
-  --space-top: max(8px, var(--sa-t));
+  /* (the bar's top: the screen's edge, the status bar's room inside the bar) */
+  --space-top: var(--sa-t);
   --space-bottom: max(8px, var(--sa-b));
-  /* (the bar's height) */
+  /* (the bar's height, under the status bar) */
   --space-row: 52px;
-  /* (where what opens under the row starts: the sign, the pager, the panels) */
+  /* (where what opens under the row starts: the sign, the pager, the panels, the song) */
   --space-under: calc(var(--space-top) + var(--space-row) + 8px);
 }
 /* Upright (the space asks to be turned, but stays usable behind the ask) the bar has not the width for the player: the
@@ -497,12 +501,16 @@
   --space-under: calc(var(--space-top) + 2 * var(--space-row) + 8px);
 }
 :root[data-form] .space-root .top {
-  inset: var(--space-top) var(--space-margin) auto;
+  inset: 0 0 auto;
   /* (the rooms as wide as their names — they scroll when even that is too much —, the rest the search's and after) */
   grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
   gap: 0;
-  height: var(--space-row);
-  padding: 0 2px 0 4px;
+  height: calc(var(--space-top) + var(--space-row));
+  /* (against the screen's edges: the status bar's room above, a camera's cut-out at either side on its side) */
+  padding: var(--space-top) max(2px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left));
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
 }
 :root[data-form] .space-root .top .mark {
   display: none;
@@ -610,15 +618,40 @@
   /* (the song's words a clear step from the play button, as the rooms' names are from each other) */
   padding: 0 10px 0 12px;
 }
-:root[data-form] .space-root .player .t b {
-  font-size: 14px;
-  line-height: 18px;
-}
 :root[data-form] .space-root .player .t .bar {
   grid-column: 1 / -1;
 }
-:root[data-form] .space-root .player .t :is(b, span) {
-  translate: none;
+/* the song over the rooms, top left under the bar (SpaceShell.tsx moves its two lines here): words alone, kept
+   readable over a bright or a dark room by a soft halo of the paper's colour rather than a ground */
+.space-root .now {
+  display: none;
+}
+:root[data-form] .space-root .now {
+  top: var(--space-under);
+  left: max(var(--space-margin), env(safe-area-inset-left));
+  display: grid;
+  gap: 2px;
+  max-width: min(44vw, 360px);
+  pointer-events: none;
+  text-shadow:
+    0 0 2px var(--bg),
+    0 0 10px var(--bg);
+}
+:root[data-form] .space-root .now :is(b, span) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:root[data-form] .space-root .now b {
+  color: var(--fg);
+  font: 650 16px / 22px var(--serif);
+}
+:root[data-form] .space-root .now span {
+  color: var(--fg-2);
+  font: 500 12px / 16px var(--sans);
+}
+:root[data-form] .space-root .now span:empty {
+  display: none;
 }
 /* (its progress line thicker, as the classic bar's on a phone, under the song; the line in the middle of a strip a
    finger's edge can catch) */
@@ -675,6 +708,7 @@
 :root[data-form='portrait'] .space-root .top {
   display: flex;
   flex-wrap: wrap;
+  align-content: start;
   height: auto;
 }
 :root[data-form='portrait'] .space-root .top .places {
@@ -713,17 +747,4 @@
   border-radius: 50%;
   background: color-mix(in srgb, var(--spread-fg) 78%, transparent);
   box-shadow: 0 2px 10px #0b0b0b80;
-}
-/* held upright: asked to turn the phone, over the rooms — under the top bar, whose way out stays in reach */
-.space-root .turn-hint {
-  position: fixed;
-  z-index: 8;
-  inset: var(--space-under) 0 0;
-  display: grid;
-  place-items: center;
-  padding: 32px;
-  text-align: center;
-  font: 650 18px / 1.5 var(--font-book);
-  color: var(--spread-fg);
-  background: color-mix(in srgb, #0b0b0b 72%, transparent);
 }

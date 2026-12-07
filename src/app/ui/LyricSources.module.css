@@ -277,6 +277,18 @@ input.wordTime {
 .plan small {
   color: var(--fg-3);
 }
+/* a line of the import plan: its time and words (with how it was paired), what it has now, what it takes */
+.planRow small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+}
+.planOld {
+  color: var(--fg-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-2);
+}
 
 /* the text editor (LyricTextEditor) and the AI translation (AiLyricTranslation) */
 .textEditor {

@@ -125,11 +125,39 @@ async function run(browser, theme) {
   ok(`${theme}: upright form`, (await p.evaluate(() => document.documentElement.dataset.form)) === 'portrait');
   const foot = await box(p, '[data-test="foot-places"]');
   ok(`${theme}: places at the foot`, foot && Math.abs(foot.b - UPRIGHT.height) < 1, JSON.stringify(foot));
-  ok(`${theme}: no places in the title bar`, !(await box(p, '[data-test="places"]'))?.shown);
-  // (2026-12-07: the space is walked by touch on a phone on its side — its way in is with the places in the title bar,
-  // none upright; before, there was none on a phone at all)
+  const barPlaces = await p.evaluate(
+    () =>
+      [...document.querySelectorAll('[data-test="places"] > button[data-page]')].filter(
+        (b) => getComputedStyle(b).display !== 'none',
+      ).length,
+  );
+  ok(`${theme}: no places in the title bar`, barPlaces === 0, `${barPlaces}`);
+  // (4.1.0, the listener: the way into the space is in the title bar upright too — the rooms open as they are, with a
+  // hint to turn the phone, as the effect lyrics do; before, upright had none, and the rooms asked to be turned)
   const upSpace = await box(p, '[data-test="enter-space"]');
-  ok(`${theme}: no way into the space upright`, !upSpace?.shown || !upSpace.w, JSON.stringify(upSpace));
+  const upBar = await box(p, '[data-test="titlebar"]');
+  ok(
+    `${theme}: the way into the space in the title bar, upright`,
+    !!upSpace?.shown && upSpace.w > 0 && upSpace.t >= upBar.t && upSpace.b <= upBar.b && upSpace.l >= 0,
+    JSON.stringify({ upSpace, upBar }),
+  );
+  // the background work's panel, opened from its button in the title bar, whole on the screen (4.1.0, the listener: it
+  // ran off the left, its right edge under a button well in from the screen's)
+  await p.evaluate(() => document.querySelector('[data-test="activity"]')?.click());
+  await settle(p, 300);
+  const work = await p.evaluate(() => {
+    const el = document.querySelector('[data-test="activity"] + [popover]');
+    if (!el?.matches(':popover-open')) return null;
+    const r = el.getBoundingClientRect();
+    return { l: r.left, r: r.right, w: innerWidth };
+  });
+  ok(
+    `${theme}: the background work's panel whole on the screen`,
+    !!work && work.l >= 0 && work.r <= work.w,
+    JSON.stringify(work),
+  );
+  await p.keyboard.press('Escape');
+  await settle(p, 200);
   // the hint about the online sources points at the settings along the foot, above them, on the screen
   await p.waitForSelector('[data-test="online-hint"]', { timeout: 5000 }).catch(() => {});
   await settle(p, 500);
@@ -162,15 +190,32 @@ async function run(browser, theme) {
     dock && dock.b <= foot.t - 4 && dock.h <= 76,
     JSON.stringify(dock),
   );
-  // the page's foot meets the block, not the places
+  // (4.1.0, the listener: the page runs on to the screen's foot under the block and the places — frosted glass over it,
+  // as the title bar is — and is never cut round there; it was made to end above the block, its list cut round with
+  // its letter rail, the desktop's way at a window's edge, which a phone's foot is not)
   const sheet = await box(p, '[data-test="sheet"]');
-  ok(`${theme}: the page ends above the block`, sheet && sheet.b <= dock.t + 1, JSON.stringify(sheet));
-  // where the page's foot cuts the list, it cuts the letter rail round as well (2026-12-07, the listener)
-  const foot2 = await p.evaluate(() => {
-    const d = document.querySelector('[data-test="sheet"]').dataset;
-    return { list: 'footCut' in d, rail: 'footRail' in d };
+  ok(`${theme}: the page runs on under the block`, sheet && sheet.b >= foot.b - 1, JSON.stringify(sheet));
+  const under = await p.evaluate(() => {
+    const page = document.querySelector('[data-test="sheet"]');
+    const dock = document.querySelector('[data-test="listening-dock"]');
+    page.scrollTop = page.scrollHeight;
+    const rows = [...document.querySelectorAll('[role=listitem]')];
+    const last = rows[rows.length - 1]?.getBoundingClientRect();
+    const st = getComputedStyle(dock);
+    return {
+      mask: getComputedStyle(page).maskImage,
+      lastFoot: last ? Math.round(last.bottom) : null,
+      dockTop: Math.round(dock.getBoundingClientRect().top),
+      glass: st.backdropFilter,
+    };
   });
-  ok(`${theme}: the rail's foot cut round with the list's`, foot2.list && foot2.rail, JSON.stringify(foot2));
+  ok(
+    `${theme}: the last row scrolls clear of the block, nothing cut round, the block frosted`,
+    under.mask === 'none' && under.lastFoot !== null && under.lastFoot <= under.dockTop && /blur/.test(under.glass),
+    JSON.stringify(under),
+  );
+  await p.evaluate(() => (document.querySelector('[data-test="sheet"]').scrollTop = 0));
+  await settle(p, 300);
   await shot('library-playing');
 
   // a tap on the block opens the playing page; the cover large, then a swipe up gives the lyrics the page
@@ -357,6 +402,28 @@ async function run(browser, theme) {
     JSON.stringify({ shownBars, npBars }),
   );
   await shot('bars-room');
+  // closing upright, the cover flies back into the bar's: its corner on the screen stays between the page's and the
+  // bar's all the way (4.1.0: scaled with the copy, it came down to a sixth of the bar's, and the bar's own took over
+  // with other corners — a blink as the move ended)
+  const corners = await p.evaluate(async () => {
+    const seen = [];
+    document.querySelector('[data-test="np-collapse"]')?.click();
+    const t0 = performance.now();
+    while (performance.now() - t0 < 1500) {
+      await new Promise((r) => requestAnimationFrame(r));
+      const el = document.querySelector('[data-test="cover-flight"]');
+      if (!el) continue;
+      const k = el.getBoundingClientRect().width / parseFloat(el.style.width);
+      seen.push(parseFloat(getComputedStyle(el).borderTopLeftRadius) * k);
+    }
+    const dock = parseFloat(getComputedStyle(document.querySelector('[data-test="dock-cover"]')).borderTopLeftRadius);
+    return { n: seen.length, min: Math.min(...seen), max: Math.max(...seen), last: seen.at(-1), dock };
+  });
+  ok(
+    `${theme}: the flown cover keeps its corner, the bar's as it lands`,
+    corners.n > 3 && corners.min >= corners.dock - 1 && Math.abs(corners.last - corners.dock) <= 1,
+    JSON.stringify(corners),
+  );
   ok(`${theme}: no page errors`, errors.length === 0, errors.join(' | '));
   await p.close();
 }

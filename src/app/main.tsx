@@ -12,6 +12,7 @@ import { D, Lib } from './bridge';
 import { loadKept } from './kept';
 import { pointerFocusRelease } from './focus';
 import { installTips } from './ui/tips';
+import { installScrollHover } from './ui/scroll-hover';
 import { shell, startIn, type ShellName } from './actions/shell';
 import { useStore } from './state';
 import sw from './ui/ShellSwap.module.css';
@@ -87,6 +88,7 @@ const root = createRoot(document.getElementById('root')!);
   }
   // (the interface's own tooltips, in place of the system's, for every interface but the desktop lyrics)
   installTips();
+  installScrollHover();
   if (Lib) {
     startIn((await D?.settings().catch(() => null))?.ui === 'space' ? 'space' : 'classic');
     // (what the listener made and chose, read before any part of the interface that shows it starts)

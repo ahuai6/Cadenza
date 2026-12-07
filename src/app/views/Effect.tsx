@@ -227,7 +227,9 @@ export function FxPanelButton({ className }: { className?: string }) {
 
 /** While the canvas has no picture — the song's scene not drawn yet and nothing of the song before held over — the song's
  *  cover over a blur of itself, as the playing page shows it, in place of an empty frame; it fades as the scene's first
- *  frame comes. */
+ *  frame comes. While a change of style is made ready (Engine.restyling) the canvas still holds the last frame: a veil
+ *  over it then, frosted, with no cover — the song's cover laid over the picture is for a canvas with nothing on it
+ *  (4.1.0, the listener). The kind is kept while it fades, so the veil never turns into the cover as it goes. */
 function Waiting({
   shown,
   cover,
@@ -244,8 +246,16 @@ function Waiting({
     () => engine.pictured,
   );
   const up = shown && !pictured;
+  const veil = useRef(false);
+  if (up) veil.current = engine.restyling;
   return (
-    <div className={s.waiting} data-up={up} aria-hidden="true" data-test="fx-waiting">
+    <div
+      className={s.waiting}
+      data-up={up}
+      data-veil={veil.current || undefined}
+      aria-hidden="true"
+      data-test="fx-waiting"
+    >
       {cover && <img className={s.waitingGround} src={coverUrl(cover, true)} alt="" draggable={false} />}
       <div className={s.waitingSong}>
         <Cover k={cover} full eager className={s.waitingCover} />

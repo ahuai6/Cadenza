@@ -28,6 +28,8 @@ import * as beat from '../folia/vendor/services/beatFx/beatFxLive';
 import { engineFor } from '../render/engines';
 import { setLiquidGpu } from '../render/liquidGl';
 import * as pixi from 'pixi.js';
+import { Compositor } from '../render/compositor';
+import { BLEND_MODES, composite } from '../render/blend';
 import { HostHandle } from '../folia/host';
 
 const canvas = document.createElement('canvas');
@@ -92,6 +94,8 @@ async function open(spec: Partial<SessionSpec> & { theme?: string; cut?: string;
   setGfx,
   gfx,
   setLiquidGpu,
+  // (the frame compositor and its reference: tests/render.cjs compose)
+  compositor: { Compositor, BLEND_MODES, composite },
   // (the themes as the panel offers them, for a session opened with one: the Android probe's frame times)
   pairings: { list: PAIRINGS.map((p) => p.id), style: (id: string) => pairingStyle(id) },
   // (the Folia styles' runtimes on their own: tests/folia-compare.cjs measures them against Folia's)

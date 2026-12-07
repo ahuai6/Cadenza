@@ -214,7 +214,8 @@ function applyNp(value: number) {
    cover is flown above both, on the same spring as the sheet; the two real covers are hidden for as long as it flies.
    Its two ends are measured once, as the move starts. */
 type Box = { left: number; top: number; width: number; height: number };
-let flight: { el: HTMLElement; from: Box; to: Box; target: number } | null = null;
+/** a flight: the copy, its two ends, the corner each end draws (px on the screen) and where it is going (0 or 1) */
+let flight: { el: HTMLElement; from: Box; to: Box; rFrom: number; rTo: number; target: number } | null = null;
 const boxOf = (el: Element, dx = 0): Box => {
   const r = el.getBoundingClientRect();
   return { left: r.left - dx, top: r.top, width: r.width, height: r.height };
@@ -253,9 +254,12 @@ function takeOff(target: number) {
     willChange: 'transform',
   });
   document.body.appendChild(el);
+  const corner = (node: HTMLElement) => parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0;
+  const rFrom = corner(dockCover),
+    rTo = corner(npCover);
   npCover.style.visibility = 'hidden';
   dockCover.style.visibility = 'hidden';
-  flight = { el, from, to, target };
+  flight = { el, from, to, rFrom, rTo, target };
   fly(np.x);
 }
 function fly(p: number) {
@@ -265,6 +269,9 @@ function fly(p: number) {
     dx = (f.from.left - f.to.left) * (1 - p),
     dy = (f.from.top - f.to.top) * (1 - p);
   f.el.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${k.toFixed(4)})`;
+  // (its corner as each end draws its own, on the screen: scaled with the copy, the page's corner came down to a sixth
+  // of the bar's, and the bar's own cover took over with other corners — a blink as the move ended, 4.1.0)
+  f.el.style.borderRadius = ((f.rFrom * (1 - p) + f.rTo * p) / k).toFixed(2) + 'px';
 }
 function land() {
   if (!flight) return;

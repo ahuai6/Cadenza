@@ -780,6 +780,122 @@ const CHECKS = {
     );
   },
   // the world layers (docs/records/WORLD-LAYERS.md): what Pixi's renderers keep between frames, and the liquid field's shader
+  // the frame compositor (render/compositor.ts): every CSS blend mode, an isolated group and a transform, drawn on the
+  // GPU and read back, against the W3C formulas computed on the CPU (render/blend.ts)
+  async compose(p) {
+    const r = await p.evaluate(() => {
+      const { Compositor, BLEND_MODES, composite } = H.compositor;
+      const W = 64,
+        Hh = 32;
+      const make = (f) => {
+        const cv = document.createElement('canvas');
+        cv.width = W;
+        cv.height = Hh;
+        const g = cv.getContext('2d', { willReadFrequently: true });
+        const im = g.createImageData(W, Hh);
+        for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) im.data.set(f(x, y), (y * W + x) * 4);
+        g.putImageData(im, 0, 0);
+        // (what the canvas keeps, premultiplied, 0..1: the reference starts from the same rounded values)
+        const back = g.getImageData(0, 0, W, Hh).data;
+        const px = (x, y) => {
+          const i = (y * W + x) * 4,
+            a = back[i + 3] / 255;
+          return [(back[i] / 255) * a, (back[i + 1] / 255) * a, (back[i + 2] / 255) * a, a];
+        };
+        return { cv, px };
+      };
+      const bd = make((x, y) => [x * 4, 128, 255 - x * 4, 64 + y * 6]);
+      // (the source opaque, its channels clear of 0 and 1: color-dodge is b / (1 − s) and color-burn
+      // 1 − (1 − b) / s, and the canvas's own rounding of a source's colour — premultiplied on the GPU, not in the
+      // reference — grew into tens of levels near them; the alpha is the layer's opacity, the backdrop's and sr2's)
+      const sr = make((x, y) => [200, 60 + y * 5, 60 + x * 2, 255]);
+      const sr2 = make((x, y) => [30 + x * 3, 220 - y * 5, 90, 180]);
+      const c = Compositor.create();
+      if (!c) return { none: true };
+      const read = (surface) => {
+        const out = document.createElement('canvas');
+        out.width = W;
+        out.height = Hh;
+        const g = out.getContext('2d', { willReadFrequently: true });
+        g.drawImage(c.present(surface), 0, 0, W, Hh, 0, 0, W, Hh);
+        const d = g.getImageData(0, 0, W, Hh).data;
+        return (x, y) => {
+          const i = (y * W + x) * 4,
+            a = d[i + 3] / 255;
+          return [d[i] * a, d[i + 1] * a, d[i + 2] * a, d[i + 3]];
+        };
+      };
+      const diff = (got, want) => {
+        let worst = 0,
+          sum = 0;
+        for (let y = 0; y < Hh; y++)
+          for (let x = 0; x < W; x++) {
+            const a = got(x, y),
+              b = want(x, y).map((v) => v * 255);
+            for (let k = 0; k < 4; k++) {
+              const e = Math.abs(a[k] - b[k]);
+              worst = Math.max(worst, e);
+              sum += e;
+            }
+          }
+        return { worst: Math.round(worst * 10) / 10, mean: Math.round((sum / (W * Hh * 4)) * 100) / 100 };
+      };
+      const over = (x, y) => composite('normal', [0, 0, 0, 0], bd.px(x, y));
+      const modes = {};
+      for (const mode of BLEND_MODES) {
+        const out = c.compose(W, Hh, [{ source: bd.cv }, { source: sr.cv, blend: mode, opacity: 0.8 }]);
+        modes[mode] = {
+          ...diff(read(out), (x, y) => composite(mode, over(x, y), sr.px(x, y), 0.8)),
+          copies: c.stats.copies,
+        };
+      }
+      // an isolated group at half: sr2 multiplied into sr apart from the backdrop, then the two over it as one
+      const group = diff(
+        read(
+          c.compose(W, Hh, [
+            { source: bd.cv },
+            { layers: [{ source: sr.cv }, { source: sr2.cv, blend: 'multiply' }], opacity: 0.5 },
+          ]),
+        ),
+        (x, y) => {
+          const inside = composite('multiply', composite('normal', [0, 0, 0, 0], sr.px(x, y)), sr2.px(x, y));
+          return composite('normal', over(x, y), inside, 0.5);
+        },
+      );
+      const groups = c.stats.groups;
+      // a transform: a 4 × 4 white square drawn at twice its size at (10, 6)
+      const sq = document.createElement('canvas');
+      sq.width = sq.height = 4;
+      const sg = sq.getContext('2d');
+      sg.fillStyle = '#fff';
+      sg.fillRect(0, 0, 4, 4);
+      const moved = read(c.compose(W, Hh, [{ source: sq, transform: [2, 0, 0, 2, 10, 6] }]));
+      const placed = [moved(10, 6)[3], moved(17, 13)[3], moved(9, 6)[3], moved(18, 13)[3], moved(10, 14)[3]];
+      // a surface of the device as a layer, read the right way up: the group above, drawn once more at the origin
+      const first = c.compose(W, Hh, [{ source: sr.cv }]);
+      const kept = c.surface(W, Hh);
+      const again = diff(read(c.compose(W, Hh, [{ source: first }])), (x, y) =>
+        composite('normal', [0, 0, 0, 0], sr.px(x, y)),
+      );
+      c.release(kept);
+      c.dispose();
+      return { modes, group, groups, placed, again };
+    });
+    if (r.none) return ok('compose: a WebGL2 device', false);
+    for (const [mode, d] of Object.entries(r.modes))
+      ok(
+        `compose: ${mode} as the W3C formula`,
+        d.worst <= 4 && d.mean < 1 && d.copies === (mode === 'normal' ? 0 : 1),
+        JSON.stringify(d),
+      );
+    ok('compose: an isolated group at half, as one', r.group.worst <= 4 && r.groups === 1, JSON.stringify(r));
+    ok(
+      'compose: a transformed layer where its matrix puts it',
+      r.placed[0] === 255 && r.placed[1] === 255 && r.placed[2] === 0 && r.placed[3] === 0 && r.placed[4] === 0,
+      JSON.stringify(r.placed),
+    );
+    ok('compose: a surface of the device drawn the right way up', r.again.worst <= 2, JSON.stringify(r.again));
+  },
   async layers(p) {
     const r = await p.evaluate(async () => {
       const { HostHandle, pixi } = H.folia;

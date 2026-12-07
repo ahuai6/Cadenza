@@ -48,6 +48,7 @@ import { connectSource } from '../ui/OnlineSignIn';
 import { selection, startSelect } from '../selection';
 import { OFFLINE_LIST } from '../commands/library';
 import { TrackList } from './Library';
+import { About } from './About';
 import s from './Settings.module.css';
 
 export function SettingsView() {
@@ -227,7 +228,7 @@ export function SettingsView() {
             </div>
           )}
           <Group title={tx('s.set.about')} id="about">
-            <Note>{tx('s.set.aboutText', { v: st.version || '' })}</Note>
+            <About version={st.version || ''} />
           </Group>
         </div>
       </Shown.Provider>

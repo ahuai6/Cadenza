@@ -698,15 +698,43 @@
   background: linear-gradient(to top, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.06) 45%, transparent);
   box-shadow: none;
 }
-:global(html[data-form='portrait']) :is(.places, .round[data-page='settings']) {
+:global(html[data-form='portrait']) .round[data-page='settings'] {
+  display: none;
+}
+/* (of the places only the way into the space stays in the bar, at its end before the buttons — the rooms open upright
+   too, with a hint to turn the phone, as the effect lyrics do: the listener, 4.1.0) */
+:global(html[data-form='portrait']) .places {
+  justify-content: flex-end;
+}
+:global(html[data-form='portrait']) .places > button:not([data-test='enter-space']) {
   display: none;
 }
 :global(html[data-form='portrait']) .page {
-  inset-block-end: var(--foot-h);
+  inset-block-end: 0;
 }
+/* Held upright the page runs on to the screen's foot, under the player bar's block and the places, which are frosted
+   glass over it as the title bar is: what it holds ends that far above the foot, so its last row scrolls clear of them,
+   and the foot never cuts it into a rounded end (the desktop's — its window's edge — is not a phone's foot: 4.1.0, the
+   listener). */
 :global(html[data-form='portrait']) .shell[data-card='true'] .page {
   inset-inline-end: 0;
-  inset-block-end: calc(var(--foot-h) + var(--dock-phone) + var(--dock-inset));
+  inset-block-end: 0;
+}
+:global(html[data-form='portrait']) .pageInner {
+  padding-block-end: calc(52px + var(--page-foot));
+}
+:global(html[data-form='portrait']) .page {
+  scroll-padding-bottom: var(--page-foot);
+}
+:global(html[data-form='portrait']) .page::-webkit-scrollbar-track {
+  margin-bottom: var(--page-foot);
+}
+/* (a page that does not scroll — the workshop's own panes — still ends above them) */
+:global(html[data-form='portrait']) .shell[data-page='workshop'] .page {
+  inset-block-end: var(--page-foot);
+}
+:global(html[data-form='portrait']) .page[data-foot-cut] {
+  mask: none;
 }
 :global(html[data-form='portrait']) .shell {
   --float-end: 0px;
@@ -726,7 +754,8 @@
   align-items: center;
   gap: 4px;
   padding: 4px var(--phone-edge) calc(6px + var(--sa-b));
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  /* (the title bar's glass: tbGround) */
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
   border-top: 1px solid var(--line);

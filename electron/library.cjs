@@ -285,7 +285,7 @@ function trackView(t) {
     ext: path.extname(t.path).slice(1).toLowerCase(),
     composer: t.composer || '',
     lyricist: t.lyricist || '',
-    cover: o.coverKey || t.coverKey || f.coverKey || null,
+    cover: o.coverKey || t.coverKey || f.coverKey || t.picture || null,
     lrc: !!t.lrc,
     embedded: !!t.embedded,
     ttml: !!(t.ttml || t.ttmlFile),
@@ -3407,6 +3407,7 @@ async function onlineCover(id, data) {
   const t = activeTrack(id);
   if (!key || !t) return false;
   t.coverKey = key;
+  delete t.picture;
   touch(id);
   changed();
   return true;
@@ -3462,6 +3463,10 @@ async function adoptOnline({ id, file, origin, meta, cover, fetch, arriving = fa
   // (the source's picture first, as its names stand over the tags: the cover shown before the song was kept stays the
   // one shown after; the file's own picture only where the source has none)
   track.coverKey = (await storeCover(cover).catch(() => null)) || (await storeCover(tags.cover).catch(() => null));
+  // (no picture yet — the source's is still on its way, online.cjs lays it in when it comes: its address meanwhile, the
+  // picture the song was listed with, instead of no cover between the two — 4.1.0, the listener)
+  if (!track.coverKey && /^https:\/\//.test(meta?.cover || '')) track.picture = String(meta.cover);
+  else delete track.picture;
   delete tags.cover;
   Object.assign(track, tags);
   for (const k of ['title', 'artist', 'album']) if (meta?.[k]) track[k] = String(meta[k]);

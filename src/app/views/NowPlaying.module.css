@@ -118,11 +118,18 @@
   border-radius: inherit;
   overflow: clip;
   --cover-progress: 100%;
-  --cover-start: color-mix(in oklab, var(--cover-paper-start), #5c5a57 var(--cover-progress));
-  --cover-end: color-mix(in oklab, var(--cover-paper-end), #4e4c49 var(--cover-progress));
+  --cover-start: color-mix(in oklab, var(--cover-paper-start), var(--cover-np-start) var(--cover-progress));
+  --cover-end: color-mix(in oklab, var(--cover-paper-end), var(--cover-np-end) var(--cover-progress));
   --cover-ink: color-mix(in oklab, var(--cover-paper-ink), var(--spread-muted) var(--cover-progress));
 }
 .info {
+}
+/* (the stand-in's note a share of the cover, as in the player bar's: the page's cover goes back into the bar's on a
+   phone, and a note of one size in both was a speck when it got there, then the bar's own came in its place — a blink
+   at the end of the move, 4.1.0) */
+.coverClip [data-ph] > svg {
+  width: 44%;
+  height: 44%;
 }
 /* the info in three groups, spaced by what belongs together (the listener, 2026-12-05: one 7 px gap throughout read
    as crowded): the song's words close together; its tags a step below them; what can be done with it further down */
@@ -167,6 +174,13 @@
 }
 .heart {
   transition: opacity var(--t-out) var(--ease);
+}
+/* (a phone's way to the effect lyrics: the desktop pill's colour, round, beside the two quiet icons) */
+.heart .fxPhone,
+.heart .fxPhone:hover:not(:disabled) {
+  border-radius: var(--r-pill);
+  background: var(--pick);
+  color: var(--on-pick);
 }
 .np[data-idle='true'] .heart {
   opacity: 0;

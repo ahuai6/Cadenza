@@ -190,7 +190,7 @@ function aiLyrics(root, vault, auth, fetcher = fetch) {
       try {
         code = (await res.json()).error?.code;
       } catch {}
-      fail(/quota|insufficient/.test(code || '') || res.status === 402 ? 'quota' : httpProblem(res.status));
+      fail(/quota|insufficient|usage_limit/.test(code || '') || res.status === 402 ? 'quota' : httpProblem(res.status));
     }
     return res;
   }
@@ -283,9 +283,21 @@ function aiLyrics(root, vault, auth, fetcher = fetch) {
     },
     async models(id) {
       const response = await request(await config(id), '/models', { signal: AbortSignal.timeout(15000) });
-      const { data } = await response.json();
-      if (!Array.isArray(data)) fail('model-list');
-      return [...new Set(data.map((item) => item.id).filter((id) => within(id, 120) && id))].sort().slice(0, 500);
+      const body = await response.json().catch(() => null);
+      const valid = (value) => within(value, 120) && !!value.trim();
+      // A ChatGPT sign-in lists the models its plan offers as { models: [{ slug, visibility }] }, in the order the
+      // service gives (only the listed ones are offered); an API key's list is the API's { data: [{ id }] }.
+      if (id === 'chatgpt' && Array.isArray(body?.models))
+        return [
+          ...new Set(
+            body.models
+              .filter((item) => !item?.visibility || item.visibility === 'list')
+              .map((item) => item?.slug)
+              .filter(valid),
+          ),
+        ].slice(0, 500);
+      if (!Array.isArray(body?.data)) fail('model-list');
+      return [...new Set(body.data.map((item) => item?.id).filter(valid))].sort().slice(0, 500);
     },
     async translate(sender, data) {
       const input = requestData(data);

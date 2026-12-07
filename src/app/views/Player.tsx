@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import { D, Lib } from '../bridge';
-import { ui, lib, settings, useStore, useIndex, fmtTime, trackOf, songOf, openMenu } from '../state';
+import { ui, lib, settings, useStore, useTrack, useIndex, fmtTime, songOf, openMenu } from '../state';
 import { Icon } from '../ui/icons';
 import { Button, IconButton, Seg, Cover, Swap, usePresence, usePictureKey } from '../ui/kit';
 import { LiveEq } from '../ui/LiveEq';
@@ -281,8 +281,7 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
   const shownId = useStore(player, (x) => x.shownId || x.id),
     dir = useStore(player, (x) => x.dir),
     expanded = useStore(ui, (x) => x.layer !== 'none');
-  useStore(lib, (x) => x.tracks);
-  const track = trackOf(shownId),
+  const track = useTrack(shownId),
     dock = useRef<HTMLElement>(null),
     artwork = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -465,8 +464,7 @@ export function PlayerCard({ tools }: { tools?: React.ReactNode }) {
     onStage = useStore(ui, (x) => x.layer !== 'none'),
     // (the pointer still — full screen on the play page, any time over the effect lyrics: the bar rests out of sight)
     idle = useStore(ui, (x) => x.idle && x.layer !== 'none');
-  useStore(lib, (x) => x.tracks);
-  const t = trackOf(id),
+  const t = useTrack(id),
     card = useRef<HTMLDivElement>(null),
     portrait = usePortraitPhone();
   useLayoutEffect(() => {

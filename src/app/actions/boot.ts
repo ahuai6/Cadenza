@@ -131,6 +131,15 @@ export function systemBack(): boolean {
   at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
   return escaped ?? true;
 }
+/** The app's screen back from the background (a phone's: AndroidHost's MainActivity, window.cadenzaShown). The page
+ *  draws its next picture anew, whole: on some phones the screen came back black until a touch, the page's last
+ *  picture gone with the background and no change on the page to draw a new one (4.1.0, a listener's phone). The root
+ *  taken a shade off whole opacity and back over two frames is a change to all of it, drawn at once and invisible. */
+export function redrawShown() {
+  const root = document.documentElement;
+  root.style.opacity = '0.999';
+  requestAnimationFrame(() => requestAnimationFrame(() => (root.style.opacity = '')));
+}
 /** The keys: the player's own (space plays or pauses: commands/playback.ts) wherever no page takes the key for itself,
  *  Esc steps back (stepBack), arrows seek in the playing page and the effect view. The mouse's back button steps back
  *  as Esc does. */
@@ -161,7 +170,10 @@ export function bindKeys(): () => void {
   addEventListener('keydown', k);
   addEventListener('mousedown', mouse);
   // (the app asks the page for the system's back before leaving: AndroidHost's MainActivity)
-  if (D?.platform === 'android') window.cadenzaBack = systemBack;
+  if (D?.platform === 'android') {
+    window.cadenzaBack = systemBack;
+    window.cadenzaShown = redrawShown;
+  }
   const offEdit = bindEditingKey(),
     offInput = trackInputMode();
   return () => {
@@ -170,6 +182,7 @@ export function bindKeys(): () => void {
     removeEventListener('keydown', k);
     removeEventListener('mousedown', mouse);
     if (window.cadenzaBack === systemBack) delete window.cadenzaBack;
+    if (window.cadenzaShown === redrawShown) delete window.cadenzaShown;
   };
 }
 /** Go to a page (closing the now-playing and effect layers). */
