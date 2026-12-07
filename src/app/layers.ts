@@ -50,6 +50,9 @@ type Grow = {
   /** the block's right corners (none where it meets the window's edge) */
   radR: number;
   x0: number;
+  /** upright on a phone: how far below its rest the sheet's content starts — the bar's cover's height above the page's
+   *  cover — so the content rides up with the flown cover and the sheet's edge (0 elsewhere) */
+  y0: number;
   bound: boolean;
   /** what is written on the sheet, each with the strength it has at rest (the picture is faint on the page) */
   fade: [HTMLElement, number][];
@@ -79,11 +82,13 @@ function measureGrow() {
   const W = innerWidth,
     H = innerHeight;
   let x0 = Math.round(d.left),
+    y0 = 0,
     bound = false;
   if (dockCover && npCover) {
     const dc = dockCover.getBoundingClientRect(),
       nc = npCover.getBoundingClientRect(),
       restLeft = nc.left - lastX;
+    if (form.get().phone && form.get().portrait) y0 = Math.max(0, Math.round(dc.top - nc.top));
     if (dc.width > 8 && Math.abs(dc.width - nc.width) <= 2 && Math.abs(dc.top - nc.top) <= 2) {
       x0 = Math.round(dc.left - restLeft);
       bound = true;
@@ -108,6 +113,7 @@ function measureGrow() {
     rad: parseFloat(getComputedStyle(dock).borderTopLeftRadius) || 0,
     radR: parseFloat(getComputedStyle(dock).borderTopRightRadius) || 0,
     x0,
+    y0,
     bound,
     fade,
   };
@@ -129,11 +135,18 @@ function applyNp(value: number) {
   const on = p > 0 || fx;
   const W = innerWidth;
   const g = !fx && p > 0 && p < 1 ? grow : null;
-  // (the strokes: opening, tall then wide; closing, wide all the way and tall at the end — see TALL)
-  const tall = smooth(ramp(p, 0, TALL)),
-    wide = strokes === 'open' ? ramp(p, TALL, 1) : p;
+  // (the strokes: opening, tall then wide; closing, wide all the way and tall at the end — see TALL. On a phone held
+  // upright the block is the screen's width already: all its edges go out together, each as the flown cover goes —
+  // the same spring, the same share of the way —, so the sheet spreads from the bar with the cover as if the two were
+  // one thing (the listener, 2026-12-07: the ground filled the screen in the first fifth of the move, long before the
+  // cover had come up))
+  const upright = form.get().phone && form.get().portrait,
+    tall = upright ? p : smooth(ramp(p, 0, TALL)),
+    wide = upright ? p : strokes === 'open' ? ramp(p, TALL, 1) : p;
   // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the move)
-  const x = fx ? 0 : g ? Math.round(g.x0 * (1 - wide)) : Math.round((1 - p) * W);
+  const x = fx ? 0 : g ? Math.round(g.x0 * (1 - wide)) : Math.round((1 - p) * W),
+    // (upright: the content as far below its rest as the flown cover is below its own — the two go up as one)
+    y = g ? Math.round(g.y0 * (1 - tall)) : 0;
   // the visible sheet's edges in the window: the bar's block at 0, the whole window at 1
   const left = g ? g.l * (1 - wide) : x;
   lastX = x;
@@ -141,14 +154,14 @@ function applyNp(value: number) {
     mark(panel, 'vis', on);
     mark(panel, 'moving', p > 0 && p < 1 && !fx);
     mark(panel, 'growing', !!g);
-    panel.style.transform = `translate3d(${x}px, 0, 0)`;
+    panel.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     if (g) {
       const kt = 1 - tall,
         kw = 1 - wide,
         rad = g.rad * (1 - p) + winCorner() * p,
         radR = g.radR * (1 - p) + winCorner() * p;
-      // (in the sheet's own coordinates: it stands x to the right)
-      panel.style.clipPath = `inset(${(g.t * kt).toFixed(1)}px ${(x + g.r * kw).toFixed(1)}px ${(g.b * kt).toFixed(1)}px ${(left - x).toFixed(1)}px round ${rad.toFixed(1)}px ${radR.toFixed(1)}px ${radR.toFixed(1)}px ${rad.toFixed(1)}px)`;
+      // (in the sheet's own coordinates: it stands x to the right and y down)
+      panel.style.clipPath = `inset(${(g.t * kt - y).toFixed(1)}px ${(x + g.r * kw).toFixed(1)}px ${(g.b * kt + y).toFixed(1)}px ${(left - x).toFixed(1)}px round ${rad.toFixed(1)}px ${radR.toFixed(1)}px ${radR.toFixed(1)}px ${rad.toFixed(1)}px)`;
     } else if (panel.style.clipPath) panel.style.clipPath = '';
     // the grounds and what is written on them, both ways the same: the bar's own content (lifted over the sheet while
     // it grows — the sheet's grey stands in for the bar's own ground, the same block) fades out as the block starts to
@@ -171,7 +184,11 @@ function applyNp(value: number) {
     const H = innerHeight,
       top = g ? g.t * (1 - tall) : 0,
       foot = g ? g.b * (1 - tall) : 0;
-    shade.style.transform = `translate3d(${Math.round(left)}px, ${top.toFixed(1)}px, 0) scaleY(${((H - top - foot) / H).toFixed(4)})`;
+    // (upright, the box casts no shadow of its own and only carries the edge's, above the sheet's top: moved, never
+    // scaled, so that shadow keeps its depth — Shell.module.css)
+    shade.style.transform = upright
+      ? `translate3d(${Math.round(left)}px, ${top.toFixed(1)}px, 0)`
+      : `translate3d(${Math.round(left)}px, ${top.toFixed(1)}px, 0) scaleY(${((H - top - foot) / H).toFixed(4)})`;
     const edge = shade.firstElementChild as HTMLElement | null;
     // (the deeper shadow along the edge goes with the edge's sweep across: none while the block only grows tall)
     if (edge) edge.style.opacity = Math.min(1, (g ? wide : p) / SHADE_FULL).toFixed(3);
@@ -377,9 +394,12 @@ async function midSwap(swap: () => void, my: number) {
 type CarriedBox = Box & { rot: number; radius: number };
 let carried: HTMLElement | null = null;
 function dropCarried() {
-  carried?.remove();
+  // (only what this hid is shown again: every request drops a copy first, and one that turned the sheet back half way
+  // showed the page's cover beside its flown copy — the flight's own hiding undone — 2026-12-07)
+  if (!carried) return;
+  carried.remove();
   carried = null;
-  if (refs.npCover) refs.npCover.style.visibility = '';
+  if (refs.npCover && !flight) refs.npCover.style.visibility = '';
 }
 function pageCover(): CarriedBox | null {
   const el = refs.npCover;

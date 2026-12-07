@@ -685,9 +685,17 @@
   /* (the player bar's block above the places: Player.module.css) */
   --dock-phone: 72px;
 }
-/* (the sheet's shadow box is scaled to the bar's block's height as it grows: a shadow round the block would be squeezed
-   with it — upright the block's own shadow fades instead, Player.module.css) */
+/* Upright the sheet spreads up from the bar's block, the cover with it (layers.ts): its shadow is cast up from its top
+   edge onto the library it is covering — a soft band over the edge, the box under the sheet casting none itself (the
+   block's own fades as the sheet starts, Player.module.css). The box is only moved there, never scaled. */
 :global(html[data-form='portrait']) .npShade {
+  box-shadow: none;
+}
+:global(html[data-form='portrait']) .npShade > i {
+  inset: -40px 0 auto;
+  width: auto;
+  height: 40px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.06) 45%, transparent);
   box-shadow: none;
 }
 :global(html[data-form='portrait']) :is(.places, .round[data-page='settings']) {
