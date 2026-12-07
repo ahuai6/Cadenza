@@ -26,7 +26,9 @@ run('npm', ['run', 'build:android']);
 run('node', ['scripts/native-android.mjs', 'aarch64']);
 run('node', ['scripts/models.mjs']);
 // (the phones' ABI only: the emulator's x86_64 is for debug builds)
-run(win ? 'gradlew.bat' : './gradlew', [':app:assembleRelease', '-q'], { cwd: path.join(ROOT, 'android') });
+// (named by its full path: cmd may not look in the working folder for a program — NoDefaultCurrentDirectoryInExePath)
+const android = path.join(ROOT, 'android');
+run(`"${path.join(android, win ? 'gradlew.bat' : 'gradlew')}"`, [':app:assembleRelease', '-q'], { cwd: android });
 
 const built = path.join(ROOT, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
 if (!existsSync(built)) {
