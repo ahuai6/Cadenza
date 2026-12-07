@@ -726,3 +726,15 @@
   gap: var(--s-2);
   margin-inline-end: calc(-1 * var(--s-2));
 }
+/* (a row's heart is in its ⋯ on a phone: a song chosen as a favourite keeps a small filled heart beside its length, the
+   others nothing — the row is the cover, the song, its length and the ⋯) */
+:global(html[data-form='portrait']) .row {
+  grid-template-columns: 46px minmax(48px, 1fr) 24px 36px var(--hit);
+}
+:global(html[data-form='portrait']) .row > [data-fav] {
+  width: 24px;
+  pointer-events: none;
+}
+:global(html[data-form='portrait']) .row > [data-fav]:not([data-on='true']) {
+  visibility: hidden;
+}

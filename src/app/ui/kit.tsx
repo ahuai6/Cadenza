@@ -1105,7 +1105,8 @@ function MenuList({
           <button
             key={i}
             type="button"
-            role="menuitem"
+            role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={it.checked}
             data-danger={it.danger || undefined}
             disabled={it.disabled}
             aria-haspopup={it.sub ? 'menu' : undefined}
@@ -1133,6 +1134,7 @@ function MenuList({
             {it.icon ? <Icon n={it.icon} size={16} /> : <i />}
             <span>{it.label}</span>
             {it.sub && <Icon n="chevronRight" size={14} />}
+            {it.checked && <Icon n="check" size={14} />}
           </button>
         ),
       )}

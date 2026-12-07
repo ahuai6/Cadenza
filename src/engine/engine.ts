@@ -139,10 +139,9 @@ export class Engine extends Emitter<EngineEvents> {
   /** Whether the canvas shows a picture: a scene drawn, or the song before's held over while the next is made (not once
    *  it has begun to fade). Without one the canvas is empty, and the effect lyrics cover it with the song's cover. */
   pictured = false;
-  /** a change of style being made ready (restyle): the picture stays covered and nothing is drawn until it is */
+  /** a change of style being made ready (restyle): nothing is drawn until it is — the last frame stays on the canvas */
   private covered = 0;
   private pictureIs(on: boolean) {
-    on = on && !this.covered;
     if (on === this.pictured) return;
     this.pictured = on;
     this.emit('picture', on);
@@ -683,12 +682,13 @@ export class Engine extends Emitter<EngineEvents> {
     return true;
   }
 
-  /** Change the shown song's style (a theme, a look, a motion) as one change: while the effect lyrics show, the picture
-   *  is covered at once (the waiting cover — the canvas has no picture as far as the page is concerned) and nothing
-   *  more is drawn, the change is made, the song is planned again, and what the new style draws with — a Folia world's
-   *  runtime, the renderers of its effects, its type — is made out of sight; then the picture comes back whole. Before,
-   *  the new style was drawn from the next frame, half made (4.0.0-alpha.20). `apply` makes the change (false: none was
-   *  made). A later change takes over from an earlier one still being made. */
+  /** Change the shown song's style (a theme, a look, a motion) as one change: while the effect lyrics show, nothing more
+   *  is drawn — the last frame of the style before stays on the canvas, still —, the change is made, the song is planned
+   *  again, and what the new style draws with — a Folia world's runtime, the renderers of its effects, its type — is
+   *  made out of sight; then the new style is drawn whole. Before, the new style was drawn from the next frame, half
+   *  made (4.0.0-alpha.20); then the picture was covered by the waiting cover meanwhile, which on a phone, slower to
+   *  make a style, flashed the song's cover in the middle of the screen at each change (2026-12-07, the listener).
+   *  `apply` makes the change (false: none was made). A later change takes over from an earlier one still being made. */
   async restyle(apply: () => boolean): Promise<boolean> {
     const s = this.session;
     if (!s || this.view !== 'effect') {
@@ -698,7 +698,6 @@ export class Engine extends Emitter<EngineEvents> {
     }
     const my = ++this.restyles;
     this.covered++;
-    this.pictureIs(false);
     try {
       if (!apply()) return false;
       if (s.needsFlush) await s.flush();

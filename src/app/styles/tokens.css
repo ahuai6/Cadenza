@@ -155,6 +155,10 @@
   --float: #1a1a1a;
   --float-2: #262626;
   --dock-ground: var(--block);
+  /* the player bar's block above the places on a phone held upright: lifted off the list scrolling under it, its shadow
+     mostly upward — under it, no more than the gap to the places, whose bar lies above it (Player.module.css); on the dark paper a hair of light along its top edge does the
+     most */
+  --dock-lift: inset 0 1px rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.3), 0 -6px 24px -12px rgba(0, 0, 0, 0.7);
   --sheet-bg: var(--bg);
   --stage-ground: var(--spread-bg);
   --pick: #f2f2f2;
@@ -247,6 +251,7 @@
 }
 /* Light, neutral (the default tone, white) */
 :root[data-theme='light'] {
+  --dock-lift: 0 1px 2px rgba(0, 0, 0, 0.06), 0 -6px 24px -12px rgba(0, 0, 0, 0.24);
   --bg: #ffffff;
   /* (a block a step darker than the paper, as plain as the dark theme's: at #f4 it all but vanished on white, the more
      once the title bar's wash tints the paper — the listener, 2026-12-05) */

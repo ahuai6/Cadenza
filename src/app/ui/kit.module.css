@@ -758,6 +758,10 @@
 .menu button svg {
   color: var(--fg-3);
 }
+/* (a switch that is on: its tick at the end, in the accent) */
+.menu button[aria-checked='true'] > svg:last-child {
+  color: var(--accent);
+}
 .menu button[data-danger] {
   color: var(--danger);
 }

@@ -228,6 +228,24 @@ async function run(browser, theme) {
   // a phone has no window: none of its buttons, on the playing page's bar either
   const winBtns = await p.evaluate(() => document.querySelectorAll('button[data-close]').length);
   ok(`${theme}: no window buttons on a phone`, winBtns === 0, `${winBtns}`);
+  // the cover in the middle of the left half, the song under it (2026-12-07, the listener: not pushed to the left edge)
+  const side = await p.evaluate(() => {
+    const r = (q) => document.querySelector(q)?.getBoundingClientRect();
+    const half = r('[data-test="np"] [data-leaf="left"]'),
+      cover = r('[data-test="np-cover"]'),
+      title = r('[data-test="np"] [data-leaf="left"] h1, [data-test="np"] [data-leaf="left"] [class*="title"]');
+    return half && cover && title
+      ? {
+          off: Math.round(cover.left + cover.width / 2 - (half.left + half.width / 2)),
+          below: Math.round(title.top - cover.bottom),
+        }
+      : null;
+  });
+  ok(
+    `${theme}: sideways, the cover centred in its half and the song under it`,
+    !!side && Math.abs(side.off) <= 2 && side.below >= 0,
+    JSON.stringify(side),
+  );
   await shot('np-sideways');
   await p.evaluate(() => document.querySelector('[data-test="np-collapse"]')?.click());
   await settle(p, 1200);

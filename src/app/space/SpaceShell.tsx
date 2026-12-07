@@ -2,7 +2,7 @@
 // half of the interface: it keeps the logic half (state, actions, playback, the bridge) exactly as the classic pages do.
 // The scene reads the library and the song playing through bind.ts, and plays through it; the settings page is React,
 // opened by the scene (the gear, the , key, the south chapel's sculptures).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { shell, shellShown, switchShell } from '../actions/shell';
 import { bindEditingKey } from '../editing';
 import { ensureFont } from '../../engine';
@@ -19,7 +19,7 @@ import { ModalHost, askConfirm, askText, editMeta } from '../ui/dialogs';
 import { targetOf } from './targets';
 import { MiniLyrics } from '../ui/MiniLyrics';
 import { lang as langStore, tx } from '../../i18n';
-import { usePortraitPhone } from '../form';
+import { usePhone, usePortraitPhone } from '../form';
 import { useStore, settings, ui, openMenu } from '../state';
 import './space.css';
 import s from './SpaceShell.module.css';
@@ -48,7 +48,19 @@ export function SpaceShell() {
     mini = useStore(ui, (x) => !!x.win.mini),
     // (the rooms are walked on a phone on its side: held upright, it is asked to turn — docs/design/phone.md)
     upright = usePortraitPhone(),
+    phone = usePhone(),
     away = useStore(ui, (x) => !!x.win.min);
+  // on a phone the player is part of the bar along the top, after the search and before the way out (the listener,
+  // 2026-12-07: one bar, the song right after the search, nothing left empty between them — space.css): its element is
+  // moved into the bar, and leaves its own mosaic to the bar's. Each HUD built anew (a language, a scene) is moved again;
+  // the scene finds its parts by id, wherever they are.
+  useLayoutEffect(() => {
+    const player = root.current?.querySelector<HTMLElement>('.player'),
+      leave = root.current?.querySelector<HTMLElement>('#leave');
+    if (!phone || !player || !leave?.parentElement) return;
+    leave.parentElement.insertBefore(player, leave);
+    player.removeAttribute('data-mosaic');
+  }, [phone, lang, gen, night]);
   const cfgPresence = usePresence(cfg.open);
   const lastDetail = useRef(detail);
   if (detail) lastDetail.current = detail;

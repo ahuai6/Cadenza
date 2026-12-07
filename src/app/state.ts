@@ -35,6 +35,8 @@ export interface MenuItem {
   icon?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** a switch: shown ticked while on (menuitemcheckbox) */
+  checked?: boolean;
   run?: () => void;
   sub?: (MenuItem | '-')[];
 }

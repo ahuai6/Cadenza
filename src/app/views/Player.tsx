@@ -500,12 +500,21 @@ export function PlayerCard({ tools }: { tools?: React.ReactNode }) {
           <Transport big />
           <QueueButton />
         </div>
-        <div className={s.phoneTools}>
-          {tools}
-          {!tools && <DeskButton />}
-          <EditModeButton bar />
-          {tools && <Heart id={t.id} />}
-        </div>
+        {/* (over the effect lyrics, their tools; on the playing page the edit mode is in the song's ⋯ by its title,
+            so the row is there only for what has no other place) */}
+        {tools ? (
+          <div className={s.phoneTools}>
+            {tools}
+            <EditModeButton bar />
+            <Heart id={t.id} />
+          </div>
+        ) : (
+          D?.deskFeed && (
+            <div className={s.phoneTools}>
+              <DeskButton />
+            </div>
+          )
+        )}
       </div>
     );
   return (

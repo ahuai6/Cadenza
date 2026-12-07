@@ -271,7 +271,9 @@
    to the top left with the song beside it; a swipe down over it brings the cover back (NowPlaying: usePortraitLyrics,
    which moves the parts between the two). */
 :global(html[data-form='portrait']) .np {
-  --np-cover-phone: min(calc(100vw - 2 * var(--gutter)), 30vh);
+  /* (the page's one large thing: its buttons are three icons by the title, the room they left is the cover's) */
+  /* (as wide as the lyrics' words below it where the screen is tall enough, the song's words on its two edges) */
+  --np-cover-phone: min(calc(100vw - 2 * (var(--gutter) + var(--np-text-inset))), 40vh);
   /* (where the lyric lines' text starts inside the page's margin: the list's padding and a line's, ui/NpLyrics.module.css
      — the song's words and the small cover line up with it) */
   --np-text-inset: 22px;
@@ -299,6 +301,9 @@
   width: 100%;
 }
 :global(html[data-form='portrait']) .info {
+  width: var(--np-cover-phone);
+}
+:global(html[data-form='portrait']) .np[data-lyrics-up='true'] .info {
   width: 100%;
 }
 :global(html[data-form='portrait']) .meta {
@@ -306,9 +311,6 @@
 }
 :global(html[data-form='portrait']) .kicker {
   display: none;
-}
-:global(html[data-form='portrait']) .infoIn > .acts {
-  margin-top: var(--s-4);
 }
 :global(html[data-form='portrait']) .np[data-lyrics-up='true'] .left {
   grid-template-columns: 64px minmax(0, 1fr);
@@ -319,7 +321,7 @@
 :global(html[data-form='portrait']) .np[data-lyrics-up='true'] .coverBox {
   width: 64px;
 }
-:global(html[data-form='portrait']) .np[data-lyrics-up='true'] :is(.qrow, .acts) {
+:global(html[data-form='portrait']) .np[data-lyrics-up='true'] .qrow {
   display: none;
 }
 :global(html[data-form='portrait']) .np[data-lyrics-up='true'] .title {
@@ -327,53 +329,53 @@
 }
 
 /* ---------- a phone on its side ---------- */
-/* Between the title bar and the player bar there is some 200 px: the cover stands beside the song, as tall as that
-   allows, the lyrics keep the right half. The album line and the tags give way (both are in the song's ⋯ and its
-   information); the two buttons take a little less room. */
+/* Between the title bar and the player bar there is some 200 px: the left half holds the cover in its middle, the song
+   under it — its name and artist, its three icons on the same row —, the lyrics keep the right half (the listener,
+   2026-12-07: the cover alone against the left edge read as pushed aside). The cover is as tall as what is left once
+   the song's row is under it. The album line and the tags give way (both are in the song's ⋯ and its information). */
 :global(html[data-form='landscape']) .np {
-  /* the room left: the window less both bars, the page's padding (2 × 12) */
-  --np-cover-side: clamp(80px, calc(100vh - var(--tb-h) - var(--card-h) - 24px), 160px);
+  /* the room left: the window less both bars, the page's padding (2 × 12), the song's row and its gap (52 + 14) */
+  --np-cover-side: clamp(72px, calc(100vh - var(--tb-h) - var(--card-h) - 24px - 66px), 160px);
 }
 :global(html[data-form='landscape']) .main {
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--s-5);
   padding: 12px var(--gutter);
 }
 :global(html[data-form='landscape']) .left {
-  grid-template-columns: var(--np-cover-side) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
-  align-items: center;
-  justify-items: stretch;
-  gap: var(--s-4);
+  justify-items: center;
+  gap: 14px;
 }
-:global(html[data-form='landscape']) :is(.coverBox, .info, .cover) {
-  width: 100%;
+:global(html[data-form='landscape']) :is(.coverBox, .cover) {
+  width: var(--np-cover-side);
+}
+/* (the song's row wider than the cover — its name and three icons need some 280 px —: the name and the icons one group,
+   as wide as they are, centred under the cover; a long name scrolls within its share) */
+:global(html[data-form='landscape']) .info {
+  width: min(100%, 360px);
 }
 :global(html[data-form='landscape']) .meta {
+  grid-template-columns: fit-content(220px) auto;
+  justify-content: center;
   margin-inline-end: 0;
 }
 :global(html[data-form='landscape']) :is(.kicker, .qrow) {
   display: none;
 }
 :global(html[data-form='landscape']) .title {
-  font-size: 24px;
+  font-size: 22px;
 }
-:global(html[data-form='landscape']) .infoIn > .acts {
-  margin-top: var(--s-4);
-  gap: var(--s-2);
+/* (the song's row tight under the cover: its name and artist closer than upright, where the page has the height) */
+:global(html[data-form='landscape']) .meta > div {
+  gap: 2px;
 }
-:global(html[data-form='landscape']) .fx {
-  padding-inline: 14px;
-}
-/* (the song's ⋯ stays on the buttons' row: a finger's target beside two pills was pushed under them) */
-:global(html[data-form='landscape']) .infoIn > .acts {
-  flex-wrap: nowrap;
-}
-:global(html[data-form='landscape']) .infoIn > .acts {
-  gap: var(--s-1);
-}
-:global(html[data-form='landscape']) .infoIn > .acts > .fx {
-  flex: none;
-  padding-inline: 12px;
-  white-space: nowrap;
+
+/* on a phone the song's buttons are icons by its title — the effect lyrics, the heart, the ⋯ (NowPlaying.tsx) — set so
+   the last icon's own edge meets the cover's right edge (a button pads its icon by 12) */
+:global(html[data-form]) .heart {
+  display: flex;
+  align-items: center;
+  margin-inline-end: -12px;
 }

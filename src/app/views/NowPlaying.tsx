@@ -15,7 +15,8 @@ import { Marquee } from '../ui/Marquee';
 import { HifiBadge, Heart } from './Player';
 import { npLyrics, NpViewOptions } from './Modals';
 import { menuFor } from '../commands';
-import { usePortraitPhone } from '../form';
+import { usePhone, usePortraitPhone } from '../form';
+import { toggleEditing, useEditing } from '../editing';
 import { Drive, rectOf } from '../motion';
 import s from './NowPlaying.module.css';
 
@@ -167,11 +168,20 @@ export function NowPlaying() {
   // one idle the whole window shares (Shell keeps it), so the player bar goes with them
   const idle = useStore(ui, (x) => x.idle) && layer === 'np';
   const pictureKey = usePictureKey(t?.id, t?.cover);
+  const phone = usePhone(),
+    editing = useEditing();
   if (!t) return null;
   // (the song's own menu, as in the library; its lyrics have their own button beside it, and the song playing is not
   // played again)
   const more = (e: React.MouseEvent) =>
-    openMenu(e, menuFor({ kind: 'track', track: t, list: [t] }, ['track.play', 'track.playNext']));
+    openMenu(e, [
+      // (on a phone the song's lyrics have no button of their own: the screen keeps to the cover — docs/design/phone.md)
+      phone && { label: tx('np.lyrics'), icon: 'lyrics', run: () => void npLyrics() },
+      // (and the edit mode, which the bar keeps as an icon on a computer and over the effect lyrics)
+      phone && { label: tx('edit.mode'), icon: 'pencil', checked: editing, run: () => void toggleEditing() },
+      phone && '-',
+      ...menuFor({ kind: 'track', track: t, list: [t] }, ['track.play', 'track.playNext']),
+    ]);
   const live = layer === 'np';
   // above the title: the album, its year and the track's place on it
   const kicker = [t.album, t.year, t.track ? tx('np.trackNo', { n: t.track }) : ''].filter(Boolean).join(' · ');
@@ -216,7 +226,13 @@ export function NowPlaying() {
                       </div>
                     </Swap>
                     <span className={s.heart}>
+                      {/* (on a phone the song's own buttons are three quiet icons by its title, the cover the page's one
+                          large thing: the effect lyrics, the heart, and the ⋯ with the lyrics in it) */}
+                      {phone && (
+                        <IconButton n="sparkles" label={tx('s.fxLyrics')} data-test="open-fx" onClick={openFx} />
+                      )}
                       <Heart id={t.id} />
+                      {phone && <IconButton n="more" label={tx('s.more')} onClick={more} />}
                     </span>
                   </div>
                   <div className={s.qrow}>
@@ -225,25 +241,27 @@ export function NowPlaying() {
                     {album && <Badge>{tx('s.albumOn')}</Badge>}
                   </div>
                   {/* what else this song can be: its effect lyrics; and the rest of what can be done with it */}
-                  <div className={s.acts}>
-                    <button type="button" className={s.fx} data-feedback="" data-test="open-fx" onClick={openFx}>
-                      <Icon n="sparkles" size={16} />
-                      {tx('s.fxLyrics')}
-                    </button>
-                    {/* (the song's lyrics: which play, finding more, keeping them — a button of its own, not a menu's
+                  {!phone && (
+                    <div className={s.acts}>
+                      <button type="button" className={s.fx} data-feedback="" data-test="open-fx" onClick={openFx}>
+                        <Icon n="sparkles" size={16} />
+                        {tx('s.fxLyrics')}
+                      </button>
+                      {/* (the song's lyrics: which play, finding more, keeping them — a button of its own, not a menu's
                         item behind the edit mode, 4.0.0-alpha.20) */}
-                    <button
-                      type="button"
-                      className={s.fx + ' ' + s.quiet}
-                      data-feedback=""
-                      data-test="open-lyrics"
-                      onClick={() => void npLyrics()}
-                    >
-                      <Icon n="lyrics" size={16} />
-                      {tx('np.lyrics')}
-                    </button>
-                    <IconButton n="more" label={tx('s.more')} onClick={more} />
-                  </div>
+                      <button
+                        type="button"
+                        className={s.fx + ' ' + s.quiet}
+                        data-feedback=""
+                        data-test="open-lyrics"
+                        onClick={() => void npLyrics()}
+                      >
+                        <Icon n="lyrics" size={16} />
+                        {tx('np.lyrics')}
+                      </button>
+                      <IconButton n="more" label={tx('s.more')} onClick={more} />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

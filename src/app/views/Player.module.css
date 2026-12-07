@@ -832,6 +832,13 @@
 :global(html[data-form='portrait']) .dock {
   inset: auto var(--phone-edge) calc(var(--foot-h) + var(--dock-inset));
   height: var(--dock-phone);
+  box-shadow: var(--dock-lift);
+  transition: box-shadow var(--t-fast) var(--ease);
+}
+/* (as the playing page grows out of it the block's shadow fades, and comes back once the page has gone back into it:
+   the sheet's own shadow box (Shell.module.css .npShade) is squeezed to the block's height there, and casts none) */
+:global(html[data-form='portrait']) .dock[data-riding='true'] {
+  box-shadow: none;
 }
 :global(html[data-form='portrait']) .dockContent {
   grid-template-columns: 48px minmax(0, 1fr) auto;

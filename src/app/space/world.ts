@@ -1946,6 +1946,7 @@ export function createWorld(
     look: (dx, dy) => rig.look(dx, dy),
     tap: (x, y) => useAt(x, y),
     hold: (x, y) => menuAt(x, y),
+    scroll: (d) => wheelBy(d),
     signal: ac.signal,
   });
   onW('pointerup', (e) => {
@@ -2097,34 +2098,80 @@ export function createWorld(
     'wheel',
     (e) => {
       e.preventDefault();
-      const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
-      if (room === 'atrium' && inAtrium(me.pos, 1)) {
-        wall.wheel(d);
-        return;
-      }
-      // the gallery's albums and the collection room's playlists turn their pages as the atrium's songs do: there the wheel
-      // is theirs anywhere in the room (a notch or a swipe's worth a page, at most a page every half second) and never
-      // moves the view; elsewhere it walks
-      if (room === 'gallery' || room === 'lists') {
-        const now = performance.now();
-        pageWheel = now - pageWheelAt > 400 ? d : pageWheel + d;
-        pageWheelAt = now;
-        if (Math.abs(pageWheel) >= 60 && now - pageTurnAt > 500) {
-          pageTurnAt = now;
-          const step = pageWheel > 0 ? 1 : -1;
-          pageWheel = 0;
-          if (room === 'gallery' ? navePages(LIB) > 1 : listPages() > 1) {
-            hideCards();
-            if (room === 'gallery') setNavePage(navePg + step);
-            else setListPage(listPg + step);
-          }
-        }
-        return;
-      }
-      walk.push(-d * 0.02);
+      wheelBy(e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1));
     },
     { passive: false },
   );
+  /** The wheel's turn (px down): the atrium's wall rolls, the gallery's and the collection room's pages turn, elsewhere
+   *  one walks. Two fingers drawn up and down on a phone are the same (systems/touch.ts). */
+  function wheelBy(d: number) {
+    if (room === 'atrium' && inAtrium(me.pos, 1)) {
+      wall.wheel(d);
+      return;
+    }
+    // the gallery's albums and the collection room's playlists turn their pages as the atrium's songs do: there the wheel
+    // is theirs anywhere in the room (a notch or a swipe's worth a page, at most a page every half second) and never
+    // moves the view; elsewhere it walks
+    if (room === 'gallery' || room === 'lists') {
+      const now = performance.now();
+      pageWheel = now - pageWheelAt > 400 ? d : pageWheel + d;
+      pageWheelAt = now;
+      if (Math.abs(pageWheel) >= 60 && now - pageTurnAt > 500) {
+        pageTurnAt = now;
+        const step = pageWheel > 0 ? 1 : -1;
+        pageWheel = 0;
+        turnPage(step);
+      }
+      return;
+    }
+    walk.push(-d * 0.02);
+  }
+  /** The room's pages by one (1 on, -1 back): the gallery's albums, the collection room's playlists, a tier of the
+   *  atrium's wall. */
+  function turnPage(step: number) {
+    if (room === 'atrium') {
+      wall.page(step);
+      return;
+    }
+    if (room !== 'gallery' && room !== 'lists') return;
+    if (room === 'gallery' ? navePages(LIB) < 2 : listPages() < 2) return;
+    hideCards();
+    if (room === 'gallery') setNavePage(navePg + step);
+    else setListPage(listPg + step);
+  }
+  /** Where the room stands in its pages, [page, of] from 1 — none where it has none, or only one. */
+  function pagesHere(): [number, number] | null {
+    const at: [number, number] | null =
+      room === 'gallery'
+        ? [navePg + 1, navePages(LIB)]
+        : room === 'lists'
+          ? [listPg + 1, listPages()]
+          : room === 'atrium'
+            ? [Math.max(0, Math.round(wall.goal)) + 1, wall.tiers]
+            : null;
+    return at && at[1] > 1 ? at : null;
+  }
+  // the pages by touch (a phone has no wheel and no PageUp): a pager under the top row where the room has pages —
+  // the turn of the wheel stays the two fingers' (space.css hides it where there is a wheel)
+  const pager = $('pager'),
+    pagerN = $('pg-n');
+  $('pg-prev').addEventListener('click', () => turnPage(-1), { signal: ac.signal });
+  $('pg-next').addEventListener('click', () => turnPage(1), { signal: ac.signal });
+  let pagerWas = '';
+  function pagerTick() {
+    const at = pagesHere(),
+      now = at ? `${room}:${at[0]}/${at[1]}` : '';
+    if (now === pagerWas) return;
+    pagerWas = now;
+    pager.hidden = !at;
+    if (at) {
+      pagerN.textContent = `${at[0]} / ${at[1]}`;
+      // (the gallery's and the collection room's pages go round, as the wheel turns them; the atrium's wall stops at its ends)
+      const ends = room === 'atrium';
+      ($('pg-prev') as HTMLButtonElement).disabled = ends && at[0] <= 1;
+      ($('pg-next') as HTMLButtonElement).disabled = ends && at[0] >= at[1];
+    }
+  }
   const typing = () => {
     const a = document.activeElement;
     return !!a && /INPUT|TEXTAREA/.test(a.tagName) && !['checkbox', 'range'].includes((a as HTMLInputElement).type);
@@ -2873,6 +2920,7 @@ export function createWorld(
     // (the wall stars twinkle on their own clock; held still under reduced motion)
     if (wallStars && !RM()) wallStars.material.uniforms.time.value = now / 1000;
     hoverTick();
+    pagerTick();
     dream.step(dt);
     audioTick(dt);
     lyricsTick(now, dt);

@@ -685,6 +685,11 @@
   /* (the player bar's block above the places: Player.module.css) */
   --dock-phone: 72px;
 }
+/* (the sheet's shadow box is scaled to the bar's block's height as it grows: a shadow round the block would be squeezed
+   with it — upright the block's own shadow fades instead, Player.module.css) */
+:global(html[data-form='portrait']) .npShade {
+  box-shadow: none;
+}
 :global(html[data-form='portrait']) :is(.places, .round[data-page='settings']) {
   display: none;
 }

@@ -12,7 +12,11 @@ export function pointerFocusRelease() {
       if (!(e instanceof MouseEvent) || e.detail === 0) return;
       const el = document.activeElement as HTMLElement | null;
       if (!el || el === document.body || el.matches(KEEPS)) return;
-      if (el.closest('button, a, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [tabindex]'))
+      if (
+        el.closest(
+          'button, a, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="option"], [tabindex]',
+        )
+      )
         requestAnimationFrame(() => {
           if (document.activeElement === el) el.blur();
         });

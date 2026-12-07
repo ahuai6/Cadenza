@@ -555,3 +555,15 @@ li[data-protected] {
 .list li[data-picked='true'] {
   background: var(--surface-2);
 }
+
+/* on a phone the player is in the row along the top: what opens from it opens under the row, down to the screen's foot */
+:global(:root[data-form]) .panel {
+  top: var(--space-under);
+  bottom: var(--space-bottom);
+  max-height: none;
+  height: auto;
+}
+:global(:root[data-form]) .detail {
+  top: var(--space-under);
+  bottom: var(--space-bottom);
+}

@@ -156,3 +156,9 @@
     flex-wrap: wrap;
   }
 }
+
+/* on a phone the controls are one row along the top: the settings open under it, down to the screen's foot */
+:global(:root[data-form]) .panel {
+  top: var(--space-under);
+  bottom: var(--space-bottom);
+}

@@ -13,6 +13,10 @@ const gear =
 const leave =
   '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>';
 
+// (the pager's arrows: lucide's chevrons)
+const chev = (d: string) =>
+  `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+
 export const hudHtml = () => `
 <canvas id="world" aria-label="${esc(ts('canvas'))}"></canvas>
 <div class="veil" id="veil"></div>
@@ -41,6 +45,7 @@ export const hudHtml = () => `
     <span class="winbtns" id="win-btns"></span>
   </div>
 </header>
+<div class="hud pager card" id="pager" data-mosaic hidden><button class="cfg" id="pg-prev" aria-label="${esc(ts('pagePrev'))}" title="${esc(ts('pagePrev'))}">${chev('m15 18-6-6 6-6')}</button><span id="pg-n"></span><button class="cfg" id="pg-next" aria-label="${esc(ts('pageNext'))}" title="${esc(ts('pageNext'))}">${chev('m9 18 6-6-6-6')}</button></div>
 <div class="hud sign" id="sign" style="opacity:0"><i>The Gallery</i><b>${esc(ts('room.gallery'))} · ${esc(ts('room.gallery.sub'))}</b><u></u></div>
 <div class="hud focus card" id="focus" data-mosaic data-presence hidden>
   <div class="eyebrow" id="f-eye"></div>

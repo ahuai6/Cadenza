@@ -475,17 +475,34 @@
 }
 
 /* ---------- on a phone (docs/design/phone.md, 空间) ---------- */
-/* On its side the screen has some 360 px of height: the top bar is one row — the rooms, the search, the way out and
-   the settings; the name and the rooms' second lines give way — and the player bar keeps to its own height, so the
-   rooms between them get most of the screen. The small window and the volume (the phone's keys) are not here. */
+/* On its side the screen has some 360 px of height: all of the space's controls are one bar along the top, the rooms
+   below it whole (the listener, 2026-12-07: one bar, not two blocks side by side). From the left: the rooms, the search
+   (an icon until it is used), the player — the song, the headphones and the player's tools —, and at the right end the
+   way out and the settings. The player's element is moved into the bar for it (SpaceShell.tsx) and takes all the
+   width the rest leaves, starting right after the search (the listener, 2026-12-07: no room left empty before it). The
+   name, the rooms' second lines, the small window and the volume (the phone's keys) give way. Everything that opened
+   above the player opens under the bar (SpacePanels, SpaceSettings). */
 :root[data-form] .space-root {
   --space-margin: var(--phone-edge);
   --space-top: max(8px, var(--sa-t));
   --space-bottom: max(8px, var(--sa-b));
+  /* (the bar's height) */
+  --space-row: 52px;
+  /* (where what opens under the row starts: the sign, the pager, the panels) */
+  --space-under: calc(var(--space-top) + var(--space-row) + 8px);
+}
+/* Upright (the space asks to be turned, but stays usable behind the ask) the bar has not the width for the player: the
+   bar is two rows, the player the whole of the second. */
+:root[data-form='portrait'] .space-root {
+  --space-under: calc(var(--space-top) + 2 * var(--space-row) + 8px);
 }
 :root[data-form] .space-root .top {
-  grid-template-columns: minmax(0, 1fr) auto;
-  padding: 2px 4px 2px 6px;
+  inset: var(--space-top) var(--space-margin) auto;
+  /* (the rooms as wide as their names — they scroll when even that is too much —, the rest the search's and after) */
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 0;
+  height: var(--space-row);
+  padding: 0 2px 0 4px;
 }
 :root[data-form] .space-root .top .mark {
   display: none;
@@ -494,25 +511,187 @@
   grid-column: 1;
   grid-row: 1;
   justify-content: start;
+  gap: 0;
 }
 :root[data-form] .space-root .places button {
-  padding-inline: 12px;
+  padding-inline: 8px;
+  font-size: 14px;
+}
+:root[data-form] .space-root .places button::after {
+  inset-inline: 6px;
 }
 :root[data-form] .space-root .places button small,
 :root[data-form] .space-root .search kbd {
   display: none;
 }
-:root[data-form] .space-root .search input {
-  width: 112px;
+:root[data-form] .space-root .top .tools {
+  justify-self: stretch;
+  min-width: 0;
+  gap: 0;
 }
-:root[data-form] .space-root .sign {
-  top: calc(var(--space-top) + 60px);
+/* (the search an icon: the whole of it is its field, which takes the row's width once used) */
+:root[data-form] .space-root .search {
+  flex: none;
+  width: var(--hit);
+  height: var(--hit);
+  padding: 0;
+  justify-content: center;
+  background: none;
+}
+:root[data-form] .space-root .search input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+:root[data-form] .space-root .search:focus-within {
+  position: absolute;
+  inset: 4px calc(2 * var(--hit) + 4px) auto 4px;
+  width: auto;
+  height: 44px;
+  justify-content: start;
+  padding-inline: 12px 6px;
+  background: var(--surface-2);
+  z-index: 2;
+}
+/* (the rooms step aside while it is used: the field lies where they were) */
+:root[data-form] .space-root .top:has(.search:focus-within) .places {
+  visibility: hidden;
+}
+:root[data-form] .space-root .search:focus-within input {
+  position: static;
+  opacity: 1;
+  flex: 1;
+}
+/* (the open field is itself what shows where the keys go: no ring drawn again inside it) */
+:root[data-form] .space-root .search input:focus-visible {
+  outline: none;
 }
 :root[data-form] .space-root .player {
-  padding: 4px 8px;
+  position: static;
+  translate: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  height: var(--space-row);
+  flex-wrap: nowrap;
+  gap: 0;
+  padding: 0 4px 0 2px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+/* (the bar's right end — the way out and the settings — set apart from the player's tools by a hairline) */
+:root[data-form] .space-root #leave {
+  position: relative;
+}
+:root[data-form='landscape'] .space-root #leave::before {
+  content: '';
+  position: absolute;
+  inset: 14px auto 14px -1px;
+  width: 1px;
+  background: var(--line-2);
+}
+/* (the search, once used, lies across the bar up to its right end: the player steps aside as the rooms do) */
+:root[data-form] .space-root:has(.search:focus-within) .player {
+  visibility: hidden;
+}
+:root[data-form] .space-root .player .t {
+  flex: 1 1 0;
+  align-self: stretch;
+  /* (the song's name and its artist on one line, the progress under them; the two centred in the bar's height together,
+     as the rooms' names are — three lines stacked filled it from its top edge) */
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  align-content: center;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 4px;
+  /* (the song's words a clear step from the play button, as the rooms' names are from each other) */
+  padding: 0 10px 0 12px;
+}
+:root[data-form] .space-root .player .t b {
+  font-size: 14px;
+  line-height: 18px;
+}
+:root[data-form] .space-root .player .t .bar {
+  grid-column: 1 / -1;
+}
+:root[data-form] .space-root .player .t :is(b, span) {
+  translate: none;
+}
+/* (its progress line thicker, as the classic bar's on a phone, under the song; the line in the middle of a strip a
+   finger's edge can catch) */
+:root[data-form] .space-root .player .bar {
+  min-height: 12px;
+}
+:root[data-form] .space-root .player .bar::before,
+:root[data-form] .space-root .player .bar i {
+  top: 4px;
+  height: 4px;
+}
+:root[data-form] .space-root .player .hp {
+  padding-inline: 8px;
+  font-size: 12px;
+}
+:root[data-form] .space-root .sign {
+  top: var(--space-under);
+}
+:root[data-form] .space-root :is(.subs, .focus) {
+  bottom: var(--space-bottom);
 }
 :root[data-form] .space-root :is(#mini, #p-extra > label) {
   display: none;
+}
+/* the room's pages by touch (world.ts pagerTick): only a phone's — a wheel turns them elsewhere; under the player's
+   right end, out of the way of the sign in the middle */
+.space-root .pager {
+  display: none;
+}
+:root[data-form] .space-root .pager:not([hidden]) {
+  inset: var(--space-under) var(--space-margin) auto auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+  height: 44px;
+  border-radius: var(--r-3);
+  font: 600 13px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-form] .space-root .pager .cfg {
+  width: 40px;
+  height: 40px;
+}
+:root[data-form] .space-root .pager .cfg:disabled {
+  opacity: 0.32;
+}
+:root[data-form] .space-root .pager span {
+  min-width: 44px;
+  text-align: center;
+}
+/* (upright: the bar two rows — the rooms, the search, the way out and the settings; under them the player, the whole
+   width, a hairline between — the tools' items laid out in the bar itself; after the rules above, which it overrides) */
+:root[data-form='portrait'] .space-root .top {
+  display: flex;
+  flex-wrap: wrap;
+  height: auto;
+}
+:root[data-form='portrait'] .space-root .top .places {
+  flex: 1 1 0;
+  height: var(--space-row);
+}
+:root[data-form='portrait'] .space-root .top .tools {
+  display: contents;
+}
+:root[data-form='portrait'] .space-root .top .player {
+  order: 1;
+  flex-basis: 100%;
+  border-top: 1px solid var(--line);
+}
+/* (the rooms scroll across the narrow bar: the last fades where it is cut, so more is seen to follow) */
+:root[data-form='portrait'] .space-root .top .places {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 /* the stick a finger on the left half puts down (systems/touch.ts): a ring where it landed, a knob where it is now */
 .space-root .stick {
@@ -539,7 +718,7 @@
 .space-root .turn-hint {
   position: fixed;
   z-index: 8;
-  inset: calc(var(--space-top) + 60px) 0 0;
+  inset: var(--space-under) 0 0;
   display: grid;
   place-items: center;
   padding: 32px;
@@ -547,13 +726,4 @@
   font: 650 18px / 1.5 var(--font-book);
   color: var(--spread-fg);
   background: color-mix(in srgb, #0b0b0b 72%, transparent);
-}
-/* (its progress line a finger can find, as the classic bar's on a phone) */
-:root[data-form] .space-root .player .bar {
-  min-height: 24px;
-}
-:root[data-form] .space-root .player .bar::before,
-:root[data-form] .space-root .player .bar i {
-  top: 10px;
-  height: 4px;
 }
