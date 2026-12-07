@@ -5,7 +5,7 @@
 - `app`：应用本身。Kotlin 外壳承载系统 WebView，显示和桌面同一份界面（`dist-app`）；桌面主进程的代码由 nodejs-mobile 运行（`android/host`，打包成一个文件）。
 - `probe`：用完即弃的探针，在测试机上量过方案第四节的问题，结果已记进方案。
 
-`android/host` 是宿主的 Node 一侧：`boot.cjs`（Node 实际运行的启动脚本，先装好异常处理再载入 `main.cjs`）、`main.cjs`（入口，用两个平台共用的 `electron/host-core.cjs`）、`electron.cjs`（`require('electron')` 的替身）、`channel.cjs`（与应用之间的线路）、`media-server.cjs`（曲库文件）、`build.mjs`（打包，目标 Node 18）、`unicode-regexp.mjs`（打包时展开正则里的 `\p{…}`：安卓的 Node 没有 ICU）。
+`android/host` 是宿主的 Node 一侧：`boot.cjs`（Node 实际运行的启动脚本，先装好异常处理再载入 `main.cjs`）、`main.cjs`（入口，用两个平台共用的 `electron/host-core.cjs`）、`electron.cjs`（`require('electron')` 的替身）、`channel.cjs`（与应用之间的线路）、`media-server.cjs`（曲库文件）、`build.mjs`（打包，目标 Node 18）。
 
 ## 构建
 
@@ -21,7 +21,7 @@ echo 'sdk.dir=C:/Users/33318/AppData/Local/Android/Sdk' > local.properties
 - `GRADLE_OPTS` 给 wrapper 自己下载 Gradle 时用；构建本身从 `gradle.properties` 读同样的设置。这台机器的网络在 Java 提供较新的 TLS 密钥交换组时会切断握手，只提供常见的几组就能通过。
 - Maven Central 写成 `repo1.maven.org`：`repo.maven.apache.org`（`mavenCentral()` 和插件门户用的地址）在这里握手失败。
 - 下载偶尔仍会被切断，重跑一次即可，已下载的部分 Gradle 会保留。
-- nodejs-mobile 的预编译包不在仓库里，默认取 `%LOCALAPPDATA%\Android\nodejs-mobile\v18.20.4`，可用 `-Pcadenza.nodeMobile=<目录>` 指定。
+- nodejs-mobile 不在仓库里，默认取 `%LOCALAPPDATA%\Android\nodejs-mobile\v18.20.4-icu`，可用 `-Pcadenza.nodeMobile=<目录>` 指定。它是自己从源码编译的：发布包没有 ICU（不能归一化文字、读不了 Unicode 属性），`libnode.so` 也只按 4 KB 页对齐。在 WSL 里运行 `android/node-mobile/build.sh`（要 Python 3.11，见 `docs/MAINTENANCE.md`），它下载 v18.20.4 的源码、NDK r24 和 Node 指定的 ICU 源码并逐个核对校验和，打开完整 ICU、按 16 KB 页链接，编出 arm64-v8a 与 x86_64 两份（八个并行时一份约半小时），产物在 WSL 的 `~/nm/out/v18.20.4-icu`，复制到上面的目录即可。
 
 应用要先在仓库根目录构建界面和宿主的 Node 包（`npm run build:android`）和音频程序（`npm run build:native:android`，要先 `rustup target add aarch64-linux-android x86_64-linux-android`），节奏模型（`node scripts/models.mjs`）也要在 `models/` 下，然后 `./gradlew :app:assembleDebug`；产物在 `app/build/outputs/apk/debug/app-debug.apk`，约 330 MB。探针是 `./gradlew :probe:assembleDebug`。两者都只含 arm64-v8a。
 
@@ -43,7 +43,7 @@ adb -s emulator-5554 install -r -g app/build/outputs/apk/debug/app-debug.apk
 - GPU 模式用 `-gpu angle_indirect`：`host` 下旋转屏幕时 WebView（Chrome 124）的渲染进程会崩溃，`swiftshader_indirect` 下横屏画播放页时模拟器会整个退出。
 - 只改了界面时不必重装：调试版在 `files/dev-app/index.html` 存在时从那里载入页面。`npx vite build --mode app` 之后把 `dist-app` 推到 `/data/local/tmp/dev-app`，用 `run-as app.cadenza` 复制到 `files/dev-app`，再重启应用。装新的 APK 后记得删掉 `files/dev-app`，否则看到的还是旧页面。
 - 系统的媒体控制可以用 `adb shell cmd media_session dispatch pause|play|next|previous` 测（等于耳机按键），`adb shell dumpsys media_session` 看会话的状态与位置。
-- 测 16 KB 内存页的兼容性可以另装 `system-images/android-35/google_apis_ps16k/x86_64`。
+- 测 16 KB 内存页的兼容性用虚拟设备 `Cadenza_Phone_16k`（同样的屏幕，系统镜像是 `system-images/android-35/google_apis_ps16k/x86_64`，`adb shell getconf PAGE_SIZE` 为 16384）。这个镜像自带的 WebView（124）偶尔在自己的 MemoryInfra 线程上崩溃（SIGTRAP，堆栈全在 `libmonochrome_64.so` 里），应用随之退出，重开即可，和应用的原生库无关。
 
 ## 探针：在手机上测
 
@@ -54,7 +54,7 @@ adb install -r probe/build/outputs/apk/debug/probe-debug.apk
 adb shell getconf PAGE_SIZE
 ```
 
-`PAGE_SIZE` 是 16384 时，nodejs-mobile 发布包里的 `libnode.so`（按 4 KB 页对齐）加载不了，要自己编译它。
+`PAGE_SIZE` 是 16384 时，nodejs-mobile 发布包里的 `libnode.so`（按 4 KB 页对齐）加载不了；应用用的是自己编译、按 16 KB 页对齐的版本（`android/node-mobile/build.sh`）。
 
 打开「Cadenza Probe」：
 

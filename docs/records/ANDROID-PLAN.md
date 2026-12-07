@@ -122,14 +122,14 @@
 
 **测试机上跑通（2026-12-07）。** 应用启动后界面直接画出，选文件夹（系统选择器）、扫描 146 首自制的测试曲、封面（经应用的 BitmapFactory 缩小）、播放、拖动进度都正常，品牌色跟着封面走。手机上发现并已修好的几件事，接手时要知道：
 
-- **nodejs-mobile 的 Node 没有 ICU**（`process.versions.icu` 为空，也没有 `Intl`）。正则里的 `\p{…}` 因此是语法错误，整个包载入失败。打包时（`android/host/unicode-regexp.mjs`）用电脑上的 Node 把每个含 `\p{…}` 的正则字面量展开成等价的码位范围，单元测试逐个码位核对等价。`String.prototype.normalize` 在这里不做任何事，依赖 NFKC 的比较（在线匹配的标题归一化等）在安卓上会弱一些。根本的办法是自己编译带完整 ICU 的 nodejs-mobile（同时改成 16 KB 页对齐，见下），要 Linux 编译环境，排在后面。
+- **nodejs-mobile 的发布包没有 ICU**（以 `--with-intl=none` 配置：`process.versions.icu` 为空，也没有 `Intl`）。正则里的 `\p{…}` 因此是语法错误，整个包载入失败；`String.prototype.normalize` 什么也不做，在线匹配等依赖 NFKC 的比较会变弱。最初打包时把 `\p{…}` 展开成码位范围应急。2026-12-07 起应用改用自己编译的 nodejs-mobile（`android/node-mobile/build.sh`，在 WSL 里跑）：同一个 v18.20.4 标签，打开完整 ICU（ICU 74.2、Unicode 15.1，和桌面一样能归一化、按语言比较），应急的展开随之删掉。代价是 `libnode.so` 大了约 26 MB（ICU 的数据，APK 里压缩后约 12 MB）。编译用 nodejs-mobile 文档写明的 NDK r24：Node 18 的 V8 在 r28 较新的 clang 下有已知的编译错误。发布脚本里给 V8 trap handler 的补丁在这个标签的源码里已经改好（Android 上关闭），不再套用。Node 18 的 configure 不认 Python 3.12，WSL 里另装了 3.11。
 - **Node 的任何退出都会结束整个应用进程**（它和应用在同一个进程里）。`boot.cjs` 先装好未捕获异常的处理再载入 `main.cjs`，载入失败只记录、不退出；线路断开也只记录。
 - **回环地址要写明 IPv4**：Java 默认可能绑到 `::1`，Node 连 `127.0.0.1` 会被拒。数据目录要传规范路径（`/data/user/0` 是指向 `/data/data` 的链接，曲库拒绝链接目录）。写线路必须在主线程以外（单独的写线程）。
 - **明文 HTTP 默认被拦**：`res/xml/network_security_config.xml` 只对 `127.0.0.1` 开放，转给媒体服务用。
 - **WebView 会对拦截的响应自己套用范围**：它拿到流后会 `skip` 到请求范围的第一个字节，而 Node 已经只回了那一段，于是从 0 以外开始的范围全部读空（「Failed to fetch」）。`MediaProxy` 把范围之前的字节当作已跳过、不真的读。`Content-Type` 不能再放进响应头，否则页面读到两次。
 - **这台 vivo 会节流应用的 logcat**，调试时把输出写到 `cacheDir` 下的文件，用 `adb shell run-as app.cadenza cat cache/…` 读。
 
-**16 KB 页的设备**：Android 15 起有手机使用 16 KB 内存页，预编译的 `libnode.so` 是 4 KB 对齐，在这类设备上载入不了。上面自编 nodejs-mobile 时一并解决。
+**16 KB 页的设备**：Android 15 起有手机使用 16 KB 内存页，预编译的 `libnode.so` 是 4 KB 对齐，在这类设备上载入不了。自编的 `libnode.so` 以 `-z max-page-size=16384` 链接，脚本逐段检查对齐，不对就不出包；应用自己的 `libnoderunner.so`、音频程序和 `libc++_shared.so` 由 NDK r28 构建，默认就是 16 KB。APK 里四个原生库的 LOAD 段全是 0x4000。在 16 KB 页的模拟器（`Cadenza_Phone_16k`，Android 15）上实测：Node 载入并报告 ICU 74.2，宿主起来，界面正常，音频程序能运行。那个镜像自带的 WebView 124 偶尔在它自己的线程上崩溃（堆栈全在 WebView 里），重开即好；真机的 WebView 随应用商店更新，还要在真机上看。
 
 **Rust 音频程序的安卓版（2026-12-07）。** 曲库里有几件事交给桌面的原生音频程序（`native/cadenza-audio`，子进程）：歌曲的内容指纹（`audio-identity.cjs`，节奏与响度的缓存靠它对上同一首歌）、ALAC 解码、给分析和标准输出的 PCM。它本来就能在 Windows 以外编译（WASAPI 的部分只在 Windows 上编进去），现在交叉编译成 `aarch64-linux-android`（手机）与 `x86_64-linux-android`（模拟器），链接用 NDK 的 clang（API 31）：`npm run build:native:android`（`scripts/native-android.mjs`；先 `rustup target add` 这两个目标）。Gradle 把它按 ABI 放进 APK 的原生库目录，名为 `libcadenza_audio.so`：安卓只允许从这里运行程序（应用的数据目录不能执行），所以原生库改为安装时解出（`useLegacyPackaging = true`，`libnode.so` 也一起解出，多占一些安装后的空间）。应用把路径放进 `CADENZA_AUDIO_BIN`，`electron/audio.cjs` 的 `binPath()` 先看它，桌面的几条路就原样可用。模拟器上实测：两次重新扫描后歌曲的键不变，曲库记下了 `audio-sha256-v1` 的内容指纹（`identityState: verified`）；自己用 ffmpeg 合成的 ALAC 测试曲认得出（编码 ALAC、20 秒），Media3 用系统的解码器直接播放。之前「重新扫描后键变了」「模拟器重启后媒体请求回 409」都来自没有指纹，应随之消失，在真机上还要确认。
 

@@ -6,7 +6,6 @@
 import { rolldown } from 'rolldown';
 import { copyFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { spellOutLiterals } from './unicode-regexp.mjs';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 
@@ -17,17 +16,6 @@ const bundle = await rolldown({
   external: ['onnxruntime-node'],
   transform: { target: 'node18' },
   logLevel: 'warn',
-  plugins: [
-    {
-      // (the Android Node has no ICU: Unicode property escapes spelled out as ranges, unicode-regexp.mjs)
-      name: 'spell-out-unicode-properties',
-      renderChunk(code) {
-        const { code: out, count } = spellOutLiterals(code);
-        if (count) console.log(`android host: ${count} Unicode property expressions spelled out`);
-        return out;
-      },
-    },
-  ],
 });
 const { output } = await bundle.write({
   file: here('dist/main.cjs'),

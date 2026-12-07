@@ -8,11 +8,12 @@ plugins {
     id("com.android.application")
 }
 
-// nodejs-mobile's prebuilt package, outside the repository (docs/MAINTENANCE.md, Android toolchain): its headers and
-// libnode.so. -Pcadenza.nodeMobile=<dir> points elsewhere.
+// nodejs-mobile, outside the repository (docs/MAINTENANCE.md, Android toolchain): its headers and libnode.so, built
+// from source with full ICU and 16 KB page alignment (android/node-mobile/build.sh; the release package has neither).
+// -Pcadenza.nodeMobile=<dir> points elsewhere.
 val nodeMobile: File =
     (findProperty("cadenza.nodeMobile") as String?)?.let(::File)
-        ?: File(System.getenv("LOCALAPPDATA") ?: "", "Android/nodejs-mobile/v18.20.4")
+        ?: File(System.getenv("LOCALAPPDATA") ?: "", "Android/nodejs-mobile/v18.20.4-icu")
 
 // the ABIs built: the phones' arm64-v8a by default; -Pcadenza.abis=arm64-v8a,x86_64 adds the x86_64 emulator's own
 // (nodejs-mobile ships both; under the emulator's ARM translation Node would run translated, so it gets its own)

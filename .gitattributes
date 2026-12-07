@@ -1,0 +1,2 @@
+# Shell scripts run on Linux (WSL among them) straight from the working tree: kept LF there, whatever core.autocrlf says
+*.sh text eol=lf
