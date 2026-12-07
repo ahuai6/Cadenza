@@ -58,6 +58,15 @@ Vercel 的实际标识用 `npx skills add vercel-labs/agent-skills --list` 查�
 5. 等工作流完成，再在本机构建安卓版并加到同一个发布里：`npm run dist:android -- --upload`（`scripts/android-release.mjs`：界面与宿主包、手机用的音频程序、节奏模型，然后用正式密钥签名的 APK，复制为 `release/Cadenza-x.y.z.apk` 并上传）。安卓版不在 GitHub 上构建：它要的 nodejs-mobile 是在 WSL 里自己编的，签名密钥也只在本机。
 6. 把发布页链接汇报给用户。
 
+查状态（这个环境的 GitHub GraphQL 被挡，一律用 REST）：
+
+```
+gh api repos/ahuai6/Cadenza/actions/runs --jq '.workflow_runs[] | select(.name=="release") | [.id,.status,.conclusion] | @tsv' | head -3
+gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.name)|join(","))'
+```
+
+推送遇到网络错误时以指数退避重试，最多四次。提交消息写清实际改动与目的，提交消息与代码里不写模型名称。`release-notes` 工作流只在要重写旧版本的说明时手动执行。
+
 ### 安卓签名
 
 正式版的 APK 用一把固定的密钥签名，之后每次更新都必须用同一把，否则装好的应用无法覆盖更新，只能卸载重装（2026-12-07 起）。
@@ -71,15 +80,6 @@ Vercel 的实际标识用 `npx skills add vercel-labs/agent-skills --list` 查�
 ### 设备同步与防火墙
 
 「我的设备」（`electron/device-sync.cjs`）在同一个网络里收发：每台设备在一个随机的 TCP 端口上应答，用 UDP 47231 端口广播「我在」。Windows 第一次在这台电脑上添加或加入设备时，Windows 防火墙会问是否允许 Cadenza 在专用网络上通信，需要允许；拒绝后这台电脑仍能主动连到别的设备，但别的设备找不到它。公司或学校网络常常隔离设备之间的通信，这时只能在家里的网络里同步。手动排查时，设备列表里每台设备后面会写「不在同一个网络」或「同步没有成功」。
-
-查状态（这个环境的 GitHub GraphQL 被挡，一律用 REST）：
-
-```
-gh api repos/ahuai6/Cadenza/actions/runs --jq '.workflow_runs[] | select(.name=="release") | [.id,.status,.conclusion] | @tsv' | head -3
-gh api repos/ahuai6/Cadenza/releases/latest --jq '.tag_name+" "+(.assets|map(.name)|join(","))'
-```
-
-推送遇到网络错误时以指数退避重试，最多四次。提交消息写清实际改动与目的，提交消息与代码里不写模型名称。`release-notes` 工作流只在要重写旧版本的说明时手动执行。
 
 ## 跟上 Folia 上游
 
