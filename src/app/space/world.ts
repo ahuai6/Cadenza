@@ -18,6 +18,7 @@ import { RoomCull, roomsInSight } from './systems/sight';
 import { LightsInView } from './systems/glare';
 import { CaptionBand } from './systems/captions';
 import { AirLyrics, type AirSong } from './systems/lyrics';
+import { bindTouch } from './systems/touch';
 import { smooth, type Rig } from './rigs/rig';
 import { ShotRig } from './rigs/shots';
 import { WalkRig } from './rigs/walk';
@@ -1877,6 +1878,8 @@ export function createWorld(
   const immersive = () => !!S.immersive;
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
+    // (a finger is systems/touch.ts's: a stick, a turn, a tap or a long press)
+    if (e.pointerType === 'touch') return;
     if (e.button === 2 && !immersive()) {
       looking = true;
       canvas.setPointerCapture(e.pointerId);
@@ -1894,21 +1897,26 @@ export function createWorld(
       return;
     }
     if (e.button === 0) {
-      const h = locked ? pickAt(innerWidth / 2, innerHeight / 2) : pickAt(e.clientX, e.clientY);
-      if (!h) return;
-      if (h.far) {
-        reachHint(locked ? innerWidth / 2 : e.clientX, locked ? innerHeight / 2 : e.clientY);
-        return;
-      }
-      if (h.kind === 'album') focusAlbum(h.i);
-      else if (h.kind === 'song') focusSong(h.i);
-      else if (h.kind === 'playlist') focusList(h.i);
-      else if (h.kind === 'setting') openLedger(h.key);
-      else if (h.kind === 'sofa') sit(h.i);
-      else if (h.kind === 'radio') radioTake();
-      else if (h.kind === 'source' || h.kind === 'card') openSource(h.key, h.kind);
+      if (locked) useAt(innerWidth / 2, innerHeight / 2);
+      else useAt(e.clientX, e.clientY);
     }
   });
+  /** Use what is at (x, y): the left button's click, a finger's tap. */
+  function useAt(x: number, y: number) {
+    const h = pickAt(x, y);
+    if (!h) return;
+    if (h.far) {
+      reachHint(x, y);
+      return;
+    }
+    if (h.kind === 'album') focusAlbum(h.i);
+    else if (h.kind === 'song') focusSong(h.i);
+    else if (h.kind === 'playlist') focusList(h.i);
+    else if (h.kind === 'setting') openLedger(h.key);
+    else if (h.kind === 'sofa') sit(h.i);
+    else if (h.kind === 'radio') radioTake();
+    else if (h.kind === 'source' || h.kind === 'card') openSource(h.key, h.kind);
+  }
   // what can be done with the thing at (x, y), as a menu there: the library's own commands (an album, a song, a playlist)
   function menuAt(x: number, y: number) {
     const h = pickAt(x, y);
@@ -1931,6 +1939,15 @@ export function createWorld(
     ui.menu(d, x, y);
     return true;
   }
+  // by touch: a stick on the left half, the view turned on the right, a tap uses, a long press opens the menu
+  const touchWalk = bindTouch({
+    canvas,
+    host: canvas.parentElement || document.body,
+    look: (dx, dy) => rig.look(dx, dy),
+    tap: (x, y) => useAt(x, y),
+    hold: (x, y) => menuAt(x, y),
+    signal: ac.signal,
+  });
   onW('pointerup', (e) => {
     if (e.button === 2 && looking) {
       looking = false;
@@ -2045,6 +2062,8 @@ export function createWorld(
                   ? [SECTIONS.find((s) => s[0] === h.key)?.[1] ?? '', tx('s.openSettings')]
                   : ['', ''];
   canvas.addEventListener('pointermove', (e) => {
+    // (no hover under a finger: what it is on shows when it taps)
+    if (e.pointerType === 'touch') return;
     if (looking || locked) {
       // pointer lock sometimes reports one huge jump (on lock, unlock or focus): drop those, they are what 'reset' the view
       if (performance.now() - lockAt < 120 || Math.abs(e.movementX) > 160 || Math.abs(e.movementY) > 160) return;
@@ -2740,9 +2759,19 @@ export function createWorld(
     curLine = lineAt(NOW.t);
     captions.tick(NOW.lines, NOW.t, nowId);
     const afloat = locked && immersive();
+    // (the keys and a finger's stick together, as far as either asks)
+    const toOne = (v: number) => Math.max(-1, Math.min(1, v));
     walk.steer({
-      forward: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
-      right: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
+      forward: toOne(
+        (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
+          (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) +
+          touchWalk.move.forward,
+      ),
+      right: toOne(
+        (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
+          (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) +
+          touchWalk.move.right,
+      ),
       up:
         (keys.has('KeyE') || (afloat && keys.has('Space')) ? 1 : 0) -
         (keys.has('KeyQ') || (afloat && (keys.has('ShiftLeft') || keys.has('ShiftRight'))) ? 1 : 0),

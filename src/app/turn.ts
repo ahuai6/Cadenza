@@ -4,8 +4,9 @@
 //   the playing page, turned on its side: the cover's page comes from the middle of the screen to the left half while
 //     the right page unfolds from the spine (the edge between the two), its words coming in with it; turned back
 //     upright, the cover comes back to the middle from where the left page was, the lyrics under it coming in;
-//   the library, turned on its side: the block above the places grows up into the player bar at the right; turned back
-//     upright, the bar comes back down into the block, from the right where it was.
+//   the library, turned on its side: the block above the row of places comes down into the screen's foot, where the bar
+//     lies on a phone's short screen, as the places come in at the top; turned back upright, the bar rises to above the
+//     row of places, which comes up from under the screen's edge.
 // The bar along the playing page's foot and the library's own list do not move (the list keeps its first song in view:
 // ui/rows-window.ts; the lyrics keep their line: ui/NpLyrics.tsx).
 //
@@ -30,10 +31,11 @@ const drive = new Drive(1, (x) => draw(x), { stiffness: 210, damping: 29 });
 
 /** how much of the move the words on what comes in wait before they start to show */
 const WORDS_FROM = 0.3;
-/** the block's height upright (CSS px; Shell.module.css --dock-phone, set only on the upright form) */
-const BLOCK_H = 64;
-/** how far right of its place, of its own width, the block upright starts: toward the edge the bar was at */
-const BLOCK_FROM_RIGHT = 0.6;
+/** how far the block stood above the screen's foot upright: the row of places under it (CSS px; Shell.module.css
+ *  --foot-h less the navigation bar's room) */
+const FOOT_UPRIGHT = 64;
+/** how far the places in the title bar come down as they come in (CSS px) */
+const PLACES_RISE = 8;
 const ease = (k: number, a: number) => {
   const u = Math.max(0, Math.min(1, (k - a) / (1 - a)));
   return u * u * (3 - 2 * u);
@@ -90,25 +92,38 @@ function pageParts(open: boolean): Part[] {
   ];
 }
 
-/** The library's player bar in the form it now has: the bar at the right, or the block above the places. */
+/** The library's player bar in the form it now has: on its side the bar along the screen's foot (a phone's 360 px of
+ *  height takes the narrow window's arrangement), the places moved up into the title bar; upright the block above the
+ *  row of places at the foot. */
 function barParts(open: boolean): Part[] {
   const dock = refs.dock;
   if (!dock) return [];
   const d = dock.getBoundingClientRect();
   if (d.width < 8 || d.height < 8) return [];
-  // (only its outline moves: what is on it is the playing page's to fade — layers.ts writes the bar's content as the
-  // page opens and closes, and again on a resize, which a phone on its side has twice: turned, then given its margins)
-  if (open) {
-    // (from the block's height at the bar's foot, growing up)
-    const radius = getComputedStyle(dock).borderTopLeftRadius || '0px';
-    const fromTop = Math.max(0, d.height - BLOCK_H);
-    touch(dock, 'clip-path');
-    return [(k) => (dock.style.clipPath = `inset(${(fromTop * (1 - k)).toFixed(2)}px 0 0 0 round ${radius})`)];
-  }
-  // (from the right, where the bar was, coming in whole: a block cut open across its song read as torn)
-  const dx = d.width * BLOCK_FROM_RIGHT;
+  // (only the bar's place moves: what is on it is the playing page's to fade — layers.ts writes the bar's content as
+  // the page opens and closes, and again on a resize, which a phone on its side has twice: turned, then its margins)
   touch(dock, 'transform');
-  return [(k) => (dock.style.transform = `translate3d(${(dx * (1 - k)).toFixed(2)}px, 0, 0)`)];
+  if (open) {
+    // (the block comes down into the foot where the places were; the places come in at the top)
+    const places = document.querySelector<HTMLElement>('[data-test="places"]');
+    if (places) touch(places, 'opacity, transform');
+    return [
+      (k) => (dock.style.transform = `translate3d(0, ${(-FOOT_UPRIGHT * (1 - k)).toFixed(2)}px, 0)`),
+      (k) => {
+        if (!places) return;
+        places.style.opacity = ease(k, WORDS_FROM).toFixed(3);
+        places.style.transform = `translate3d(0, ${(-PLACES_RISE * (1 - k)).toFixed(2)}px, 0)`;
+      },
+    ];
+  }
+  // (the bar rises from the foot to above the row of places, which comes up from under the screen's edge)
+  const foot = document.querySelector<HTMLElement>('[data-test="foot-places"]');
+  const footH = foot?.getBoundingClientRect().height || FOOT_UPRIGHT;
+  if (foot) touch(foot, 'transform');
+  return [
+    (k) => (dock.style.transform = `translate3d(0, ${(footH * (1 - k)).toFixed(2)}px, 0)`),
+    (k) => foot && (foot.style.transform = `translate3d(0, ${(footH * (1 - k)).toFixed(2)}px, 0)`),
+  ];
 }
 
 /** The page has just been laid out in the other form (`portrait`): play the move into it. */

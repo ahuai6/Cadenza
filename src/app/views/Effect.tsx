@@ -180,7 +180,9 @@ export function EffectView() {
 export function FxTools() {
   const { list } = useStore(fxParts),
     hasLyrics = useStore(player, (x) => x.hasLyrics),
-    full = useStore(ui, (x) => x.win.full);
+    full = useStore(ui, (x) => x.win.full),
+    // (a phone's page is the whole screen already)
+    phone = usePhone();
   return (
     <>
       <IconButton
@@ -195,11 +197,13 @@ export function FxTools() {
         <AspectPick />
       </EditControls>
       <MvButton />
-      <IconButton
-        n={full ? 'unfull' : 'full'}
-        label={tx(full ? 's.unfullscreen' : 's.fullscreen')}
-        onClick={toggleFullscreen}
-      />
+      {!phone && (
+        <IconButton
+          n={full ? 'unfull' : 'full'}
+          label={tx(full ? 's.unfullscreen' : 's.fullscreen')}
+          onClick={toggleFullscreen}
+        />
+      )}
     </>
   );
 }

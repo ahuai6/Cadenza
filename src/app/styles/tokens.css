@@ -201,7 +201,11 @@
   --sa-b: 0px;
 }
 :root[data-form] {
-  --tb-h: calc(76px + var(--sa-t));
+  --tb-h: calc(64px + var(--sa-t));
+  /* (the phone's grid, docs/design/phone.md: every block — the shelf's base, the list, the player bar's block, the
+     places — stands this far from the screen's edges, and what is in a block or beside one starts --phone-edge
+     further in) */
+  --phone-edge: 16px;
 }
 /* a phone on its side (form.ts) has some 360 px of height: the title bar keeps to its buttons' height and a margin */
 :root[data-form='landscape'] {

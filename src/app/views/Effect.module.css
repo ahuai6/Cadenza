@@ -407,6 +407,45 @@
   color: var(--fg-2);
   font-size: var(--type-body);
 }
+/* on a phone: the lyric list and the song's settings on the blocks' edge, above the bar whatever its height (upright it is
+   three rows); on its side the settings take the screen's height down to its foot — between the bars there is too
+   little — and cover the bar's tools while they are open. No edge to slide them in from: a phone's edges are the
+   system's back. */
+:global(html[data-form]) .edge {
+  width: 0;
+}
+:global(html[data-form]) .list {
+  right: var(--phone-edge);
+  bottom: calc(var(--card-h) + var(--s-2));
+  width: min(500px, calc(100vw - 2 * var(--phone-edge)));
+}
+:global(html[data-form='portrait']) .list {
+  height: min(52vh, 600px);
+}
+:global(html[data-form='landscape']) .list {
+  top: var(--tb-h);
+  height: auto;
+}
+:global(html[data-form]) .panel {
+  right: var(--phone-edge);
+  width: min(480px, calc(100vw - 2 * var(--phone-edge)));
+}
+:global(html[data-form='landscape']) .panel {
+  bottom: var(--s-2);
+}
+/* (on a phone the cover and the title keep between the two bars: on its side the screen has no height to centre them
+   in, and they ran under the player bar) */
+:global(html[data-form]) .waiting {
+  padding-block: var(--tb-h) var(--card-h);
+}
+:global(html[data-form]) .waitingCover {
+  /* (the room between the bars less the title's two lines and the gaps) */
+  width: clamp(96px, calc(100vh - var(--tb-h) - var(--card-h) - 96px), 340px);
+  margin-bottom: 12px;
+}
+:global(html[data-form='landscape']) .waitingSong b {
+  font-size: 20px;
+}
 @media (prefers-reduced-motion: reduce) {
   .waiting,
   .waiting[data-up='true'] {

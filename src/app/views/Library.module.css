@@ -701,3 +701,25 @@
 .away {
   visibility: hidden;
 }
+
+/* ---------- a phone held upright (docs/design/phone.md) ---------- */
+/* One grid: the blocks (the shelf's base, the list) stand on the blocks' edge (the gutter less their bleed: 16), what
+   is in them and what stands beside them — the title, the buttons, the count and the sort, a row's cover — one step in
+   (--phone-edge further: 32). The letters' rail ends on the blocks' edge as well. */
+:global(html[data-form='portrait']) :is(.base, .head) {
+  --base-pad: var(--phone-edge);
+}
+:global(html[data-form='portrait']) .head {
+  /* (the buttons under the base, then the count and the sort: as far below them as they are below the base) */
+  margin-bottom: var(--s-2);
+}
+:global(html[data-form='portrait']) .tools {
+  margin: 0 calc(var(--phone-edge) - var(--s-2)) 12px;
+}
+:global(html[data-form='portrait']) .tracks {
+  padding: var(--s-2) var(--phone-edge);
+}
+:global(html[data-form='portrait']) .lettered {
+  gap: var(--s-2);
+  margin-inline-end: calc(-1 * var(--s-2));
+}

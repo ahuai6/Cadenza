@@ -467,7 +467,8 @@ export function PlayerCard({ tools }: { tools?: React.ReactNode }) {
     idle = useStore(ui, (x) => x.idle && x.layer !== 'none');
   useStore(lib, (x) => x.tracks);
   const t = trackOf(id),
-    card = useRef<HTMLDivElement>(null);
+    card = useRef<HTMLDivElement>(null),
+    portrait = usePortraitPhone();
   useLayoutEffect(() => {
     refs.card = card.current;
     // (a bar made while the stage is up — a new song — starts in the stage's colours; layers.ts keeps it so)
@@ -479,6 +480,34 @@ export function PlayerCard({ tools }: { tools?: React.ReactNode }) {
     };
   });
   if (!t) return null;
+  // held upright, a phone's bar is three rows in the thumb's reach (docs/design/phone.md): how far the song is, the
+  // transport with the way the queue moves and the queue at its sides, and the rest of the tools under it. Its volume
+  // is the phone's own keys
+  if (portrait)
+    return (
+      <div
+        className={s.card + ' on-picture'}
+        ref={card}
+        data-test="card"
+        data-phone=""
+        data-sheet-fade=""
+        data-idle={idle || undefined}
+        inert={!onStage}
+      >
+        <Progress className={s.line} />
+        <div className={s.phoneRow}>
+          <ModeButton />
+          <Transport big />
+          <QueueButton />
+        </div>
+        <div className={s.phoneTools}>
+          {tools}
+          {!tools && <DeskButton />}
+          <EditModeButton bar />
+          {tools && <Heart id={t.id} />}
+        </div>
+      </div>
+    );
   return (
     <div
       className={s.card + ' on-picture'}

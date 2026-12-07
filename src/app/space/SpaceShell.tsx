@@ -18,7 +18,8 @@ import { menuFor, setHost } from '../commands';
 import { ModalHost, askConfirm, askText, editMeta } from '../ui/dialogs';
 import { targetOf } from './targets';
 import { MiniLyrics } from '../ui/MiniLyrics';
-import { lang as langStore } from '../../i18n';
+import { lang as langStore, tx } from '../../i18n';
+import { usePortraitPhone } from '../form';
 import { useStore, settings, ui, openMenu } from '../state';
 import './space.css';
 import s from './SpaceShell.module.css';
@@ -45,6 +46,8 @@ export function SpaceShell() {
     // (dusk or midnight: the scene is built for one of them, and built again when it changes)
     [night, setNight] = useState(() => isNight(settings.get())),
     mini = useStore(ui, (x) => !!x.win.mini),
+    // (the rooms are walked on a phone on its side: held upright, it is asked to turn — docs/design/phone.md)
+    upright = usePortraitPhone(),
     away = useStore(ui, (x) => !!x.win.min);
   const cfgPresence = usePresence(cfg.open);
   const lastDetail = useRef(detail);
@@ -158,6 +161,11 @@ export function SpaceShell() {
         className={s.hud}
         dangerouslySetInnerHTML={{ __html: hudHtml() }}
       />
+      {upright && (
+        <div className="turn-hint" role="status" data-test="space-turn">
+          {tx('sp.turnPhone')}
+        </div>
+      )}
       {cfgPresence.shown && <SpaceSettings section={cfg.section} closing={cfgPresence.closing} onClose={close} />}
       <PlayerExtras
         host={extra}

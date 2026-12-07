@@ -662,6 +662,18 @@
 :global(html[data-form]) .shell[data-card='true'] .tb {
   --tb-end: 8px;
 }
+/* (held upright, the bar's name and buttons stand on the blocks' edge, as the places at the foot do) */
+:global(html[data-form='portrait']) .tb {
+  padding-inline: var(--phone-edge);
+}
+/* (the name whole: the places have gone to the foot, the bar has room for it, and the bar's balance wants it — a lone C
+   left the bar empty for its height) */
+:global(html[data-form='portrait']) .brand {
+  --brand-size: 25px;
+}
+:global(html[data-form='portrait']) .brand span {
+  display: inline;
+}
 .foot {
   display: none;
 }
@@ -671,7 +683,7 @@
   /* (the navigation bar lies under its foot: the places keep above it, tokens.css --sa-b) */
   --foot-h: calc(64px + var(--sa-b));
   /* (the player bar's block above the places: Player.module.css) */
-  --dock-phone: 64px;
+  --dock-phone: 72px;
 }
 :global(html[data-form='portrait']) :is(.places, .round[data-page='settings']) {
   display: none;
@@ -700,7 +712,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 8px calc(6px + var(--sa-b));
+  padding: 4px var(--phone-edge) calc(6px + var(--sa-b));
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);

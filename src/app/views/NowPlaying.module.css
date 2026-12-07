@@ -365,3 +365,15 @@
 :global(html[data-form='landscape']) .fx {
   padding-inline: 14px;
 }
+/* (the song's ⋯ stays on the buttons' row: a finger's target beside two pills was pushed under them) */
+:global(html[data-form='landscape']) .infoIn > .acts {
+  flex-wrap: nowrap;
+}
+:global(html[data-form='landscape']) .infoIn > .acts {
+  gap: var(--s-1);
+}
+:global(html[data-form='landscape']) .infoIn > .acts > .fx {
+  flex: none;
+  padding-inline: 12px;
+  white-space: nowrap;
+}

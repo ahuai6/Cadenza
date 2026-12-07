@@ -34,7 +34,7 @@ import { PageFloat, toTop } from './PageFloat';
 import { OnlineHint } from './OnlineHint';
 import { useEditing } from '../editing';
 import { songHsl } from '../ui/songColor';
-import { usePhone, usePortraitPhone } from '../form';
+import { usePortraitPhone } from '../form';
 import s from './Shell.module.css';
 
 function resolveTheme(t: string) {
@@ -184,6 +184,12 @@ export function Shell() {
         e.target.matches('[data-test="fx"]') &&
         !busy()
       ) {
+        // (a finger has no pointer to move: its tap on the picture brings the bars back as well as it puts them away)
+        if ((e as PointerEvent).pointerType === 'touch' && ui.get().idle) {
+          quietUntil = 0;
+          wake();
+          return;
+        }
         used = false;
         quietUntil = performance.now() + QUIET_MS;
         clearTimeout(tm);
@@ -445,7 +451,6 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
     settingsButton = useRef<HTMLButtonElement>(null);
   const page = useStore(ui, (x) => x.page),
     places = usePlaces(),
-    phone = usePhone(),
     portraitPhone = usePortraitPhone();
   // (held upright, the settings are along the foot: the hint about the sources points there)
   const footSettings = useMemo(
@@ -496,24 +501,22 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
               {tx(label)}
             </button>
           ))}
-          {/* the other interface: the rooms to walk through, entered without a restart (actions/shell.ts). Not on a
-            phone yet: walking there by touch (a stick on the left half, turning on the right) is a later stage of the
-            Android port (docs/design/phone.md) */}
-          {!phone && (
-            <button
-              type="button"
-              data-test="enter-space"
-              title={`${tx('s.space')}\n${tx('s.space.d')}`}
-              // (asked first: the rooms take the graphics card and a moment to build — 4.0.0, the listener's wish)
-              onClick={() =>
-                void askConfirm(tx('s.space.ask'), tx('s.space.ask.d'), tx('s.space.go')).then(
-                  (yes) => yes && switchShell('space'),
-                )
-              }
-            >
-              {tx('s.space')}
-            </button>
-          )}
+          {/* the other interface: the rooms to walk through, entered without a restart (actions/shell.ts). On a phone
+            only on its side, where the title bar has its places: the rooms are walked by touch there (space/systems/
+            touch.ts, docs/design/phone.md) */}
+          <button
+            type="button"
+            data-test="enter-space"
+            title={`${tx('s.space')}\n${tx('s.space.d')}`}
+            // (asked first: the rooms take the graphics card and a moment to build — 4.0.0, the listener's wish)
+            onClick={() =>
+              void askConfirm(tx('s.space.ask'), tx('s.space.ask.d'), tx('s.space.go')).then(
+                (yes) => yes && switchShell('space'),
+              )
+            }
+          >
+            {tx('s.space')}
+          </button>
         </nav>
         <div className={s.tbEnd}>
           <BackgroundActivity className={s.busy} />

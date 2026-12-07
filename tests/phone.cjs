@@ -11,7 +11,7 @@ const fs = require('fs');
 const os = require('os');
 
 const PAGE = 'file://' + path.resolve(__dirname, '..', 'dist-app', 'index.html');
-const SHOTS = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'cz-phone-'));
+const SHOTS = require.main !== module ? '' : process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'cz-phone-'));
 /** a phone held upright and on its side (CSS px: the emulator's Pixel 7 less its system bars) */
 const UPRIGHT = { width: 412, height: 839 };
 const SIDEWAYS = { width: 863, height: 360 };
@@ -126,7 +126,10 @@ async function run(browser, theme) {
   const foot = await box(p, '[data-test="foot-places"]');
   ok(`${theme}: places at the foot`, foot && Math.abs(foot.b - UPRIGHT.height) < 1, JSON.stringify(foot));
   ok(`${theme}: no places in the title bar`, !(await box(p, '[data-test="places"]'))?.shown);
-  ok(`${theme}: no way into the space on a phone`, !(await box(p, '[data-test="enter-space"]')));
+  // (2026-12-07: the space is walked by touch on a phone on its side — its way in is with the places in the title bar,
+  // none upright; before, there was none on a phone at all)
+  const upSpace = await box(p, '[data-test="enter-space"]');
+  ok(`${theme}: no way into the space upright`, !upSpace?.shown || !upSpace.w, JSON.stringify(upSpace));
   // the hint about the online sources points at the settings along the foot, above them, on the screen
   await p.waitForSelector('[data-test="online-hint"]', { timeout: 5000 }).catch(() => {});
   await settle(p, 500);
@@ -155,7 +158,8 @@ async function run(browser, theme) {
   const dock = await box(p, '[data-test="listening-dock"]');
   ok(
     `${theme}: the player bar a block above the places`,
-    dock && dock.b <= foot.t - 4 && dock.h <= 70,
+    // (2026-12-07: the block grew to 72 px, the progress line inside it under the song: at most 76)
+    dock && dock.b <= foot.t - 4 && dock.h <= 76,
     JSON.stringify(dock),
   );
   // the page's foot meets the block, not the places
@@ -228,6 +232,7 @@ async function run(browser, theme) {
   await p.evaluate(() => document.querySelector('[data-test="np-collapse"]')?.click());
   await settle(p, 1200);
   ok(`${theme}: places in the title bar, sideways`, !!(await box(p, '[data-test="places"]'))?.shown);
+  ok(`${theme}: the way into the space, sideways`, !!(await box(p, '[data-test="enter-space"]'))?.shown);
   // the shelf's block at the foot, no list there: no corner cut out of it (2026-12-07, the listener)
   const cut = await p.evaluate(() => 'footCut' in document.querySelector('[data-test="sheet"]').dataset);
   ok(`${theme}: no foot corners over the shelf's block`, !cut);
@@ -253,12 +258,14 @@ async function run(browser, theme) {
   await settle(p, 120);
   const block = await p.evaluate(() => document.querySelector('[data-test="listening-dock"]')?.style.transform || '');
   await shot('library-turning');
-  ok(`${theme}: turned upright, the bar comes back into the block`, block.startsWith('translate3d('), block);
+  // (the block rises from the screen's foot, where the bar was on its side, to above the row of places)
+  ok(`${theme}: turned upright, the bar rises back above the places`, /^translate3d\(0px, [1-9]/.test(block), block);
   await settle(p, 1200);
   ok(`${theme}: upright again`, (await p.evaluate(() => document.documentElement.dataset.form)) === 'portrait');
   const rest = await p.evaluate(() => {
-    const d = document.querySelector('[data-test="listening-dock"]')?.style;
-    return (d?.transform || '') + (d?.clipPath || '');
+    const d = document.querySelector('[data-test="listening-dock"]')?.style,
+      f = document.querySelector('[data-test="foot-places"]')?.style;
+    return (d?.transform || '') + (d?.clipPath || '') + (f?.transform || '');
   });
   ok(`${theme}: the block at rest, nothing of the move left`, !rest, rest);
   const firstUpright = await firstRow();
@@ -336,11 +343,16 @@ async function run(browser, theme) {
   await p.close();
 }
 
-(async () => {
-  fs.mkdirSync(SHOTS, { recursive: true });
-  const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
-  for (const theme of ['dark', 'light']) await run(browser, theme);
-  await browser.close();
-  console.log(`\nscreenshots: ${SHOTS}`);
-  process.exit(failed ? 1 : 0);
-})();
+// (the stand-ins and sizes, for a script that looks at one screen at a time)
+module.exports = { standIns, PAGE, UPRIGHT, SIDEWAYS };
+if (require.main === module)
+  (async () => {
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const browser = await chromium.launch({
+      args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'],
+    });
+    for (const theme of ['dark', 'light']) await run(browser, theme);
+    await browser.close();
+    console.log(`\nscreenshots: ${SHOTS}`);
+    process.exit(failed ? 1 : 0);
+  })();

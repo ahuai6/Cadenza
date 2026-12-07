@@ -826,16 +826,17 @@
 }
 
 /* ---------- a phone held upright (form.ts, docs/design/phone.md) ---------- */
-/* The bar is a block above the places along the foot: the cover, the song, play and the next song; how far the song
-   is, a thin line along the block's top edge. A tap on the block, or a swipe up, opens the playing page out of it. */
+/* The bar is a block above the places along the foot, on the blocks' edge (--phone-edge, as the list's and the places'):
+   the cover, the song, play and the next song; how far the song is, a rounded line under the song's words, from where
+   they start to the block's inner edge. A tap on the block, or a swipe up, opens the playing page out of it. */
 :global(html[data-form='portrait']) .dock {
-  inset: auto var(--dock-inset) calc(var(--foot-h) + var(--dock-inset));
+  inset: auto var(--phone-edge) calc(var(--foot-h) + var(--dock-inset));
   height: var(--dock-phone);
 }
 :global(html[data-form='portrait']) .dockContent {
   grid-template-columns: 48px minmax(0, 1fr) auto;
   gap: 12px;
-  padding: 6px 6px 6px 8px;
+  padding: 8px 6px 14px 12px;
 }
 :global(html[data-form='portrait']) .dockTitle {
   font-size: 17px;
@@ -851,21 +852,21 @@
 :global(html[data-form='portrait']) .dockBody > .prog {
   display: block;
   position: absolute;
-  inset: 0 0 auto;
+  /* (under the words: the cover's inset, its width and the gap after it; above the block's foot by its own margin) */
+  inset: auto 12px 7px calc(12px + 48px + 12px);
   pointer-events: none;
 }
 :global(html[data-form='portrait']) .dockBody > .prog :is(.pt, .head) {
   display: none;
 }
 :global(html[data-form='portrait']) .dockBody > .prog .bar {
-  height: 2px;
+  height: 3px;
 }
 :global(html[data-form='portrait']) .dockBody > .prog .bar::before,
 :global(html[data-form='portrait']) .dockBody > .prog .fill {
   top: 0;
-  height: 2px;
+  height: 3px;
   margin-top: 0;
-  border-radius: 0;
 }
 /* (the block takes the finger's moves itself: a swipe up opens the playing page) */
 :global(html[data-form='portrait']) .dock {
@@ -874,4 +875,102 @@
 :global(html[data-form='portrait']) .dockTransport .playb {
   width: 44px;
   height: 44px;
+}
+
+/* ---------- the bar at the foot of the playing page and the effect lyrics, on a phone (docs/design/phone.md) ---------- */
+/* Held upright: three rows on the page's margins (the gutter, as the title bar's buttons and the song's words above):
+   how far the song is — a bar a finger can hold, its times under its two ends —, the transport, and the other tools. */
+:global(html[data-form='portrait']) {
+  /* (the rows' heights: the bar and its times, the transport, the tools, and the room under them) */
+  --card-h: calc(40px + 72px + 44px + 12px + var(--sa-b));
+}
+.card[data-phone] {
+  inset-inline: var(--gutter);
+  grid-template-rows: auto auto auto;
+  padding-block-end: calc(12px + var(--sa-b));
+}
+.card[data-phone] .prog {
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas:
+    'bar bar'
+    'cur end';
+  row-gap: 0;
+}
+.card[data-phone] .bar {
+  grid-area: bar;
+  height: 26px;
+}
+.card[data-phone] .pt {
+  font-size: 12px;
+  color: var(--fg-2);
+  line-height: 14px;
+}
+.card[data-phone] .prog > .pt:first-child {
+  grid-area: cur;
+}
+.card[data-phone] .prog > .pt:last-child {
+  grid-area: end;
+}
+.phoneRow {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 72px;
+}
+.phoneRow > :first-child {
+  justify-self: start;
+}
+.phoneRow > :last-child {
+  justify-self: end;
+}
+.phoneRow .trans[data-big] {
+  gap: clamp(12px, 6vw, 28px);
+}
+.phoneTools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 4vw, 24px);
+  height: 44px;
+  color: var(--fg-2);
+}
+
+/* both ways round: a bar a finger can find and hold — a thicker track, the knob always shown, larger as it is held
+   (no hover on a phone) */
+:global(html[data-form]) .bar::before,
+:global(html[data-form]) .fill {
+  height: 4px;
+  margin-top: -2px;
+}
+:global(html[data-form]) .bar[data-drag='true']::before,
+:global(html[data-form]) .bar[data-drag='true'] .fill {
+  height: 6px;
+  margin-top: -3px;
+}
+:global(html[data-form]) .head {
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  opacity: 1;
+  transform: scale(0.72);
+}
+:global(html[data-form]) .bar[data-drag='true'] .head {
+  transform: scale(1.15);
+}
+/* on its side: the desktop's one row, its buttons a finger's size (kit.module.css), the bar on the page's margins; the
+   tools on one line (the volume is the phone's own keys) */
+:global(html[data-form='landscape']) .card {
+  inset-inline: var(--gutter);
+  padding-block-end: max(8px, var(--sa-b));
+}
+:global(html[data-form]) .card .vol {
+  display: none;
+}
+:global(html[data-form]) .card .end {
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+/* (the bar at the library's foot on its side: on the blocks' edge, as the shelf's base above it) */
+:global(html[data-form='landscape']) .dock {
+  inset-inline: var(--phone-edge);
 }
