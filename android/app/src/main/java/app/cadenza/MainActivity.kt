@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import android.view.WindowInsets
 import android.window.OnBackInvokedDispatcher
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -34,14 +33,10 @@ class MainActivity : Activity(), HostServices.Picker {
         NodeHost.services.picker = this
         NativePlayer.ensure(this)
         WebView.setWebContentsDebuggingEnabled(BuildConfigFlags.debuggable(this))
-        // (the system bars stay clear of the page until the phone layout draws under them itself)
+        // (the page draws under the system's bars, given their room: SystemBars)
         root = FrameLayout(this)
-        root.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            WindowInsets.CONSUMED
-        }
         setContentView(root)
+        SystemBars.attach(this, root)
         PageHost.attach(this, root)
         // (from Android 16 on, the system no longer calls onBackPressed for an app made for it: the back comes here)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
@@ -61,6 +56,7 @@ class MainActivity : Activity(), HostServices.Picker {
     // (the page is not ended with the screen: PageHost keeps it, playing on)
     override fun onDestroy() {
         if (NodeHost.services.picker === this) NodeHost.services.picker = null
+        SystemBars.detach(this)
         PageHost.detach(root)
         super.onDestroy()
     }

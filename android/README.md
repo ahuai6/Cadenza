@@ -40,7 +40,7 @@ adb -s emulator-5554 install -r -g app/build/outputs/apk/debug/app-debug.apk
 - 默认只构建手机的 arm64-v8a。`-Pcadenza.abis` 加上 x86_64 后，Node 在模拟器里原生运行，不经过 ARM 转译。
 - Git Bash 里给 `adb push`、`adb shell` 传手机上的路径时，先 `export MSYS_NO_PATHCONV=1`，否则 `/sdcard/…` 会被改写成 Windows 路径。
 - 模拟器的 WebView 没有 WebGPU（「Failed to create WebGPU Context Provider」），依赖 WebGPU 的节奏分析和特效在这里测不了；帧时间、音频输出、后台与省电策略也不代表真机。这些和最终验收仍在真机上做。
-- GPU 模式用 `-gpu angle_indirect`：`host` 下旋转屏幕时 WebView（Chrome 124）的渲染进程会崩溃，`swiftshader_indirect` 下横屏画播放页时模拟器会整个退出。
+- GPU 模式用 `-gpu angle_indirect`：`host` 下旋转屏幕时 WebView（Chrome 124）的渲染进程会崩溃，`swiftshader_indirect` 下横屏画播放页时模拟器会整个退出。两种模式下打开播放页时渲染进程现在都常崩，应用会重新载入页面；播放页的版式在 `tests/phone.cjs` 里查。
 - 只改了界面时不必重装：调试版在 `files/dev-app/index.html` 存在时从那里载入页面。`npx vite build --mode app` 之后把 `dist-app` 推到 `/data/local/tmp/dev-app`，用 `run-as app.cadenza` 复制到 `files/dev-app`，再重启应用。装新的 APK 后记得删掉 `files/dev-app`，否则看到的还是旧页面。
 - 系统的媒体控制可以用 `adb shell cmd media_session dispatch pause|play|next|previous` 测（等于耳机按键），`adb shell dumpsys media_session` 看会话的状态与位置。
 - 测 16 KB 内存页的兼容性用虚拟设备 `Cadenza_Phone_16k`（同样的屏幕，系统镜像是 `system-images/android-35/google_apis_ps16k/x86_64`，`adb shell getconf PAGE_SIZE` 为 16384）。这个镜像自带的 WebView（124）偶尔在自己的 MemoryInfra 线程上崩溃（SIGTRAP，堆栈全在 `libmonochrome_64.so` 里），应用随之退出，重开即可，和应用的原生库无关。

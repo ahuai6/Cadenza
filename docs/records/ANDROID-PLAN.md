@@ -118,9 +118,11 @@
 
 **Hi-Fi（2026-12-07，未在真机上验证）**：还是同一个 ExoPlayer，只是送到 USB 音频设备（`exo.setPreferredAudioDevice`），并在每首歌的 AudioTrack 打开之前，用 Android 14 的 `setPreferredMixerAttributes` 把系统混音器设成这首歌的格式（`UsbOutput.kt`）：设备提供与歌曲同采样率、同编码的比特完美通路就用它，否则用这首歌采样率的普通混音（`DEFAULT`），两者都没有就清掉设置、交给系统。播放器打开浮点输出（`setEnableFloatOutput`）：16 位的歌照旧送 16 位，高解析的歌送 32 位浮点；ExoPlayer 写不出 24 位或 32 位整数，所以高解析的歌只有设备接受浮点时才可能比特完美。浮点输出绕过音频处理器，电平改在 `ForwardingAudioSink` 的 `handleBuffer` 里量。页面把它当作「hifi」这条路：歌曲带上设置里的设备，不做音量平衡和结尾淡出（与桌面的 Hi-Fi 一样），每首歌的流得到了什么格式由应用告诉页面（`{e:'format'}`），设置与信息弹层里的 Hi-Fi 状态照桌面显示；USB 设备插上或拔下时应用说一声（`{e:'devices'}`），页面重新读状态。宿主的 `audio:state` 转问应用（`hifi:state`）。设置里只在 Android 14 及以上并插着 USB 音频设备时出现「Hi-Fi 直通」，设备不止一个才有下拉；设备只给普通混音时加一句说明（`s.set.noBitPerfect`）。测试机（DTC 480）只有普通混音，见第四节第 7 项。还要在真机上确认：比特完美与普通混音两种设备下实际送出的格式、44.1 kHz 的歌、播放中拔掉设备（ExoPlayer 会退回扬声器，页面应停下或回到标准输出）。
 
+**系统栏（2026-12-07）**：页面画到状态栏和导航栏下面（`SystemBars.kt`，`setDecorFitsSystemWindows(false)`，两条栏透明）。系统栏的位置按显示时算（`getInsetsIgnoringVisibility`，再与刘海取大），所以隐藏系统栏时页面不动。竖屏时上下两段交给页面，经 `cadenzaScreen` 通道告诉它（`--sa-t`、`--sa-b`，CSS 像素）：顶栏和播放页的栏往下让出状态栏，页脚的位置栏让出手势条。横屏时导航栏和刘海在屏幕边上，由应用给 WebView 留边、填页面的底色，右侧播放栏因此不压在系统按钮上。页面告诉应用何时隐藏（播放页与特效歌词）、纸面是浅是深（图标随之变深或变浅）、底色是什么（`src/app/system-bars.ts`；底色经一个隐藏的元素取浏览器算好的 `rgb()`，因为主题里可能写成 `#fff` 或 `color-mix()`）。隐藏后从屏幕边缘滑动，系统栏暂时浮出。模拟器上实测：竖屏浅色与深色的曲库、横屏浅色与深色的留边、打开播放页时系统栏隐藏。
+
 **这一阶段还没有的**（契约里的方法都在，状态报告「不支持」或返回空）：本机推理（页面的 WebGPU 核心照常可用）、回收站、清空重来、酷狗的验证页面。
 
-**模拟器的几件事（2026-12-07）**：WebView 是 Chrome 124，不支持 CSS 的 `round()`（Chrome 125 起），`--gutter` 因此先写一个 `clamp()` 的退路，再用 `@supports` 换成取整的版本。模拟器的 GPU 模式会让旧 WebView 崩溃：`-gpu host` 下旋转屏幕时渲染进程空指针崩溃，`swiftshader_indirect` 下横屏画播放页时整个模拟器退出，`angle_indirect` 最稳但偶尔仍崩。所以应用在渲染进程死掉时重新载入页面，不让 Android 连带结束应用（`PageHost.onRenderProcessGone`）。重启模拟器后，媒体请求有时回 409（修订号对不上），页面这时显示的「这个文件无法播放，请改用 MP3…」不对，还没改；根子在没有原生程序时歌曲的键随文件状态变，原生程序补上以后应随之消失（见下）。
+**模拟器的几件事（2026-12-07）**：WebView 是 Chrome 124，不支持 CSS 的 `round()`（Chrome 125 起），`--gutter` 因此先写一个 `clamp()` 的退路，再用 `@supports` 换成取整的版本。模拟器的 GPU 模式会让旧 WebView 崩溃：`-gpu host` 下旋转屏幕时渲染进程空指针崩溃，`swiftshader_indirect` 下横屏画播放页时整个模拟器退出，`angle_indirect` 最稳但偶尔仍崩；2026-12-07 起，`angle_indirect` 与 `swiftshader_indirect` 下打开播放页时渲染进程大多会崩（code 11；`angle_indirect` 下画面调到最低也一样），只能在模拟器上看到播放页的头一两帧，播放页的版式改在无头浏览器（`tests/phone.cjs`）里查。所以应用在渲染进程死掉时重新载入页面，不让 Android 连带结束应用（`PageHost.onRenderProcessGone`）。重启模拟器后，媒体请求有时回 409（修订号对不上），页面这时显示的「这个文件无法播放，请改用 MP3…」不对，还没改；根子在没有原生程序时歌曲的键随文件状态变，原生程序补上以后应随之消失（见下）。
 
 **测试机上跑通（2026-12-07）。** 应用启动后界面直接画出，选文件夹（系统选择器）、扫描 146 首自制的测试曲、封面（经应用的 BitmapFactory 缩小）、播放、拖动进度都正常，品牌色跟着封面走。手机上发现并已修好的几件事，接手时要知道：
 

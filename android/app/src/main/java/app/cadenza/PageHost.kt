@@ -114,6 +114,10 @@ object PageHost {
         WebViewCompat.addWebMessageListener(view, "cadenzaPlayer", origins) { _, message, _, isMainFrame, reply ->
             if (isMainFrame) message.data?.let { NativePlayer.fromPage(it, reply) }
         }
+        // (the system's bars: their room for the page, hidden or shown as it asks — SystemBars)
+        WebViewCompat.addWebMessageListener(view, "cadenzaScreen", origins) { _, message, _, isMainFrame, reply ->
+            if (isMainFrame) message.data?.let { SystemBars.fromPage(it, reply) }
+        }
     }
 
     /** The interface's files and the library's, for a page of the app's (this one, and the overlay lyrics'). */

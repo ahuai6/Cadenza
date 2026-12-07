@@ -451,7 +451,8 @@
   min-height: var(--card-h);
   display: grid;
   grid-template-rows: 24px 1fr;
-  padding-block-end: max(4px, env(safe-area-inset-bottom));
+  /* (a phone's gesture bar lies under it: the app gives its room as --sa-b, tokens.css) */
+  padding-block-end: max(4px, var(--sa-b), env(safe-area-inset-bottom));
   color: var(--fg);
 }
 .card[inert],

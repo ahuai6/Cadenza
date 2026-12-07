@@ -193,9 +193,19 @@
     --gutter: clamp(24px, calc(round(down, 3.65vw, 8px)), 56px);
   }
 }
+/* a phone's system bars (system-bars.ts): the page draws under them, given their room — the status bar's above, which
+   the title bar takes on top of its own height; the navigation bar's below while upright, which the row of places
+   takes (CSS px; 0 where there are none) */
+:root {
+  --sa-t: 0px;
+  --sa-b: 0px;
+}
+:root[data-form] {
+  --tb-h: calc(76px + var(--sa-t));
+}
 /* a phone on its side (form.ts) has some 360 px of height: the title bar keeps to its buttons' height and a margin */
 :root[data-form='landscape'] {
-  --tb-h: 56px;
+  --tb-h: calc(56px + var(--sa-t));
 }
 /* Dark paper (the tone that keeps the earlier warm palette) */
 :root[data-tone='paper'] {

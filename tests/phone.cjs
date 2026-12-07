@@ -87,6 +87,12 @@ function standIns(theme) {
     onWake: off,
   };
   window.cadenzaLib = new Proxy(lib, { get: (t, k) => t[k] || (async () => null) });
+  // the app's system bars: what the page asks of them, and a way to tell it their room (SystemBars.kt)
+  window.__bars = [];
+  window.cadenzaScreen = {
+    postMessage: (d) => window.__bars.push(JSON.parse(d)),
+    addEventListener: (_, f) => (window.__tellScreen = (o) => f({ data: JSON.stringify(o) })),
+  };
   // one online source, not turned on
   const sources = [{ id: 'netease', on: false }];
   window.cadenzaOnline = new Proxy(
@@ -251,6 +257,29 @@ async function run(browser, theme) {
     backs.first === true && backs.menu && backs.second === false,
     JSON.stringify(backs),
   );
+  // the system bars' room (CSS px), as the app tells it: the title bar under the status bar, the places above the
+  // gesture bar; hidden over the playing page, their icons dark on light paper
+  await p.tap('[data-test="foot-places"] [data-page="library"]');
+  await settle(p, 700);
+  const before = await box(p, '[data-test="foot-places"]');
+  await p.evaluate(() => window.__tellScreen({ e: 'insets', t: 24, b: 16 }));
+  await settle(p, 300);
+  const room = await p.evaluate(() => ({
+    tb: getComputedStyle(document.querySelector('[data-test="titlebar"]')).paddingTop,
+    foot: document.querySelector('[data-test="foot-places"]').getBoundingClientRect().height,
+  }));
+  ok(`${theme}: the system bars' room given`, room.tb === '24px' && room.foot - before.h === 16, JSON.stringify(room));
+  const lastBars = () => p.evaluate(() => window.__bars.filter((m) => m.op === 'bars').pop());
+  const shownBars = await lastBars();
+  await p.tap('[data-test="listening-dock"] [data-test="dock-cover"]');
+  await settle(p, 1200);
+  const npBars = await lastBars();
+  ok(
+    `${theme}: the bars shown over the library, hidden over the playing page`,
+    shownBars?.shown === true && npBars?.shown === false && shownBars.light === (theme !== 'dark'),
+    JSON.stringify({ shownBars, npBars }),
+  );
+  await shot('bars-room');
   ok(`${theme}: no page errors`, errors.length === 0, errors.join(' | '));
   await p.close();
 }
