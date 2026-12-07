@@ -193,7 +193,7 @@ export function NowPlaying() {
             {/* (inert on the page's own part, never on what holds the lyric list: inert set or taken away styles all
                 an element holds again, and a word-timed song's list is three thousand and more elements — 30-70 ms
                 each time the page opened or closed. The list keeps out of reach by itself: NpLyrics' away) */}
-            <div className={s.left} inert={layer !== 'np'} {...swipe}>
+            <div className={s.left} data-leaf="left" inert={layer !== 'np'} {...swipe}>
               <div className={s.coverBox} data-lyrics-part="scale">
                 <div className={s.cover} ref={cover} data-test="np-cover">
                   <div className={s.coverClip} data-clip>
@@ -247,7 +247,7 @@ export function NowPlaying() {
                 </div>
               </div>
             </div>
-            <div className={s.right} data-sheet-fade="" data-lyrics-part="move">
+            <div className={s.right} data-leaf="right" data-sheet-fade="" data-lyrics-part="move">
               {/* a new song's lyrics come in from the side the queue went (a replan of the same song: in place, at once) */}
               <div key={shownId || ''} className={s.swapIn} style={{ ['--sd' as string]: dir }}>
                 {loading ? (

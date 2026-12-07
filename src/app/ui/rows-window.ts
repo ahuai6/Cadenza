@@ -3,6 +3,8 @@
 // again when the window or the text size changes it).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { form } from '../form';
+import { useStore } from '../state';
 
 /** The rows drawn run ahead of the view, the way it scrolls: the browser scrolls the page on its own before the page's
  *  script hears of it (a quick wheel moves the page most of a screen in one frame), so what lies ahead must already be
@@ -130,26 +132,42 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
     },
     [box, on, from, to, update],
   );
+  /** The row under a line `along` of the way down the view as it reads it (0: the top, clear of the title bar; 1: its
+   *  foot, less a row) — none (-1) without a scroller. */
+  const indexAt = useCallback(
+    (along: (k: number) => number) => {
+      const el = box.current;
+      const scroller = el?.closest<HTMLElement>('[data-scroll]');
+      if (!el || !scroller) return -1;
+      // (the list's own padding above its first row: in a long list its padding is that plus the rows not drawn)
+      const h = strideOf(el, height.current),
+        pad = (parseFloat(getComputedStyle(el).paddingTop) || 0) - (on ? from * height.current : 0);
+      const top = viewTop(scroller),
+        bottom = scroller.getBoundingClientRect().bottom,
+        room = scroller.scrollHeight - scroller.clientHeight,
+        k = room > 0 ? Math.min(1, scroller.scrollTop / room) : 0;
+      const line = top + 1 + (bottom - top - h) * along(k);
+      return Math.max(0, Math.min(count - 1, Math.floor((line - el.getBoundingClientRect().top - pad) / h)));
+    },
+    [box, on, count, from],
+  );
   /** The row at the top of the view now (for the letter it is filed under). */
-  const topIndex = useCallback(() => {
-    const el = box.current;
-    const scroller = el?.closest<HTMLElement>('[data-scroll]');
-    if (!el || !scroller) return 0;
-    // (the list's own padding above its first row: in a long list its padding is that plus the rows not drawn)
-    const h = strideOf(el, height.current),
-      pad = (parseFloat(getComputedStyle(el).paddingTop) || 0) - (on ? from * height.current : 0);
-    // (the line read: the top of the view at the top of the page, its foot at the end, moving down the view as the
-    // page scrolls — read at the top alone, the list ended before its last letters ever came up, 4.0.0-alpha.24)
-    const top = viewTop(scroller),
-      bottom = scroller.getBoundingClientRect().bottom,
-      room = scroller.scrollHeight - scroller.clientHeight,
-      k = room > 0 ? Math.min(1, scroller.scrollTop / room) : 0;
-    const line = top + 1 + (bottom - top - h) * k * k;
-    return Math.max(0, Math.min(count - 1, Math.floor((line - el.getBoundingClientRect().top - pad) / h)));
-  }, [box, on, count, from]);
+  // (the line read: the top of the view at the top of the page, its foot at the end, moving down the view as the page
+  // scrolls — read at the top alone, the list ended before its last letters ever came up, 4.0.0-alpha.24)
+  const topIndex = useCallback(
+    () =>
+      Math.max(
+        0,
+        indexAt((k) => k * k),
+      ),
+    [indexAt],
+  );
+  /** The first row clear of the title bar (-1: none to read). */
+  const firstIndex = useCallback(() => indexAt(() => 0), [indexAt]);
   return {
     toTop,
     topIndex,
+    firstIndex,
     on,
     from,
     to,
@@ -157,4 +175,42 @@ export function useRowsWindow(count: number, enabled: boolean, box: RefObject<HT
     padBottom: (count - to) * height.current,
     reveal,
   };
+}
+
+/** On a phone, the song first in view stays first in view when the phone turns (docs/design/phone.md, 转屏的过渡): the
+ *  rows' height and what lies above the list differ between the two forms, so the place is read as the list scrolls —
+ *  never once the screen has turned and the page not yet taken the other form — and the list put back on it as soon as
+ *  the other form is laid out, before it is painted. One list a page: the page's own. */
+export function useKeepOnTurn(
+  box: RefObject<HTMLElement | null>,
+  win: { firstIndex: () => number; toTop: (i: number) => void },
+) {
+  const portrait = useStore(form, (f) => (f.phone ? f.portrait : null));
+  const seen = useRef(-1);
+  const { firstIndex, toTop } = win;
+  useEffect(() => {
+    const scroller = portrait === null ? null : box.current?.closest<HTMLElement>('[data-scroll]');
+    if (!scroller) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      // (the screen turned, the page not yet in its other form: what is read now is neither)
+      if (innerHeight > innerWidth !== form.get().portrait) return;
+      seen.current = firstIndex();
+    };
+    const later = () => (frame ||= requestAnimationFrame(read));
+    read();
+    scroller.addEventListener('scroll', later, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      scroller.removeEventListener('scroll', later);
+    };
+  }, [portrait, box, firstIndex]);
+  const was = useRef(portrait);
+  useLayoutEffect(() => {
+    if (was.current === portrait) return;
+    const turned = was.current !== null && portrait !== null;
+    was.current = portrait;
+    if (turned && seen.current > 0) toTop(seen.current);
+  }, [portrait, toTop]);
 }

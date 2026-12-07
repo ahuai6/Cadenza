@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.view.WindowManager
 import android.window.OnBackInvokedDispatcher
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -36,6 +37,11 @@ class MainActivity : Activity(), HostServices.Picker {
         // (the page draws under the system's bars, given their room: SystemBars)
         root = FrameLayout(this)
         setContentView(root)
+        // (turned, the window crossfades into the other way round; the page then plays the move between its two forms
+        // itself: src/app/turn.ts)
+        window.attributes = window.attributes.apply {
+            rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE
+        }
         SystemBars.attach(this, root)
         PageHost.attach(this, root)
         // (from Android 16 on, the system no longer calls onBackPressed for an app made for it: the back comes here)

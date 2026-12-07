@@ -195,9 +195,30 @@ async function run(browser, theme) {
   const back = await box(p, '[data-test="np-cover"]');
   ok(`${theme}: swiped down, the cover back`, back && back.w > 200, JSON.stringify(back));
 
-  // on its side: the classic arrangement, the places back in the title bar
+  // on its side: the classic arrangement, the places back in the title bar; the book opened as it turns (turn.ts):
+  // the cover's page on its way from the middle, the right page unfolding, nothing of the move left at rest
+  const leaves = () =>
+    p.evaluate(() => {
+      const l = document.querySelector('[data-leaf="left"]'),
+        r = document.querySelector('[data-leaf="right"]');
+      return { left: l?.style.transform || '', right: r?.style.clipPath || '', words: r?.style.opacity || '' };
+    });
   await p.setViewportSize(SIDEWAYS);
+  await settle(p, 120);
+  const opening = await leaves();
+  await shot('np-turning');
+  ok(
+    `${theme}: turned on its side, the playing page opens like a book`,
+    /translate3d\(-?[1-9]/.test(opening.left) && opening.right.startsWith('inset('),
+    JSON.stringify(opening),
+  );
   await settle(p, 1200);
+  const atRest = await leaves();
+  ok(
+    `${theme}: the book open, nothing of the move left`,
+    !atRest.left && !atRest.right && !atRest.words,
+    JSON.stringify(atRest),
+  );
   ok(`${theme}: sideways form`, (await p.evaluate(() => document.documentElement.dataset.form)) === 'landscape');
   ok(`${theme}: no places at the foot, sideways`, !(await box(p, '[data-test="foot-places"]')));
   // a phone has no window: none of its buttons, on the playing page's bar either
@@ -212,10 +233,41 @@ async function run(browser, theme) {
   ok(`${theme}: no foot corners over the shelf's block`, !cut);
   await shot('library-sideways');
 
-  // and upright again
+  // and upright again: the player bar comes back down into the block (turn.ts), and the song first in view stays first
+  // (rows-window.ts useKeepOnTurn)
+  const firstRow = () =>
+    p.evaluate(() => {
+      const sc = document.querySelector('[data-scroll]'),
+        top = sc.getBoundingClientRect().top + (parseFloat(getComputedStyle(sc).scrollPaddingTop) || 0);
+      const row = [...sc.querySelectorAll('[role="listitem"]')].find((r) => r.getBoundingClientRect().top >= top - 2);
+      return row?.textContent.slice(0, 12) || '';
+    });
+  await p.evaluate(() => {
+    const sc = document.querySelector('[data-scroll]'),
+      top = sc.getBoundingClientRect().top + (parseFloat(getComputedStyle(sc).scrollPaddingTop) || 0);
+    sc.scrollTop += sc.querySelectorAll('[role="listitem"]')[20].getBoundingClientRect().top - top;
+  });
+  await settle(p, 300);
+  const firstSideways = await firstRow();
   await p.setViewportSize(UPRIGHT);
+  await settle(p, 120);
+  const block = await p.evaluate(() => document.querySelector('[data-test="listening-dock"]')?.style.transform || '');
+  await shot('library-turning');
+  ok(`${theme}: turned upright, the bar comes back into the block`, block.startsWith('translate3d('), block);
   await settle(p, 1200);
   ok(`${theme}: upright again`, (await p.evaluate(() => document.documentElement.dataset.form)) === 'portrait');
+  const rest = await p.evaluate(() => {
+    const d = document.querySelector('[data-test="listening-dock"]')?.style;
+    return (d?.transform || '') + (d?.clipPath || '');
+  });
+  ok(`${theme}: the block at rest, nothing of the move left`, !rest, rest);
+  const firstUpright = await firstRow();
+  ok(
+    `${theme}: the song first in view stays first as it turns`,
+    !!firstSideways && firstSideways === firstUpright,
+    JSON.stringify({ firstSideways, firstUpright }),
+  );
+  await shot('library-turned');
 
   // the settings: the parts as a menu first, each opened on a page of its own, and back (2026-12-07, the listener)
   await p.tap('[data-test="foot-places"] [data-page="settings"]');

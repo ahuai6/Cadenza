@@ -22,7 +22,7 @@ import { Button, IconButton, Cover, Mosaic, Empty, Dropdown, Turn, Seg } from '.
 import { LiveEq } from '../ui/LiveEq';
 import { quality, QualityTag } from '../ui/quality';
 import { useReorder } from '../ui/reorder';
-import { useRowsWindow, viewTop } from '../ui/rows-window';
+import { useKeepOnTurn, useRowsWindow, viewTop } from '../ui/rows-window';
 import { useFootCut } from '../ui/foot-cut';
 import { initialOf, railOrder } from '../ui/initials';
 import { LetterRail } from '../ui/LetterRail';
@@ -799,6 +799,7 @@ export const TrackList = memo(function TrackList({
   });
   // (a list being reordered keeps every row drawn: the drag moves the rows it passes)
   const win = useRowsWindow(shown.length, !onReorder, listProps.ref);
+  useKeepOnTurn(listProps.ref, win);
   useFootCut(listProps.ref);
   const [entering, setEntering] = useState(true);
   useEffect(() => {
