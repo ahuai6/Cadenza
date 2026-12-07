@@ -1,0 +1,165 @@
+{
+  "theme": {
+    "kind": "choice",
+    "options": ["system", "light", "dark"]
+  },
+  "tone": {
+    "kind": "choice",
+    "options": ["white", "paper"]
+  },
+  "uiFont": {
+    "kind": "text"
+  },
+  "lang": {
+    "kind": "text"
+  },
+  "fxCapSubs": {
+    "kind": "toggle"
+  },
+  "fxCapReads": {
+    "kind": "toggle"
+  },
+  "fxCapOrig": {
+    "kind": "toggle"
+  },
+  "lyricsTarget": {
+    "kind": "choice",
+    "options": ["tag", "lrc"]
+  },
+  "deskLyrics": {
+    "kind": "toggle"
+  },
+  "deskLock": {
+    "kind": "toggle"
+  },
+  "deskSize": {
+    "kind": "range",
+    "min": 18,
+    "max": 72
+  },
+  "scanOnLaunch": {
+    "kind": "toggle"
+  },
+  "srcNetease": {
+    "kind": "toggle"
+  },
+  "srcQq": {
+    "kind": "toggle"
+  },
+  "srcKugou": {
+    "kind": "toggle"
+  },
+  "srcBodian": {
+    "kind": "toggle"
+  },
+  "autoFill": {
+    "kind": "toggle"
+  },
+  "onlineTier": {
+    "kind": "choice",
+    "options": ["standard", "exhigh", "lossless", "hires"]
+  },
+  "fxAspect": {
+    "kind": "choice",
+    "options": ["16:9", "16:10", "9:16", "1:1"]
+  },
+  "volBalance": {
+    "kind": "toggle"
+  },
+  "mvDark": {
+    "kind": "range",
+    "min": 0,
+    "max": 0.9
+  },
+  "mvBlur": {
+    "kind": "range",
+    "min": 0,
+    "max": 1
+  },
+  "mvDesat": {
+    "kind": "range",
+    "min": 0,
+    "max": 1
+  },
+  "spaceImmersive": {
+    "kind": "toggle"
+  },
+  "spaceFollow": {
+    "kind": "toggle"
+  },
+  "spaceWalk": {
+    "kind": "range",
+    "min": 0.5,
+    "max": 2
+  },
+  "spaceLook": {
+    "kind": "range",
+    "min": 0.4,
+    "max": 2
+  },
+  "spaceReduced": {
+    "kind": "toggle"
+  },
+  "spaceTint": {
+    "kind": "choice",
+    "options": ["cover", "fixed"]
+  },
+  "spaceTintColor": {
+    "kind": "text"
+  },
+  "spaceBeams": {
+    "kind": "toggle"
+  },
+  "spaceBeatBeams": {
+    "kind": "toggle"
+  },
+  "spacePulse": {
+    "kind": "toggle"
+  },
+  "spaceFxBeat": {
+    "kind": "range",
+    "min": 0,
+    "max": 2
+  },
+  "spaceFxPulse": {
+    "kind": "range",
+    "min": 0,
+    "max": 2
+  },
+  "spaceFxTint": {
+    "kind": "range",
+    "min": 0,
+    "max": 1
+  },
+  "spaceFxBeams": {
+    "kind": "range",
+    "min": 0,
+    "max": 2
+  },
+  "spaceDream": {
+    "kind": "toggle"
+  },
+  "spaceLine": {
+    "kind": "choice",
+    "options": ["thin", "mid", "bold"]
+  },
+  "spaceShadow": {
+    "kind": "choice",
+    "options": ["high", "mid", "low"]
+  },
+  "spaceAmbient": {
+    "kind": "toggle"
+  },
+  "spaceAmbientVol": {
+    "kind": "range",
+    "min": 0,
+    "max": 1
+  },
+  "spaceFont": {
+    "kind": "text"
+  },
+  "spaceLyric": {
+    "kind": "choice",
+    "options": ["s", "m", "l"]
+  }
+}

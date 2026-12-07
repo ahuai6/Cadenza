@@ -11,3 +11,7 @@ dist-harness/
 tests/.cache/
 models/
 build/installer/out/
+
+# Android signing keys live outside the repository (docs/MAINTENANCE.md, Android signing)
+*.jks
+*.keystore

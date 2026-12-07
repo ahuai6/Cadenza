@@ -94,6 +94,23 @@ contextBridge.exposeInMainWorld('cadenzaKept', {
   set: (key, value) => L('kept:set', key, value),
   move: (values) => L('kept:move', values),
 });
+// the listener's settings and lists as a backup file (electron/prefs-share.cjs, src/app/backup.ts)
+contextBridge.exposeInMainWorld('cadenzaBackup', {
+  open: () => L('prefs:open'),
+  library: () => L('prefs:library'),
+  adopt: (o) => L('prefs:adopt', o),
+});
+// the listener's devices kept in step on the local network (electron/device-sync.cjs)
+contextBridge.exposeInMainWorld('cadenzaSync', {
+  state: () => L('sync:state'),
+  invite: (on) => L('sync:invite', on === true),
+  nearby: () => L('sync:nearby'),
+  join: (addr, code) => L('sync:join', addr, code),
+  now: () => L('sync:now'),
+  remove: (id) => L('sync:remove', id),
+  onState: on('sync:state'),
+  onApplied: on('sync:applied'),
+});
 // the rhythm engine's networks run natively by the host (electron/infer.cjs): their state, the models' download, one pass
 contextBridge.exposeInMainWorld('cadenzaInfer', {
   status: () => L('infer:status'),

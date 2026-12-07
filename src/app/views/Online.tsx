@@ -15,8 +15,11 @@ import {
   asTrack,
   playlists,
   playlist,
-  discover,
+  discoverKept,
+  discoveredNow,
+  discoverStale,
   searchOnline as runSearch,
+  searchTyped,
   OnlineError,
 } from '../online';
 import { Icon } from '../ui/icons';
@@ -129,18 +132,15 @@ function SourcePage({ src }: { src: ReturnType<typeof sourcesOn>[number] }) {
 }
 
 /* ---------- search ---------- */
-/** how long typing rests before the search is sent */
-const TYPE_REST_MS = 450;
 function SearchBox({ source }: { source: string }) {
   const found = useStore(online, (x) => x.found);
   const [q, setQ] = useState(found.source === source ? found.q : '');
-  const timer = useRef(0);
   // (a search asked from a song's menu while the box is here: its words in the box)
   const asked = useStore(online, (x) => x.asked);
   useEffect(() => {
     if (asked) setQ(online.get().found.q);
   }, [asked]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => searchTyped(source, '', { composing: true }), [source]);
   return (
     <label className={L.search}>
       <Icon n="search" size={16} />
@@ -150,15 +150,14 @@ function SearchBox({ source }: { source: string }) {
         placeholder={tx('s.ol.search.ph', { name: sourceName(source) })}
         value={q}
         onChange={(e) => {
-          const v = e.target.value;
-          setQ(v);
-          clearTimeout(timer.current);
-          timer.current = window.setTimeout(() => void runSearch(source, v, 0), TYPE_REST_MS);
+          setQ(e.target.value);
+          searchTyped(source, e.target.value, { composing: (e.nativeEvent as InputEvent).isComposing });
         }}
+        // (a word an input method finished composing: searched as typed words are)
+        onCompositionEnd={(e) => searchTyped(source, e.currentTarget.value)}
         onKeyDown={(e) => {
-          if (e.key !== 'Enter') return;
-          clearTimeout(timer.current);
-          void runSearch(source, q, 0);
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+          searchTyped(source, q, { now: true });
         }}
       />
     </label>
@@ -192,7 +191,6 @@ function Found({ source, kicker }: { source: string; kicker: string }) {
 }
 
 /* ---------- what the source puts forward ---------- */
-const discovered = new Map<string, OnlineDiscover>();
 /** the least width of a card on the search shelf, and the gap between cards (as Library.module.css .cards) */
 const CARD_MIN = 154,
   CARD_GAP = 26;
@@ -205,13 +203,16 @@ const CHART_ROWS = 1,
  * begin with on an empty page, never a wall: the rest is one click away.
  */
 function Discover({ source }: { source: string }) {
-  const [d, setD] = useState<OnlineDiscover | null>(() => discovered.get(source) ?? null);
+  // (fetched ahead after the start, online.ts prefetchDiscover: shown at once, asked again in the background when old)
+  const [d, setD] = useState<OnlineDiscover | null>(() => discoveredNow(source));
   const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: false, why: null });
   const load = () => {
-    setState({ busy: true, why: null });
-    discover(source).then(
+    const now = discoveredNow(source);
+    setD(now);
+    if (now && !discoverStale(source)) return;
+    if (!now) setState({ busy: true, why: null });
+    discoverKept(source).then(
       (v) => {
-        discovered.set(source, v);
         setD(v);
         setState({ busy: false, why: null });
       },

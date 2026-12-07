@@ -5,12 +5,15 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.util.Base64
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.net.Inet4Address
 import java.util.concurrent.Executors
 
 /**
@@ -73,6 +76,13 @@ class HostServices(private val context: Context) {
                     }
                     // Hi-Fi: the USB outputs and what the setting's one can do (UsbOutput; the page's AudioApi.state)
                     "hifi:state" -> ok(UsbOutput.state(args.optString(0, "")))
+                    // backup and sync (electron/prefs-share.cjs): this phone's IPv4 networks, and Wi-Fi's multicast lock
+                    // held while it waits to be found
+                    "net:addresses" -> ok(addresses())
+                    "net:listening" -> {
+                        listening(args.optBoolean(0))
+                        ok(null)
+                    }
                     // (the system's media controls follow the app's own player, PlaybackService; the theme needs nothing)
                     "playing", "theme" -> ok(null)
                     else -> fail("'$op' is not available on Android yet")
@@ -84,6 +94,38 @@ class HostServices(private val context: Context) {
         }
     }
 
+    /** The IPv4 addresses of the networks the phone is on, with their prefix lengths. */
+    private fun addresses(): JSONArray {
+        val out = JSONArray()
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return out
+        for (network in cm.allNetworks) {
+            val props = cm.getLinkProperties(network) ?: continue
+            for (a in props.linkAddresses) {
+                val ip = a.address
+                if (ip is Inet4Address && !ip.isLoopbackAddress)
+                    out.put(JSONObject().put("address", ip.hostAddress).put("prefix", a.prefixLength))
+            }
+        }
+        return out
+    }
+
+    private var multicast: WifiManager.MulticastLock? = null
+
+    /** Broadcasts reach the app only while it holds Wi-Fi's multicast lock (many phones filter them otherwise). */
+    @Synchronized
+    private fun listening(on: Boolean) {
+        if (on && multicast == null) {
+            val wifi = context.applicationContext.getSystemService(WifiManager::class.java) ?: return
+            multicast = wifi.createMulticastLock("cadenza-share").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } else if (!on) {
+            multicast?.release()
+            multicast = null
+        }
+    }
+
     /** the MIME types a desktop filter's extensions stand for (an empty list: anything) */
     private fun mimeTypes(filters: JSONArray?): List<String> {
         val out = mutableSetOf<String>()
@@ -92,7 +134,7 @@ class HostServices(private val context: Context) {
             for (j in 0 until ext.length()) {
                 when (ext.getString(j).lowercase()) {
                     "jpg", "jpeg", "png", "webp" -> out.add("image/*")
-                    "lrc", "ttml", "txt", "yrc", "krc", "qrc", "srt" -> out.add("*/*")
+                    "lrc", "ttml", "txt", "yrc", "krc", "qrc", "srt", "json" -> out.add("*/*")
                     else -> out.add("audio/*")
                 }
             }

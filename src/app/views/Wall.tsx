@@ -1,7 +1,7 @@
-// The poster wall: every song of a chosen list as a poster, laid out four ways.
+// The poster wall: every song of a chosen list as a poster, laid out three ways (a fourth kept aside).
 //   grid    — even rows, the calm way to browse
 //   mosaic  — a dense collage; favourites and the most played take larger tiles
-//   gallery — one poster at a time on a curved 3D shelf (wheel, drag or arrow keys), the rest receding at either side
+//   gallery — one poster at a time on a curved 3D shelf (wheel, drag or arrow keys); hidden for now, see HIDDEN
 //   drift   — columns gliding slowly at different speeds, an ambient display for a second screen
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
@@ -20,6 +20,11 @@ const LAYOUTS: [string, string, string][] = [
   ['flow', 's.wall.flow', 'flow'],
   ['drift', 's.wall.drift', 'drift'],
 ];
+// The gallery is kept but not offered (4.1.0): its 3D shelf is too heavy to scroll smoothly on a large library, and it
+// comes back once it draws for less. A wall left on it opens as the default.
+const HIDDEN = new Set(['flow']);
+const SHOWN = LAYOUTS.filter(([k]) => !HIDDEN.has(k));
+const DEFAULT_LAYOUT = 'mosaic';
 const h01 = (x: string) => (hashStr(x) >>> 0) / 4294967295;
 /** the posters that rise in one after another as the wall opens (about a screen's worth); the rest stand at once */
 const RISERS = 48;
@@ -33,7 +38,8 @@ export function PosterWall() {
     favorites = useStore(lib, (x) => x.favorites),
     playlists = useStore(lib, (x) => x.playlists);
   const idx = useIndex(),
-    layout = useStore(ui, (x) => x.wallLayout),
+    stored = useStore(ui, (x) => x.wallLayout),
+    layout = SHOWN.some(([k]) => k === stored) ? stored : DEFAULT_LAYOUT,
     source = useStore(ui, (x) => x.wallSource);
   const list = useMemo(() => {
     const ids =
@@ -102,7 +108,7 @@ export function PosterWall() {
             ui.set({ wallLayout: v });
             keep('wallLayout', v);
           }}
-          options={LAYOUTS.map(([k, l, ic]) => [k, tx(l), ic])}
+          options={SHOWN.map(([k, l, ic]) => [k, tx(l), ic])}
         />
         <span className={s.help}>{tx('s.wall.help')}</span>
       </header>

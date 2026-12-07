@@ -115,6 +115,75 @@ export const playlists = (source: string): Promise<OnlineList[]> => answer(Onlin
 export const playlist = (source: string, list: string, offset: number) =>
   answer(Online?.playlist(source, list, offset));
 export const discover = (source: string): Promise<OnlineDiscover> => answer(Online?.discover(source));
+
+/* ---------- what a source puts forward (its charts, its recommended playlists), fetched ahead ---------- */
+/** how long after the app starts the charts are fetched (ms): the library and the first song first */
+const PREFETCH_AFTER_MS = 4000;
+/** how old the charts may be before the page asks again, in the background, showing what it has meanwhile (ms) */
+const DISCOVER_FRESH_MS = 10 * 60_000;
+const discovered = new Map<string, { value: OnlineDiscover; at: number }>();
+const discovering = new Map<string, Promise<OnlineDiscover>>();
+/** A source's charts and recommended playlists as last fetched (null: not yet). */
+export const discoveredNow = (source: string) => discovered.get(source)?.value ?? null;
+/** A source's charts and recommended playlists, fetched (one request at a time per source) and kept. */
+export function discoverKept(source: string): Promise<OnlineDiscover> {
+  let run = discovering.get(source);
+  if (!run) {
+    run = discover(source).then(
+      (value) => {
+        discovered.set(source, { value, at: Date.now() });
+        discovering.delete(source);
+        return value;
+      },
+      (e) => {
+        discovering.delete(source);
+        throw e;
+      },
+    );
+    discovering.set(source, run);
+  }
+  return run;
+}
+/** Whether the charts kept are old enough to ask again. */
+export const discoverStale = (source: string) => Date.now() - (discovered.get(source)?.at ?? 0) > DISCOVER_FRESH_MS;
+let prefetchTimer = 0;
+/** Fetch the charts of every source turned on, a while after the start and when one is turned on: the online page then
+ *  shows them as it opens. */
+function prefetchDiscover() {
+  clearTimeout(prefetchTimer);
+  prefetchTimer = window.setTimeout(() => {
+    for (const src of sourcesOn(online.get().sources))
+      if (discoverStale(src.id)) void discoverKept(src.id).catch(() => {});
+  }, PREFETCH_AFTER_MS);
+}
+
+/* ---------- searching as the listener types ---------- */
+/** how long typing rests before the search is sent (ms) */
+const TYPE_REST_MS = 700;
+/** the fewest letters a search in Latin letters is sent with (one Chinese or Japanese character is a word) */
+const MIN_LATIN = 2;
+/** how long a search's songs are reused for the same words (ms), and how many searches are kept */
+const FOUND_FRESH_MS = 5 * 60_000;
+const FOUND_KEPT = 30;
+const foundKept = new Map<string, { songs: OnlineSong[]; more: boolean; at: number }>();
+let typeTimer = 0;
+/** Words worth a request: not empty, and more than one Latin letter. */
+const worthSearching = (q: string) => {
+  const t = q.trim();
+  return !!t && (t.length >= MIN_LATIN || /[^\x00-\x7f]/.test(t));
+};
+/**
+ * The search box changed: searched once typing rests — not while an input method is still composing a word (each
+ * letter of its spelling is not a search), not for a single Latin letter. `now`: Enter pressed, sent at once.
+ */
+export function searchTyped(source: string, q: string, { composing = false, now = false } = {}) {
+  clearTimeout(typeTimer);
+  if (composing) return;
+  if (now) return void searchOnline(source, q, 0);
+  if (!q.trim()) return void searchOnline(source, q, 0);
+  if (!worthSearching(q)) return;
+  typeTimer = window.setTimeout(() => void searchOnline(source, q, 0), TYPE_REST_MS);
+}
 let searchRun = 0;
 /**
  * Search a source, as either interface asks: the found songs go into the store (`online.found`), a later search wins
@@ -134,12 +203,24 @@ export async function searchOnline(source: string, q: string, page: number) {
     online.set({ found: { source, q, songs: [], more: false, busy: false, why: null } });
     return;
   }
+  const key = source + '\0' + query;
+  // (the same words searched again a moment later — typed back, or the page reopened: what was found is still good)
+  const kept = page ? null : foundKept.get(key);
+  if (kept && Date.now() - kept.at < FOUND_FRESH_MS) {
+    online.set({ found: { source, q, songs: kept.songs, more: kept.more, busy: false, why: null } });
+    return;
+  }
+  if (!page && f.source === source && f.q.trim() === query && f.busy) return;
   online.set({ found: { ...f, source, q, busy: true, why: null, ...(page ? {} : { songs: [], more: false }) } });
   try {
     const r = await search(source, query, page);
     if (run !== searchRun) return;
     const before = page ? online.get().found.songs : [];
-    online.set({ found: { source, q, songs: [...before, ...r.songs], more: r.more, busy: false, why: null } });
+    const songs = [...before, ...r.songs];
+    online.set({ found: { source, q, songs, more: r.more, busy: false, why: null } });
+    foundKept.delete(key);
+    foundKept.set(key, { songs, more: r.more, at: Date.now() });
+    if (foundKept.size > FOUND_KEPT) foundKept.delete(foundKept.keys().next().value!);
   } catch (e) {
     if (run === searchRun)
       online.set({ found: { ...online.get().found, busy: false, why: e instanceof OnlineError ? e.why : 'service' } });
@@ -358,9 +439,23 @@ function whole(id: string, ms = 10 * 60 * 1000): Promise<Track | null> {
 /** Listen to the main process: the sources' state, the sign-in, the fetches' progress. Returns the cleanup. */
 export function bindOnline(): () => void {
   if (!Online) return () => {};
-  void Online.state().then((r) => r.ok && online.set({ sources: r.value }));
+  void Online.state().then((r) => {
+    if (!r.ok) return;
+    online.set({ sources: r.value });
+    prefetchDiscover();
+  });
   const offs = [
-    Online.onChanged((sources) => online.set({ sources })),
+    () => clearTimeout(prefetchTimer),
+    Online.onChanged((sources) => {
+      const before = new Set(sourcesOn(online.get().sources).map((x) => x.id + x.status));
+      online.set({ sources });
+      // (a source turned on or signed in: its charts fetched ahead; the found songs of before are of another account)
+      if (sourcesOn(sources).some((x) => !before.has(x.id + x.status))) {
+        foundKept.clear();
+        for (const x of sources) discovered.delete(x.id);
+        prefetchDiscover();
+      }
+    }),
     Online.onSignIn((s) => {
       const now = online.get().signIn;
       // (a sign-in closed in the meantime stays closed)

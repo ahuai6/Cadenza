@@ -78,6 +78,18 @@ const SWITCH = {
 const songKey = (source, song) =>
   crypto.createHash('sha256').update(`online\0${source}\0${song}`).digest('hex').slice(0, 32);
 
+/** A song's names as another device listed them (a backup): only what a list shows, as plain values. */
+function plainMeta(m) {
+  const str = (v) => (typeof v === 'string' ? v.slice(0, 500) : '');
+  return {
+    title: str(m?.title),
+    artist: str(m?.artist),
+    album: str(m?.album),
+    cover: str(m?.cover),
+    duration: Number.isFinite(m?.duration) ? m.duration : 0,
+  };
+}
+
 /** how long a song arriving waits, once it can start, for its lyrics and its cover asked for beside it (ms): what comes
  *  later is laid in when it comes (play) */
 const EXTRAS_GRACE_MS = 350;
@@ -1008,6 +1020,56 @@ function onlineHost({
     cacheUsage,
     clearCache,
     keepOffline,
+    /** What these online songs are, for a backup (prefs-share): { [id]: { source, song, meta } } of the ones known. */
+    entriesOf(ids) {
+      const out = {};
+      for (const id of ids) {
+        const e = entryOf(id);
+        if (e) out[id] = { source: e.source, song: e.song, meta: e.meta || {} };
+      }
+      return out;
+    },
+    /** A backup's online songs taken into the catalogue (its lists will hold them). Answers the ids taken. */
+    async adopt(entries) {
+      await readCatalogue();
+      const taken = [];
+      for (const [id, e] of Object.entries(entries || {})) {
+        if (!e || !sources[e.source] || typeof e.song !== 'string' || songKey(e.source, e.song) !== id) continue;
+        if (!catalogue.has(id)) catalogue.set(id, { source: e.source, song: e.song, meta: plainMeta(e.meta) });
+        taken.push(id);
+      }
+      if (taken.length) saveCatalogue();
+      return taken;
+    },
+    /** The sources signed in, with what restores each sign-in: only for another device of the listener's, sent
+     *  encrypted (prefs-share.cjs). */
+    async signInsOut() {
+      await load();
+      const out = [];
+      for (const [id, st] of states)
+        if (st.status === 'connected' && st.session && st.account?.id)
+          out.push({ source: id, session: st.session, account: st.account });
+      return out;
+    },
+    /** Sign-ins brought from another device: restored where this device has the source and none of its own (or over
+     *  its own, `replace`: the devices synced keep one sign-in), kept as a sign-in here is. Answers the sources signed
+     *  in. */
+    async signInsIn(list, { replace = false } = {}) {
+      await load();
+      const done = [];
+      for (const x of Array.isArray(list) ? list : []) {
+        const st = states.get(x?.source);
+        if (!st || (st.status === 'connected' && !replace)) continue;
+        if (!sources[x.source].restorable(x.session) || !x.account?.id) continue;
+        st.session = x.session;
+        st.account = x.account;
+        st.status = 'connected';
+        if (st.kept) await vault.save(scope(x.source), { session: x.session, account: x.account }).catch(() => {});
+        done.push(x.source);
+      }
+      if (done.length) pushState();
+      return done;
+    },
     /** settings changed: a source turned off stops what it was doing; a smaller cache is kept to its size */
     settingsChanged() {
       for (const id of Object.keys(sources))

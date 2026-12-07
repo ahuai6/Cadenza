@@ -1,6 +1,7 @@
 // Starting the interface, whatever it looks like: the settings (and the engine configured from them), the language,
 // the library and its live updates, the last song (paused), the background analysis; the keys; moving between pages.
 // And the hooks the desktop tests read (window.__cadenza): a new interface keeps them by keeping this module.
+import { listenSync } from '../device-sync';
 import { detectLang, setLang as setI18n, LANGS, words, type Lang } from '../../i18n';
 import { D, Lib, Online, toggleFullscreen } from '../bridge';
 import { ui, lib, settings, patchLibrary, type Page } from '../state';
@@ -56,6 +57,8 @@ export function boot(ready: () => void): () => void {
       loadSegmenter().catch(() => {});
     });
     startAnalysis();
+    // (what the listener's other devices change, applied here as it comes)
+    listenSync();
   })();
   // During effects playback, automatic analysis fills the basic reading and defers GPU quality upgrades.
   const watch = () => pauseAnalysis(ui.get().layer === 'fx' && playerApi.player.get().playing, 'watching');

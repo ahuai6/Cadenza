@@ -10,10 +10,10 @@ class CredentialError extends Error {
   }
 }
 
-// Credentials (AI services; online sources' sign-ins) are scoped by domain, provider and account and remain inside the
-// main process. (Online sources use the `source-` names: `music-*.secret` were the retired music hall's, which
-// cleanup-retired-music.cjs still removes at every start.)
-const DOMAINS = new Set(['ai', 'source']);
+// Credentials (AI services; online sources' sign-ins; the key the listener's devices kept in step share, device-sync.cjs)
+// are scoped by domain, provider and account and remain inside the main process. (Online sources use the `source-`
+// names: `music-*.secret` were the retired music hall's, which cleanup-retired-music.cjs still removes at every start.)
+const DOMAINS = new Set(['ai', 'source', 'sync']);
 function credentialVault(root, safeStorage) {
   function location(scope) {
     if (!DOMAINS.has(scope.domain) || !validId(scope.provider) || !validId(scope.account))

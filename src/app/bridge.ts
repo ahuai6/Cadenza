@@ -528,6 +528,57 @@ export interface KeptApi {
   move(values: Partial<Record<KeptKey, unknown>>): Promise<boolean>;
 }
 
+/** A backup file (src/app/backup.ts makes and applies it; electron/prefs-share.cjs reads it). `library` is the host's
+ *  (its lists, with the songs named so another device finds them). */
+export interface BackupFile {
+  cadenza: 'backup';
+  format: number;
+  version: string;
+  at: number;
+  from: string;
+  settings: Record<string, unknown>;
+  themes?: unknown[];
+  motions?: unknown[];
+  library?: unknown;
+}
+export type BackupWhy = 'format' | 'code' | 'network' | 'address';
+export interface BackupApi {
+  /** a backup file the listener picks: null when none was picked */
+  open(): Promise<{ ok: true; value: BackupFile } | { ok: false; why: BackupWhy } | null>;
+  /** the host's lists as a backup carries them, and this device's name */
+  library(): Promise<{ library: unknown; from: string } | null>;
+  /** a backup applied: its lists merged, and the saved looks and motion styles as the page merged them */
+  adopt(o: {
+    lists?: unknown;
+    kept?: { themes?: unknown[]; motions?: unknown[] };
+  }): Promise<{ lists: number; songs: number; missing: number } | null>;
+}
+
+/** The listener's devices kept in step (electron/device-sync.cjs): this device among them, the others, the code shown. */
+export interface SyncState {
+  on: boolean;
+  me: string;
+  name: string;
+  devices: { id: string; name: string; near: boolean; synced: number; error: string | null }[];
+  invite: { code: string; until: number } | null;
+}
+export interface SyncApi {
+  state(): Promise<SyncState>;
+  /** show a code another device joins with (false: stop showing it) */
+  invite(on: boolean): Promise<{ code: string; until: number; addrs: string[] } | null>;
+  /** the devices showing a code on this device's networks */
+  nearby(): Promise<{ name: string; addr: string }[]>;
+  /** join the devices of the one at `addr` showing `code` */
+  join(addr: string, code: string): Promise<{ ok: true } | { ok: false; why: BackupWhy }>;
+  /** exchange with every device on the network now */
+  now(): Promise<SyncState>;
+  /** take a device out (this device's own id: leave) */
+  remove(id: string): Promise<SyncState>;
+  onState(f: (s: SyncState) => void): () => void;
+  /** settings and saved looks or motion styles another device changed, now applied here */
+  onApplied(f: (d: { settings: string[]; kept: { themes?: unknown[]; motions?: unknown[] } }) => void): () => void;
+}
+
 /** The globals the host's preload script puts on the page; the desktop's own (Hi-Fi, native networks) may be absent. */
 interface HostGlobals {
   cadenzaDesktop?: DesktopApi;
@@ -535,6 +586,8 @@ interface HostGlobals {
   cadenzaLib?: LibApi;
   cadenzaOnline?: OnlineApi;
   cadenzaKept?: KeptApi;
+  cadenzaBackup?: BackupApi;
+  cadenzaSync?: SyncApi;
   cadenzaAudio?: AudioApi;
   cadenzaInfer?: InferApi;
   cadenzaPlayer?: PlayerLine;
@@ -552,6 +605,8 @@ export const LyricAI: LyricAiApi | null = W.cadenzaLyricAI ?? null;
 export const Lib: LibApi | null = W.cadenzaLib ?? null;
 export const Online: OnlineApi | null = W.cadenzaOnline ?? null;
 export const Kept: KeptApi | null = W.cadenzaKept ?? null;
+export const Backup: BackupApi | null = W.cadenzaBackup ?? null;
+export const Sync: SyncApi | null = W.cadenzaSync ?? null;
 export const AudioOut: AudioApi | null = W.cadenzaAudio ?? null;
 export const NativePlayerLine: PlayerLine | null = W.cadenzaPlayer ?? null;
 /** The Android app's system bars (android: SystemBars.kt; system-bars.ts): their room for the page, hidden or shown as

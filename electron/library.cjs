@@ -206,6 +206,7 @@ const PAGE_DELAY_SCANNING = 1000;
 function changed(wake = false) {
   wakeAfterView ||= wake;
   save();
+  if (toPage.lists.size) for (const f of listsHeard) f();
   if (!changeTm)
     changeTm = setTimeout(
       () => {
@@ -3107,6 +3108,228 @@ function playlistView({ link, ...p }) {
     ...(link ? { link: { source: link.source, list: link.list, at: link.at } } : {}),
   };
 }
+/* ---------- the listener's lists on their other devices (a backup, the devices synced: device-sync.cjs) ---------- */
+// A library song's id is this device's own (made when its file was first found), so a list names it by what another
+// device can find it by: its audio's content id, and its names and length when the content was not read there. An
+// online song's id is the same on every device (online.cjs songKey); what it is comes along for the catalogue.
+const nameKey = (title, artist) =>
+  `${String(title || '')
+    .trim()
+    .toLowerCase()}\0${String(artist || '')
+    .trim()
+    .toLowerCase()}`;
+/** a list's entry as another device can find it (an online song with what it is, for that device's catalogue) */
+function portableRef(id) {
+  const t = db.tracks[id];
+  if (!t || t.origin) {
+    const e = online.entriesOf?.([id])?.[id];
+    return e ? { o: id, e } : { o: id };
+  }
+  const v = trackView(t);
+  return { c: t.audioContentId || null, t: v.title || '', a: v.artist || '', d: v.duration || 0 };
+}
+/** The same song by the same key on every device: its online id, its content, or its names. */
+function refKey(ref) {
+  if (typeof ref?.o === 'string') return 'o:' + ref.o;
+  if (ref?.c) return 'c:' + ref.c;
+  return 'n:' + nameKey(ref?.t, ref?.a);
+}
+/** Which song of this device a ref names (null: none here). Online songs are taken into the catalogue as they come. */
+function refResolver() {
+  const byContent = new Map(),
+    byName = new Map();
+  for (const t of Object.values(db.tracks)) {
+    if (t.origin || t.detached) continue;
+    if (t.audioContentId) byContent.set(t.audioContentId, t.id);
+    const v = trackView(t);
+    const k = nameKey(v.title, v.artist);
+    if (!byName.has(k)) byName.set(k, []);
+    byName.get(k).push({ id: t.id, d: v.duration || 0 });
+  }
+  return (ref) => {
+    if (!ref || typeof ref !== 'object') return null;
+    if (typeof ref.o === 'string') return isSong(ref.o) ? ref.o : null;
+    const id = (ref.c && byContent.get(ref.c)) || null;
+    if (id) return id;
+    // (the same names, and a length within two seconds: another encoding of the same recording)
+    const near = (byName.get(nameKey(ref.t, ref.a)) || []).find((x) => !ref.d || !x.d || Math.abs(x.d - ref.d) <= 2);
+    return near?.id || null;
+  };
+}
+/** the online songs among refs taken into the catalogue, so a list here may hold them */
+async function adoptRefs(refs) {
+  const entries = {};
+  for (const r of refs) if (typeof r?.o === 'string' && r.e) entries[r.o] = r.e;
+  if (Object.keys(entries).length) await online.adopt?.(entries);
+}
+const cleanLink = (link) =>
+  link && typeof link.source === 'string' && typeof link.list === 'string' && Array.isArray(link.base)
+    ? {
+        source: link.source,
+        list: link.list,
+        at: Number(link.at) || 0,
+        base: link.base.filter((x) => typeof x === 'string'),
+      }
+    : null;
+/** The favourites, the online songs added to the library and the playlists (followed ones with their link), as another
+ *  device takes them. */
+function portable() {
+  return {
+    favorites: db.favorites.map(portableRef),
+    added: db.added.map(portableRef),
+    playlists: db.playlists.map((p) => ({
+      name: p.name,
+      created: p.created,
+      tracks: p.tracks.map(portableRef),
+      ...(p.link ? { link: { ...p.link, base: p.link.base.slice() } } : {}),
+    })),
+  };
+}
+/** A backup's lists taken in, merged with this one's: songs found here by their content or, failing that, by their
+ *  names and length; online songs as they are. Nothing of this device's is removed. Answers what was taken. */
+async function adoptPortable(data) {
+  if (!data || typeof data !== 'object') return { lists: 0, songs: 0, missing: 0 };
+  const lists_ = Array.isArray(data.playlists) ? data.playlists : [];
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  await adoptRefs([...arr(data.favorites), ...arr(data.added), ...lists_.flatMap((p) => arr(p?.tracks))]);
+  const resolve = refResolver();
+  let songs = 0,
+    missing = 0;
+  const resolveAll = (list) =>
+    arr(list)
+      .map((ref) => {
+        const id = resolve(ref);
+        if (id) songs++;
+        else missing++;
+        return id;
+      })
+      .filter(Boolean);
+  const fresh = (have, ids) => ids.filter((id, i) => !have.includes(id) && ids.indexOf(id) === i);
+  const newFavorites = fresh(db.favorites, resolveAll(data.favorites));
+  if (newFavorites.length) {
+    db.favorites.push(...newFavorites);
+    touchList('favorites');
+  }
+  const newAdded = fresh(
+    db.added,
+    resolveAll(data.added).filter((id) => !db.tracks[id] || db.tracks[id].origin),
+  );
+  if (newAdded.length) {
+    db.added.push(...newAdded);
+    touchList('added');
+  }
+  online.pin([...newFavorites, ...newAdded]);
+  let lists = 0;
+  for (const p of lists_) {
+    if (!p || typeof p.name !== 'string') continue;
+    const tracks = resolveAll(p.tracks);
+    const link = cleanLink(p.link);
+    // (the same list here already — followed from the same source list, or made at the same moment under the same
+    // name, an earlier backup's copy: its songs joined, nothing doubled)
+    const same = db.playlists.find((x) =>
+      link
+        ? x.link?.source === link.source && x.link?.list === link.list
+        : !x.link && x.name === p.name && x.created === p.created,
+    );
+    if (same) {
+      const more = fresh(same.tracks, tracks);
+      if (more.length) {
+        same.tracks.push(...more);
+        online.pin(more);
+        touchList('playlists');
+      }
+      continue;
+    }
+    const id = addPlaylist(p.name, tracks, link);
+    const made = db.playlists.find((x) => x.id === id);
+    if (made && Number.isFinite(p.created)) made.created = p.created;
+    lists++;
+  }
+  changed();
+  return { lists, songs, missing };
+}
+
+// The lists as the devices synced see them (device-sync.cjs): each favourite and added song by its ref, each playlist
+// by an id of its own that every device knows it by (`gid`, given here the first time it is synced).
+/** The lists now: { favorites: [{ id, ref }], added: [{ id, ref }], playlists: [{ gid, name, created, link, ids }] }. */
+function syncView() {
+  let gave = false;
+  for (const p of db.playlists)
+    if (!p.gid) {
+      p.gid = crypto.randomBytes(9).toString('base64url');
+      gave = true;
+    }
+  if (gave) {
+    touchList('playlists');
+    save();
+  }
+  return {
+    favorites: db.favorites.map((id) => ({ id, ref: portableRef(id) })),
+    added: db.added.map((id) => ({ id, ref: portableRef(id) })),
+    playlists: db.playlists.map((p) => ({
+      gid: p.gid,
+      name: p.name,
+      created: p.created,
+      link: p.link ? { ...p.link, base: p.link.base.slice() } : null,
+      ids: p.tracks.slice(),
+    })),
+  };
+}
+/** Changes another device made, applied here: songs in or out of the favourites or the added, playlists put (by gid:
+ *  made, renamed, their songs as given) or dropped. `refs` first: the online songs among them are catalogued. */
+async function syncApply({ favorites = [], added = [], playlists = [] }, refs = []) {
+  await adoptRefs(refs);
+  let touched = false;
+  for (const [id, on] of favorites) {
+    const has = db.favorites.includes(id);
+    if (on && !has && isSong(id)) {
+      db.favorites.unshift(id);
+      online.pin([id]);
+    } else if (!on && has) db.favorites = db.favorites.filter((x) => x !== id);
+    else continue;
+    touchList('favorites');
+    touched = true;
+  }
+  for (const [id, on] of added) {
+    const has = db.added.includes(id);
+    if (on && !has && isSong(id) && (!db.tracks[id] || db.tracks[id].origin)) {
+      db.added.push(id);
+      online.pin([id]);
+    } else if (!on && has) db.added = db.added.filter((x) => x !== id);
+    else continue;
+    touchList('added');
+    touched = true;
+  }
+  for (const [gid, v] of playlists) {
+    const p = db.playlists.find((x) => x.gid === gid);
+    if (!v) {
+      if (!p) continue;
+      db.playlists = db.playlists.filter((x) => x !== p);
+    } else {
+      const ids = v.ids.filter((id, i) => isSong(id) && v.ids.indexOf(id) === i);
+      const link = cleanLink(v.link);
+      if (p) {
+        p.name = String(v.name || '').slice(0, 80) || p.name;
+        p.tracks = ids;
+        if (link) p.link = link;
+        else delete p.link;
+      } else {
+        const id = addPlaylist(v.name, ids, link);
+        const made = db.playlists.find((x) => x.id === id);
+        made.gid = gid;
+        if (Number.isFinite(v.created)) made.created = v.created;
+      }
+      online.pin(ids);
+    }
+    touchList('playlists');
+    touched = true;
+  }
+  if (touched) changed();
+}
+/** who hears that the listener's lists changed (device-sync.cjs) */
+const listsHeard = new Set();
+const onListsChanged = (f) => (listsHeard.add(f), () => listsHeard.delete(f));
+
 /** A source's playlist taken into the library (playlist-sync.cjs): followed (`link`) or copied. Answers its id. */
 function keepPlaylist({ name, tracks, twins, link }) {
   pairTwins(twins);
@@ -3377,6 +3600,14 @@ module.exports = {
   onlineFiles,
   keepOffline,
   dropOnline,
+  portable,
+  adoptPortable,
+  refKey,
+  refResolver,
+  portableRef,
+  syncView,
+  syncApply,
+  onListsChanged,
   analysisSettingsChanged: () => {
     if (db && !stopping) send('lib:wake');
   },

@@ -12,6 +12,10 @@ const { aiLyrics } = require('./ai-lyrics.cjs');
 const { onlineHost, reason: onlineReason } = require('./online.cjs');
 const library = require('./library.cjs');
 const keptStore = require('./kept.cjs');
+const { parseBackup, osAddresses, MAX_BYTES: PREFS_MAX_BYTES } = require('./prefs-share.cjs');
+const { createDeviceSync } = require('./device-sync.cjs');
+// (the settings carried to the listener's other devices, with what each may be: generated with the defaults)
+const PORTABLE = require('./settings.portable.json');
 // (every setting is declared in src/app/settings/schema.ts; this file is generated from it: npm run gen:settings)
 const DEFAULTS = require('./settings.defaults.json');
 // (settings kept in the file only once the listener has chosen them, so a new default reaches everyone else: the
@@ -83,6 +87,9 @@ function readSettings(file, isolated) {
  *   applied()     the platform's own reaction to settings having changed (the tray, the window's colour…)
  *   onSet(patch)  the platform's own reaction to the page setting something (the Hi-Fi device…)
  *   cancelOwned(sender)  what the platform cancels when the page in edit mode leaves it
+ *   deviceName()  this device's name, shown to another when settings are sent over the network
+ *   lanAddresses()  its IPv4 networks ({ address, prefix }[]; prefs-share.cjs osAddresses by default)
+ *   listening(on)  the platform's own step around listening for broadcasts (a phone's multicast lock)
  */
 function createHostCore(o) {
   const { ipcMain, userData, isolated, send, fromMain } = o;
@@ -107,7 +114,11 @@ function createHostCore(o) {
     catalogueFile: path.join(userData, 'library', 'online-songs.json'),
     queueFile: path.join(userData, 'library', 'kept', 'queue.json'),
     settings: () => settings,
-    send,
+    // (a source signed in or out: the devices kept in step hear of it)
+    send: (ch, d) => {
+      send(ch, d);
+      if (ch === 'online:changed') sync?.poke();
+    },
     fetch: o.fetch,
     test: o.onlineTest,
     verifier: o.verifier,
@@ -219,6 +230,7 @@ function createHostCore(o) {
     const saved = { ...settings };
     for (const key of CHOSEN_ONLY) if (!Object.hasOwn(explicitLook, key)) delete saved[key];
     writeSettings(JSON.stringify(saved));
+    sync?.poke();
     o.applied?.();
     if (Object.hasOwn(patch || {}, 'rhythmEngine')) library.analysisSettingsChanged();
     if (Object.keys(patch || {}).some((key) => key.startsWith('src'))) online.settingsChanged();
@@ -226,6 +238,7 @@ function createHostCore(o) {
     send('settings:pushed', { ...settings });
   }
   ipcMain.handle('settings:get', () => ({ ...settings, ...o.facts() }));
+
   ipcMain.handle('settings:set', (event, patch) => {
     if (!editing || !fromMain(event)) {
       patch = { ...patch };
@@ -235,6 +248,80 @@ function createHostCore(o) {
     o.onSet?.(patch || {});
     return { ...settings, ...o.facts() };
   });
+
+  /* ---------- backup and the devices kept in step (settings › Backup and sync) ---------- */
+  // A backup file: src/app/backup.ts makes and applies it, here it is read and its lists taken in. The devices kept in
+  // step: device-sync.cjs, started with the library.
+  const deviceName = () => String(o.deviceName?.() || require('node:os').hostname() || 'Cadenza').slice(0, 80);
+  let sync = null;
+  /** Registered once the library and what the listener keeps are there (start). */
+  function registerBackup(getWin) {
+    const backupOperations = {
+      // a backup file the listener picks, read in; what it holds is the page's to check and apply
+      open: async () => {
+        const { dialog } = require('electron');
+        const r = await dialog.showOpenDialog(getWin(), {
+          properties: ['openFile'],
+          filters: [{ name: 'Cadenza backup', extensions: ['json'] }],
+        });
+        const file = r.canceled ? null : r.filePaths[0];
+        if (!file) return null;
+        if ((await fs.promises.stat(file)).size > PREFS_MAX_BYTES) return { ok: false, why: 'format' };
+        const value = parseBackup(await fs.promises.readFile(file, 'utf8'));
+        return value ? { ok: true, value } : { ok: false, why: 'format' };
+      },
+      // the lists a backup carries: favourites, online songs added, playlists and the songs they hold
+      library: () => ({ library: library.portable(), from: deviceName() }),
+      // a backup applied, as the listener chose: its lists merged, and the saved looks and motion styles the page
+      // merged written whole as kept:set writes them (asked for by the listener, so outside edit mode too)
+      adopt: async ({ lists, kept: items } = {}) => {
+        for (const key of ['themes', 'motions']) {
+          const value = items?.[key];
+          if (Array.isArray(value) && Buffer.byteLength(JSON.stringify(value)) > keptStore.ITEMS[key].max) return null;
+        }
+        for (const key of ['themes', 'motions']) if (Array.isArray(items?.[key])) await kept.write(key, items[key]);
+        return lists ? await library.adoptPortable(lists) : { lists: 0, songs: 0, missing: 0 };
+      },
+    };
+    for (const [name, operation] of Object.entries(backupOperations)) {
+      ipcMain.handle('prefs:' + name, (event, ...args) => (fromMain(event) ? operation(...args) : null));
+    }
+    const syncOperations = {
+      state: () => sync.state(),
+      invite: (on) => sync.invite(!!on),
+      nearby: () => sync.nearby(),
+      join: (addr, code) => sync.join(String(addr || ''), String(code || '')),
+      now: () => sync.now(),
+      remove: (id) => sync.remove(String(id || '')),
+    };
+    for (const [name, operation] of Object.entries(syncOperations)) {
+      ipcMain.handle('sync:' + name, (event, ...args) => (fromMain(event) ? operation(...args) : null));
+    }
+  }
+  /** The devices kept in step, started once the library and what the listener keeps are there. */
+  async function startSync() {
+    const keptWrite = kept.write;
+    // (the saved looks and motion styles changed here: the other devices hear of it)
+    kept.write = async (key, value) => {
+      await keptWrite(key, value);
+      if (key === 'themes' || key === 'motions') sync?.poke();
+    };
+    sync = createDeviceSync({
+      dir: path.join(userData, 'library', 'sync'),
+      vault,
+      name: deviceName,
+      addresses: () => (o.lanAddresses ? o.lanAddresses() : osAddresses()),
+      listening: o.listening,
+      portable: PORTABLE,
+      settings: () => settings,
+      saveSettings,
+      kept,
+      library,
+      online,
+      send,
+    });
+    await sync.start().catch((e) => console.warn('[sync] start', e?.message || e));
+  }
 
   return {
     settings,
@@ -258,10 +345,13 @@ function createHostCore(o) {
       await library.start(ipcMain, getWin, settings, (event) => editing && fromMain(event), fromMain);
       kept = keptStore.createKept(path.join(userData, 'library', 'kept'));
       keptStore.register(ipcMain, kept, { fromMain, canEdit: (event) => editing && fromMain(event) });
+      registerBackup(getWin);
+      await startSync();
     },
     /** everything written out before the app ends */
     close() {
       online.close();
+      void sync?.close();
       return Promise.all([library.close(), kept?.settled(), settingsWriting ?? Promise.resolve()]);
     },
   };

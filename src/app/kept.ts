@@ -69,6 +69,12 @@ export function setKept(key: KeptKey, value: unknown) {
   );
 }
 
+/** An item the host has just written itself (a backup applied: electron/host-core.cjs prefs:adopt): the page's copy
+ *  follows, nothing is sent back. */
+export function tookKept(key: KeptKey, value: unknown) {
+  if (Kept) copy.set(key, value);
+}
+
 /** The workshop's project (read when the workshop opens: it can be large). */
 export async function keptProject<T>(): Promise<T | null> {
   if (!Kept) return remember<T | null>(LEGACY.project, null);

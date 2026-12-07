@@ -2,6 +2,7 @@ package app.cadenza
 
 import android.content.Context
 import android.content.Intent
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -29,6 +30,7 @@ import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.log10
+import kotlin.math.roundToInt
 
 /**
  * The standard output on Android (src/app/playback/native-out.ts is the page's side): the songs play in Media3's
@@ -53,6 +55,8 @@ object NativePlayer {
     private const val REPORT_HIDDEN_MS = 1000L
     /** a level this low is silence (dB, as the page's meter reads it) */
     private const val SILENT_DB = -120.0
+    /** the most the balance raises a song (mB: +12 dB, as on the desktop) */
+    private const val MAX_BOOST_MB = 1200
 
     /** One song the page opened: its sequence number (the page's), its volume balance, the seconds it fades out over
      *  at its end (0: none, it runs on into the next of its album). */
@@ -73,6 +77,10 @@ object NativePlayer {
     private var volume = 1f
     @Volatile
     private var levelDb = SILENT_DB
+    /** the gain above unity a song's balance asks for, on the player's audio session (null until one is asked for) */
+    private var boost: LoudnessEnhancer? = null
+    private var boostSession = C.AUDIO_SESSION_ID_UNSET
+    private var boostMb = 0
     private var serviceStarted = false
 
     /** the activity is on screen: positions come often, for the picture */
@@ -236,9 +244,10 @@ object NativePlayer {
         return -1
     }
 
-    /** The page's volume, the song's balance, and its fade near its end. Media3's volume reaches 1 at most: a song
-     *  the balance would raise stays as it is (docs/records/ANDROID-PLAN.md). True while the fade is near or under
-     *  way, so the volume is set again often enough to fade smoothly. */
+    /** The page's volume, the song's balance, and its fade near its end. Media3's volume reaches 1 at most: what the
+     *  balance raises above it goes to [setBoost], a gain on the player's audio session after the mix, so it changes
+     *  with the song heard, not the one decoded ahead (docs/records/ANDROID-PLAN.md). True while the fade is near or
+     *  under way, so the volume is set again often enough to fade smoothly. */
     private fun applyVolume(): Boolean {
         val song = songs[current()]
         var v = volume * (song?.balance ?: 1f)
@@ -250,7 +259,34 @@ object NativePlayer {
             fading = left < song.fade + REPORT_HIDDEN_MS / 1000.0
         }
         exo.volume = v.coerceIn(0f, 1f)
+        setBoost(if (UsbOutput.device == null) v else 1f)
         return fading
+    }
+
+    /** A gain above unity (the page's balance stays within the song's peak headroom, at most +12 dB: no limiting
+     *  needed). Not on the Hi-Fi output, where the page sends no balance and the samples go untouched. */
+    private fun setBoost(gain: Float) {
+        val mb = if (gain > 1f) (2000 * log10(gain.toDouble())).roundToInt().coerceAtMost(MAX_BOOST_MB) else 0
+        val session = exo.audioSessionId
+        if (mb == boostMb && session == boostSession) return
+        if (session != boostSession) {
+            boost?.release()
+            boost = null
+            boostSession = session
+        }
+        boostMb = mb
+        if (mb == 0) {
+            boost?.enabled = false
+            return
+        }
+        if (boost == null && session != C.AUDIO_SESSION_ID_UNSET)
+            boost = runCatching { LoudnessEnhancer(session) }.onFailure { Log.w(TAG, "no gain effect", it) }.getOrNull()
+        boost?.let {
+            runCatching {
+                it.setTargetGain(mb)
+                it.enabled = true
+            }
+        }
     }
 
     /* ---------- what the page is told ---------- */

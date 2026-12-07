@@ -381,3 +381,96 @@
 :global(html[data-form]) .field > button[role='combobox'] {
   width: min(220px, 56%);
 }
+/* backup and sync: the sending device's code, the receiving device's address and code */
+.share {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+}
+.shareLabel {
+  color: var(--fg-2);
+  font-size: 12px;
+}
+.shareCode {
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.shareAddr {
+  color: var(--fg-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.shareForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 8px;
+}
+/* the listener's devices kept in step, and the backup file: two parts of one group */
+/* (its heading as far from the block's edge as a settings row's words are: a 56px row, centred) */
+.devices {
+  display: grid;
+  gap: 8px;
+  padding: 18px 0;
+}
+/* (the parts' own gap between their rows: the buttons' outer margin would double it) */
+.devices > .btns {
+  margin: 2px 0 0;
+}
+.devices + .devices {
+  border-top: 1px solid var(--line);
+}
+.devices h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.deviceList {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.deviceList li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.deviceList li > svg {
+  color: var(--fg-2);
+}
+.deviceList span {
+  display: grid;
+  min-width: 0;
+}
+.deviceList b {
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.deviceList small {
+  color: var(--fg-2);
+  font-size: 12px;
+}
+/* a device on the network: its dot filled */
+.dot {
+  justify-self: center;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--fg-3);
+  border-radius: 50%;
+}
+[data-near] > .dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}

@@ -127,6 +127,29 @@ const globals = {
       move: invoke('kept:move', 'values'),
     },
   },
+  cadenzaBackup: {
+    type: 'BackupApi',
+    note: "the listener's settings and lists as a backup file (electron/prefs-share.cjs, src/app/backup.ts)",
+    api: {
+      open: invoke('prefs:open'),
+      library: invoke('prefs:library'),
+      adopt: invoke('prefs:adopt', 'o'),
+    },
+  },
+  cadenzaSync: {
+    type: 'SyncApi',
+    note: "the listener's devices kept in step on the local network (electron/device-sync.cjs)",
+    api: {
+      state: invoke('sync:state'),
+      invite: { ...invoke('sync:invite', 'on'), pass: ['on === true'] },
+      nearby: invoke('sync:nearby'),
+      join: invoke('sync:join', 'addr', 'code'),
+      now: invoke('sync:now'),
+      remove: invoke('sync:remove', 'id'),
+      onState: on('sync:state'),
+      onApplied: on('sync:applied'),
+    },
+  },
   cadenzaInfer: {
     type: 'InferApi',
     note: "the rhythm engine's networks run natively by the host (electron/infer.cjs): their state, the models' download, one pass",

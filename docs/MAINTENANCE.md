@@ -55,7 +55,22 @@ Vercel 的实际标识用 `npx skills add vercel-labs/agent-skills --list` 查�
 2. `docs/RELEASE.md` 最上面加一段 `## Cadenza x.y.z`：写给用户看，改了什么、为什么，不写实现细节。发布页的说明就是这一段（工作流只取这个版本自己的那一段）。
 3. `npm run check -- --full` 全部通过，再按 `docs/TESTING.md` 跑涉及硬件的手动套件，完成本机验收。
 4. 提交并推送 `main`（`git push origin main`）。`release` 工作流在 Windows 上跑类型检查和单元测试，构建桌面端、下载模型、编译 Rust 播放核心并打包，然后创建 `vX.Y.Z` 发布（安装包与 blockmap；4.0.0 起不再发布便携版）。同一个版本已有发布时会跳过构建与发布。
-5. 等工作流完成，把发布页链接汇报给用户。
+5. 等工作流完成，再在本机构建安卓版并加到同一个发布里：`npm run dist:android -- --upload`（`scripts/android-release.mjs`：界面与宿主包、手机用的音频程序、节奏模型，然后用正式密钥签名的 APK，复制为 `release/Cadenza-x.y.z.apk` 并上传）。安卓版不在 GitHub 上构建：它要的 nodejs-mobile 是在 WSL 里自己编的，签名密钥也只在本机。
+6. 把发布页链接汇报给用户。
+
+### 安卓签名
+
+正式版的 APK 用一把固定的密钥签名，之后每次更新都必须用同一把，否则装好的应用无法覆盖更新，只能卸载重装（2026-12-07 起）。
+
+- 位置：`%USERPROFILE%\.cadenza-signing\`，仓库之外。里面是 `cadenza-release.jks`（PKCS12，别名 `cadenza`，RSA 4096，有效期 100 年）和 Gradle 读取的 `signing.properties`（密钥文件名、别名和密码）。
+- 第一次由开发者运行 `powershell -ExecutionPolicy Bypass -File android\signing\new-key.ps1` 生成，密码由开发者自己输入，只写进那个 properties 文件。已经有密钥时脚本什么也不做。
+- 这个文件夹要另外备份（例如加密的移动硬盘或密码管理器的附件）。密钥丢失后无法再给已安装的副本发更新。
+- 构建读取的路径可以用 `-Pcadenza.signing=<properties 文件>` 改。没有密钥时 `assembleRelease` 直接报错并说明到哪里找，不会产出未签名的包。
+- `versionCode` 由版本号推出（`4.1.0` → `40100`），版本名就是 `package.json` 的版本（`android/app/build.gradle.kts`）。
+
+### 设备同步与防火墙
+
+「我的设备」（`electron/device-sync.cjs`）在同一个网络里收发：每台设备在一个随机的 TCP 端口上应答，用 UDP 47231 端口广播「我在」。Windows 第一次在这台电脑上添加或加入设备时，Windows 防火墙会问是否允许 Cadenza 在专用网络上通信，需要允许；拒绝后这台电脑仍能主动连到别的设备，但别的设备找不到它。公司或学校网络常常隔离设备之间的通信，这时只能在家里的网络里同步。手动排查时，设备列表里每台设备后面会写「不在同一个网络」或「同步没有成功」。
 
 查状态（这个环境的 GitHub GraphQL 被挡，一律用 REST）：
 

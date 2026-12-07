@@ -17,8 +17,11 @@ import {
   asTrack,
   playlists,
   playlist,
-  discover,
+  discoverKept,
+  discoveredNow,
+  discoverStale,
   searchOnline,
+  searchTyped,
   OnlineError,
 } from '../online';
 import { useOutsideClose } from '../ui/outside';
@@ -122,8 +125,7 @@ export function SpaceOnline({ source, closing, onClose }: { source: string; clos
 function Search({ source, open }: { source: string; open(l: OnlineList): void }) {
   const found = useStore(online, (x) => x.found);
   const [q, setQ] = useState(found.source === source ? found.q : '');
-  const timer = useRef(0);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => searchTyped(source, '', { composing: true }), [source]);
   const mine = found.source === source && !!found.q.trim();
   return (
     <>
@@ -131,8 +133,7 @@ function Search({ source, open }: { source: string; open(l: OnlineList): void })
         className={s.newRow}
         onSubmit={(e) => {
           e.preventDefault();
-          clearTimeout(timer.current);
-          void searchOnline(source, q, 0);
+          searchTyped(source, q, { now: true });
         }}
       >
         <input
@@ -143,12 +144,11 @@ function Search({ source, open }: { source: string; open(l: OnlineList): void })
           placeholder={tx('s.ol.search.ph', { name: sourceName(source) })}
           value={q}
           onChange={(e) => {
-            const v = e.target.value;
-            setQ(v);
-            clearTimeout(timer.current);
-            // (sent once typing rests, as on the classic page)
-            timer.current = window.setTimeout(() => void searchOnline(source, v, 0), 450);
+            setQ(e.target.value);
+            // (sent once typing rests, as on the classic page: online.ts searchTyped)
+            searchTyped(source, e.target.value, { composing: (e.nativeEvent as InputEvent).isComposing });
           }}
+          onCompositionEnd={(e) => searchTyped(source, e.currentTarget.value)}
         />
       </form>
       {!mine ? (
@@ -175,11 +175,15 @@ const CHART_ROWS = 4,
 /** While nothing is searched, what the source puts forward (as on the classic page, in the card's own rows): its hot
  *  chart's first songs, then its charts and its recommended playlists, a few of each until all are asked for. */
 function Discover({ source, open }: { source: string; open(l: OnlineList): void }) {
-  const [d, setD] = useState<OnlineDiscover | null>(null);
-  const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: true, why: null });
+  // (fetched ahead, as on the classic page: online.ts prefetchDiscover)
+  const [d, setD] = useState<OnlineDiscover | null>(() => discoveredNow(source));
+  const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: !d, why: null });
   const load = () => {
-    setState({ busy: true, why: null });
-    discover(source).then(
+    const now = discoveredNow(source);
+    setD(now);
+    if (now && !discoverStale(source)) return;
+    if (!now) setState({ busy: true, why: null });
+    discoverKept(source).then(
       (v) => {
         setD(v);
         setState({ busy: false, why: null });

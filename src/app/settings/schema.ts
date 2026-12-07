@@ -35,6 +35,9 @@ interface Meta {
   unit?: 'percent' | 'times';
   /** which interface it acts in (both, if not said) */ only?: 'classic' | 'space';
   /** for those who look for it: shown only under "advanced" */ advanced?: true;
+  /** this device's own — its hardware, its window, its storage, what it runs on — left out of a backup and of what
+   *  another device sends (src/app/backup.ts) */
+  device?: true;
 }
 const toggle = (dflt: boolean, m: Meta) => ({ kind: 'toggle' as const, default: dflt, ...m });
 const choice = <const T extends readonly (string | number)[]>(options: T, dflt: T[number], m: Meta) => ({
@@ -64,7 +67,7 @@ const text = (dflt: string, m: Meta) => ({ kind: 'text' as const, default: dflt,
 export const SCHEMA = {
   // the interface the app starts in: the one last used (actions/shell.ts writes it; moved between from the title bar,
   // never chosen on a settings page)
-  ui: choice(['classic', 'space'], 'classic', { group: 'look' }),
+  ui: choice(['classic', 'space'], 'classic', { device: true, group: 'look' }),
   theme: choice(['system', 'light', 'dark'], 'system', {
     group: 'look',
     label: 's.set.theme',
@@ -86,7 +89,7 @@ export const SCHEMA = {
   deskLock: toggle(false, { group: 'lyrics', label: 's.set.deskLock', help: 's.set.deskLock.help' }),
   deskSize: range(18, 72, 1, 34, { group: 'lyrics', label: 's.set.deskSize' }),
   /** where it was left on the screen (x, y, width, height; empty: the foot of the main screen) */
-  deskBounds: text('', { group: 'lyrics' }),
+  deskBounds: text('', { device: true, group: 'lyrics' }),
   // the library, the system
   scanOnLaunch: toggle(true, { group: 'library', label: 's.set.scanOnLaunch' }),
   // online sources (electron/online.cjs): each one off until the listener turns it on
@@ -105,15 +108,17 @@ export const SCHEMA = {
   // how much the online songs played may take on this computer (GB); the least recently played go first, never the
   // ones kept offline
   onlineCache: choice(['1', '2', '5', '10', '20'], '5', {
+    device: true,
     group: 'online',
     label: 's.ol.cache',
     help: 's.ol.cache.d',
     optionLabel: (o) => ['s.ol.cache.gb', { n: +o }],
   }),
-  openAtLogin: toggle(false, { group: 'system', label: 's.set.openAtLogin' }),
-  closeToTray: toggle(false, { group: 'system', label: 's.set.tray' }),
+  openAtLogin: toggle(false, { device: true, group: 'system', label: 's.set.openAtLogin' }),
+  closeToTray: toggle(false, { device: true, group: 'system', label: 's.set.tray' }),
   // the picture
   gfx: choice(['default', 'optimized', 'lite'], 'default', {
+    device: true,
     group: 'picture',
     label: 's.set.gfx',
     optionHelp: (o) => 's.set.gfx.' + o + 'Help',
@@ -121,12 +126,14 @@ export const SCHEMA = {
   // (full resolution by default, no frame cap: the listener's wish, 4.0.0 — 'auto' lowered the resolution under load
   // and the cap of 120 held fast displays back; both stay to choose)
   scale: choice(['auto', 1, 0.85, 0.7, 0.55], 1, {
+    device: true,
     group: 'picture',
     only: 'classic',
     label: 's.set.scale',
     optionLabel: (o) => (o === 'auto' ? ['s.set.scale.auto'] : ['s.set.scale.p', { n: Math.round(+o * 100) }]),
   }),
   fps: choice([0, 120, 60, 30], 0, {
+    device: true,
     group: 'picture',
     only: 'classic',
     label: 's.set.fps',
@@ -139,11 +146,12 @@ export const SCHEMA = {
   // the DAC's; the MV always the less cropped. Their saved values are dropped as the settings are read)
   // the sound
   audioOut: choice(['standard', 'hifi'], 'standard', {
+    device: true,
     group: 'sound',
     label: 's.set.out',
     optionLabel: (o) => [o === 'hifi' ? 's.set.out.hifi' : 's.set.out.std'],
   }),
-  audioDevice: text('', { group: 'sound' }),
+  audioDevice: text('', { device: true, group: 'sound' }),
   volBalance: toggle(true, { group: 'sound', label: 's.set.balance', help: 's.set.balanceHelp' }),
   // the song's own video
   mvDark: range(0, 0.9, 0.01, 0.34, { group: 'video', only: 'classic' }),
@@ -152,9 +160,16 @@ export const SCHEMA = {
   // diagnostics
   // (the tests' pin: the built-in reading only, fast and the same every run. Never on a page, and a value saved outside
   // a test's own profile is dropped as the settings are read — how the rhythm is read is not the listener's to choose)
-  rhythmEngine: choice(['auto', 'dsp'], 'auto', { group: 'diagnostics' }),
-  perfHud: toggle(false, { group: 'diagnostics', advanced: true, label: 's.set.perfHud', help: 's.set.perfHudHelp' }),
+  rhythmEngine: choice(['auto', 'dsp'], 'auto', { device: true, group: 'diagnostics' }),
+  perfHud: toggle(false, {
+    device: true,
+    group: 'diagnostics',
+    advanced: true,
+    label: 's.set.perfHud',
+    help: 's.set.perfHudHelp',
+  }),
   debugLog: toggle(false, {
+    device: true,
     group: 'diagnostics',
     advanced: true,
     label: 's.set.debugLog',
@@ -184,6 +199,7 @@ export const SCHEMA = {
     optionLabel: (o) => ['sp.q.' + o],
   }),
   spaceScale: choice([1, 0.75, 0.5], 1, {
+    device: true,
     group: 'space.picture',
     only: 'space',
     label: 's.set.scale',

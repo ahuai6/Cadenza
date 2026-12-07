@@ -3,6 +3,7 @@
 // docs/records/ANDROID-PLAN.md and android/README.md.
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import java.io.File
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -88,6 +89,20 @@ extensions.getByType<ApplicationAndroidComponentsExtension>().onVariants { varia
 // (the desktop's version: one number for both)
 val appVersion: String =
     Regex("\"version\"\\s*:\\s*\"([^\"]+)\"").find(File(repo, "package.json").readText())!!.groupValues[1]
+// (and the number Android orders updates by, from it: 4.1.0 is 40100 — an update must have a larger one)
+val appVersionCode: Int =
+    Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)!!.destructured.let { (a, b, c) ->
+        a.toInt() * 10000 + b.toInt() * 100 + c.toInt()
+    }
+
+// The release key, outside the repository (docs/MAINTENANCE.md, Android signing): a properties file with storeFile,
+// storePassword, keyAlias and keyPassword, made once by android/signing/new-key.ps1. -Pcadenza.signing=<file> points
+// elsewhere. Without it a release build stops rather than make an APK that cannot update the one installed.
+val signingFile: File =
+    (findProperty("cadenza.signing") as String?)?.let(::File)
+        ?: File(System.getProperty("user.home"), ".cadenza-signing/signing.properties")
+val signing: Properties? =
+    signingFile.takeIf(File::isFile)?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
 
 android {
     namespace = "app.cadenza"
@@ -99,13 +114,28 @@ android {
         // (Android 12: the plan's floor, user 2026-12-06)
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
+        versionCode = appVersionCode
         versionName = appVersion
         ndk { abiFilters += abis }
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_shared", "-DNODE_MOBILE=${nodeMobile.invariantSeparatorsPath}")
             }
+        }
+    }
+    signingConfigs {
+        if (signing != null) {
+            create("release") {
+                storeFile = File(signingFile.parentFile, signing.getProperty("storeFile"))
+                storePassword = signing.getProperty("storePassword")
+                keyAlias = signing.getProperty("keyAlias")
+                keyPassword = signing.getProperty("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     externalNativeBuild {
@@ -132,6 +162,13 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// (a release build without the key stops before anything is built, saying where the key is looked for)
+gradle.taskGraph.whenReady {
+    if (signing == null && allTasks.any { it.path == ":app:assembleRelease" }) {
+        throw GradleException("no release key: ${signingFile.path} (android/signing/new-key.ps1, docs/MAINTENANCE.md)")
     }
 }
 

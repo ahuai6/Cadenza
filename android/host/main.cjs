@@ -217,6 +217,11 @@ async function start() {
     onlineTest: null,
     // (KuGou's verification needs a page of the app's own: a later stage; until then the source says it needs one)
     verifier: null,
+    // (backup and sync: the phone's name, its networks and the multicast lock asked of the app — Android keeps an app
+    // from the system call behind os.networkInterfaces, and drops broadcasts to an app that does not hold the lock)
+    deviceName: () => arg('device') || 'Android',
+    lanAddresses: () => channel.request('net:addresses'),
+    listening: (on) => channel.request('net:listening', !!on),
     onSet: (patch) => {
       if ('theme' in patch) void channel.request('theme', core.settings.theme).catch(() => {});
       if (['deskLyrics', 'deskLock', 'deskSize'].some((k) => k in patch)) deskSync();

@@ -15,11 +15,24 @@ import {
 } from 'react';
 import { tx, LANGS, currentLang, words, type Lang } from '../../i18n';
 import { UI_FONTS, applyUiFont } from '../uifont';
-import { D, Lib, Online, type OnlineCache, type Settings } from '../bridge';
+import {
+  Backup,
+  D,
+  pickSavePath,
+  Lib,
+  Online,
+  type BackupFile,
+  Sync,
+  type SyncState,
+  type OnlineCache,
+  type Settings,
+} from '../bridge';
+import { applyBackup, backupFile } from '../backup';
+import { backupName, readBackup } from '../backup-format';
 import { player } from '../playback/projection';
 import { settings, lib, useStore, remember, keep, toast } from '../state';
 import { Icon } from '../ui/icons';
-import { Button, Seg, Toggle, Note, Dropdown, Disclosure, splitNote, usePresence, option } from '../ui/kit';
+import { Button, Seg, Toggle, Note, Dropdown, Disclosure, Input, splitNote, usePresence, option } from '../ui/kit';
 import { hifi, refresh as hifiRefresh } from '../playback/hifi';
 import { DEBUG } from '../../engine';
 import { setLang, setSettings } from '../actions/settings';
@@ -171,6 +184,7 @@ export function SettingsView() {
               <SettingField k="closeToTray" />
             </Group>
           )}
+          <BackupGroup />
           {/* what most people never need: the diagnostics and the stored data. One press away, and it stays open once
             opened */}
           {!phone && (
@@ -230,6 +244,7 @@ const PARTS = [
   ['online', 's.ol.group'],
   ['desk', 's.set.desk'],
   ['system', 's.set.system2'],
+  ['backup', 's.bk.group'],
   ['advanced', 's.set.advanced'],
   ['about', 's.set.about'],
 ] as const;
@@ -481,6 +496,251 @@ function OnlineGroup() {
       )}
     </Group>
   );
+}
+/** Backup and sync: the listener's devices kept in step (device-sync.cjs) — this one among them, the others and how
+ *  each is doing, a device added by a code or joined — and a backup file written or read (backup.ts), shown counted and
+ *  applied only once confirmed. */
+function BackupGroup() {
+  const [state, setState] = useState<SyncState | null>(null);
+  const [inviting, setInviting] = useState<{ code: string; addrs: string[] } | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [found, setFound] = useState<{ name: string; addr: string }[] | null>(null);
+  const [addr, setAddr] = useState('');
+  const [code, setCode] = useState('');
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void Sync?.state().then(setState);
+    return Sync?.onState((s) => {
+      setState(s);
+      if (!s.invite) setInviting(null);
+    });
+  }, []);
+  // (a code shown stops with the page: nothing answers it once the listener has left)
+  useEffect(() => () => void Sync?.invite(false).catch(() => {}), []);
+  if (!Backup) return null;
+  const B = Backup;
+  const exportFile = async () => {
+    const b = await backupFile();
+    const path = await pickSavePath(backupName(), 'json').catch(() => null);
+    if (!path) return;
+    try {
+      await D!.saveText(path, JSON.stringify(b, null, 1));
+      toast(tx('x.savedTo', { path }));
+    } catch {
+      toast(tx('x.unavail'));
+    }
+  };
+  const importFile = async () => {
+    const r = await B.open().catch(() => null);
+    if (!r) return;
+    if (!r.ok) return toast(tx('s.bk.why.' + r.why));
+    await offer(r.value);
+  };
+  const invite = async (on: boolean) => {
+    setJoining(false);
+    const r = await Sync?.invite(on).catch(() => null);
+    setInviting(on && r ? { code: r.code, addrs: r.addrs } : null);
+  };
+  const find = async () => {
+    setFound(null);
+    const list = (await Sync?.nearby().catch(() => [])) || [];
+    setFound(list);
+    if (list.length === 1 && !addr) setAddr(list[0].addr);
+  };
+  const openJoin = () => {
+    void invite(false);
+    setJoining(true);
+    setWhy('');
+    void find();
+  };
+  const join = async () => {
+    setBusy(true);
+    setWhy('');
+    const r = await Sync?.join(addr.trim(), code.replace(/\s+/g, '')).catch(() => null);
+    setBusy(false);
+    if (!r) return setWhy(tx('s.bk.why.network'));
+    if (!r.ok) return setWhy(tx('s.bk.why.' + r.why));
+    setJoining(false);
+    setCode('');
+    toast(tx('s.sy.joined'));
+  };
+  const syncNow = async () => {
+    setBusy(true);
+    await Sync?.now().catch(() => null);
+    setBusy(false);
+  };
+  const remove = async (id: string, name: string) => {
+    const me = id === state?.me;
+    const ok = me
+      ? await askConfirm(tx('s.sy.leave'), tx('s.sy.leaveAsk'), tx('s.sy.leave'))
+      : await askConfirm(tx('s.sy.removeTitle', { name }), tx('s.sy.removeAsk'), tx('s.sy.remove'));
+    if (ok) await Sync?.remove(id).catch(() => null);
+  };
+  const status = (d: SyncState['devices'][number]) =>
+    d.error && d.near
+      ? tx('s.sy.failed')
+      : !d.near
+        ? tx('s.sy.away')
+        : d.synced
+          ? tx('s.sy.synced', {
+              time: new Date(d.synced).toLocaleTimeString(currentLang(), { hour: '2-digit', minute: '2-digit' }),
+            })
+          : tx('s.sy.near');
+  return (
+    <Group title={tx('s.bk.group')} help={tx('s.bk.group.d')} id="backup">
+      {Sync && (
+        <div className={s.devices} data-test="sync">
+          <h3>{tx('s.sy.devices')}</h3>
+          {state?.on && (
+            <ul className={s.deviceList}>
+              <li>
+                <Icon n="check" size={16} />
+                <span>
+                  <b>{state.name}</b>
+                  <small>{tx('s.sy.thisDevice')}</small>
+                </span>
+              </li>
+              {state.devices.map((d) => (
+                <li key={d.id} data-near={d.near || undefined}>
+                  <i className={s.dot} aria-hidden />
+                  <span>
+                    <b>{d.name}</b>
+                    <small>{status(d)}</small>
+                  </span>
+                  <Button kind="ghost" size="sm" onClick={() => void remove(d.id, d.name)}>
+                    {tx('s.sy.remove')}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!state?.on && <Note>{tx('s.sy.devices.d')}</Note>}
+          {inviting ? (
+            <div className={s.share} data-test="sync-invite">
+              <span className={s.shareLabel}>{tx('s.bk.code')}</span>
+              <b className={s.shareCode}>{inviting.code.slice(0, 3) + ' ' + inviting.code.slice(3)}</b>
+              <Note>{tx('s.sy.inviting')}</Note>
+              {!!inviting.addrs.length && (
+                <span className={s.shareAddr}>{tx('s.bk.addrIs', { addr: inviting.addrs.join(' · ') })}</span>
+              )}
+              <div className={s.btns}>
+                <Button size="sm" onClick={() => void invite(false)}>
+                  {tx('s.sy.stopAdding')}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className={s.btns}>
+              <Button size="sm" icon="plus" onClick={() => void invite(true)}>
+                {tx('s.sy.add')}
+              </Button>
+              {!state?.on && (
+                <Button size="sm" aria-expanded={joining} onClick={openJoin}>
+                  {tx('s.sy.join')}
+                </Button>
+              )}
+              {state?.on && (
+                <>
+                  <Button size="sm" icon="refresh" disabled={busy} onClick={() => void syncNow()}>
+                    {tx('s.sy.now')}
+                  </Button>
+                  <Button kind="ghost" size="sm" onClick={() => void remove(state.me, state.name)}>
+                    {tx('s.sy.leave')}
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+          {joining && !inviting && (
+            <div className={s.share} data-test="sync-join">
+              <Note>{tx('s.sy.join.d')}</Note>
+              {found === null ? (
+                <Note>{tx('s.bk.finding')}</Note>
+              ) : found.length ? (
+                <div className={s.btns}>
+                  {found.map((d) => (
+                    <Button
+                      key={d.addr}
+                      size="sm"
+                      kind={addr === d.addr ? 'primary' : undefined}
+                      onClick={() => setAddr(d.addr)}
+                    >
+                      {d.name}
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <Note>{tx('s.bk.none')}</Note>
+              )}
+              <div className={s.shareForm}>
+                <Input label={tx('s.bk.addr')} value={addr} onChange={setAddr} placeholder="192.168.1.2:50000" />
+                <Input label={tx('s.bk.code')} value={code} onChange={setCode} onEnter={() => void join()} />
+              </div>
+              <div className={s.btns}>
+                <Button
+                  size="sm"
+                  kind="primary"
+                  disabled={busy || !addr.trim() || code.replace(/\s+/g, '').length !== 6}
+                  onClick={() => void join()}
+                >
+                  {tx('s.sy.joinGo')}
+                </Button>
+                <Button size="sm" disabled={found === null} onClick={() => void find()}>
+                  {tx('s.bk.find')}
+                </Button>
+                <Button kind="ghost" size="sm" onClick={() => setJoining(false)}>
+                  {tx('s.sy.cancel')}
+                </Button>
+              </div>
+              {why && <Note>{why}</Note>}
+            </div>
+          )}
+        </div>
+      )}
+      <div className={s.devices}>
+        <h3>{tx('s.bk.file')}</h3>
+        <div className={s.btns}>
+          <Button size="sm" icon="download" data-test="backup-export" onClick={() => void exportFile()}>
+            {tx('s.bk.export')}
+          </Button>
+          <Button size="sm" data-test="backup-import" onClick={() => void importFile()}>
+            {tx('s.bk.import')}
+          </Button>
+        </div>
+        <Note>{tx('s.bk.fileNote')}</Note>
+      </div>
+    </Group>
+  );
+}
+/** A backup read, counted for the listener, applied once confirmed. Answers whether it was applied. */
+async function offer(b: BackupFile) {
+  const sum = readBackup(b);
+  if (!sum) {
+    toast(tx('s.bk.why.format'));
+    return false;
+  }
+  const date = sum.at ? new Date(sum.at).toLocaleDateString(currentLang()) : '';
+  const what = (
+    [
+      ['settings', sum.settings],
+      ['styles', sum.styles],
+      ['playlists', sum.playlists],
+      ['songs', sum.favorites + sum.added],
+    ] as const
+  )
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => tx('s.bk.n.' + k, { n }))
+    .join(tx('s.bk.sep'));
+  const body = tx('s.bk.askBody', { from: sum.from || tx('s.bk.otherDevice'), date, what });
+  if (!(await askConfirm(tx('s.bk.ask'), body, tx('s.bk.apply')))) return false;
+  const r = await applyBackup(b);
+  if (!r) {
+    toast(tx('s.bk.why.format'));
+    return false;
+  }
+  toast(r.missing ? tx('s.bk.appliedMissing', { n: r.missing }) : tx('s.bk.applied'));
+  return true;
 }
 /** everything looked up by itself let go (lyrics, covers, tags), once the listener says so */
 async function clearFilled() {

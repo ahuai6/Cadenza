@@ -140,6 +140,15 @@ const SUITES = [
     what: 'space interface: rooms, lyrics in the air, controls, settings cards, 30 s heap growth (look at the shots)',
   },
   {
+    id: 'phone',
+    cmd: 'node tests/phone.cjs tests/.cache/check/phone-shots',
+    lane: 'browser',
+    needs: ['app'],
+    // (the phone is the classic interface in another form: what changes the classic pages can change it — 2026-12-07)
+    on: ['src/app/', 'src/i18n/', 'src/engine/', 'tests/phone.cjs'],
+    what: 'the classic interface on a phone, upright and on its side: places, player block, playing page, turning, settings, space by touch (look at the shots)',
+  },
+  {
     id: 'neural',
     cmd: 'node tests/neural.cjs',
     lane: 'browser',

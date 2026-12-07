@@ -100,6 +100,9 @@ object NodeHost {
             "--videos", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES).absolutePath,
             "--version", app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0",
             "--locale", Locale.getDefault().toLanguageTag(),
+            // (the name the listener gave the phone, else its model: shown to another device when settings are sent)
+            "--device", android.provider.Settings.Global.getString(app.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+                ?: android.os.Build.MODEL,
         )
         Thread(null, {
             val code = runCatching { start(args) }.getOrElse { Log.e(TAG, "node failed", it); -1 }

@@ -88,7 +88,7 @@
 
 | 套件 | 测什么 | 怎么跑 |
 | --- | --- | --- |
-| `phone` | 经典界面的手机形态（`docs/design/phone.md`）：竖着时底部的位置栏、其上的播放块、点开播放页、封面与歌词的上下滑动；横着时标题栏的位置、播放页封面在歌曲旁边、没有窗口按钮；两种主题截图，跑完打开截图看。触摸、系统的转屏动画和真正的 WebView 要在模拟器或真机上看（`android/README.md`） | `npm run build:app && node tests/phone.cjs <截图文件夹>` |
+| `phone` | 经典界面的手机形态（`docs/design/phone.md`）：竖着时底部的位置栏、其上的播放块、点开播放页、封面与歌词的上下滑动；横着时标题栏的位置、播放页封面在左半边居中、没有窗口按钮；两种主题截图，跑完打开截图看。触摸、系统的转屏动画和真正的 WebView 要在模拟器或真机上看（`android/README.md`） | `node scripts/check.mjs phone`（改到 `src/app/`、`src/engine/`、`src/i18n/` 时 `--changed` 自动带上）或 `npm run build:app && node tests/phone.cjs <截图文件夹>` |
 | `hifi-wasapi` | 真实默认 Windows 端点的共享与独占（低电平合成信号，不改系统设置） | `node tests/hifi-wasapi.cjs --real [--alac]` |
 | `library-stress` | 一万首合成歌：扫描、扫描后 30 秒、重开；主进程停顿与内存（`CADENZA_STRESS_ASSERT=1` 断言预算） | `node tests/library-stress.cjs` |
 | `profile-packaged` | 安装包解出的程序在全新资料目录上：旧资料重置、数据保留、`--reset-data` | `CADENZA_PROFILE_INSTALLER_PAYLOAD` 指向解出的 `Cadenza.exe` 后 `node --test tests/profile-packaged.cjs` |

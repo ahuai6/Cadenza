@@ -426,6 +426,9 @@ async function main() {
     await row3.click({ button: 'right' });
     await page.getByRole('menuitem', { name: '播放版本' }).hover();
     await shot('version-menu');
+    // (4.1.0: switching the theme for the two screenshots can make the browser hit-test the still pointer again and
+    // send a pointerout, which closes the submenu as a pointer leaving it would; the listener's hand is back on the item)
+    await page.getByRole('menuitem', { name: '播放版本' }).hover();
     await page.getByRole('menuitem', { name: '网易云音乐' }).click();
     await page.waitForFunction((id) => window.__cadenza.lib.get().twins[id]?.version === 'online', local3);
     const hits3 = fake.state.cdnHits;

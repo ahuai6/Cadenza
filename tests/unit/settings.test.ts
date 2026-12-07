@@ -9,6 +9,16 @@ describe('the settings schema', () => {
     const saved = JSON.parse(readFileSync(new URL('../../electron/settings.defaults.json', import.meta.url), 'utf8'));
     expect(saved).toEqual(DEFAULTS);
   });
+  // (4.1.0: the settings synced between the listener's devices, with what each may be)
+  it("the settings carried to other devices are the schema's, but those of a device of its own (npm run gen:settings)", () => {
+    const portable = JSON.parse(
+      readFileSync(new URL('../../electron/settings.portable.json', import.meta.url), 'utf8'),
+    );
+    const want = (Object.keys(SCHEMA) as SettingKey[]).filter((k) => !(SCHEMA[k] as { device?: true }).device);
+    expect(Object.keys(portable)).toEqual(want);
+    expect(portable.gfx).toBeUndefined();
+    expect(portable.theme).toEqual({ kind: 'choice', options: ['system', 'light', 'dark'] });
+  });
   it('every default is a value its own declaration allows; a stray value is not', () => {
     for (const k of Object.keys(SCHEMA) as SettingKey[]) expect(allowed(k, DEFAULTS[k]), k).toBe(true);
     expect(allowed('gfx', 'ultra')).toBe(false);

@@ -2,11 +2,7 @@
   "repo": "https://github.com/chthollyphile/folia-major",
   "commit": "a82d000d",
   "vendor": "src/folia/vendor",
-  "packages": [
-    "@chenglou/pretext",
-    "@paper-design/shaders",
-    "pixi.js"
-  ],
+  "packages": ["@chenglou/pretext", "@paper-design/shaders", "pixi.js"],
   "copy": [
     "src/components/visualizer/sonnet/*.ts",
     "!src/components/visualizer/sonnet/createSonnetPixiRuntime.ts",
@@ -78,15 +74,11 @@
     },
     {
       "file": "src/services/analysis/beatAccents.ts",
-      "names": [
-        "BeatAccents"
-      ]
+      "names": ["BeatAccents"]
     },
     {
       "file": "src/services/beatFx/beatEffects.ts",
-      "names": [
-        "BEAT_EFFECT_IDS"
-      ]
+      "names": ["BEAT_EFFECT_IDS"]
     },
     {
       "file": "src/components/visualizer/backgrounds/latent/LatentBackground.tsx",
@@ -104,34 +96,19 @@
     },
     {
       "file": "src/components/visualizer/backgrounds/sora/SoraBackground.tsx",
-      "names": [
-        "PARTICLE_COUNT",
-        "VERTEX_SHADER",
-        "FRAGMENT_SHADER"
-      ]
+      "names": ["PARTICLE_COUNT", "VERTEX_SHADER", "FRAGMENT_SHADER"]
     },
     {
       "file": "src/components/visualizer/backgrounds/common/FluidBackground.tsx",
-      "names": [
-        "COVER_CANVAS_WIDTH",
-        "COVER_SOURCE_MAX",
-        "bakeBlurredCover",
-        "drawCover"
-      ]
+      "names": ["COVER_CANVAS_WIDTH", "COVER_SOURCE_MAX", "bakeBlurredCover", "drawCover"]
     },
     {
       "file": "src/components/visualizer/backgrounds/common/GeometricBackground.tsx",
-      "names": [
-        "getShapeScaleKey",
-        "BackgroundShape",
-        "BackgroundParticle"
-      ]
+      "names": ["getShapeScaleKey", "BackgroundShape", "BackgroundParticle"]
     },
     {
       "file": "src/components/visualizer/tuningDefinition.ts",
-      "names": [
-        "numberWithin"
-      ]
+      "names": ["numberWithin"]
     }
   ],
   "shims": {
