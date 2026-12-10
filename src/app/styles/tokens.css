@@ -71,7 +71,10 @@
   --reading-fade: linear-gradient(transparent, #000 10%, #000 88%, transparent);
   --font-mono: ui-monospace, 'Cascadia Mono', 'Noto Sans Mono', monospace;
 
-  /* corners */
+  /* corners: four steps by the size of what is rounded — a tag or a small cover (r-1), a control or a row (r-2), a
+     block or a card (r-3), a large block of the page (r-5). A block that holds rounded things a gap in from its edge
+     is rounded by theirs and the gap (calc(var(--r-2) + gap)): its corner and theirs then share a centre, and neither
+     looks squarer than the other (docs/DESIGN.md) */
   --r-1: 6px;
   --r-2: 9px;
   --r-3: 14px;
@@ -214,6 +217,9 @@
   /* (and a frost of their own over the glass's: what is under a block — the covers — is blurred further, so the block
      reads as a thicker pane than the window's glass; the listener, 2026-12-10) */
   --acrylic-blur: blur(24px) saturate(1.25);
+  /* the bars' own frost (the title bar, a phone's places along the foot): fine, so what the page scrolls under them keeps
+     its size */
+  --bar-frost: blur(9px) saturate(1.15);
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
@@ -241,7 +247,23 @@
   /* (the phone's grid, docs/design/phone.md: every block — the shelf's base, the list, the player bar's block, the
      places — stands this far from the screen's edges, and what is in a block or beside one starts --phone-edge
      further in) */
-  --phone-edge: 16px;
+  /* (with the screen's width: 14 at 360 px, 16 at 412, 17 at 440 — the widths most phones sold in mainland China have,
+     docs/design/phone-screens.md; 16 at all of them left a 360-wide screen's rows of buttons no room) */
+  --phone-edge: clamp(12px, 3.9vw, 18px);
+  /* (a phone's steps: its controls and blocks are larger to the screen and held closer, and the desktop's corners on
+     them read square — the listener, 2026-12-11) */
+  --r-1: 8px;
+  --r-2: 12px;
+  --r-3: 20px;
+  --r-4: 24px;
+  --r-5: 28px;
+}
+/* (a short screen upright — a 19.5:9 phone, or the system's display size turned up —: the title bar keeps to its
+   buttons and a smaller margin, the list one row taller) */
+@media (max-height: 780px) {
+  :root[data-form='portrait'] {
+    --tb-h: calc(56px + var(--sa-t));
+  }
 }
 /* a phone on its side (form.ts) has some 360 px of height: the title bar keeps to its buttons' height and a margin */
 :root[data-form='landscape'] {

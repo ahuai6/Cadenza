@@ -1,0 +1,91 @@
+/* The interface's tour (Tour.tsx): the window dimmed round a light on one control, and a card beside it. */
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  /* (the window under it is not used while the tour is up: a press on it does nothing) */
+  pointer-events: auto;
+}
+/* the light: a box round the control whose shadow dims the rest of the window; it moves from one control to the next */
+.light {
+  position: absolute;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.55),
+    0 0 0 200vmax rgb(0 0 0 / 0.46);
+  pointer-events: none;
+  transition:
+    left 0.42s var(--ease),
+    top 0.42s var(--ease),
+    width 0.42s var(--ease),
+    height 0.42s var(--ease),
+    border-radius 0.42s var(--ease);
+}
+.light[data-none] {
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.46);
+}
+.card {
+  position: absolute;
+  display: grid;
+  gap: var(--s-1);
+  width: min(340px, calc(100vw - 24px));
+  padding: var(--s-4) var(--s-4) var(--s-3);
+  border-radius: var(--r-3);
+  /* (the popovers' material: .glass, base.css) */
+  color: var(--fg);
+  /* (laid out before it is placed: hidden until its place is known, then moved with the light) */
+  visibility: hidden;
+  transition:
+    left 0.42s var(--ease),
+    top 0.42s var(--ease);
+}
+.card[data-placed] {
+  visibility: visible;
+  animation: tour-in 0.28s var(--ease) both;
+}
+@keyframes tour-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+.count {
+  color: var(--fg-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.text {
+  margin: 0;
+  color: var(--fg-2);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.note {
+  color: var(--fg-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+/* (skipping is the quiet way out, apart at the card's start) */
+.skip {
+  margin-inline-end: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .light,
+  .card {
+    transition: none;
+  }
+  .card[data-placed] {
+    animation: none;
+  }
+}

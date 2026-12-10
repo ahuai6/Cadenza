@@ -482,7 +482,18 @@ export async function replayQueueAt(i: number) {
   await transport.seek(0);
   await transport.playAt(i);
 }
-export const removeFromQueue = (i: number) => transport.remove(i);
+/** A song out of the queue — the playing one too (the queue goes on with the next); the last one empties the queue, and
+ *  what was made for it is let go, as before anything was played. */
+export async function removeFromQueue(i: number) {
+  await transport.remove(i);
+  if (transport.get().target) return;
+  prepared = null;
+  cancelVisual();
+  dropAhead();
+  clearTimeout(preloadTimer);
+  clearPreload();
+  setKept('queue', { q: [], i: -1 });
+}
 export const reorderQueue = (keys: number[]) => transport.reorder(keys);
 export const clearQueue = () => transport.clearQueue();
 engine.on('change', () => {

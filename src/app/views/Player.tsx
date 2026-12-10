@@ -708,7 +708,8 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
                 <small>{x.t!.artist || tx('s.unknownArtist')}</small>
               </span>
               <span className={s.qtime}>{fmtTime(x.t!.duration)}</span>
-              {isCur || picked ? (
+              {/* (the playing song too: the queue goes on with the next, or empties — player.ts removeFromQueue) */}
+              {picked ? (
                 <span />
               ) : (
                 <IconButton

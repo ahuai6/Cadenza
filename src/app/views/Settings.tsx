@@ -50,6 +50,7 @@ import { selection, startSelect } from '../selection';
 import { OFFLINE_LIST } from '../commands/library';
 import { TrackList } from './Library';
 import { About } from './About';
+import { startTour } from './tour-state';
 import s from './Settings.module.css';
 
 export function SettingsView() {
@@ -229,6 +230,12 @@ export function SettingsView() {
           )}
           <Group title={tx('s.set.about')} id="about">
             <About version={st.version || ''} />
+            {/* (the tour of the interface again: the first start's, Tour.tsx) */}
+            <div className={s.tourAgain}>
+              <Button size="sm" onClick={startTour} data-test="tour-again">
+                {tx('tour.again')}
+              </Button>
+            </div>
           </Group>
         </div>
       </Shown.Provider>
@@ -295,7 +302,7 @@ function PartsMenu({
         <header className={s.head}>
           <h1 className="display">{tx('s.settings')}</h1>
         </header>
-        <ol className={s.menu} data-test="settings-menu">
+        <ol className={s.menu} data-test="settings-menu" data-acrylic="">
           {parts.map(([k, label], i) => (
             <li key={k}>
               <button type="button" data-test={'settings-part-' + k} onClick={() => open(k)}>
@@ -408,7 +415,9 @@ function Group({ title, help, id, children }: { title: string; help?: string; id
         <h2>{title}</h2>
         {help && <Note>{help}</Note>}
       </header>
-      <div className={s.body}>{children}</div>
+      <div className={s.body} data-acrylic="">
+        {children}
+      </div>
     </section>
   );
 }

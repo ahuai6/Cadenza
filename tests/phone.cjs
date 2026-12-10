@@ -158,19 +158,33 @@ async function run(browser, theme) {
   );
   await p.keyboard.press('Escape');
   await settle(p, 200);
-  // the hint about the online sources points at the settings along the foot, above them, on the screen
-  await p.waitForSelector('[data-test="online-hint"]', { timeout: 5000 }).catch(() => {});
-  await settle(p, 500);
-  const hint = await box(p, '[data-test="online-hint"]');
-  ok(
-    `${theme}: the sources' hint above the settings at the foot`,
-    hint && hint.b <= foot.t && hint.t >= 0 && hint.r <= UPRIGHT.width,
-    JSON.stringify(hint),
-  );
-  await shot('library-hint');
-  // its button opens the settings at the sources, on their own page
-  // (its last button: the close one is in its header)
-  await p.evaluate(() => [...document.querySelectorAll('[data-test="online-hint"] button')].pop()?.click());
+  // the first start's tour of the interface (4.2: it took the place of the hint about the online sources, which pointed
+  // at the settings until 2026-12-11): each step's light on its control and its card whole on the screen; its last
+  // step shows the online place along the foot (no source on) and asks to connect one
+  await p.waitForSelector('[data-test="tour"]', { timeout: 15000 }).catch(() => {});
+  await settle(p, 600);
+  const seenSteps = [];
+  let cardsOn = true;
+  for (let i = 0; i < 14; i++) {
+    const at = await p.evaluate(() => {
+      const t = document.querySelector('[data-test="tour"]');
+      const c = t?.querySelector('.glass')?.getBoundingClientRect();
+      return t && { step: t.dataset.step, c: c && { l: c.left, t: c.top, r: c.right, b: c.bottom } };
+    });
+    if (!at) break;
+    seenSteps.push(at.step);
+    if (!at.c || at.c.l < 0 || at.c.t < 0 || at.c.r > UPRIGHT.width || at.c.b > UPRIGHT.height) cardsOn = false;
+    if (i === 2) await shot('library-tour');
+    if (at.step === 'online') break;
+    await p.evaluate(() => document.querySelector('[data-test="tour-next"]')?.click());
+    await settle(p, 550);
+  }
+  ok(`${theme}: the tour goes through to the online sources`, seenSteps.at(-1) === 'online', seenSteps.join());
+  ok(`${theme}: each step's card whole on the screen`, cardsOn, seenSteps.join());
+  const olBtn = await box(p, '[data-test="foot-places"] [data-page="online"]');
+  ok(`${theme}: the online place shown at the foot for its step`, !!olBtn, JSON.stringify(olBtn));
+  await shot('library-hint-ask');
+  await p.evaluate(() => document.querySelector('[data-test="online-guide-connect"]')?.click());
   await settle(p, 1000);
   const opened = await p.evaluate(() =>
     [...document.querySelectorAll('section[data-group]')].map((g) => g.dataset.group),

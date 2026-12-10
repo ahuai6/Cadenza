@@ -120,8 +120,7 @@
   padding: 6px var(--card-pad);
   /* (the same block as the library's: a tint over the paper took on the title bar's wash) */
   background: var(--acrylic);
-  -webkit-backdrop-filter: var(--acrylic-blur);
-  backdrop-filter: var(--acrylic-blur);
+  /* (its frost is the backdrop's, drawn under it with the glass: data-acrylic, backdrop/home.ts) */
   box-shadow: var(--block-edge);
   border-radius: var(--r-3);
 }
@@ -320,8 +319,7 @@
   padding: 6px 0;
   display: grid;
   background: var(--acrylic);
-  -webkit-backdrop-filter: var(--acrylic-blur);
-  backdrop-filter: var(--acrylic-blur);
+  /* (its frost is the backdrop's, drawn under it with the glass: data-acrylic, backdrop/home.ts) */
   box-shadow: var(--block-edge);
   border-radius: var(--r-3);
 }
@@ -477,4 +475,10 @@
 [data-near] > .dot {
   border-color: var(--accent);
   background: var(--accent);
+}
+/* (the tour of the interface again, at the very end of the settings) */
+.tourAgain {
+  display: flex;
+  justify-content: flex-start;
+  padding-block: var(--s-2) var(--s-1);
 }

@@ -369,7 +369,8 @@ function Queue({ onClose, closing }: { onClose: () => void; closing: boolean }) 
                   <small>{x.t!.artist}</small>
                 </span>
               </button>
-              {!on && !picked && (
+              {/* (the playing song too: the queue goes on with the next — player.ts removeFromQueue) */}
+              {!picked && (
                 <button
                   type="button"
                   className={s.rm}

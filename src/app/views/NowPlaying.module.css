@@ -326,6 +326,12 @@
   --lyr-anchor: 0;
   --lyr-anchor-offset: -12px;
 }
+/* (and so its top edge fades over no more than that padding: the page's fade, a tenth of the lyrics' height, lay over
+   the sung line's upper half — the listener, 2026-12-10) */
+:global(html[data-form='portrait']) .np:not([data-lyrics-up='true']) .right {
+  -webkit-mask-image: linear-gradient(transparent, #000 10px, #000 88%, transparent);
+  mask-image: linear-gradient(transparent, #000 10px, #000 88%, transparent);
+}
 :global(html[data-form='portrait']) .np[data-lyrics-up='true'] .info {
   width: 100%;
 }

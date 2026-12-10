@@ -17,6 +17,23 @@
   /* (the pictures come once the glass has gone: the covers under them are the same, blurred, until then) */
   animation: wall-in var(--t-slow) var(--ease) 0.35s both;
 }
+/* (leaving, its pictures and its tools fade as the glass comes back over the covers they lie on) */
+.wall[data-leaving] .field,
+.wall[data-leaving] .tools {
+  animation: wall-out 0.42s var(--ease) both;
+}
+@keyframes wall-out {
+  to {
+    opacity: 0;
+  }
+}
+/* the pictures' plane: the window's size, tilted as the backdrop tilts its covers (Wall.tsx, home.ts TILT_*) */
+.plane {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  transform-style: flat;
+}
 .field[data-dragging] {
   cursor: grabbing;
 }
@@ -119,9 +136,12 @@
 /* the tools: one acrylic strip at the foot, out of the covers' way */
 .tools {
   position: absolute;
-  left: 50%;
+  /* (centred by its margins over the whole width, not by left 50% and a shift back: a box placed at the middle is
+     sized to fit what is right of it — half the window — and its last words were cut off however wide the window) */
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
   bottom: max(18px, var(--sa-b, 0px));
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -156,7 +176,22 @@
 .leave:hover {
   background: var(--surface-3);
 }
+/* (the layout's two choices keep their width: squeezed by the help beside them, their words were cut to nothing and
+   the chosen one's mark, measured before, stood off its icon — the listener, 2026-12-11. The help gives way instead) */
+/* the source: a width of its own — the dropdown's own 100% of a strip that is as wide as what it holds has nothing to
+   be a share of, and it took the room the hint had been given, cutting the hint short */
+.source {
+  flex: 0 1 auto;
+  width: 200px;
+}
+.tools > :global([role='tablist']) {
+  flex: none;
+}
 .help {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 0 6px;
   color: var(--fg-3);
   font-size: 12px;

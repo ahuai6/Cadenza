@@ -2052,6 +2052,12 @@ const ok = (name, pass, detail) => {
     covers: document.querySelectorAll('[data-test=wall] [data-key]').length,
     glass: window.__cadenza.backdrop?.().wall,
     places: getComputedStyle(document.querySelector('[data-test=places]')).visibility,
+    // (4.2: the hint in the tools whole in a wide window — it was cut to half the window's width by how the strip was
+    // centred)
+    help: (() => {
+      const h = document.querySelector('[data-test=wall-tools] > span:last-child');
+      return h && innerWidth >= 1200 ? h.scrollWidth <= h.clientWidth + 1 : true;
+    })(),
   }));
   await win.keyboard.press('Escape');
   await W(700);
@@ -2065,6 +2071,7 @@ const ok = (name, pass, detail) => {
       wall.covers > 0 &&
       wall.glass === 1 &&
       wall.places === 'hidden' &&
+      wall.help &&
       back.page === 'library' &&
       !back.wall,
     JSON.stringify({ wall, back }),

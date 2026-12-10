@@ -9,7 +9,7 @@ import { coverUrl } from '../bridge';
 import { ui, lib, useStore, keep } from '../state';
 import { rememberSpot } from '../actions/jump';
 import { onBackdrop } from '../backdrop/HomeBackdrop';
-import type { HomeBackdrop, WallTile } from '../backdrop/home';
+import type { HomeBackdrop, Tilt, WallTile } from '../backdrop/home';
 import { Icon } from '../ui/icons';
 import { Seg, Dropdown } from '../ui/kit';
 import s from './Wall.module.css';
@@ -18,25 +18,45 @@ const MODES: [string, string, string][] = [
   ['collage', 's.wall.mosaic', 'wall'],
   ['drift', 's.wall.drift', 'drift'],
 ];
-/** the way it was kept (the old wall's grid, mosaic and gallery are the collage now) */
-const modeOf = (k: string) => (k === 'drift' ? 'drift' : 'collage');
 /** how far a press may move and still be a click on a cover (CSS px) */
 const CLICK_SLOP = 6;
+/** how long the wall's own pictures take to go as it is left (ms): the glass comes back over the covers meanwhile */
+const LEAVE_MS = 420;
 
-export function PosterWall() {
+/** The poster wall, over the shell (not one of its pages: the page under it fades with the rest of the interface). It
+ *  stays a moment as it is left, its pictures fading as the glass comes back, so nothing changes at once. */
+export function PosterWallLayer() {
+  const on = useStore(ui, (x) => x.page === 'wall');
+  const [shown, setShown] = useState(on);
+  useEffect(() => {
+    if (on) return setShown(true);
+    const t = setTimeout(() => setShown(false), LEAVE_MS);
+    return () => clearTimeout(t);
+  }, [on]);
+  return shown || on ? <PosterWall leaving={!on} /> : null;
+}
+
+function PosterWall({ leaving }: { leaving: boolean }) {
   const playlists = useStore(lib, (x) => x.playlists),
     source = useStore(ui, (x) => x.wallSource),
-    mode = modeOf(useStore(ui, (x) => x.wallLayout));
+    stored = useStore(ui, (x) => x.wallLayout);
   const [b, setB] = useState<HomeBackdrop | null>(null);
   useEffect(() => onBackdrop(setB), []);
-  const field = useRef<HTMLDivElement>(null);
+  // (as chosen here, or as the covers lay when the wall was opened — the wall changes nothing until asked)
+  const mode = stored === 'drift' || stored === 'collage' ? stored : (b?.layout ?? 'collage');
+  const field = useRef<HTMLDivElement>(null),
+    plane = useRef<HTMLDivElement>(null);
 
   // each cover's own picture, over where the backdrop draws it: kept per place, moved every frame drawn
   useEffect(() => {
-    const box = field.current;
+    const box = plane.current;
     if (!b || !box) return;
     const shown = new Map<string, HTMLButtonElement>();
-    const off = b.onTiles((tiles: WallTile[]) => {
+    const off = b.onTiles((tiles: WallTile[], tilt: Tilt) => {
+      // (the pictures on the plane the backdrop tilts its covers by: the same transform, about the window's centre)
+      box.style.transform = tilt.pitch
+        ? `perspective(${tilt.dist.toFixed(1)}px) rotateX(${tilt.pitch.toFixed(5)}rad) rotateY(${tilt.yaw.toFixed(5)}rad)`
+        : '';
       const now = new Set<string>();
       for (const t of tiles) {
         now.add(t.id);
@@ -126,21 +146,25 @@ export function PosterWall() {
   // Esc leaves it, back to the library
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && ui.get().layer === 'none') ui.set({ page: 'library' });
+      if (e.key === 'Escape' && !e.defaultPrevented && ui.get().layer === 'none' && ui.get().page === 'wall')
+        ui.set({ page: 'library' });
     };
     addEventListener('keydown', key);
     return () => removeEventListener('keydown', key);
   }, []);
 
   return createPortal(
-    <div className={s.wall} data-test="wall">
-      <div ref={field} className={s.field} aria-label={tx('s.wall')} role="group" />
+    <div className={s.wall} data-test="wall" data-leaving={leaving || undefined} inert={leaving}>
+      <div ref={field} className={s.field} aria-label={tx('s.wall')} role="group">
+        <div ref={plane} className={s.plane} />
+      </div>
       <div className={s.tools} data-test="wall-tools">
         <button type="button" className={s.leave} onClick={() => ui.set({ page: 'library' })} aria-label={tx('s.back')}>
           <Icon n="chevronLeft" size={16} />
           <span>{tx('s.back')}</span>
         </button>
         <Dropdown
+          className={s.source}
           label={tx('s.wall.source')}
           value={source}
           onChange={(v) => {

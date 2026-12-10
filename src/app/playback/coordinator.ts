@@ -140,13 +140,42 @@ export class PlaybackCoordinator<T extends Output> {
     if (entries.some((e) => !e)) return;
     this.queue(entries, target ? entries.indexOf(target) : -1);
   }
-  remove(index: number) {
+  /** Take an entry out of the queue. The playing one too: the queue goes on with the one after it (the first, if it was
+   *  the last), playing or paused as it was; the queue's only entry taken out empties it — nothing chosen, as before
+   *  anything was played (the listener, 2026-12-11). */
+  async remove(index: number) {
     const s = this.get();
-    if (!s.queue[index] || index === s.index) return;
-    this.queue(
-      s.queue.filter((_, i) => i !== index),
-      index < s.index ? s.index - 1 : s.index,
-    );
+    if (!s.queue[index]) return;
+    const rest = s.queue.filter((_, i) => i !== index);
+    if (index !== s.index) {
+      this.queue(rest, index < s.index ? s.index - 1 : s.index);
+      return;
+    }
+    if (!rest.length) return this.empty();
+    this.round.delete(s.queue[index].key);
+    await this.select(index < rest.length ? index : 0, s.intent, 0, 1, false, this.options.route(), rest, s.album);
+  }
+  /** Nothing chosen: the queue empty and the output let go, as at the start before anything was played. */
+  empty() {
+    this.revoke();
+    this.scrubbing = false;
+    this.history.length = 0;
+    this.round.clear();
+    this.state.set({
+      // (a new request — of nothing: what is shown of the song goes with it)
+      generation: this.get().generation + 1,
+      direction: 0,
+      queue: [],
+      index: -1,
+      target: null,
+      output: null,
+      intent: false,
+      phase: 'idle',
+      duration: 0,
+      position: 0,
+      error: null,
+      candidate: null,
+    });
   }
   clearQueue() {
     const { target } = this.get();

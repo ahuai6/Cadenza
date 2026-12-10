@@ -77,8 +77,8 @@ export function HomeBackdrop({ className }: { className?: string }) {
     if (window.__cadenza) window.__cadenza.backdrop = () => b.debug();
     const shell = el.closest<HTMLElement>('[data-layer]') ?? document.documentElement;
     const view = () => {
-      // (the poster wall has the whole window: no player bar beside it)
-      const end = ui.get().page === 'wall' ? 0 : dockWidth(shell),
+      // (the same centre under the poster wall as beside it: the covers stay where they were as the glass goes)
+      const end = dockWidth(shell),
         mark = document.querySelector<HTMLElement>('[data-mark]')?.getBoundingClientRect(),
         f = form.get();
       b.setView({
@@ -172,7 +172,7 @@ export function HomeBackdrop({ className }: { className?: string }) {
 }
 
 /** the wall's way of laying the covers, from the one kept (the old wall's grid and gallery are the collage now) */
-const wallMode = (k: string) => (k === 'drift' ? 'drift' : k === 'collage' || k === 'mosaic' ? 'collage' : 'auto');
+const wallMode = (k: string) => (k === 'drift' ? 'drift' : k === 'collage' ? 'collage' : 'auto');
 
 /** the player bar's width and its distance from the window's edge, as the shell's style gives them (CSS px:
  *  --float-end is a calc() of other properties, read through a box sized by it) */

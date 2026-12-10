@@ -716,7 +716,27 @@
 :global(html[data-form='portrait']) .dockContent {
   grid-template-columns: 48px minmax(0, 1fr) auto;
   gap: 12px;
-  padding: 8px 6px 14px 12px;
+  padding: 12px 6px 12px 12px;
+}
+/* (one margin round everything: the cover 12 in from the block's edges, the song's words from its top edge and the
+   progress line ending at its bottom edge, the buttons on the block's middle — the words sat high over a narrow foot
+   before; the listener, 2026-12-11) */
+:global(html[data-form='portrait']) .dockMeta {
+  align-self: start;
+}
+/* (the two lines set close, as a title and its line under it: room left over the progress line) */
+:global(html[data-form='portrait']) .dockTitle {
+  line-height: 1.15;
+}
+:global(html[data-form='portrait']) .dockByline {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.25;
+}
+/* (its corner shares the block's centre: the block's, less the 12 between them — the playing page's larger cover was
+   20 round on 48 px, a disc) */
+:global(html[data-form='portrait']) :is(.dockArtwork, .dockArtwork > span) {
+  border-radius: calc(var(--r-3) - 12px);
 }
 :global(html[data-form='portrait']) .dockTitle {
   font-size: 17px;
@@ -732,8 +752,8 @@
 :global(html[data-form='portrait']) .dockBody > .prog {
   display: block;
   position: absolute;
-  /* (under the words: the cover's inset, its width and the gap after it; above the block's foot by its own margin) */
-  inset: auto 12px 7px calc(12px + 48px + 12px);
+  /* (under the words: the cover's inset, its width and the gap after it; its foot on the cover's) */
+  inset: auto 12px 12px calc(12px + 48px + 12px);
   pointer-events: none;
 }
 :global(html[data-form='portrait']) .dockBody > .prog :is(.pt, .head) {

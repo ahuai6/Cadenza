@@ -29,6 +29,7 @@ import {
   loadHome,
 } from '../online';
 import { Icon } from '../ui/icons';
+import { LiveEq } from '../ui/LiveEq';
 import { Button, Cover, Empty, Turn } from '../ui/kit';
 import { connectSource } from '../ui/OnlineSignIn';
 import { Pills, ShelfBase, ShelfPills, ShelfHead, PlayButtons, TrackList, trackMenu } from './Library';
@@ -276,7 +277,8 @@ function useColumns(ref: React.RefObject<HTMLElement | null>, shown: boolean) {
 /** The hot chart's first songs, ranked, in two columns: a click plays them from that song; the chart opens whole. */
 function Hot({ hot, open }: { hot: NonNullable<OnlineDiscover['hot']>; open(id: string, name: string): void }) {
   const tracks = useTracks(hot.songs);
-  const cur = useStore(player, (x) => x.id);
+  const cur = useStore(player, (x) => x.id),
+    playing = useStore(player, (x) => x.playing);
   const play = (t: Track) => {
     if (!playable(t.id)) {
       toast(whyText(t.remote === 'gone' ? 'gone' : 'locked'), 4200);
@@ -288,7 +290,7 @@ function Hot({ hot, open }: { hot: NonNullable<OnlineDiscover['hot']>; open(id: 
   return (
     <section className={s.block}>
       <GroupHead title={hot.name} all={() => open(hot.id, hot.name)} />
-      <ol className={s.ranks} data-test="online-hot">
+      <ol className={s.ranks} data-test="online-hot" data-acrylic="">
         {tracks.map((t, i) => (
           // (as a song's row in a list: a double click plays it — a tap on a phone, form.ts tapStarts —, as does its
           // cover's button, the keyboard's way)
@@ -308,9 +310,16 @@ function Hot({ hot, open }: { hot: NonNullable<OnlineDiscover['hot']>; open(id: 
             </span>
             <span className={s.lead}>
               <Cover k={t.cover || null} />
-              <button type="button" className={s.playOver} aria-label={tx('s.play')} onClick={() => play(t)}>
-                <Icon n="play" size={16} />
-              </button>
+              {/* (the playing song's meter over its cover, as a list's row has: Library.tsx) */}
+              {t.id === cur && playing ? (
+                <span className={s.playOver} data-live-over="">
+                  <LiveEq />
+                </span>
+              ) : (
+                <button type="button" className={s.playOver} aria-label={tx('s.play')} onClick={() => play(t)}>
+                  <Icon n="play" size={16} />
+                </button>
+              )}
             </span>
             <span className={s.names}>
               <b title={t.title}>{t.title}</b>
@@ -356,12 +365,13 @@ function CardRows(p: {
         all={p.items.length > first ? () => setAll(!all) : undefined}
         allLabel={all ? tx('s.ol.seeLess') : undefined}
       />
-      <div className={L.cards} data-kind="playlist" data-test={p.test}>
+      <div className={L.cards} data-kind="playlist" data-tiles="" data-test={p.test}>
         {shown.map((c) => (
           <div key={c.id} className={L.cardWrap}>
             <button
               type="button"
               className={L.card}
+              data-acrylic=""
               onClick={() => p.open(c.id, c.name)}
               onContextMenu={(e) =>
                 openMenu(e, menuFor({ kind: 'remoteList', source: p.source, list: c.id, name: c.name }))
@@ -494,12 +504,13 @@ function Lists({ source, kicker }: { source: string; kicker: string }) {
     <>
       <ShelfHead kicker={kicker} title={tx('s.ol.lists')} />
       {lists && lists.length > 0 && (
-        <div className={L.cards + ' stagger'} data-kind="playlist" data-test="online-lists">
+        <div className={L.cards + ' stagger'} data-kind="playlist" data-tiles="" data-test="online-lists">
           {lists.map((p, i) => (
             <div key={p.id} className={L.cardWrap} style={{ '--i': i } as React.CSSProperties}>
               <button
                 type="button"
                 className={L.card}
+                data-acrylic=""
                 onClick={() => setView({ list: { id: p.id, name: p.name } })}
                 onContextMenu={(e) =>
                   openMenu(e, menuFor({ kind: 'remoteList', source, list: String(p.id), name: p.name }))

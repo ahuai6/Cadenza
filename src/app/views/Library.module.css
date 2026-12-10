@@ -22,8 +22,7 @@
   height: calc(var(--shelves-h, 0px) + var(--head-h, 0px));
   border-radius: var(--r-5);
   background: var(--acrylic);
-  -webkit-backdrop-filter: var(--acrylic-blur);
-  backdrop-filter: var(--acrylic-blur);
+  /* (its frost is the backdrop's, drawn under it with the glass: data-acrylic, backdrop/home.ts) */
   box-shadow: var(--block-edge);
 }
 .baseBlock[data-placed] {
@@ -42,11 +41,14 @@
 }
 /* a head with no pills above it (an online playlist): a base of its own */
 .head[data-alone] {
-  padding-top: var(--base-pad);
+  /* (the words a little lower than the even padding: the small line under the title carries its line's room under
+     its letters, and the title's letters stand under the top of theirs — set evenly, the title and its line read high
+     in the block, off the buttons at its foot; the listener, 2026-12-11) */
+  padding-top: calc(var(--base-pad) + 4px);
+  padding-bottom: calc(var(--base-pad) - 4px);
   border-radius: var(--r-5);
   background: var(--acrylic);
-  -webkit-backdrop-filter: var(--acrylic-blur);
-  backdrop-filter: var(--acrylic-blur);
+  /* (its frost is the backdrop's, drawn under it with the glass: data-acrylic, backdrop/home.ts) */
   box-shadow: var(--block-edge);
 }
 .headText {
@@ -126,14 +128,15 @@
   margin-inline-end: calc(-1 * (var(--s-2) + var(--s-1)));
 }
 .tracks {
+  /* (its rows' corner and the gap to them: one centre for both — 14 round 9 rows 8 in looked square) */
+  --tracks-r: calc(var(--r-2) + var(--s-2));
   display: grid;
   gap: 2px;
   padding: var(--s-2);
   margin-inline: calc(-1 * var(--s-2));
-  border-radius: var(--r-3);
+  border-radius: var(--tracks-r);
   background: var(--acrylic);
-  -webkit-backdrop-filter: var(--acrylic-blur);
-  backdrop-filter: var(--acrylic-blur);
+  /* (its frost is the backdrop's, drawn under it with the glass: data-acrylic, backdrop/home.ts) */
   box-shadow: var(--block-edge);
 }
 /* (where the window's foot cuts the list, the page rounds the cut: ui/foot-cut.ts, Shell.module.css .page[data-foot-cut]) */
@@ -324,11 +327,8 @@
     font-size: 12px;
   }
 }
-@media (hover: none) {
-  .lead .playOver {
-    opacity: 1;
-  }
-}
+/* (on a touch screen no play button stays over every cover — a tap on the row plays it, form.ts tapStarts —: only the
+   playing song's meter, as on the desktop; it veiled every cover of the list before — the listener, 2026-12-11) */
 
 /* cards: albums, artists, genres, playlists — the cover is the card. Never fewer than two to a row: a narrow phone
    (some 330 px inside its margins) had room for one card and a half, and showed one (4.1.0, the listener) */
@@ -347,6 +347,15 @@
   font-weight: 600;
   line-height: 1.3;
   color: var(--fg);
+}
+/* a shelf's tiles on one block (the playlists, albums, artists, genres): the songs' acrylic, the tiles a step in, its
+   corner theirs and the step — the tiles stood on the bare glass (the listener, 2026-12-11) */
+.tileBlock {
+  padding: var(--s-4);
+  margin-inline: calc(-1 * var(--s-2));
+  border-radius: calc(var(--r-1) + var(--s-4));
+  background: var(--acrylic);
+  box-shadow: var(--block-edge);
 }
 .cardWrap {
   position: relative;
@@ -387,6 +396,22 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* tiles each on a block of their own (the online pages' lists and charts): the acrylic of the page's blocks round the
+   cover and its two lines, its corner the cover's and the gap — on the glass the tiles' words had no ground of their own
+   (the listener, 2026-12-11) */
+.cards[data-tiles] .card {
+  padding: var(--s-2) var(--s-2) var(--s-3);
+  border-radius: calc(var(--r-1) + var(--s-2));
+  background: var(--acrylic);
+  box-shadow: var(--block-edge);
+  transition: background var(--t-fast) var(--ease);
+}
+:global(html:not([data-wheel])) .cards[data-tiles] .cardWrap:hover .card {
+  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--acrylic);
+}
+.cards[data-tiles] .card > :is(b, small) {
+  padding-inline: 2px;
 }
 /* the last tile of the playlists: a new one — an empty square ruled in the line colour, its plus in the middle */
 .newCard > span:first-child {
@@ -764,6 +789,20 @@
 :global(html[data-form='portrait']) .head {
   /* (the buttons under the base, then the count and the sort: as far below them as they are below the base) */
   margin-bottom: var(--s-2);
+}
+:global(html[data-form='portrait']) .headActs {
+  /* (four buttons on a 360 px screen's width: the last was cut by the screen's edge with the desktop's 8 between them) */
+  gap: clamp(4px, 1.6vw, 8px);
+}
+/* (a short screen: the shelf's head closer in, so the list starts higher — on a 360×740 one it began half way down) */
+@media (max-height: 780px) {
+  :global(html[data-form='portrait']) .head {
+    padding-bottom: var(--s-3);
+    margin-bottom: var(--s-1);
+  }
+  :global(html[data-form='portrait']) .head h1 {
+    font-size: clamp(24px, 7vw, 30px);
+  }
 }
 :global(html[data-form='portrait']) .tools {
   margin: 0 calc(var(--phone-edge) - var(--s-2)) 12px;

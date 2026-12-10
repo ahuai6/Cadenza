@@ -106,6 +106,7 @@ export type { GfxMode } from '../render/gfx';
 export {
   HomeRenderer,
   MAX_BLOBS,
+  MAX_BLOCKS,
   COVER_TEX,
   COVER_LAYERS,
   type HomeFrame,

@@ -242,6 +242,36 @@ describe('PlaybackCoordinator', () => {
     expect(back.position).toBe(0);
   });
 
+  // 4.2: the playing song can be taken out of the queue (the listener, 2026-12-11)
+  it('takes the playing entry out: the next plays as it was; the last one empties the queue; clear keeps it', async () => {
+    const { c, open } = setup('loop');
+    const first = c.replace(['A', 'B', 'C'], 1, true, false);
+    const a = await open();
+    await first;
+    a.event('running');
+    const removing = c.remove(1);
+    const b = await open();
+    await removing;
+    expect(a.stop).toHaveBeenCalled();
+    expect(c.get()).toMatchObject({ index: 1, intent: true, target: { id: 'C' } });
+    expect(c.get().queue.map((e) => e.id)).toEqual(['A', 'C']);
+    b.event('running');
+    // (the last of the queue taken out: the first after it, paused as it was)
+    c.pause();
+    const again = c.remove(1);
+    await open();
+    await again;
+    expect(c.get()).toMatchObject({ index: 0, intent: false, target: { id: 'A' } });
+    // clearing keeps the playing entry
+    c.clearQueue();
+    expect(c.get().queue.map((e) => e.id)).toEqual(['A']);
+    // its only entry taken out: nothing chosen
+    const generation = c.get().generation;
+    await c.remove(0);
+    expect(c.get()).toMatchObject({ queue: [], index: -1, target: null, phase: 'idle', intent: false });
+    expect(c.get().generation).toBe(generation + 1);
+  });
+
   it('retains the selected occurrence on reorder, device replacement and failure retry', async () => {
     const { c, open, jobs } = setup('loop', 'hifi');
     void c.replace(['A', 'B', 'A'], 2, true, false);

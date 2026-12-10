@@ -1,5 +1,5 @@
 // The library and the listening dock share a book. The dock opens into the full lyric spread without moving the page.
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { rememberSpot } from '../actions/jump';
 import { tx, lang as langStore } from '../../i18n';
 import { winOp } from '../bridge';
@@ -10,7 +10,7 @@ import { player } from '../playback/player';
 import { BackgroundActivity } from '../ui/BackgroundActivity';
 import mark from '../brand/mark.svg';
 import { LibraryView } from './Library';
-import { PosterWall } from './Wall';
+import { PosterWallLayer } from './Wall';
 import { SettingsView } from './Settings';
 import { bindKeys, go } from '../actions/boot';
 import { bindTurn } from '../turn';
@@ -30,7 +30,7 @@ import { MiniLyrics } from '../ui/MiniLyrics';
 import { EditModeButton } from '../ui/EditModeButton';
 import { WindowButtons } from './WindowButtons';
 import { PageFloat, toTop } from './PageFloat';
-import { OnlineHint } from './OnlineHint';
+import { Tour, tour } from './Tour';
 import { useEditing } from '../editing';
 import { songHsl } from '../ui/songColor';
 import { usePortraitPhone } from '../form';
@@ -238,7 +238,6 @@ export function Shell() {
         <Turn k={page} className={s.pageInner} boxClassName={s.pageBox}>
           <Guard name="page" k={page}>
             {page === 'library' && <LibraryView />}
-            {page === 'wall' && <PosterWall />}
             {page === 'online' && <OnlineView />}
             {page === 'settings' && <SettingsView />}
             {page === 'workshop' && <WorkshopPage />}
@@ -246,6 +245,8 @@ export function Shell() {
         </Turn>
       </main>
       <PageFloat scroller={sheet} />
+      <PosterWallLayer />
+      <Tour />
       {portraitPhone && <FootPlaces sheet={sheet} />}
       {page !== 'workshop' && hasTrack && (
         <ListeningDock
@@ -388,8 +389,10 @@ const NAV: [Page, string, string][] = [
 /** The places shown now. */
 function usePlaces() {
   const editing = useEditing(),
-    anyOnline = useStore(online, (x) => x.sources.some((src) => src.on));
-  return NAV.filter(([k]) => (k !== 'workshop' || editing) && (k !== 'online' || anyOnline));
+    anyOnline = useStore(online, (x) => x.sources.some((src) => src.on)),
+    // (shown for the tour's last step, the online sources, until it is answered: Tour.tsx)
+    guided = useStore(tour, (x) => x.showOnline);
+  return NAV.filter(([k]) => (k !== 'workshop' || editing) && (k !== 'online' || anyOnline || guided));
 }
 /** A place chosen: its page; the page open, chosen again: the playing page closes if it was up, else back to its top. */
 function openPlace(k: Page, sheet: HTMLElement | null) {
@@ -451,17 +454,7 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
   const bar = useRef<HTMLElement>(null),
     settingsButton = useRef<HTMLButtonElement>(null);
   const page = useStore(ui, (x) => x.page),
-    places = usePlaces(),
-    portraitPhone = usePortraitPhone();
-  // (held upright, the settings are along the foot: the hint about the sources points there)
-  const footSettings = useMemo(
-    () => ({
-      get current() {
-        return document.querySelector<HTMLElement>('[data-test="foot-places"] [data-page="settings"]');
-      },
-    }),
-    [],
-  );
+    places = usePlaces();
   useLayoutEffect(() => {
     refs.titlebar = bar.current;
     refreshSpread();
@@ -474,7 +467,7 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
       {/* the bar's ground — frosted glass over the page, and the rule through it — a layer of its own under the player
         bar's block, so the block's shadow falls on it (over it, the glass cut the shadow off along the bar, and the
         playing page, growing over both, set it back at once — 4.0.0-alpha.24) */}
-      <div className={s.tbGround} aria-hidden="true" />
+      <div className={s.tbGround} data-acrylic="" aria-hidden="true" />
       <header
         data-test="titlebar"
         ref={bar}
@@ -544,7 +537,6 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
           >
             <Icon n="settings" size={18} />
           </button>
-          <OnlineHint anchor={portraitPhone ? footSettings : settingsButton} />
         </div>
         {/* (the window's buttons sit at the window's corner — over the player bar's block when it is there — and the
           title bar's own controls end at the page's edge, never across the two) */}
@@ -561,7 +553,7 @@ function FootPlaces({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
     places = usePlaces();
   const all: [Page, string, string][] = [...places, ['settings', 's.settings', 'settings']];
   return (
-    <nav className={s.foot} aria-label="Cadenza" data-test="foot-places">
+    <nav className={s.foot} aria-label="Cadenza" data-test="foot-places" data-acrylic="">
       {all.map(([k, label, icon]) => (
         <button
           key={k}

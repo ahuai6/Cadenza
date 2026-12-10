@@ -72,8 +72,13 @@
   z-index: calc(var(--z-dock) - 1);
   inset: 0 var(--tb-ground-end, 0px) auto 0;
   height: var(--tb-h);
-  -webkit-backdrop-filter: blur(22px) saturate(1.2);
-  backdrop-filter: blur(22px) saturate(1.2);
+  /* (the blocks' acrylic — their veil and grain, and the backdrop's deeper frost under it, data-acrylic —: the bar one
+     of the page's blocks, along the window's top (the listener, 2026-12-11). Over it a fine frost of what the page
+     scrolls under it: what passes keeps its size and place, only softened — at 22 px a block or a cover under the bar
+     spread into a blur larger than itself, as if magnified) */
+  background: var(--acrylic);
+  -webkit-backdrop-filter: var(--bar-frost);
+  backdrop-filter: var(--bar-frost);
   pointer-events: none;
   transition: opacity var(--t-out) var(--ease);
 }
@@ -344,7 +349,8 @@
    list's edges (--cut-l, --cut-r: from the page's left and right edges), opaque everywhere else. A mask on the page,
    which does not move, stays at the foot while the rows scroll under it. */
 .page[data-foot-cut] {
-  --cut: var(--r-3);
+  /* (the song list's own corner: Library.module.css .tracks) */
+  --cut: calc(var(--r-2) + var(--s-2));
   mask:
     linear-gradient(#000 0 0) left top / 100% calc(100% - var(--cut)) no-repeat,
     linear-gradient(#000 0 0) left bottom / var(--cut-l) var(--cut) no-repeat,
@@ -486,6 +492,12 @@
 /* (nor does it take the pointer: the bar over it does, and what is round the bar is the page's own) */
 .npPanel[data-rest='true'] {
   pointer-events: none;
+}
+/* (nor a place to drag the window by: the sheet at rest is laid out whole, clipped to the bar's block, and the window's
+   drag regions are taken from boxes — clip, visibility and stacking aside —, so its top bar's strip lay over the title
+   bar's own window buttons, which did nothing; 2026-12-11) */
+.npPanel[data-rest='true'] .npBar {
+  app-region: no-drag;
 }
 .npPanel[data-growing='true'] [data-sheet-fade] {
   will-change: opacity;
@@ -762,11 +774,19 @@
   align-items: center;
   gap: 4px;
   padding: 4px var(--phone-edge) calc(6px + var(--sa-b));
-  /* (the title bar's glass: tbGround) */
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  backdrop-filter: blur(22px) saturate(1.6);
-  border-top: 1px solid var(--line);
+  /* (the title bar's material: tbGround — the blocks' acrylic, a fine frost, and its edge sealed as the bar's is) */
+  background: var(--acrylic);
+  -webkit-backdrop-filter: var(--bar-frost);
+  backdrop-filter: var(--bar-frost);
+  border-top: 1px solid var(--seal-hair);
+}
+:global(html[data-form='portrait']) .foot::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: 16px;
+  background: linear-gradient(to top, var(--seal-shade), transparent);
+  pointer-events: none;
 }
 .foot button {
   flex: 1 1 0;

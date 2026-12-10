@@ -18,8 +18,7 @@
   padding-block: 6px;
   border-radius: var(--r-pill);
   background: var(--acrylic);
-  -webkit-backdrop-filter: var(--acrylic-blur);
-  backdrop-filter: var(--acrylic-blur);
+  /* (its frost is the backdrop's, drawn under it with the glass: data-acrylic, backdrop/home.ts) */
   box-shadow: var(--block-edge);
   color: var(--fg-3);
   font: 650 10.5px / 1 var(--font-ui);

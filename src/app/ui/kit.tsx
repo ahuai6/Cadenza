@@ -57,6 +57,7 @@ export function usePresence(open: boolean, ms?: number | '--t-med') {
 }
 
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: React.Ref<HTMLButtonElement>;
   kind?: 'primary' | 'ghost' | 'danger' | 'quiet';
   size?: 'sm' | 'lg';
   glass?: boolean;
@@ -916,14 +917,17 @@ export const Cover = memo(function Cover({
   }, [k]);
   // (the last picture shown, kept under a new one until the new one has come: an online song's cover turns from its
   // source's address into the kept file as it starts to play, and the same picture went blank and faded in again —
-  // 4.0.0, the listener. Any other change of picture crosses the same way, never through an empty cover.)
+  // 4.0.0, the listener. Any other change of picture crosses the same way, never through an empty cover — the same
+  // cover at another size too: the album chosen on the beat line turns to its full picture, and blinked the first
+  // time, the larger one not there yet; 2026-12-11. Kept by address, not by key.)
+  const url = (key: string) => coverUrl(key, row ? 'row' : full);
+  const cur = k && !bad ? url(k) : null;
   const [shown, setShown] = useState<string | null>(null);
   const img = useRef<HTMLImageElement>(null);
   useLayoutEffect(() => {
-    if (k && img.current?.complete && img.current.naturalWidth) setShown(k);
-  }, [k]);
-  const under = k && !bad && shown && shown !== k ? shown : null;
-  const url = (key: string) => coverUrl(key, row ? 'row' : full);
+    if (cur && img.current?.complete && img.current.naturalWidth) setShown(cur);
+  }, [cur]);
+  const under = cur && shown && shown !== cur ? shown : null;
   // (asked again, as a last resort, after a while: a picture that failed to come is tried COVER_RETRIES more times
   // before the stand-in stays — a song with no picture at all has no key and never gets here)
   const again = tries ? (url(k || '').includes('?') ? '&' : '?') + 'retry=' + tries : '';
@@ -934,12 +938,12 @@ export const Cover = memo(function Cover({
       style={radius ? { ['--cover-r' as string]: radius } : undefined}
     >
       {/* (keyed as it was shown: the same element stays, decoded — a new one drew nothing until it was decoded again) */}
-      {under && <img key={under} data-under="" data-fade="" data-ready="" src={url(under)} alt="" draggable={false} />}
+      {under && <img key={under} data-under="" data-fade="" data-ready="" src={under} alt="" draggable={false} />}
       {k && !bad ? (
         // (a picture still on its way fades in when it comes, over no ground of its own; one already there shows at
         // once — see .cover in kit.module.css)
         <img
-          key={k + ':' + tries}
+          key={cur + ':' + tries}
           data-fade=""
           ref={(el) => {
             img.current = el;
@@ -949,7 +953,7 @@ export const Cover = memo(function Cover({
             e.currentTarget.dataset.ready = '';
             if (row) keepRowPicture(e.currentTarget);
             // (the picture under it goes once this one has faded in over it, not as it starts to)
-            const done = () => setShown(k);
+            const done = () => setShown(cur);
             if (!under) done();
             else window.setTimeout(done, duration('--t-fast') + 48);
           }}

@@ -114,10 +114,10 @@ export function LibraryView() {
                 />
               )}
               {section === 'artists' && (
-                <CardGrid items={idx.artists.filter((a) => match(search, a.name))} kind="artist" />
+                <CardGrid items={idx.artists.filter((a) => match(search, a.name))} kind="artist" counted />
               )}
               {section === 'genres' && (
-                <CardGrid items={idx.genres.filter((a) => match(search, a.name))} kind="genre" />
+                <CardGrid items={idx.genres.filter((a) => match(search, a.name))} kind="genre" counted />
               )}
             </Turn>
           </ShelfBase>
@@ -196,7 +196,7 @@ export function ShelfBase({ children }: { children: React.ReactNode }) {
   }, []);
   return (
     <div ref={box} className={s.base}>
-      <i className={s.baseBlock} data-placed={placed || undefined} aria-hidden="true" />
+      <i className={s.baseBlock} data-placed={placed || undefined} data-acrylic="" aria-hidden="true" />
       {children}
     </div>
   );
@@ -324,7 +324,7 @@ export function ShelfPills({
   children?: React.ReactNode;
 }) {
   return (
-    <div className={s.shelves}>
+    <div className={s.shelves} data-tour="shelves">
       <Pills
         label={label}
         items={items.map(([k, name]) => [k, tx(name)] as const)}
@@ -376,7 +376,7 @@ export function ShelfHead({
   alone?: boolean;
 }) {
   return (
-    <header className={s.head} data-alone={alone || undefined} data-shelf-head="">
+    <header className={s.head} data-alone={alone || undefined} data-acrylic={alone ? '' : undefined} data-shelf-head="">
       <div className={s.headText}>
         <h1 className="display">{title}</h1>
         <p className={s.headFacts}>{kicker}</p>
@@ -899,6 +899,8 @@ export const TrackList = memo(function TrackList({
   const list = (
     <div
       className={s.tracks + ' stagger'}
+      data-acrylic=""
+      data-tour="songs"
       role="list"
       aria-multiselectable={chosen ? true : undefined}
       data-choosing={chosen ? true : undefined}
@@ -1047,23 +1049,28 @@ function Playlists({ search }: { search: string }) {
   };
   return (
     <>
-      <div className={s.cards + ' stagger'} data-kind="playlist" data-test="playlists">
-        {own.map(card)}
-        <div className={s.cardWrap} style={{ '--i': own.length } as React.CSSProperties}>
-          <button type="button" className={s.card + ' ' + s.newCard} onClick={create}>
-            <span aria-hidden="true">
-              <Icon n="plus" size={28} />
-            </span>
-            <b>{tx('s.newPlaylist')}</b>
-          </button>
+      <ShelfCount text={tx('s.nPlaylists', { n: pls.length })} />
+      <TileBlock>
+        <div className={s.cards + ' stagger'} data-kind="playlist" data-test="playlists">
+          {own.map(card)}
+          <div className={s.cardWrap} style={{ '--i': own.length } as React.CSSProperties}>
+            <button type="button" className={s.card + ' ' + s.newCard} onClick={create}>
+              <span aria-hidden="true">
+                <Icon n="plus" size={28} />
+              </span>
+              <b>{tx('s.newPlaylist')}</b>
+            </button>
+          </div>
         </div>
-      </div>
+      </TileBlock>
       {[...followed].map(([source, list]) => (
         <section key={source} className={s.followed} data-test="playlists-followed">
           <h2 className={s.groupTitle}>{tx('s.pl.from', { source: sourceName(source) })}</h2>
-          <div className={s.cards + ' stagger'} data-kind="playlist">
-            {list.map(card)}
-          </div>
+          <TileBlock>
+            <div className={s.cards + ' stagger'} data-kind="playlist">
+              {list.map(card)}
+            </div>
+          </TileBlock>
         </section>
       ))}
     </>
@@ -1110,42 +1117,74 @@ function Albums({ items, kicker }: { items: Idx['albums']; kicker: string }) {
           />
         }
       />
+      <ShelfCount text={tx('s.nAlbums', { n: items.length })} />
       <Turn k={view}>{view === 'line' ? <AlbumLine items={items} /> : <CardGrid items={items} kind="album" />}</Turn>
     </>
   );
 }
 
-function CardGrid({ items, kind }: { items: Idx['albums']; kind: 'album' | 'artist' | 'genre' }) {
-  if (!items.length) return <Empty title={tx('s.empty.results')} icon="search" />;
+/** A shelf's tiles on one acrylic block, a gap in from its edge — as the songs on theirs (.tracks). */
+function TileBlock({ children }: { children: React.ReactNode }) {
   return (
-    <div className={s.cards + ' stagger'} data-kind={kind}>
-      {items.map((g, gi) => (
-        <div key={g.key || '-'} className={s.cardWrap} style={{ '--i': gi } as React.CSSProperties}>
-          <CardPlay ids={g.tracks.map((t) => t.id)} />
-          <button
-            type="button"
-            className={s.card}
-            onClick={() => ui.set({ detail: { kind, key: g.key } })}
-            onContextMenu={(e) => openMenu(e, menuFor({ kind: 'tracks', ids: g.tracks.map((t) => t.id) }))}
-          >
-            {kind === 'genre' ? (
-              <Mosaic keys={g.tracks.map((t) => t.cover)} />
-            ) : (
-              <Cover k={g.cover} round={kind === 'artist'} />
-            )}
-            <b>
-              {g.name ||
-                tx(kind === 'album' ? 's.unknownAlbum' : kind === 'artist' ? 's.unknownArtist' : 's.unknownGenre')}
-            </b>
-            <small>
-              {kind === 'album'
-                ? [g.artist, g.year].filter(Boolean).join(' · ')
-                : tx('s.tracks', { n: g.tracks.length })}
-            </small>
-          </button>
-        </div>
-      ))}
+    <div className={s.tileBlock} data-acrylic="">
+      {children}
     </div>
+  );
+}
+/** How many a shelf of tiles holds, over it — as the songs' count over their list (the listener, 2026-12-11). */
+function ShelfCount({ text }: { text: string }) {
+  return (
+    <div className={s.tools}>
+      <span className={s.count}>{text}</span>
+    </div>
+  );
+}
+function CardGrid({
+  items,
+  kind,
+  counted,
+}: {
+  items: Idx['albums'];
+  kind: 'album' | 'artist' | 'genre';
+  /** its count over it (the albums draw their own, over both their views) */
+  counted?: boolean;
+}) {
+  if (!items.length) return <Empty title={tx('s.empty.results')} icon="search" />;
+  const n = items.length;
+  return (
+    <>
+      {counted && <ShelfCount text={tx(kind === 'artist' ? 's.nArtists' : 's.nGenres', { n })} />}
+      <TileBlock>
+        <div className={s.cards + ' stagger'} data-kind={kind}>
+          {items.map((g, gi) => (
+            <div key={g.key || '-'} className={s.cardWrap} style={{ '--i': gi } as React.CSSProperties}>
+              <CardPlay ids={g.tracks.map((t) => t.id)} />
+              <button
+                type="button"
+                className={s.card}
+                onClick={() => ui.set({ detail: { kind, key: g.key } })}
+                onContextMenu={(e) => openMenu(e, menuFor({ kind: 'tracks', ids: g.tracks.map((t) => t.id) }))}
+              >
+                {kind === 'genre' ? (
+                  <Mosaic keys={g.tracks.map((t) => t.cover)} />
+                ) : (
+                  <Cover k={g.cover} round={kind === 'artist'} />
+                )}
+                <b>
+                  {g.name ||
+                    tx(kind === 'album' ? 's.unknownAlbum' : kind === 'artist' ? 's.unknownArtist' : 's.unknownGenre')}
+                </b>
+                <small>
+                  {kind === 'album'
+                    ? [g.artist, g.year].filter(Boolean).join(' · ')
+                    : tx('s.tracks', { n: g.tracks.length })}
+                </small>
+              </button>
+            </div>
+          ))}
+        </div>
+      </TileBlock>
+    </>
   );
 }
 /** An album's facts, in the column beside its tracks: its genres, how many of its songs have lyrics, when it was added,

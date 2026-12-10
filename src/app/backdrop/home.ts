@@ -6,6 +6,7 @@
 import {
   HomeRenderer,
   MAX_BLOBS,
+  MAX_BLOCKS,
   COVER_TEX,
   COVER_LAYERS,
   gridFor,
@@ -55,6 +56,17 @@ const PARALLAX_LIGHTS = 22;
 const PARALLAX_TAU_S = 0.35;
 /** the glass and the lights going, or coming back, as the poster wall opens or closes (ms) */
 const WALL_FADE_MS = 600;
+/** The poster wall's view: tilted onto the covers as it opens, its top going away and its right a little — the covers
+ *  read as a wall in a room (the listener, 2026-12-11). Radians; the eye's distance a share of the window's larger side.
+ *  The tilt follows the glass going (the same eased progress), so nothing changes at once either way. */
+const TILT_PITCH = 0.36,
+  TILT_YAW = 0.16,
+  TILT_DIST = 1.25;
+/** how much more than the window the tilted view sees of the covers, each side, at the full tilt (a share of it) */
+const TILT_REACH = 0.45;
+/** how long after a scroll, a transition or an animation in the page the backdrop follows its blocks every frame (ms):
+ *  their frost is drawn here and has to keep to them as they move or fade */
+const FOLLOW_MS = 450;
 /** at most this many frames a second (the covers move slowly, and are blurred) */
 const FPS = 30;
 /** covers decoded at once */
@@ -96,6 +108,8 @@ export interface CoverItem {
 /** the poster wall's way of laying the covers: as the window chooses (the collage until they fill it), or either */
 export type WallMode = 'auto' | 'collage' | 'drift';
 /** a cover where it is drawn (window CSS px), for the poster wall's own pictures over it */
+/** the view's tilt (HomeFrame.tilt): the wall's pictures take it as a CSS transform */
+export type Tilt = { pitch: number; yaw: number; dist: number };
 export interface WallTile {
   /** the place it is drawn in, the same from frame to frame (a cover may be drawn in more than one) */
   id: string;
@@ -185,6 +199,8 @@ export class HomeBackdrop {
   /** when the plane was first shown, or 0 while it waits for its first covers */
   private planeShown = 0;
   private planeAsked = 0;
+  /** what the plane was dealt from (the covers and the cell), to keep it while they are the same */
+  private planeSig = '';
   private cam = { x: 0, y: 0 };
   /** the poster wall: shown or not, its way of laying, how far the glass has gone (0..1), where the collage was moved,
    *  and who is told where the covers are drawn */
@@ -192,7 +208,7 @@ export class HomeBackdrop {
   private pan = { x: 0, y: 0 };
   private tileItems: CoverItem[] = [];
   private tileIds: string[] = [];
-  private tileListeners = new Set<(tiles: WallTile[]) => void>();
+  private tileListeners = new Set<(tiles: WallTile[], tilt: Tilt) => void>();
   private fadeFrom: { tiles: HomeTile[]; t0: number } | null = null;
   private halo: { from: Rgb; to: Rgb; t0: number; alpha0: number; alpha1: number } | null = null;
   private frameNo = 0;
@@ -201,8 +217,16 @@ export class HomeBackdrop {
   private lastDraw = 0;
   private dirty = true;
   private gone = false;
+  /** until when the page's blocks are followed every frame (something in the page moves or fades) */
+  private followUntil = 0;
+  private readonly follow = () => {
+    this.followUntil = performance.now() + FOLLOW_MS;
+    this.wake();
+  };
+  private static readonly FOLLOWED = ['scroll', 'transitionrun', 'transitionend', 'animationstart', 'animationend'];
 
   constructor(canvas: HTMLCanvasElement) {
+    for (const e of HomeBackdrop.FOLLOWED) document.addEventListener(e, this.follow, { capture: true, passive: true });
     this.r = new HomeRenderer(canvas, () => {
       // (the GPU came back from a loss: every cover is sent again)
       for (const s of this.slots.values()) s.ready = false;
@@ -243,6 +267,9 @@ export class HomeBackdrop {
       this.lights = { from: this.lightsNow(now), to: s.palette.map((c) => lightColor(c)), t0: now };
     }
     if (!s.parallax) this.aim = { x: 0, y: 0 };
+    // (seen again — the playing page going back, the window shown: already leaning where the pointer is, not turning
+    // there only then)
+    if (s.shown && !prev.shown) this.lean = { ...this.aim };
     this.wake();
   }
   /** The song's beat and level, as the engine ticks while it plays (the beats played so far; the pulse on each event,
@@ -259,7 +286,8 @@ export class HomeBackdrop {
   setWall(on: boolean, mode: WallMode) {
     const was = this.wall;
     this.wall = { ...was, on, mode };
-    if (on !== was.on) this.pan = { x: 0, y: 0 };
+    // (the view stays where it was, both ways: the wall is the same covers seen without the glass — the listener,
+    // 2026-12-11: it was set back to the centre, and the drifting plane dealt again, a jump each way)
     if (mode !== was.mode || on !== was.on) this.relayout();
     this.wake();
   }
@@ -284,7 +312,7 @@ export class HomeBackdrop {
     this.wake();
   }
   /** Where the covers are drawn, each frame drawn while anyone listens (the poster wall). */
-  onTiles(f: (tiles: WallTile[]) => void) {
+  onTiles(f: (tiles: WallTile[], tilt: Tilt) => void) {
     this.tileListeners.add(f);
     this.dirty = true;
     this.wake();
@@ -294,6 +322,9 @@ export class HomeBackdrop {
   setPointer(x: number, y: number) {
     if (!this.state.parallax) return;
     this.aim = { x: (x / Math.max(1, this.view.w)) * 2 - 1, y: (y / Math.max(1, this.view.h)) * 2 - 1 };
+    // (unseen — under the playing page —: the lean keeps to the pointer at once, nothing drawn, so the covers lie where
+    // the pointer is as the page goes back over them; the listener, 2026-12-11)
+    if (!this.state.shown) this.lean = { ...this.aim };
     this.wake();
   }
 
@@ -325,6 +356,15 @@ export class HomeBackdrop {
       this.fadeFrom = { tiles: this.tilesNow(performance.now()), t0: performance.now() };
     this.mode = mode;
     this.placed = laid.placed;
+    // (the same covers drifting on the same grid keep their plane: the cells as they were, nothing dealt again or faded
+    // in anew — entering or leaving the poster wall, a resize that keeps the cell)
+    const sig = list.map((c) => c.key).join('|') + '#' + this.grid.cell;
+    if (mode === 'drift' && this.plane && this.planeSig === sig) {
+      this.dirty = true;
+      this.wake();
+      return;
+    }
+    this.planeSig = mode === 'drift' ? sig : '';
     if (mode === 'drift') {
       const rand = mulberry32(hashStr(list.map((c) => c.key).join('|')) ^ list.length);
       const deal = list.map((_, i) => i);
@@ -353,6 +393,10 @@ export class HomeBackdrop {
     // (all of it a little smaller about the window's centre: further away)
     const cx = w / 2,
       cy = h / 2,
+      // (the tilted view sees further than the window: the far side's covers drawn too)
+      reach = TILT_REACH * smooth(this.wall.k),
+      mw = w * reach,
+      mh = h * reach,
       lx = -this.lean.x * PARALLAX_COVERS,
       ly = -this.lean.y * PARALLAX_COVERS,
       place = (x: number, y: number, side: number, c: CoverItem, alpha: number, id: string) => {
@@ -360,7 +404,7 @@ export class HomeBackdrop {
         const sx = cx + (x - cx) * DEPTH_SCALE + lx,
           sy = cy + (y - cy) * DEPTH_SCALE + ly,
           ss = side * DEPTH_SCALE;
-        if (sx + ss < 0 || sy + ss < 0 || sx > w || sy > h) return;
+        if (sx + ss < -mw || sy + ss < -mh || sx > w + mw || sy > h + mh) return;
         const slot = this.slots.get(key);
         if (!slot?.ready) {
           want.push(key);
@@ -413,9 +457,10 @@ export class HomeBackdrop {
         this.planeShown = now;
       }
       const shownFor = Math.min(1, (now - this.planeShown) / TILE_FADE_MS);
-      const ahead = planeCells(readyArea(this.cam, w, h, g), g);
+      const far = { x: this.cam.x - mw, y: this.cam.y - mh },
+        ahead = planeCells(readyArea(far, w + 2 * mw, h + 2 * mh, g), g);
       this.plane.prepare(ahead, ready);
-      const seen = planeCells(seenArea(this.cam, w, h, g), g);
+      const seen = planeCells(seenArea(far, w + 2 * mw, h + 2 * mh, g), g);
       this.plane.settle(seen, ready);
       // (the ones coming are decoded before they are seen)
       for (const { c, r } of ahead) {
@@ -561,8 +606,10 @@ export class HomeBackdrop {
       this.cam.x += (v.x * step) / 1000;
       this.cam.y += (v.y * step) / 1000;
     }
-    const moving = travelling || melting || dimming || leaning || alive || walling || this.fading(now);
-    if ((moving && now - this.lastDraw >= 1000 / FPS - 2) || this.dirty) {
+    // (the page's blocks moving or fading: drawn every frame, the frost under them keeping to them)
+    const following = now < this.followUntil;
+    const moving = travelling || melting || dimming || leaning || alive || walling || following || this.fading(now);
+    if ((moving && (following || now - this.lastDraw >= 1000 / FPS - 2)) || this.dirty) {
       this.dirty = false;
       this.lastDraw = now;
       this.frameNo++;
@@ -585,8 +632,9 @@ export class HomeBackdrop {
     if (this.tileListeners.size) {
       const items = this.tileItems,
         ids = this.tileIds,
-        shown = tiles.map((t, i) => ({ id: ids[i], item: items[i], x: t.x, y: t.y, side: t.side, alpha: t.alpha }));
-      for (const f of this.tileListeners) f(shown);
+        shown = tiles.map((t, i) => ({ id: ids[i], item: items[i], x: t.x, y: t.y, side: t.side, alpha: t.alpha })),
+        tilt = this.tilt();
+      for (const f of this.tileListeners) f(shown, tilt);
     }
     if (this.fadeFrom) {
       const k = Math.min(1, (now - this.fadeFrom.t0) / MODE_FADE_MS);
@@ -611,6 +659,9 @@ export class HomeBackdrop {
       luminance: [theme.luminance[0] * open, 1 - (1 - theme.luminance[1]) * open],
       grain: theme.grain * open,
       tiles,
+      tilt: this.tilt(),
+      coversOver: smooth(Math.min(1, this.wall.k * 2)),
+      blocks: open > 0 ? blocksNow(open) : [],
       blur: GLASS_BLUR * open,
       deep: melt,
       blobs: part > 0 ? this.blobsNow(now, part) : [],
@@ -623,6 +674,11 @@ export class HomeBackdrop {
     };
   }
 
+  /** the view's tilt now: as far as the poster wall has opened */
+  private tilt(): Tilt {
+    const k = smooth(this.wall.k);
+    return { pitch: TILT_PITCH * k, yaw: TILT_YAW * k, dist: Math.max(this.view.w, this.view.h) * TILT_DIST };
+  }
   /** The lights: each colour a soft, uneven shape of its own, set out from the covers' centre as the melted covers part
    *  (`part` 0..1) to a place of its own spread over the whole area — not round the middle — and wandering there with
    *  the beats, its shape turning and its rim changing slowly; swelling on each beat, brighter as the music is louder;
@@ -674,6 +730,10 @@ export class HomeBackdrop {
     });
   }
 
+  /** how the covers are laid now */
+  get layout(): 'collage' | 'drift' {
+    return this.mode;
+  }
   /** what it shows, for the tests */
   debug() {
     let ready = 0;
@@ -699,6 +759,7 @@ export class HomeBackdrop {
 
   dispose() {
     this.gone = true;
+    for (const e of HomeBackdrop.FOLLOWED) document.removeEventListener(e, this.follow, { capture: true });
     cancelAnimationFrame(this.raf);
     this.r.dispose();
   }
@@ -711,6 +772,32 @@ function allCells(list: CoverItem[], aspect: number) {
     kx = Math.max(1, Math.ceil((Math.sqrt(area * aspect) - 1) / 2)),
     ky = Math.max(1, Math.ceil((Math.sqrt(area / aspect) - 1) / 2));
   return { x0: -kx, x1: kx, y0: -ky, y1: ky };
+}
+
+/** The interface's acrylic blocks on the glass ([data-acrylic]), where the window shows them: each one's box, its
+ *  corner and how far it is seen — its own opacity and every one over it, so its frost fades as its veil does. */
+function blocksNow(open: number): HomeFrame['blocks'] {
+  const out: { x: number; y: number; w: number; h: number; r: number; alpha: number }[] = [];
+  for (const el of document.querySelectorAll<HTMLElement>('[data-acrylic]')) {
+    if (out.length >= MAX_BLOCKS) break;
+    const b = el.getBoundingClientRect();
+    if (b.width < 2 || b.height < 2 || b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth)
+      continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility !== 'visible') continue;
+    let alpha = +cs.opacity;
+    for (let p = el.parentElement; p && alpha > 0.002; p = p.parentElement) alpha *= +getComputedStyle(p).opacity;
+    if (alpha <= 0.002) continue;
+    out.push({
+      x: b.left,
+      y: b.top,
+      w: b.width,
+      h: b.height,
+      r: (parseFloat(cs.borderTopLeftRadius) || 0) * (b.width / Math.max(1, el.offsetWidth)),
+      alpha: alpha * open,
+    });
+  }
+  return out;
 }
 
 /** The song's colour as the glass shows it: the cover's hue with little of its saturation, light (the title bar's wash

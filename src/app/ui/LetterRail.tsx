@@ -71,6 +71,8 @@ export function LetterRail({
       <div
         ref={rail}
         className={s.rail}
+        data-acrylic=""
+        data-tour="rail"
         // (its foot rounded where the page's foot cuts it, as the list's is: ui/foot-cut.ts)
         data-foot-rail=""
         role="navigation"

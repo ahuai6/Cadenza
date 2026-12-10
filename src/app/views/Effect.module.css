@@ -446,7 +446,36 @@
   width: min(480px, calc(100vw - 2 * var(--phone-edge)));
 }
 :global(html[data-form='landscape']) .panel {
-  bottom: var(--s-2);
+  /* (the screen's whole height, its top too — under the title bar's height, a phone's status bar room and all, it
+     started a third of the way down, and the little left of it had to be scrolled; the listener, 2026-12-10) — and
+     at the screen's right, inside the camera's cut-out where it is, in the right thumb's reach, the picture left of
+     it seen */
+  top: max(var(--s-2), var(--sa-t));
+  bottom: max(var(--s-2), var(--sa-b));
+  right: max(var(--phone-edge), env(safe-area-inset-right));
+  width: min(460px, 52vw);
+  z-index: 2;
+}
+/* (its parts made shorter on a screen this low: the head one line of title and its note, the rail's tabs a finger's
+   height, the rail's cover left out — it is the song the picture behind shows) */
+:global(html[data-form='landscape']) .phead {
+  padding: 10px 10px 8px 16px;
+}
+:global(html[data-form='landscape']) .phead .pkick {
+  display: none;
+}
+:global(html[data-form='landscape']) .ptitle {
+  font-size: 20px;
+}
+:global(html[data-form='landscape']) .rail {
+  padding: 8px 0;
+  overflow-y: auto;
+}
+:global(html[data-form='landscape']) .railCover {
+  display: none;
+}
+:global(html[data-form='landscape']) .railTab {
+  min-height: 46px;
 }
 /* (on a phone the cover and the title keep between the two bars: on its side the screen has no height to centre them
    in, and they ran under the player bar) */

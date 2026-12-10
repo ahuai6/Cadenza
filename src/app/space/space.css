@@ -3,12 +3,14 @@
   /* (no ground of their own: the panels are the mosaic of the scene behind them and their words, outlined, read on it
      — 4.2, the listener: the space's interface without a fill, only the mosaic; it was 76% of the float colour) */
   --space-opacity: 0%;
-  /* the words' outline: a hair of the opposite tone round every glyph, drawn under it (paint-order), so white words
-     hold on a light patch of the mosaic and black ones on a dark patch. The stroke is centred on the glyph's edge:
-     its outer half shows. Dense reading (the settings, a song's details) takes a thinner one over a calmer mosaic
-     (data-mosaic="dense", passes.ts). */
-  --space-stroke: 3px;
-  --space-outline: rgb(0 0 0 / 0.62);
+  /* the words' outline: a rounded hair of the opposite tone round every glyph, so white words hold on a light patch
+     of the mosaic and black ones on a dark patch. Eight shadows a hair out round the glyph, each softened a little,
+     make one smooth ring: a text stroke has mitred joins only, and on a phone's dense screen every corner of a
+     character came out spiky (the listener, 2026-12-11). Nothing is drawn over the glyph itself. Dense reading (the
+     settings, a song's details) takes a thinner one over a calmer mosaic (data-mosaic="dense", passes.ts). */
+  --space-stroke: 1.1px;
+  --space-soft: 0.7px;
+  --space-outline: rgb(0 0 0 / 0.5);
   --space-fill: color-mix(in oklab, var(--float) var(--space-opacity), transparent);
   /* the element grey of the panels (buttons, fields, dropdowns): the ink at a low strength reads on any ground */
   --space-inset: color-mix(in oklab, var(--fg) 8%, transparent);
@@ -20,11 +22,21 @@
 }
 .space-root,
 :root[data-shell='space'] :is(.glass, [role='dialog'], [role='menu'], [role='listbox'], [data-mosaic]) {
-  -webkit-text-stroke: var(--space-stroke) var(--space-outline);
-  paint-order: stroke fill;
+  /* (the ring's eight points: the stroke's width on the axes, 0.707 of it on the diagonals) */
+  --sd: calc(var(--space-stroke) * 0.707);
+  text-shadow:
+    var(--space-stroke) 0 var(--space-soft) var(--space-outline),
+    calc(-1 * var(--space-stroke)) 0 var(--space-soft) var(--space-outline),
+    0 var(--space-stroke) var(--space-soft) var(--space-outline),
+    0 calc(-1 * var(--space-stroke)) var(--space-soft) var(--space-outline),
+    var(--sd) var(--sd) var(--space-soft) var(--space-outline),
+    calc(-1 * var(--sd)) var(--sd) var(--space-soft) var(--space-outline),
+    var(--sd) calc(-1 * var(--sd)) var(--space-soft) var(--space-outline),
+    calc(-1 * var(--sd)) calc(-1 * var(--sd)) var(--space-soft) var(--space-outline);
 }
 :root[data-shell='space'] [data-mosaic='dense'] {
-  --space-stroke: 2px;
+  --space-stroke: 0.8px;
+  --space-soft: 0.6px;
 }
 .space-root {
   --surface: var(--space-fill);
@@ -696,10 +708,22 @@
     0 0 2px var(--bg),
     0 0 10px var(--bg);
 }
+/* (a card open over the rooms — the settings, a song's card: the cards have no ground of their own now, so the song's
+   two lines would read through one; they step back while it is up) */
+:root[data-form] .space-root .now {
+  transition: opacity var(--t-enter) var(--ease);
+}
+:root[data-form] .space-root:has(> .card) .now {
+  opacity: 0;
+}
 :root[data-form] .space-root .now :is(b, span) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  /* (room inside the clip for the halo and the words' outline, given back outside it: clipped at the words' own box,
+     the halo was cut straight along their edges — the listener) */
+  padding: 8px 12px;
+  margin: -8px -12px;
 }
 :root[data-form] .space-root .now b {
   color: var(--fg);

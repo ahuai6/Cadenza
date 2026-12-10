@@ -37,10 +37,22 @@ export interface HomeFrame {
   /** the song's colour spreading from the brand (null: none); its centre and radii in CSS px, its strength 0..1 */
   halo: { color: Rgb; alpha: number; x: number; y: number; rx: number; ry: number } | null;
   tiles: readonly HomeTile[];
+  /** The view tilted onto the covers (the poster wall): turned about the window's middle by `pitch` (its top going
+   *  away) and `yaw` (its right going away), radians, seen from `dist` CSS px — as the CSS transform
+   *  `perspective(dist) rotateX(pitch) rotateY(yaw)` about the window's centre, which the wall's own pictures take. */
+  tilt: { pitch: number; yaw: number; dist: number };
+  /** how far the covers lie over the song's lights, 0..1: coming in for the poster wall they cover the lights going,
+   *  rather than the lights fading over them */
+  coversOver: number;
   /** how far the covers are blurred, 0..1 (1: as through the glass) */
   blur: number;
   /** how far they have melted into one deeper blur, 0..1 (a song starting to play) */
   deep: number;
+  /** The interface's acrylic blocks lying on the glass (CSS px, with their corner's radius and how far they are seen,
+   *  0..1): under each the covers are blurred deeper, as a thicker pane — drawn here rather than by the page's own
+   *  backdrop filter, so the frost comes and goes with the block as one (a filter is dropped while anything over it
+   *  fades, and came back at once at the fade's end). Up to MAX_BLOCKS. */
+  blocks: readonly { x: number; y: number; w: number; h: number; r: number; alpha: number }[];
   /** the song's lights, up to MAX_BLOBS: centre and radius in CSS px, colour, strength 0..1 */
   blobs: readonly {
     x: number;
@@ -68,6 +80,8 @@ export interface HomeFrame {
 
 /** the most lights drawn */
 export const MAX_BLOBS = 5;
+/** the most acrylic blocks frosted deeper */
+export const MAX_BLOCKS = 32;
 const QUAD = new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]);
 /** a tile's numbers in the instance buffer: x, y, side, layer, alpha */
 const TILE_FLOATS = 5;
@@ -78,6 +92,7 @@ layout(location = 1) in vec4 box;
 layout(location = 2) in float alpha;
 uniform vec2 view;
 uniform float pad;
+uniform vec3 tilt;
 out vec2 uv;
 flat out float layer;
 out float a;
@@ -87,8 +102,13 @@ void main() {
   uv = (p - box.xy) / box.z;
   layer = box.w;
   a = alpha;
-  vec2 clip = p / view * 2.0 - 1.0;
-  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  // tilted as the CSS transform perspective(d) rotateX(pitch) rotateY(yaw) about the window's centre (y down, z towards
+  // the eye): its w carries the perspective, so the picture is spread over the cover truly
+  vec2 q = p - view * 0.5;
+  float cp = cos(tilt.x), sp = sin(tilt.x), cy = cos(tilt.y), sy = sin(tilt.y);
+  vec3 r = vec3(q.x * cy, q.y * cp + q.x * sy * sp, q.y * sp - q.x * sy * cp);
+  float w = (tilt.z - r.z) / tilt.z;
+  gl_Position = vec4(r.x / (view.x * 0.5), -r.y / (view.y * 0.5), 0.0, w);
 }`;
 const TILE_FS = /* glsl */ `#version 300 es
 precision highp float;
@@ -159,6 +179,10 @@ uniform vec3 blobColors[${MAX_BLOBS}];
 uniform vec3 blobShapes[${MAX_BLOBS}];
 uniform float blobMix;
 uniform float coversOn;
+uniform float coversOver;
+uniform vec4 blocks[${MAX_BLOCKS}];
+uniform vec2 blockShape[${MAX_BLOCKS}];
+uniform int nBlocks;
 uniform vec2 view;
 uniform vec3 ground;
 uniform vec4 halo;
@@ -184,10 +208,25 @@ void main() {
   }
   float rim = 1.0 - vignette * smoothstep(0.3, 0.95, length((uv - 0.5) * vec2(1.0, view.y / view.x)) * 1.3);
   vec3 under = c;
+  // under an acrylic block: how much of this pixel the block covers (its rounded box, antialiased), times how far the
+  // block is seen
+  float inBlock = 0.0;
+  for (int i = 0; i < ${MAX_BLOCKS}; i++) {
+    if (i >= nBlocks) break;
+    vec4 r = blocks[i];
+    vec2 hs = r.zw * 0.5;
+    float rad = min(blockShape[i].x, min(hs.x, hs.y));
+    vec2 q = abs(px - (r.xy + hs)) - hs + rad;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+    inBlock = max(inBlock, (1.0 - smoothstep(-0.5, 0.5, d)) * blockShape[i].y);
+  }
+  float coverA = 0.0;
   if (coversOn > 0.5) {
     vec4 cv = texture(covers, uv);
-    if (deep > 0.0) cv = mix(cv, texture(coversDeep, uv), deep);
+    float dk = max(deep, inBlock);
+    if (dk > 0.0) cv = mix(cv, texture(coversDeep, uv), dk);
     under = c * (1.0 - cv.a) + cv.rgb * rim;
+    coverA = cv.a;
   }
   // the song's lights: soft discs of its colours, each weighed by its own fall-off, over the ground
   if (blobMix > 0.0) {
@@ -210,6 +249,8 @@ void main() {
     }
     vec3 lit = w > 0.0 ? mix(c, sum / w, clamp(w, 0.0, 1.0)) : c;
     c = mix(under, lit * mix(1.0, rim, 0.5), blobMix);
+    // (the covers coming in over the lights, as the poster wall opens: where a cover is, it lies over them)
+    if (coversOver > 0.0) c = mix(c, under, coversOver * coverA);
   } else c = under;
   // the glass: leaning to the theme's colour, then its brightness held where the interface's text reads on it
   c = mix(c, tint, tintAmount);
@@ -374,8 +415,9 @@ export class HomeRenderer {
     if (!gl || this.lost || !this.targets.length) return;
     const [a, d1, d2, u1, b, deepB] = this.targets;
     const coversOn = f.tiles.length > 0;
+    this.tiltNow = f.tilt;
     let covers: Target = a;
-    const deep = coversOn && f.deep > 0;
+    const deep = coversOn && (f.deep > 0 || f.blocks.length > 0);
     if (coversOn) {
       // 1. the covers
       gl.bindFramebuffer(gl.FRAMEBUFFER, a.fbo);
@@ -422,7 +464,19 @@ export class HomeRenderer {
     gl.uniform1i(gl.getUniformLocation(p, 'coversDeep'), 1);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(gl.getUniformLocation(p, 'deep'), deep ? f.deep : 0);
+    const nb = Math.min(MAX_BLOCKS, f.blocks.length),
+      bk = new Float32Array(MAX_BLOCKS * 4),
+      bsh = new Float32Array(MAX_BLOCKS * 2);
+    for (let i = 0; i < nb; i++) {
+      const k = f.blocks[i];
+      bk.set([k.x, k.y, k.w, k.h], i * 4);
+      bsh.set([k.r, k.alpha], i * 2);
+    }
+    gl.uniform4fv(gl.getUniformLocation(p, 'blocks'), bk);
+    gl.uniform2fv(gl.getUniformLocation(p, 'blockShape'), bsh);
+    gl.uniform1i(gl.getUniformLocation(p, 'nBlocks'), nb);
     gl.uniform1f(gl.getUniformLocation(p, 'coversOn'), coversOn ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(p, 'coversOver'), f.coversOver);
     const bl = new Float32Array(MAX_BLOBS * 4),
       bc = new Float32Array(MAX_BLOBS * 3),
       bs = new Float32Array(MAX_BLOBS * 3);
@@ -456,6 +510,8 @@ export class HomeRenderer {
     gl.bindVertexArray(null);
   }
 
+  /** the tilt of the frame being drawn (HomeFrame.tilt) */
+  private tiltNow = { pitch: 0, yaw: 0, dist: 1000 };
   private tiles(tiles: readonly HomeTile[]) {
     const gl = this.gl!;
     if (this.instanceData.length < tiles.length * TILE_FLOATS)
@@ -478,6 +534,12 @@ export class HomeRenderer {
     gl.uniform1i(gl.getUniformLocation(p, 'covers'), 0);
     gl.uniform2f(gl.getUniformLocation(p, 'view'), this.cssW, this.cssH);
     gl.uniform1f(gl.getUniformLocation(p, 'pad'), 1 / COVER_SCALE);
+    gl.uniform3f(
+      gl.getUniformLocation(p, 'tilt'),
+      this.tiltNow.pitch,
+      this.tiltNow.yaw,
+      Math.max(1, this.tiltNow.dist),
+    );
     gl.bindVertexArray(this.tileVao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, tiles.length);
     gl.bindVertexArray(null);
