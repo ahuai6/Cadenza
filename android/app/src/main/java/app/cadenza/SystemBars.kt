@@ -17,13 +17,21 @@ import org.json.JSONObject
  * page (the screen's padding, in the page's own ground colour), so the player bar at the page's right edge stays clear
  * of the buttons. The room is the bars' as they are when shown, so hiding them moves nothing.
  *
- * The page says when to hide them (over the playing page and the effect lyrics), whether its paper is light (the bars'
- * icons dark), and its ground; over the `cadenzaScreen` object (androidx.webkit addWebMessageListener, main thread):
+ * The page says when to hide them (over the playing page, the effect lyrics and the space), whether its paper is light
+ * (the bars' icons dark), and its ground; over the `cadenzaScreen` object (androidx.webkit addWebMessageListener, main
+ * thread):
  *   page → app  {op:'hello'} · {op:'bars', shown, light, ground}
- *   app → page  {e:'insets', t, b}
+ *   app → page  {e:'insets', t, b, kept}
+ *
+ * Some phones keep a strip of the screen out of the app's window while its bars are hidden, whatever the window asks
+ * (a maker's own setting for the camera's cut-out, per app): hiding them there leaves a black band along the edge and
+ * moves the whole page into the smaller window. Seen once — the window no longer at the screen's corner while the bars
+ * are hidden —, the bars stay shown on that phone from then on (`kept`, remembered for this version of the app, so a
+ * change of the setting is looked at again after an update), and the page keeps their room where it would have used it.
  */
 object SystemBars {
     private const val TAG = "CadenzaBars"
+    private const val PREFS = "system-bars"
 
     private var activity: Activity? = null
     private var root: View? = null
@@ -35,6 +43,10 @@ object SystemBars {
     private var shown = true
     private var light = true
     private var ground = Color.BLACK
+    /** the bars stay shown: this phone keeps their strip out of the window while they are hidden */
+    private var kept = false
+    private var keptKey = ""
+    private val corner = IntArray(2)
 
     /** A screen comes: the page draws under its bars from now on. */
     fun attach(screen: Activity, view: View) {
@@ -48,6 +60,10 @@ object SystemBars {
         window.navigationBarColor = Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
         window.isStatusBarContrastEnforced = false
+        keptKey = "kept-" + runCatching { screen.packageManager.getPackageInfo(screen.packageName, 0).longVersionCode }
+            .getOrDefault(0L)
+        kept = screen.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getBoolean(keptKey, false)
+        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> checkKept(v) }
         view.setOnApplyWindowInsetsListener { v, insets ->
             // (the bars' room as when shown: hiding them over the playing page leaves the page where it is)
             val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
@@ -55,7 +71,9 @@ object SystemBars {
             val upright = screen.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
             val l = maxOf(bars.left, cut.left)
             val r = maxOf(bars.right, cut.right)
-            val t = maxOf(bars.top, cut.top)
+            // (the room the bars take inside this window: none where the window itself starts below them)
+            v.getLocationOnScreen(corner)
+            val t = maxOf(0, maxOf(bars.top, cut.top) - corner[1])
             val b = maxOf(bars.bottom, cut.bottom)
             v.setPadding(l, 0, r, if (upright) 0 else b)
             val density = screen.resources.displayMetrics.density
@@ -63,6 +81,20 @@ object SystemBars {
             WindowInsets.CONSUMED
         }
         apply()
+    }
+
+    /** The window laid out with the bars hidden: away from the screen's corner, this phone kept their strip from it. */
+    private fun checkKept(v: View) {
+        val screen = activity ?: return
+        // (a window beside another one, split or floating, is away from the corner by its own nature)
+        if (kept || shown || screen.isInMultiWindowMode) return
+        v.getLocationOnScreen(corner)
+        if (corner[0] <= 0 && corner[1] <= 0) return
+        Log.i(TAG, "the window is kept from the screen's edge while the bars are hidden: they stay shown")
+        kept = true
+        screen.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).edit().putBoolean(keptKey, true).apply()
+        apply()
+        tellRoom()
     }
 
     fun detach(screen: Activity) {
@@ -105,7 +137,7 @@ object SystemBars {
 
     private fun tellRoom() {
         val to = page ?: return
-        runCatching { to.postMessage(JSONObject().put("e", "insets").put("t", top.toDouble()).put("b", bottom.toDouble()).toString()) }
+        runCatching { to.postMessage(JSONObject().put("e", "insets").put("t", top.toDouble()).put("b", bottom.toDouble()).put("kept", kept).toString()) }
     }
 
     private fun apply() {
@@ -116,6 +148,6 @@ object SystemBars {
         c.setSystemBarsAppearance(if (light) icons else 0, icons)
         // (hidden, a swipe from the edge shows them for a moment over the page)
         c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (shown) c.show(WindowInsets.Type.systemBars()) else c.hide(WindowInsets.Type.systemBars())
+        if (shown || kept) c.show(WindowInsets.Type.systemBars()) else c.hide(WindowInsets.Type.systemBars())
     }
 }

@@ -7,6 +7,12 @@ import { PcmOutput } from './pcm-output';
 import { decodeFile } from './pcm';
 import { engine } from './stage';
 
+/** The song played in the page's own output on Android, not the app's player (player.ts songInPage): what the space
+ *  hears with its headphones off must pass through the page's Web Audio, which the app's player never reaches. */
+let inPage = false;
+export const playInPage = (on: boolean) => void (inPage = on);
+/** the app's own player plays the songs (Android), unless the page is asked to */
+const appPlays = () => nativeOn() && !inPage;
 /** The next song, opened ahead and chained to the one playing so it follows without a gap. */
 let ahead: { key: string; output: PcmOutput; album: boolean; after: PcmOutput | null } | null = null;
 let opening: object | null = null;
@@ -31,7 +37,7 @@ export function preload(
   album: boolean,
 ) {
   // (on Android the app's own player, Hi-Fi or not: Media3 queues the next song itself)
-  if (nativeOn() && !(current instanceof PcmOutput)) return preloadNative(track, current, album);
+  if (appPlays() && !(current instanceof PcmOutput)) return preloadNative(track, current, album);
   if (route === 'hifi') {
     clearPreload();
     void native.preload(track && track.id !== current?.id ? track.id : null);
@@ -116,7 +122,7 @@ export async function prepareOutput(
   }
   signal.throwIfAborted();
   if (!track) throw new Error('track unavailable');
-  if (nativeOn()) {
+  if (appPlays()) {
     try {
       return await openNative(track, at, album, signal);
     } catch (error) {

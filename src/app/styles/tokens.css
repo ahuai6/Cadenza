@@ -207,6 +207,13 @@
 :root {
   --sa-t: 0px;
   --sa-b: 0px;
+  /* (the room the bars keep over a page that asked them hidden: none, but on a phone that keeps them shown) */
+  --sa-over-t: 0px;
+  --sa-over-b: 0px;
+}
+:root[data-bars='kept'] {
+  --sa-over-t: var(--sa-t);
+  --sa-over-b: var(--sa-b);
 }
 :root[data-form] {
   --tb-h: calc(64px + var(--sa-t));

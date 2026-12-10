@@ -281,9 +281,10 @@
 
 /* ---------- a phone held upright (form.ts, docs/design/phone.md) ---------- */
 /* One page, top to bottom: the cover, the song, and right under it the lyric list, a few lines of it; the controls in
-   the thumb's reach below (the player bar). A swipe up from the cover gives the lyrics the page: the cover goes small
-   to the top left with the song beside it; a swipe down over it brings the cover back (NowPlaying: usePortraitLyrics,
-   which moves the parts between the two). */
+   the thumb's reach below (the player bar). A tap on the lyrics, or a swipe up from the cover or the lyrics, gives the
+   lyrics the page: the cover goes small to the top left with the song beside it, and only then do the lines scroll and
+   play from a tap; a tap on the small cover, or a swipe down over it, brings the cover back (NowPlaying:
+   usePortraitLyrics, which moves the parts between the two). */
 :global(html[data-form='portrait']) .np {
   /* (the page's one large thing: its buttons are three icons by the title, the room they left is the cover's) */
   /* (as wide as the lyrics' words below it where the screen is tall enough, the song's words on its two edges) */

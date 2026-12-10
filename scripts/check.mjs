@@ -198,6 +198,20 @@ const SUITES = [
     what: 'playback lifecycle with stalled visuals, both outputs, 100+ quick requests, resources released',
   },
   {
+    id: 'media-controls',
+    cmd: 'node tests/media-controls-desktop.cjs',
+    lane: 'desktop',
+    needs: ['app', 'native'],
+    on: [
+      'native/cadenza-audio/src/media_controls',
+      'electron/media-controls',
+      'src/app/actions/system-media',
+      'src/app/actions/boot',
+      'tests/gsmtc',
+    ],
+    what: "Windows' media flyout: the song, status and place shown; its play, pause, seek and next move the player",
+  },
+  {
     id: 'gapless',
     cmd: 'node tests/gapless-desktop.cjs',
     lane: 'desktop',

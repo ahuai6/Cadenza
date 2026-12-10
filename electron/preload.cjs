@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('cadenzaDesktop', {
   setSettings: (patch) => L('settings:set', patch),
   setEditing: (on) => L('editing:set', on),
   playing: (on) => L('win:playing', on),
+  nowPlaying: (d) => ipcRenderer.send('win:now', d),
   onSettings: on('settings:pushed'),
   deskFeed: (d) => ipcRenderer.send('desk:feed', d),
   onDeskFeed: on('desk:feed'),

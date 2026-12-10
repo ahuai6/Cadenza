@@ -219,8 +219,12 @@
 .seg button > svg {
   flex: none;
 }
-.seg button:hover {
+.seg button:hover:not(:disabled) {
   color: var(--fg);
+}
+.seg button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .seg button[aria-selected='true'],
 .seg button[aria-checked='true'] {

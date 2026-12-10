@@ -21,7 +21,7 @@ import {
   hifi,
 } from './hifi';
 import { PlaybackCoordinator, weightedPick, type Mode, type PlaybackRequest } from './coordinator';
-import { prepareOutput, preload, keepPreload, clearPreload, type PreparedOutput } from './outputs';
+import { prepareOutput, preload, keepPreload, clearPreload, playInPage, type PreparedOutput } from './outputs';
 import { NativeOutput, nativeOn, nativeStdMusic, onNativeCommand } from './native-out';
 import { MODES, NO_MV, player, projection } from './projection';
 import {
@@ -316,6 +316,20 @@ onTrouble((kind) => {
   if (transport.get().route !== 'hifi' || !hifiOn()) return;
   toast(tx(kind === 'fallback' ? 's.hifi.fallback' : kind === 'back' ? 's.hifi.backOn' : 's.hifi.toDefault'));
 });
+/* The song in the page (Android): the app's own player plays it outside the page, where the page's Web Audio cannot
+   take it anywhere; the space's rooms, heard with the headphones off, need it in there. While one asks, the song moves
+   to the page's output at the place it is (the same move as a change of output: transport.handoff) and back when it no
+   longer does. It stays in the page while the app is out of sight: a move back then would need the audio focus again,
+   which Android (12 on) denies an app in the background — the app's player would be paused at once. */
+let inPageNow = false;
+/** Ask for the song in the page's own output (true) or let it go back (false); on the desktop it is always there. */
+export function songInPage(on: boolean) {
+  if (!nativeOn() || on === inPageNow) return;
+  inPageNow = on;
+  playInPage(on);
+  clearPreload();
+  if (transport.get().target) void transport.handoff();
+}
 export function warmAudio() {
   engine.clock.warm();
 }

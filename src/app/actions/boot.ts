@@ -22,6 +22,7 @@ import { back } from '../layers';
 import { jumpBack } from './jump';
 import { applyUiFont } from '../uifont';
 import { bindSystemBars } from '../system-bars';
+import { bindSystemMedia, runMediaOp } from './system-media';
 import { setSettings } from './settings';
 import { bindOnline, loadCatalogue, online } from '../online';
 import '../playback/desk'; // (the desktop lyrics are fed from here, in either interface)
@@ -81,8 +82,10 @@ export function boot(ready: () => void): () => void {
     l.onProgress((p) => lib.set({ progress: p })),
     l.onAnalysis((a) => lib.set({ analysis: a })),
     ...(d.onWin ? [d.onWin((win) => ui.set({ win }))] : []),
-    // (the media keys and the taskbar's buttons, in either interface: the player's commands)
-    d.onMedia((op) => void run('player.' + op, PLAYER)),
+    // (the media keys, the taskbar's buttons and the system's media controls, in either interface: the player's
+    // commands)
+    d.onMedia(runMediaOp),
+    bindSystemMedia(d),
     bindOnline(),
     // (a song playing whose source's lyrics were fetched again: read them again, as a switch of lyrics is)
     ...(Online ? [Online.onLyrics(({ id }) => void lyricEdit.lyricsChanged(id))] : []),

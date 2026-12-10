@@ -4,7 +4,7 @@
 // that adds songs one by one rebuilds the rooms once.
 import { lib, trackOf, settings, libraryTracks, toast } from '../state';
 import { coverUrl, winOp, type Settings } from '../bridge';
-import { player, playback, seekFile, playIds } from '../playback/player';
+import { player, playback, seekFile, playIds, songInPage } from '../playback/player';
 import { PLAYER, run } from '../commands';
 import { setSettings } from '../actions/settings';
 import { engine, audioContext } from '../playback/stage';
@@ -61,7 +61,15 @@ export interface SpaceBind {
   /** a cover's address: the small one (walls, collages) or the full one (the nave's frames, the sanctuary) */
   cover(key: string | null, full?: boolean): string | null;
   /** the page's audio (Cadenza's one context); where the song goes; whether the Hi-Fi output plays it (outside the page) */
-  audio(): { ctx: AudioContext; route(node: AudioNode | null): void; hifi: boolean; useStandard(): Promise<void> };
+  audio(): {
+    ctx: AudioContext;
+    route(node: AudioNode | null): void;
+    /** the song played in the page itself, where the app plays it outside (a phone's player): asked while the rooms
+     *  hear it, so it reaches them */
+    inPage(on: boolean): void;
+    hifi: boolean;
+    useStandard(): Promise<void>;
+  };
   /** the song's rhythm at song time t (null: no song, or not read yet): the accent clock (the drifting things' time),
    *  how far an accent has slowed it (0..1, the beams' swell), the quick pulse on every event (the scene's breath) */
   rhythm(t: number): SpaceRhythm | null;
@@ -365,6 +373,7 @@ export function createBind(): SpaceBind {
     audio: () => ({
       ctx: audioContext(),
       route: (n) => engine.audioRoute(n),
+      inPage: (on) => songInPage(on),
       hifi: player.get().route === 'hifi',
       useStandard: () => setSettings({ audioOut: 'standard' }),
     }),

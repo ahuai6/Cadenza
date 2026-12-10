@@ -32,7 +32,7 @@ import { backupName, readBackup } from '../backup-format';
 import { player } from '../playback/projection';
 import { settings, lib, useStore, remember, keep, toast } from '../state';
 import { Icon } from '../ui/icons';
-import { Button, Seg, Toggle, Note, Dropdown, Disclosure, Input, splitNote, usePresence, option } from '../ui/kit';
+import { Button, Toggle, Note, Dropdown, Disclosure, Input, splitNote, usePresence, option } from '../ui/kit';
 import { hifi, refresh as hifiRefresh } from '../playback/hifi';
 import { DEBUG } from '../../engine';
 import { setLang, setSettings } from '../actions/settings';
@@ -40,6 +40,7 @@ import { askConfirm } from './Modals';
 import { readAllRhythmsAgain, clearStoredData, resetEverything } from '../actions/data';
 import type { SettingKey } from '../settings/schema';
 import { SettingField as SharedField } from '../ui/SettingField';
+import { AudioOutField } from '../ui/AudioOutField';
 import { viewTop } from '../ui/rows-window';
 import { form, usePhone } from '../form';
 import { go, onPageStep } from '../actions/boot';
@@ -347,10 +348,8 @@ function AudioGroup({ st }: { st: Settings }) {
   }, []);
   const rates: number[] | null = h.caps && h.caps.rates && h.caps.rates.length ? h.caps.rates : null;
   const khz = (r: number) => (r / 1000).toFixed(r % 1000 ? 1 : 0);
-  // (a phone has Hi-Fi only with a USB audio device plugged in: the choice shows then, and else a line on how to get
-  // it; its devices are the USB ones alone, the first of them standing for none chosen — a list only for two or more)
+  // (a phone's devices are the USB ones alone, the first of them standing for none chosen — a list only for two or more)
   const phone = st.platform === 'android';
-  const choice = !phone || h.supported;
   const devices: [string, string][] = phone
     ? h.devices.map((d) => [d.id, d.name])
     : [['', tx('s.set.device.def')], ...h.devices.map((d) => [d.id, d.name] as [string, string])];
@@ -358,23 +357,16 @@ function AudioGroup({ st }: { st: Settings }) {
     phone && !h.devices.some((d) => d.id === st.audioDevice) ? (h.devices[0]?.id ?? '') : st.audioDevice || '';
   return (
     <Group title={tx('s.set.audio')} help={tx('s.set.audioHelp')} id="audio">
-      {choice && (
-        <Field label={tx('s.set.out')}>
-          <div className={s.segWrap}>
-            <Seg
-              size="sm"
-              fit
-              value={on ? 'hifi' : 'standard'}
-              onChange={(v) => {
-                if (v === 'hifi' && !h.supported) return;
-                set({ audioOut: v });
-              }}
-              options={[option('standard', 's.set.out.std'), option('hifi', 's.set.out.hifi')]}
-            />
-          </div>
-        </Field>
-      )}
-      {!h.supported && <Note>{tx(phone ? 's.set.hifiNo.phone' : 's.set.hifiNo')}</Note>}
+      <AudioOutField
+        frame={({ label, help, children }) => (
+          <>
+            <Field label={label}>
+              <div className={s.segWrap}>{children}</div>
+            </Field>
+            {help && <Note>{help}</Note>}
+          </>
+        )}
+      />
       {on && h.supported && (
         <>
           {(!phone || devices.length > 1) && (

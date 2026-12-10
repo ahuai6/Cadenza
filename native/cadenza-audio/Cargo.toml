@@ -13,7 +13,7 @@ sha2 = "=0.10.9"
 
 [target.'cfg(windows)'.dependencies]
 wasapi = "=0.26.0"
-windows = { version = "0.62", features = ["Win32_System_Threading", "Win32_System_Performance", "Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com"] }
+windows = { version = "0.62", features = ["Win32_System_Threading", "Win32_System_Performance", "Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_UI_Shell", "Foundation", "Media_Playback", "Storage_Streams"] }
 
 [profile.release]
 opt-level = 3

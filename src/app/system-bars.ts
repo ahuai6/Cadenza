@@ -2,14 +2,18 @@
 // the app gives their room as two lengths on the root (--sa-t above, the status bar's, which the title bar takes;
 // --sa-b below while upright, the navigation bar's, which the row of places takes), and hides or shows them as the
 // page asks — hidden over the playing page and the effect lyrics, their icons dark on light paper, the screen's own
-// margins (a phone on its side) in the page's ground colour.
+// margins (a phone on its side) in the page's ground colour. Hidden in the space too: its bar then lies against the
+// screen's top edge. A phone that keeps a black band where the bars were when they are hidden keeps them shown instead
+// (`kept`): the root is marked data-bars="kept", and --sa-over-t / --sa-over-b give the room they keep over a page that
+// asked them hidden (0 elsewhere).
 //
 //   page → app  {op:'hello'} · {op:'bars', shown, light, ground}
-//   app → page  {e:'insets', t, b} (CSS px)
+//   app → page  {e:'insets', t, b, kept} (CSS px)
 import { ScreenLine as L } from './bridge';
 import { ui } from './state';
+import { shell } from './actions/shell';
 
-type Report = { e: 'insets'; t: number; b: number };
+type Report = { e: 'insets'; t: number; b: number; kept?: boolean };
 
 /** Follow the page's layer and paper for the bars; returns the function that stops. Only where the app has bars. */
 export function bindSystemBars(): () => void {
@@ -23,6 +27,7 @@ export function bindSystemBars(): () => void {
       if (r.e !== 'insets') return;
       root.style.setProperty('--sa-t', `${Math.max(0, r.t)}px`);
       root.style.setProperty('--sa-b', `${Math.max(0, r.b)}px`);
+      root.dataset.bars = r.kept ? 'kept' : 'hidable';
     } catch (error) {
       console.warn('system bars report', error);
     }
@@ -36,7 +41,7 @@ export function bindSystemBars(): () => void {
   const tell = () => {
     const bars = {
       op: 'bars',
-      shown: ui.get().layer === 'none',
+      shown: ui.get().layer === 'none' && shell.get().now !== 'space',
       light: root.dataset.theme !== 'dark',
       ground: getComputedStyle(probe).color,
     };
@@ -45,7 +50,8 @@ export function bindSystemBars(): () => void {
     last = key;
     send(bars);
   };
-  const offUi = ui.subscribe(tell);
+  const offUi = ui.subscribe(tell),
+    offShell = shell.subscribe(tell);
   // (the paper changes with the theme and tone: the root's attributes)
   const paper = new MutationObserver(tell);
   paper.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-tone'] });
@@ -54,6 +60,7 @@ export function bindSystemBars(): () => void {
   return () => {
     line.removeEventListener('message', heard);
     offUi();
+    offShell();
     paper.disconnect();
     probe.remove();
   };

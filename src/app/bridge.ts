@@ -157,6 +157,24 @@ export type WinOp = 'min' | 'max' | 'close' | 'full' | 'mini';
 /** What the host gives the page (electron/ipc.contract.cjs). Members marked optional are the desktop's own — the window's
  *  buttons, a file shown in its folder — and another platform's host may leave them out; the rest every host gives
  *  (docs/ARCHITECTURE.md, 平台边界). */
+/** A press of the system's: play or pause as the key toggles, play or pause as the system's own buttons ask, the song
+ *  before or after, or a place in the song (seconds) the system's seek bar chose. */
+export type MediaOp = 'toggle' | 'play' | 'pause' | 'next' | 'prev' | { seek: number };
+/** The song the system's media controls show, and where it is. */
+export interface NowPlaying {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  /** its cover key (a picture the library keeps, or an online song's own address) */
+  cover: string | null;
+  status: 'playing' | 'paused';
+  /** seconds */
+  position: number;
+  duration: number;
+  prev: boolean;
+  next: boolean;
+}
 export interface DesktopApi {
   setEditing(on: boolean): Promise<boolean>;
   saveDialog(o: { defaultPath: string; filters: { name: string; extensions: string[] }[] }): Promise<string | null>;
@@ -172,7 +190,10 @@ export interface DesktopApi {
   win?(op: WinOp): Promise<{ max: boolean; full: boolean; mini?: boolean } | null>;
   onWin?(f: (s: { max: boolean; full: boolean; mini?: boolean; min?: boolean }) => void): Off;
   /** whether a song is playing (the taskbar's play / pause button shows it) */ playing(on: boolean): Promise<void>;
-  onMedia(f: (op: 'toggle' | 'next' | 'prev') => void): Off;
+  /** what the system's media controls show (Windows' media flyout and lock screen); null when nothing is selected */
+  nowPlaying?(d: NowPlaying | null): void;
+  /** the media keys, the taskbar's buttons and the system's media controls: a player command, or a place to go to */
+  onMedia(f: (op: MediaOp) => void): Off;
   settings(): Promise<Settings>;
   setSettings(p: Partial<Settings>): Promise<Settings>;
   /** the settings as the main process has them, when they change from elsewhere (the desktop lyrics' own buttons) */

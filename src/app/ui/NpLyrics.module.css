@@ -25,6 +25,8 @@
   inset: 0;
   overflow: hidden;
   padding: 0 8px;
+  /* (a finger's moves over the lines are theirs: it looks around them, NpLyrics) */
+  touch-action: none;
   --lyrics-ink: var(--lyric-color, var(--spread-fg));
 }
 .line {

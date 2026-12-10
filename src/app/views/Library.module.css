@@ -68,6 +68,9 @@
   line-height: 1.05;
   font-weight: 700;
   letter-spacing: -0.01em;
+  /* (a name with no place to break — a long word, a link — breaks anywhere rather than push the page sideways) */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .headFacts {
   margin: 0;
@@ -630,6 +633,44 @@
     font-size: clamp(25px, 6cqw, 42px);
   }
 }
+/* ---------- a phone (form.ts, docs/design/phone.md) ---------- */
+/* An album's, an artist's or a playlist's head on a phone: the cover above, at the list's left edge, and the words under
+   it across the whole width — a long name wraps onto up to three lines instead of sliding on one (Library.tsx: no
+   marquee here), its play buttons and ⋯ on one row under it. Beside a narrow column the name was cut at the screen's
+   edge, and the cover hung in the middle of whatever height the words took (the listener, 2026-12-10). On its side the
+   screen has width and little height: the cover stays beside the words, small, at their top. */
+:global(html[data-form]) .detailHead {
+  align-items: start;
+  gap: var(--s-4);
+}
+:global(html[data-form='portrait']) .detailHead {
+  grid-template-columns: minmax(0, 1fr);
+}
+:global(html[data-form='portrait']) .detailHead > span:first-child {
+  width: min(44vw, 180px);
+}
+:global(html[data-form='landscape']) .detailHead {
+  grid-template-columns: 132px minmax(0, 1fr);
+}
+:global(html[data-form]) .detailHead h1 {
+  font-size: clamp(26px, 7.4vw, 36px);
+  line-height: 1.14;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+:global(html[data-form='landscape']) .detailHead h1 {
+  font-size: 28px;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+:global(html[data-form]) .head h1 {
+  font-size: clamp(26px, 7.4vw, 36px);
+  line-height: 1.14;
+}
+
 /* ---------- choosing several songs (selection.ts) ---------- */
 /* the bar over a list that chooses: held at the top of the page as the list scrolls under it, in the title bar's frosted
    glass (as the way back is), over the way back while it chooses */

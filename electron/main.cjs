@@ -36,6 +36,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 const isolatedProfile = !!process.env.CADENZA_USER_DATA;
 const audio = require('./audio.cjs');
+const mediaControls = require('./media-controls.cjs');
 const inferHost = require('./inferHost.cjs');
 const { createHostCore } = require('./host-core.cjs');
 const desk = require('./desk.cjs');
@@ -107,6 +108,8 @@ let win = null,
   tray = null,
   quitting = false,
   hifi = null,
+  /** the system's media controls (media-controls.cjs), while the app keeps them */
+  systemMedia = null,
   infer = null;
 const allowed = new Set(); // paths the user chose in a save dialog during this session: the only ones we write
 const chosenExports = new Map();
@@ -526,6 +529,9 @@ app
     hifi = audio.start(ipcMain, () => win, settings, library);
     infer = inferHost.start(ipcMain, () => win, { fetch: !isolatedProfile });
     createWindow();
+    // (the system's media flyout and lock screen; a test's own profile leaves the machine's alone unless it asks)
+    if (!isolatedProfile || process.env.CADENZA_MEDIA_CONTROLS === '1')
+      systemMedia = mediaControls.start(ipcMain, () => win, library);
     if (isolatedProfile) return;
     for (const [key, op] of [
       ['MediaPlayPause', 'toggle'],
@@ -552,6 +558,7 @@ app.on('before-quit', (event) => {
   if (libraryClosing) return;
   libraryClosing = true;
   quitting = true;
+  systemMedia?.close();
   void Promise.all([core.close(), cancelOwnedExports()])
     .catch((error) => console.error('[library close]', error))
     .finally(() => {

@@ -17,7 +17,7 @@ import {
   libraryTracks,
 } from '../state';
 import { player, playIds, enqueue, setMode, shufflePick } from '../playback/player';
-import { tapStarts } from '../form';
+import { tapStarts, usePhone } from '../form';
 import { Icon } from '../ui/icons';
 import { Button, IconButton, Cover, Mosaic, Empty, Dropdown, Turn, Seg } from '../ui/kit';
 import { LiveEq } from '../ui/LiveEq';
@@ -1193,7 +1193,8 @@ function Detail({
   idx: Idx;
   search: string;
 }) {
-  const pls = useStore(lib, (x) => x.playlists);
+  const pls = useStore(lib, (x) => x.playlists),
+    phone = usePhone();
   // (the way back names the shelf it was opened from, which it returns to)
   const shelf = useStore(ui, (x) => x.section);
   // (an order chosen for a playlist is kept with the page's conveniences; choosing one draws the page again)
@@ -1271,9 +1272,10 @@ function Detail({
               .join(' · ')}
           </span>
           {/* (a long title on one line, sliding to its end and back as the player bar's does: set out in full, a long
-              single's name filled the head with six lines — 4.0.0-alpha.24) */}
-          <h1 className="display">
-            <Marquee>{title}</Marquee>
+              single's name filled the head with six lines — 4.0.0-alpha.24. On a phone the head stacks and the name has
+              the screen's width: it wraps, at most three lines, Library.module.css) */}
+          <h1 className="display" title={phone ? title : undefined}>
+            {phone ? title : <Marquee>{title}</Marquee>}
           </h1>
           {sub && <p className={s.by}>{sub}</p>}
           <div className={s.ops}>

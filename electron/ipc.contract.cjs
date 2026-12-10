@@ -49,6 +49,8 @@ const globals = {
       setSettings: invoke('settings:set', 'patch'),
       setEditing: invoke('editing:set', 'on'),
       playing: invoke('win:playing', 'on'),
+      // (the system's media controls: what is playing, for Windows' media flyout and lock screen)
+      nowPlaying: desktop(send('win:now', 'd')),
       onSettings: on('settings:pushed'),
       // (the lyrics on the desktop, electron/desk.cjs: fed by the main window, read by their own)
       deskFeed: send('desk:feed', 'd'),

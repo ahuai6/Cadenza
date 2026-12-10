@@ -139,6 +139,7 @@ export function Seg<T extends string | number>({
   fit,
   label,
   role = 'radiogroup',
+  off,
 }: {
   value: T;
   options: [T, string, string?, string?][];
@@ -147,6 +148,8 @@ export function Seg<T extends string | number>({
   fit?: boolean;
   label?: string;
   role?: 'radiogroup' | 'tablist';
+  /** choices shown but not to be taken here (the row says why) */
+  off?: readonly T[];
 }) {
   const item = role === 'tablist' ? 'tab' : 'radio',
     box = useRef<HTMLDivElement>(null),
@@ -187,6 +190,7 @@ export function Seg<T extends string | number>({
             aria-checked={item === 'radio' ? value === v : undefined}
             title={tip ? (note && !tip0 ? `${text}：${note}` : tip) : text}
             aria-label={!text ? tip0 || undefined : undefined}
+            disabled={off?.includes(v)}
             onClick={() => onChange(v)}
           >
             {ic && <Icon n={ic} size={size === 'sm' ? 14 : 15} />}

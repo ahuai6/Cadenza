@@ -484,11 +484,13 @@
    name and its artist are not in it but float over the rooms at the top left, words with no ground of their own (the
    listener, 2026-12-07: the bar is narrow enough without them). The name, the rooms' second lines, the small window and
    the volume (the phone's keys) give way. Everything that opened above the player opens under the bar (SpacePanels,
-   SpaceSettings). */
+   SpaceSettings). The space hides the phone's bars (system-bars.ts): the bar's row starts at the screen's very top,
+   with no status bar's room above it, but on a phone that keeps its bars shown. */
 :root[data-form] .space-root {
   --space-margin: var(--phone-edge);
-  /* (the bar's top: the screen's edge, the status bar's room inside the bar) */
-  --space-top: var(--sa-t);
+  /* (the bar's top: the screen's edge — the space hides the status bar, system-bars.ts —, or the status bar's room
+     inside the bar on a phone that keeps it shown) */
+  --space-top: var(--sa-over-t);
   --space-bottom: max(8px, var(--sa-b));
   /* (the bar's height, under the status bar) */
   --space-row: 52px;
@@ -506,7 +508,8 @@
   grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
   gap: 0;
   height: calc(var(--space-top) + var(--space-row));
-  /* (against the screen's edges: the status bar's room above, a camera's cut-out at either side on its side) */
+  /* (against the screen's edges: the status bar's room above where it stays shown, a camera's cut-out at either side
+     on its side) */
   padding: var(--space-top) max(2px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left));
   border-radius: 0;
   border-bottom: 1px solid var(--line);

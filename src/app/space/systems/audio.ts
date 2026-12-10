@@ -3,7 +3,8 @@
 // One signal, many places it comes from. Every source (a speaker — later a radio, a group of speakers round a seat) is
 // fed the same song; each is placed by the path the sound walks to the listener: through the doorways, darker and
 // further with every door, as in games' portal propagation. The room the listener stands in rings (its own reverb).
-// With headphones on, the song leaves Cadenza exactly as it always does and nothing here touches it.
+// With headphones on, the song leaves Cadenza exactly as it always does and nothing here touches it. On a phone the app's
+// own player plays it outside the page; with them off, the page is asked to play it (SpaceBind.audio inPage).
 //
 // The module knows nothing of the building: it is given the sources, each room's reverb time, and a function that says
 // which way sound walks between two points. A new scene brings its own.
@@ -32,7 +33,7 @@ export interface Listener {
 export interface RoomAudioOptions {
   /** Cadenza's audio: the page's one context, where the song is sent, and whether the Hi-Fi output plays it (outside
    *  the page: then it can only be heard as it is, never in the room) */
-  audio(): { ctx: AudioContext; route(node: AudioNode | null): void; hifi: boolean };
+  audio(): { ctx: AudioContext; route(node: AudioNode | null): void; inPage(on: boolean): void; hifi: boolean };
   /** every source the song can come from */
   sources: SoundSource[];
   /** the source the rooms' own music comes from (between songs) */
@@ -301,7 +302,10 @@ export class RoomAudio {
     this.gone = true;
     clearTimeout(this.unrouteAt);
     try {
-      if (this.routed) this.o.audio().route(null);
+      if (this.routed) {
+        this.o.audio().route(null);
+        this.o.audio().inPage(false);
+      }
       if (this.ambSrc) stopSource(this.ambSrc);
       this.master?.disconnect();
       this.songIn?.disconnect();
@@ -420,6 +424,7 @@ export class RoomAudio {
         this.unrouteAt = window.setTimeout(() => {
           if (!this.phones) return;
           A.route(null);
+          A.inPage(false);
           this.routed = false;
         }, 700);
       }
@@ -429,6 +434,8 @@ export class RoomAudio {
     if (!this.routed) {
       this.direct.gain.value = 1;
       this.scene.gain.value = 0;
+      // (on a phone the song moves from the app's player into the page first: only there does it reach the rooms)
+      A.inPage(true);
       A.route(this.songIn);
       this.routed = true;
     }

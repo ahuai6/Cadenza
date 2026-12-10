@@ -10,6 +10,7 @@ import { readAllRhythmsAgain, clearStoredData, resetEverything } from '../action
 import { Button, Dropdown, splitNote } from '../ui/kit';
 import { FontPicker } from '../ui/fonts';
 import { SettingField } from '../ui/SettingField';
+import { AudioOutField } from '../ui/AudioOutField';
 import type { SettingKey } from '../settings/schema';
 import { ts } from './i18n';
 import s from './SpaceSettings.module.css';
@@ -92,6 +93,7 @@ export function SpaceSettings({
   onClose: () => void;
 }) {
   const st = useStore(settings),
+    touch = st.platform === 'android',
     folders = useStore(lib, (x) => x.folders),
     body = useRef<HTMLDivElement>(null);
   const set = (p: Partial<Settings>) => {
@@ -129,12 +131,22 @@ export function SpaceSettings({
       </header>
       <div className={s.scroll} ref={body}>
         <Group id="guide" title={ts('g.guide')}>
+          {/* (by touch on a phone: its fingers' ways, and no locked pointer to choose — that is the mouse's) */}
           <ul className={s.keys}>
-            {['k.look', 'k.walk', 'k.wall', 'k.pages', 'k.sit', 'k.keys'].map((k) => (
+            {(touch
+              ? ['t.walk', 't.look', 't.use', 't.wall']
+              : ['k.look', 'k.walk', 'k.wall', 'k.pages', 'k.sit', 'k.keys']
+            ).map((k) => (
               <li key={k}>{ts(k)}</li>
             ))}
           </ul>
-          {fields('spaceImmersive', 'spaceFollow', 'spaceWalk', 'spaceLook', 'spaceReduced')}
+          {fields(
+            ...(touch ? [] : (['spaceImmersive'] as const)),
+            'spaceFollow',
+            'spaceWalk',
+            'spaceLook',
+            'spaceReduced',
+          )}
         </Group>
         <Group id="light" title={ts('g.light')}>
           {fields('spaceTint')}
@@ -172,7 +184,15 @@ export function SpaceSettings({
           {fields('srcNetease', 'srcQq', 'srcKugou', 'srcBodian', 'onlineTier', 'onlineCache')}
         </Group>
         <Group id="audio" title={ts('g.audio')}>
-          {fields('audioOut', 'volBalance', 'spaceAmbient', 'spaceAmbientVol')}
+          <AudioOutField
+            fit={false}
+            frame={({ label, help, children }) => (
+              <Field label={label} help={help}>
+                {children}
+              </Field>
+            )}
+          />
+          {fields('volBalance', 'spaceAmbient', 'spaceAmbientVol')}
         </Group>
         <Group id="lyrics" title={ts('g.lyrics')}>
           <Field label={ts('lyricFont')} help={ts('lyricFont.help')}>

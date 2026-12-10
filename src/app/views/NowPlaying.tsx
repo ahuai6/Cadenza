@@ -72,7 +72,7 @@ const HOLD_AFTER_PX = 8;
  *  are the styles' (NowPlaying.module.css, data-lyrics-up); a move between them is one spring over the parts marked
  *  data-lyrics-part — each drawn from where it was to where it lies now, the cover's box also from its size —, so a
  *  move sent back halfway goes on from where the parts are. */
-function usePortraitLyrics(root: React.RefObject<HTMLElement | null>) {
+function usePortraitLyrics(root: React.RefObject<HTMLElement | null>, cover: React.RefObject<HTMLElement | null>) {
   const portrait = usePortraitPhone();
   const moves = useRef<{ el: HTMLElement; dx: number; dy: number; k: number }[]>([]);
   const drive = useRef<Drive | null>(null);
@@ -107,33 +107,60 @@ function usePortraitLyrics(root: React.RefObject<HTMLElement | null>) {
     },
     [root, draw],
   );
-  // (turned on its side, or off a phone: the arrangement of the other form, nothing of this one left over)
+  // (upright, the lyrics start folded under the cover — marked, so the list leaves a finger to the page, NpLyrics; turned
+  // on its side, or off a phone: the arrangement of the other form, nothing of this one left over)
   useEffect(() => {
     const el = root.current;
-    if (portrait || !el) return;
+    if (!el) return;
+    if (portrait) {
+      el.dataset.lyricsUp ??= 'false';
+      return;
+    }
     drive.current?.jump(1);
     delete el.dataset.lyricsUp;
   }, [portrait, root]);
   const start = useRef<{ y: number; id: number } | null>(null);
   if (!portrait) return {};
+  const up = () => root.current?.dataset.lyricsUp === 'true';
   return {
-    onPointerDown: (e: React.PointerEvent) => (start.current = { y: e.clientY, id: e.pointerId }),
-    // (a finger is the element's until it lifts; a mouse or a pen is not: held once it has clearly moved, so its
-    // release past the cover still ends the swipe here — held from the press, a tap on a button would be ours)
-    onPointerMove: (e: React.PointerEvent) => {
-      const from = start.current;
-      if (from?.id === e.pointerId && Math.abs(e.clientY - from.y) > HOLD_AFTER_PX)
-        e.currentTarget.setPointerCapture(e.pointerId);
+    /** the cover and the song: a swipe up opens the lyrics, a swipe down or a tap on the cover closes them */
+    left: {
+      onPointerDown: (e: React.PointerEvent) => (start.current = { y: e.clientY, id: e.pointerId }),
+      // (a finger is the element's until it lifts; a mouse or a pen is not: held once it has clearly moved, so its
+      // release past the cover still ends the swipe here — held from the press, a tap on a button would be ours)
+      onPointerMove: (e: React.PointerEvent) => {
+        const from = start.current;
+        if (from?.id === e.pointerId && Math.abs(e.clientY - from.y) > HOLD_AFTER_PX)
+          e.currentTarget.setPointerCapture(e.pointerId);
+      },
+      onPointerUp: (e: React.PointerEvent) => {
+        const from = start.current;
+        start.current = null;
+        if (from?.id !== e.pointerId) return;
+        const dy = from.y - e.clientY;
+        if (dy > LYRICS_SWIPE_PX) set(true);
+        else if (dy < -LYRICS_SWIPE_PX) set(false);
+        // (the small cover at the top is the way back to the large one)
+        else if (up() && cover.current?.contains(e.target as Node)) set(false);
+      },
+      onPointerCancel: () => (start.current = null),
     },
-    onPointerUp: (e: React.PointerEvent) => {
-      const from = start.current;
-      start.current = null;
-      if (from?.id !== e.pointerId) return;
-      const dy = from.y - e.clientY;
-      if (dy > LYRICS_SWIPE_PX) set(true);
-      else if (dy < -LYRICS_SWIPE_PX) set(false);
+    /** the lyrics, folded: a tap on them, or a swipe up, opens them — no line is played from until they are open */
+    right: {
+      onPointerDown: (e: React.PointerEvent) => (start.current = up() ? null : { y: e.clientY, id: e.pointerId }),
+      onPointerUp: (e: React.PointerEvent) => {
+        const from = start.current;
+        start.current = null;
+        if (from?.id === e.pointerId && from.y - e.clientY > LYRICS_SWIPE_PX) set(true);
+      },
+      onPointerCancel: () => (start.current = null),
+      onClickCapture: (e: React.MouseEvent) => {
+        if (up()) return;
+        e.stopPropagation();
+        e.preventDefault();
+        set(true);
+      },
     },
-    onPointerCancel: () => (start.current = null),
   };
 }
 
@@ -152,7 +179,7 @@ export function NowPlaying() {
     root = useRef<HTMLElement>(null),
     cover = useRef<HTMLDivElement>(null);
   const layer = useStore(ui, (x) => x.layer);
-  const swipe = usePortraitLyrics(root);
+  const swipe = usePortraitLyrics(root, cover);
   useLayoutEffect(() => {
     refs.np = root.current;
     refs.spread = spread.current;
@@ -212,7 +239,7 @@ export function NowPlaying() {
             {/* (inert on the page's own part, never on what holds the lyric list: inert set or taken away styles all
                 an element holds again, and a word-timed song's list is three thousand and more elements — 30-70 ms
                 each time the page opened or closed. The list keeps out of reach by itself: NpLyrics' away) */}
-            <div className={s.left} data-leaf="left" inert={layer !== 'np'} {...swipe}>
+            <div className={s.left} data-leaf="left" inert={layer !== 'np'} {...swipe.left}>
               <div className={s.coverBox} data-lyrics-part="scale">
                 <div className={s.cover} ref={cover} data-test="np-cover">
                   <div className={s.coverClip} data-clip>
@@ -282,7 +309,7 @@ export function NowPlaying() {
                 </div>
               </div>
             </div>
-            <div className={s.right} data-leaf="right" data-sheet-fade="" data-lyrics-part="move">
+            <div className={s.right} data-leaf="right" data-sheet-fade="" data-lyrics-part="move" {...swipe.right}>
               {/* a new song's lyrics come in from the side the queue went (a replan of the same song: in place, at once) */}
               <div key={shownId || ''} className={s.swapIn} style={{ ['--sd' as string]: dir }}>
                 {loading ? (

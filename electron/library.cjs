@@ -492,6 +492,21 @@ function remotePicture(url) {
   while (remotePictures.size > REMOTE_KEEP) remotePictures.delete(remotePictures.keys().next().value);
   return job;
 }
+/** A cover as a picture of its own, for what shows it outside the app (the system's media controls): the file of a
+ *  kept cover's thumbnail (the cover itself when it has none), or the bytes of an online song's own picture. Null when
+ *  there is none to give. */
+async function pictureFor(key) {
+  if (!key) return null;
+  if (key.startsWith('https://')) {
+    const got = await remotePicture(key);
+    return got ? { data: got.data } : null;
+  }
+  const k = key.replace(/[^a-f0-9]/g, '');
+  if (!k) return null;
+  for (const p of [path.join(P.thumbs(), k + '.jpg'), path.join(P.covers(), k + '.img')])
+    if (fs.existsSync(p)) return { file: p };
+  return null;
+}
 /** the row sizes being made now, by key (two rows asking at once make it once) */
 const rowThumbsMaking = new Map();
 /** A cover's row size on disk, made from its thumbnail (or the cover) the first time it is asked for — the covers stored
@@ -3780,6 +3795,7 @@ async function close() {
 module.exports = {
   start,
   close,
+  pictureFor,
   pathOf,
   onlineKept,
   onlineView,

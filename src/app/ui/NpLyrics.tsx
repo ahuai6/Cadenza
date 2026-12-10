@@ -11,7 +11,7 @@ import s from './NpLyrics.module.css';
    Every line is a small mass on a spring toward its place (the line itself moves, so what is under the pointer is what
    is seen). When the sung line changes, the lines above move at once and each line below starts a moment after the one
    above it, so the column flows upward like a wave. Inside the sung line each word lifts on its own as it is sung, and
-   fills from the left exactly as far as it is sung — nothing lights up ahead of the voice. A wheel looks around and
+   fills from the left exactly as far as it is sung — nothing lights up ahead of the voice. A wheel or a finger looks around and
    settles back after a moment; clicking a line plays from it. */
 const K = 140,
   C = 2 * 0.82 * Math.sqrt(K);
@@ -98,6 +98,12 @@ const shownSong = new Map<string, string>();
 // (the dots' curves: soft, no overshoot — Apple Music's)
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
 const easeIn = (x: number) => x ** 3;
+/** how far a finger moves over the lines before it looks around them rather than taps one (CSS px) */
+const DRAG_AFTER_PX = 8;
+/** a finger let go moving carries the lines on as far as it would go in this long at its speed (ms) */
+const FLING_MS = 220;
+/** a finger held still this long before it lets go has stopped: no fling (ms) */
+const FLING_FRESH_MS = 90;
 /** how long the lines stay where the wheel left them once it rests, before they come back to the line sung (ms) */
 const LOOK_HOLD_MS = 3000;
 export function NpLyrics({
@@ -581,21 +587,64 @@ export function NpLyrics({
       }
     });
   }, [lines, live]);
-  const wheel = (e: { deltaY: number }) => {
+  /** Looks `dy` CSS px further down the lines (up for a negative one), then back to the line sung once left alone:
+   *  on the lines' springs, or with them at once (a finger on the lines: they stay under it). */
+  const look = (dy: number, atOnce = false) => {
     const S = st.current;
-    // (never past the first line coming down to where the sung one is, nor the last going up to it; on the bar, at
-    // a little over half the page's pace — its lines are smaller)
+    // (never past the first line coming down to where the sung one is, nor the last going up to it)
     const a = S.tops[Math.max(0, S.cur)] || 0,
       last = S.tops[S.tops.length - 1] || 0;
-    S.manual = Math.max(-(last - a), Math.min(a, S.manual - e.deltaY * (dock ? 0.6 : 1)));
+    S.manual = Math.max(-(last - a), Math.min(a, S.manual - dy));
     clearTimeout(S.mTm);
-    aim(S.cur, false, false);
+    aim(S.cur, false, atOnce);
     if (box.current) box.current.dataset.manual = 'true';
     S.mTm = window.setTimeout(() => {
       S.manual = 0;
       aim(S.cur, false, false);
       if (box.current) box.current.dataset.manual = 'false';
     }, LOOK_HOLD_MS);
+  };
+  // (on the bar, at a little over half the page's pace — its lines are smaller)
+  const wheel = (e: { deltaY: number }) => look(e.deltaY * (dock ? 0.6 : 1));
+  // A finger (or a pen) drawn over the lines looks around them as the wheel does, the lines kept under it, and goes on
+  // a little past where it let go when it was let go moving; a tap on a line still plays from it. A mouse has its wheel.
+  // A page that keeps the list folded (a phone's playing page with the cover large) marks it on an ancestor
+  // (data-lyrics-up="false"): there a finger is the page's, which opens the lyrics first.
+  const drag = useRef<{ id: number; from: number; y: number; t: number; v: number; moved: boolean } | null>(null);
+  const dragged = useRef(false);
+  const touch = {
+    onPointerDown: (e: React.PointerEvent) => {
+      dragged.current = false;
+      if (e.pointerType === 'mouse' || box.current?.closest('[data-lyrics-up="false"]')) return;
+      drag.current = { id: e.pointerId, from: e.clientY, y: e.clientY, t: e.timeStamp, v: 0, moved: false };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const d = drag.current;
+      if (d?.id !== e.pointerId || (!d.moved && Math.abs(e.clientY - d.from) < DRAG_AFTER_PX)) return;
+      if (!d.moved) {
+        d.moved = dragged.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      const dy = e.clientY - d.y;
+      d.v = dy / Math.max(1, e.timeStamp - d.t);
+      d.y = e.clientY;
+      d.t = e.timeStamp;
+      look(-dy, true);
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const d = drag.current;
+      drag.current = null;
+      // (let go still moving: on along the springs at the speed it left with)
+      if (d?.id === e.pointerId && d.moved && e.timeStamp - d.t < FLING_FRESH_MS) look(-d.v * FLING_MS);
+    },
+    onPointerCancel: () => (drag.current = null),
+    // (the end of a drag is no tap on the line under it)
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!dragged.current) return;
+      dragged.current = false;
+      e.stopPropagation();
+      e.preventDefault();
+    },
   };
   // (the wheel looks around the lines; on the player bar it is taken from the bar's own scrolling while the pointer is
   // over the lines — a listener that may stop the default, which React's wheel handler cannot — 4.0.0-alpha.23)
@@ -641,6 +690,7 @@ export function NpLyrics({
       data-np-lyr
       className={s.lyr + (dock ? ' ' + s.dock : compact ? ' ' + s.compact : '')}
       ref={box}
+      {...touch}
       data-blur={view.blur}
       data-subs={view.subs}
       style={{ ['--np-fs' as string]: view.size, ...faceStyle } as React.CSSProperties}

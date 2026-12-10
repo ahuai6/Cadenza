@@ -4,6 +4,7 @@
 mod clock;
 mod decode;
 mod identity;
+mod media_controls;
 mod mp4gapless;
 mod output;
 mod player;
@@ -17,6 +18,8 @@ fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if !args.is_empty() {
         let result = match args.as_slice() {
+            [cmd] if cmd == "--media-controls" => media_controls::run(None),
+            [cmd, app_id] if cmd == "--media-controls" => media_controls::run(Some(app_id)),
             [cmd, path] if cmd == "--audio-identity" => identity::write(path),
             [cmd, path] if cmd == "--analysis-pcm" => decode::analysis_pcm(path),
             [cmd, path, start] if cmd == "--play-pcm" => match start.parse() {
