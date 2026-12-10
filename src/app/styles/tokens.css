@@ -279,7 +279,8 @@
   --on-pick: #ffffff;
   --fg: #111111;
   --fg-2: #555555;
-  --fg-3: #6b6b6b;
+  /* (#6b6b6b until 4.2: on the glass, as bright as 0.71 relative luminance, it read at 3.9:1; this one at 4.8:1) */
+  --fg-3: #5c5c5c;
   --line: #0000001a;
   --line-2: #00000033;
   --hover: #0000000a;

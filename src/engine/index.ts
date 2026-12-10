@@ -102,3 +102,26 @@ export { effects, effect, effectSupported, type Param as EffectParam } from '../
 export { ENGINES, ENGINE_PARAMS, isFoliaEngine, styleReadsDrums, type EngineParam } from '../render/engines';
 export { WORLDS, worldOf, layoutOf, type VisualWorld, type WorldCaps } from '../render/worlds';
 export type { GfxMode } from '../render/gfx';
+// the window's ground, the library's covers under the glass and the glass itself (docs/design/new-ui.md)
+export {
+  HomeRenderer,
+  COVER_TEX,
+  COVER_LAYERS,
+  type HomeFrame,
+  type HomeTile,
+  type Rgb,
+} from '../render/home/renderer';
+export {
+  gridFor,
+  collage,
+  windowCells,
+  planeCells,
+  seenArea,
+  readyArea,
+  driftVelocity,
+  PlaneCovers,
+  type Grid,
+  type Span,
+  type Placed,
+  type PlaneCell,
+} from '../render/home/layout';

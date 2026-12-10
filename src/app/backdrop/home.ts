@@ -1,0 +1,480 @@
+/* The glue between the library and the backdrop behind the classic interface (docs/design/new-ui.md, 二 and 三): which
+   covers there are, which are decoded and where each lies — the collage while they are too few to fill the window, the
+   drifting plane once they are not — and the theme's ground, the song's colour and the glass. The renderer
+   (render/home) draws what this hands it; it draws only while something moves, never while the window is hidden or the
+   playing page covers it. */
+import {
+  HomeRenderer,
+  COVER_TEX,
+  COVER_LAYERS,
+  gridFor,
+  collage,
+  windowCells,
+  planeCells,
+  seenArea,
+  readyArea,
+  driftVelocity,
+  PlaneCovers,
+  type HomeFrame,
+  type HomeTile,
+  type Rgb,
+  type Span,
+  type Grid,
+} from '../../engine';
+import { hashStr, mulberry32 } from '../../core/rng';
+import { coverUrl, pictureUrl } from '../bridge';
+import { hsl, toHsl } from '../../core/color';
+
+/** the covers' scale about the view's centre: a little smaller than the window, as if further away */
+const DEPTH_SCALE = 0.94;
+/** a cover's fade as it first appears in the collage (ms) */
+const TILE_FADE_MS = 600;
+/** the cross-fade when the collage gives way to the drifting plane, or back (ms) */
+const MODE_FADE_MS = 1200;
+/** the song's colour fading in or to another song's (ms) */
+const HALO_FADE_MS = 1200;
+/** at most this many frames a second (the covers move slowly, and are blurred) */
+const FPS = 30;
+/** covers decoded at once */
+const DECODING = 4;
+/** the drifting plane is shown once this many covers are decoded (or all there are), so it opens varied */
+const PLANE_FIRST = 16;
+/** … or after this long, with what there is (ms) */
+const PLANE_WAIT_MS = 2500;
+/** covers kept decoded for the plane: its deal is decoded ahead up to this many, so a cell coming into view always has
+ *  a variety to take from */
+const PLANE_POOL = COVER_LAYERS - 32;
+/** a frame's step is never counted longer than this (ms): back from a stall, the plane does not jump */
+const STEP_MAX_MS = 100;
+
+/** The theme's ground and glass. The brightness bounds keep the interface's text at 4.5:1 or more over whatever the
+ *  covers are: on light, the secondary text (#5C5C5C) needs the glass at 0.71 relative luminance or brighter; on dark,
+ *  the secondary text (#8F8F8F) needs it at 0.022 or darker. */
+const THEMES: Record<'light' | 'dark', Pick<HomeFrame, 'ground' | 'tint' | 'tintAmount' | 'luminance' | 'grain'>> = {
+  light: { ground: [1, 1, 1], tint: [1, 1, 1], tintAmount: 0.35, luminance: [0.71, 1], grain: 0.02 },
+  dark: {
+    ground: [14 / 255, 14 / 255, 14 / 255],
+    tint: [14 / 255, 14 / 255, 14 / 255],
+    tintAmount: 0.45,
+    luminance: [0, 0.022],
+    grain: 0.016,
+  },
+};
+
+export interface CoverItem {
+  key: string;
+  /** a favourite or one of the most played: two cells by two in the collage */
+  big: boolean;
+}
+export interface HomeView {
+  /** the window (CSS px) */
+  w: number;
+  h: number;
+  /** the part on the right the player bar takes (CSS px): the covers' centre is the middle of what is left */
+  end: number;
+  /** a phone held upright: the centre is above the bars at the foot */
+  portraitPhone: boolean;
+  /** the brand's mark, where the song's colour spreads from (CSS px), if it is shown */
+  mark: { x: number; y: number } | null;
+}
+export interface HomeState {
+  theme: 'light' | 'dark';
+  /** the song's colour (0..255 RGB), or none */
+  songColor: readonly number[] | null;
+  /** whether things may move: off with the lite picture or reduced motion */
+  moving: boolean;
+  /** whether it is seen at all (the window shown, the playing page not over it) */
+  shown: boolean;
+}
+
+interface Slot {
+  layer: number;
+  /** the frame it was last drawn in */
+  used: number;
+  ready: boolean;
+  /** when it was decoded (ms), for its fade in the collage */
+  at: number;
+}
+
+export class HomeBackdrop {
+  private r: HomeRenderer;
+  private covers: CoverItem[] = [];
+  private slots = new Map<string, Slot>();
+  private freeLayers: number[] = Array.from({ length: COVER_LAYERS }, (_, i) => COVER_LAYERS - 1 - i);
+  private failed = new Set<string>();
+  private wanted: string[] = [];
+  private decoding = 0;
+  private view: HomeView = { w: 1, h: 1, end: 0, portraitPhone: false, mark: null };
+  private state: HomeState = { theme: 'light', songColor: null, moving: true, shown: true };
+  private grid: Grid = gridFor(1, 1);
+  private mode: 'collage' | 'drift' = 'collage';
+  private placed: ReturnType<typeof collage>['placed'] = [];
+  private plane: PlaneCovers | null = null;
+  private deal: number[] = [];
+  /** when the plane was first shown, or 0 while it waits for its first covers */
+  private planeShown = 0;
+  private planeAsked = 0;
+  private cam = { x: 0, y: 0 };
+  private fadeFrom: { tiles: HomeTile[]; t0: number } | null = null;
+  private halo: { from: Rgb; to: Rgb; t0: number; alpha0: number; alpha1: number } | null = null;
+  private frameNo = 0;
+  private raf = 0;
+  private lastStep = 0;
+  private lastDraw = 0;
+  private dirty = true;
+  private gone = false;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.r = new HomeRenderer(canvas, () => {
+      // (the GPU came back from a loss: every cover is sent again)
+      for (const s of this.slots.values()) s.ready = false;
+      this.slots.clear();
+      this.freeLayers = Array.from({ length: COVER_LAYERS }, (_, i) => COVER_LAYERS - 1 - i);
+      this.relayout();
+    });
+  }
+
+  /** the library's covers, in the order they are laid */
+  setCovers(items: CoverItem[]) {
+    const same =
+      items.length === this.covers.length &&
+      items.every((c, i) => c.key === this.covers[i].key && c.big === this.covers[i].big);
+    if (same) return;
+    this.covers = items;
+    this.relayout();
+  }
+  setView(v: HomeView) {
+    const sized =
+      v.w !== this.view.w ||
+      v.h !== this.view.h ||
+      v.end !== this.view.end ||
+      v.portraitPhone !== this.view.portraitPhone;
+    this.view = v;
+    this.r.resize(v.w, v.h, Math.min(1.5, window.devicePixelRatio || 1));
+    if (sized) this.relayout();
+    this.wake();
+  }
+  setState(s: HomeState) {
+    const prev = this.state;
+    this.state = s;
+    if (s.songColor !== prev.songColor || s.theme !== prev.theme) this.haloTo(s.songColor, s.theme !== prev.theme);
+    this.wake();
+  }
+
+  /* ---------- where the covers lie ---------- */
+
+  private usable(): CoverItem[] {
+    return this.failed.size ? this.covers.filter((c) => !this.failed.has(c.key)) : this.covers;
+  }
+  /** the part of the window the covers are centred in (CSS px), and that centre */
+  private area() {
+    const { w, h, end, portraitPhone } = this.view,
+      aw = Math.max(1, w - end),
+      // (upright on a phone the bars along the foot take about a tenth: the centre is the middle of what is above)
+      ah = portraitPhone ? h * 0.88 : h;
+    return { aw, ah, anchor: { x: aw / 2, y: ah / 2 } };
+  }
+  private relayout() {
+    const { aw, ah, anchor } = this.area(),
+      list = this.usable();
+    this.grid = gridFor(aw, ah);
+    const need = windowCells(this.view.w, this.view.h, anchor, this.grid);
+    const spans: Span[] = list.map((c) => (c.big ? 2 : 1));
+    const laid = collage(spans, aw / ah, need);
+    const mode = laid.full ? 'drift' : 'collage';
+    if (mode !== this.mode && this.frameNo > 0)
+      this.fadeFrom = { tiles: this.tilesNow(performance.now()), t0: performance.now() };
+    this.mode = mode;
+    this.placed = laid.placed;
+    if (mode === 'drift') {
+      const rand = mulberry32(hashStr(list.map((c) => c.key).join('|')) ^ list.length);
+      const deal = list.map((_, i) => i);
+      for (let i = deal.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [deal[i], deal[j]] = [deal[j], deal[i]];
+      }
+      this.plane = new PlaneCovers(list.length, deal);
+      this.deal = deal;
+      this.planeShown = 0;
+      this.planeAsked = performance.now();
+    } else this.plane = null;
+    this.dirty = true;
+    this.wake();
+  }
+
+  /** Where each cover is now (window CSS px), as tiles to draw; asks for the ones not decoded yet. */
+  private tilesNow(now: number): HomeTile[] {
+    const list = this.usable(),
+      g = this.grid,
+      { w, h } = this.view,
+      out: HomeTile[] = [],
+      want: string[] = [];
+    // (all of it a little smaller about the window's centre: further away)
+    const cx = w / 2,
+      cy = h / 2,
+      place = (x: number, y: number, side: number, key: string, alpha: number) => {
+        const sx = cx + (x - cx) * DEPTH_SCALE,
+          sy = cy + (y - cy) * DEPTH_SCALE,
+          ss = side * DEPTH_SCALE;
+        if (sx + ss < 0 || sy + ss < 0 || sx > w || sy > h) return;
+        const slot = this.slots.get(key);
+        if (!slot?.ready) {
+          want.push(key);
+          return;
+        }
+        slot.used = this.frameNo;
+        out.push({ x: sx, y: sy, side: ss, layer: slot.layer, alpha });
+      };
+    if (this.mode === 'collage') {
+      const { anchor } = this.area();
+      for (const p of this.placed) {
+        const c = list[p.item];
+        if (!c) continue;
+        const side = p.span * g.cell + (p.span - 1) * (g.pitch - g.cell),
+          slot = this.slots.get(c.key),
+          a = slot?.ready ? Math.min(1, (now - slot.at) / TILE_FADE_MS) : 0;
+        place(anchor.x + p.c * g.pitch - g.cell / 2, anchor.y + p.r * g.pitch - g.cell / 2, side, c.key, a);
+      }
+    } else if (this.plane) {
+      const ready = (i: number) => !!list[i] && !!this.slots.get(list[i].key)?.ready;
+      // the deal decoded ahead, a few at a time, up to the pool: the cells take the ones decoded first, and without this
+      // the first few decoded would be the only ones ever taken
+      let have = 0;
+      for (const s of this.slots.values()) if (s.ready) have++;
+      if (have + this.wanted.length + this.decoding < Math.min(list.length, PLANE_POOL))
+        for (let k = 0, n = 0; k < this.deal.length && n < DECODING * 2; k++) {
+          const c = list[this.deal[k]];
+          if (c && !this.slots.get(c.key)?.ready && !this.failed.has(c.key) && !this.wanted.includes(c.key)) {
+            want.push(c.key);
+            n++;
+          }
+        }
+      // (shown once it has enough to be varied: before that, the ground and the glass alone)
+      if (!this.planeShown) {
+        if (have < Math.min(list.length, PLANE_FIRST) && now - this.planeAsked < PLANE_WAIT_MS) {
+          this.ask(want);
+          return out;
+        }
+        this.planeShown = now;
+      }
+      const shownFor = Math.min(1, (now - this.planeShown) / TILE_FADE_MS);
+      const ahead = planeCells(readyArea(this.cam, w, h, g), g);
+      this.plane.prepare(ahead, ready);
+      const seen = planeCells(seenArea(this.cam, w, h, g), g);
+      this.plane.settle(seen, ready);
+      // (the ones coming are decoded before they are seen)
+      for (const { c, r } of ahead) {
+        const i = this.plane.get(c, r);
+        if (i !== undefined && list[i] && !this.slots.get(list[i].key)?.ready) want.push(list[i].key);
+      }
+      for (const cell of seen) {
+        const i = this.plane.get(cell.c, cell.r);
+        if (i === undefined || !list[i]) continue;
+        place(cell.x - this.cam.x, cell.y - this.cam.y, g.cell, list[i].key, shownFor);
+      }
+    }
+    this.ask(want);
+    return out;
+  }
+
+  /* ---------- decoding the covers ---------- */
+
+  private ask(keys: string[]) {
+    if (!keys.length) return;
+    const seen = new Set(this.wanted);
+    for (const k of keys) if (!seen.has(k) && !this.failed.has(k)) this.wanted.push(k), seen.add(k);
+    this.pump();
+  }
+  private pump() {
+    while (this.decoding < DECODING && this.wanted.length && !this.gone) {
+      const key = this.wanted.shift()!;
+      if (this.slots.get(key)?.ready) continue;
+      this.decoding++;
+      void decode(key)
+        .then((bmp) => {
+          if (this.gone) return bmp.close();
+          const slot = this.slotFor(key);
+          if (!slot) return bmp.close();
+          this.r.upload(slot.layer, bmp);
+          bmp.close();
+          slot.ready = true;
+          slot.at = performance.now();
+          this.dirty = true;
+          this.wake();
+        })
+        .catch(() => {
+          this.failed.add(key);
+          // (a cover that cannot be read leaves the collage, rather than leaving a hole in it)
+          if (this.mode === 'collage') this.relayout();
+        })
+        .finally(() => {
+          this.decoding--;
+          this.pump();
+        });
+    }
+  }
+  /** a texture layer for a cover: a free one, or the one drawn longest ago (not in this frame) */
+  private slotFor(key: string): Slot | null {
+    const had = this.slots.get(key);
+    if (had) return had;
+    let layer = this.freeLayers.pop();
+    if (layer === undefined) {
+      let oldest: [string, Slot] | null = null;
+      for (const e of this.slots)
+        if (e[1].used < this.frameNo - 1 && (!oldest || e[1].used < oldest[1].used)) oldest = e;
+      if (!oldest) return null;
+      this.slots.delete(oldest[0]);
+      layer = oldest[1].layer;
+    }
+    const slot: Slot = { layer, used: this.frameNo, ready: false, at: 0 };
+    this.slots.set(key, slot);
+    return slot;
+  }
+
+  /* ---------- the song's colour ---------- */
+
+  private haloTo(c: readonly number[] | null, instant: boolean) {
+    const now = performance.now(),
+      cur = this.haloNow(now),
+      dark = this.state.theme === 'dark';
+    const to: Rgb | null = c ? haloColor(c, dark) : null;
+    const alpha = to ? (dark ? 0.15 : 0.3) : 0;
+    this.halo = {
+      from: cur?.color ?? to ?? [0, 0, 0],
+      to: to ?? cur?.color ?? [0, 0, 0],
+      t0: instant ? now - HALO_FADE_MS : now,
+      alpha0: instant ? alpha : (cur?.alpha ?? 0),
+      alpha1: alpha,
+    };
+  }
+  private haloNow(now: number): { color: Rgb; alpha: number } | null {
+    const h = this.halo;
+    if (!h) return null;
+    const k = ease(Math.min(1, (now - h.t0) / HALO_FADE_MS));
+    return {
+      color: [mix(h.from[0], h.to[0], k), mix(h.from[1], h.to[1], k), mix(h.from[2], h.to[2], k)],
+      alpha: mix(h.alpha0, h.alpha1, k),
+    };
+  }
+
+  /* ---------- frames ---------- */
+
+  /** Draw again soon (something changed). */
+  wake() {
+    if (this.gone || this.raf || !this.state.shown) return;
+    this.raf = requestAnimationFrame(this.tick);
+  }
+  private readonly tick = (now: number) => {
+    this.raf = 0;
+    if (this.gone || !this.state.shown) return;
+    const step = Math.min(STEP_MAX_MS, this.lastStep ? now - this.lastStep : 0);
+    this.lastStep = now;
+    // the view travels over the drifting plane
+    const travelling = this.mode === 'drift' && this.state.moving;
+    if (travelling) {
+      const v = driftVelocity();
+      this.cam.x += (v.x * step) / 1000;
+      this.cam.y += (v.y * step) / 1000;
+    }
+    const moving = travelling || this.fading(now);
+    if ((moving && now - this.lastDraw >= 1000 / FPS - 2) || this.dirty) {
+      this.dirty = false;
+      this.lastDraw = now;
+      this.frameNo++;
+      this.r.draw(this.frame(now));
+    }
+    if (moving || this.dirty) this.raf = requestAnimationFrame(this.tick);
+    else this.lastStep = 0;
+  };
+  /** whether anything is still easing (a cover's fade, the change of layout, the song's colour) */
+  private fading(now: number) {
+    if (this.fadeFrom && now - this.fadeFrom.t0 < MODE_FADE_MS) return true;
+    if (this.halo && now - this.halo.t0 < HALO_FADE_MS) return true;
+    if (this.mode === 'collage')
+      for (const s of this.slots.values()) if (s.ready && now - s.at < TILE_FADE_MS) return true;
+    if (this.mode === 'drift' && (!this.planeShown || now - this.planeShown < TILE_FADE_MS)) return true;
+    return false;
+  }
+  private frame(now: number): HomeFrame {
+    let tiles = this.tilesNow(now);
+    if (this.fadeFrom) {
+      const k = Math.min(1, (now - this.fadeFrom.t0) / MODE_FADE_MS);
+      if (k >= 1) this.fadeFrom = null;
+      else
+        tiles = [
+          ...this.fadeFrom.tiles.map((t) => ({ ...t, alpha: t.alpha * (1 - k) })),
+          ...tiles.map((t) => ({ ...t, alpha: t.alpha * k })),
+        ];
+    }
+    const theme = THEMES[this.state.theme],
+      h = this.haloNow(now),
+      { aw } = this.area(),
+      mark = this.view.mark;
+    return {
+      ...theme,
+      tiles,
+      blur: 1,
+      vignette: 0.35,
+      halo:
+        h && h.alpha > 0.001 && mark
+          ? { color: h.color, alpha: h.alpha, x: mark.x, y: mark.y, rx: aw * 1.25, ry: this.view.h * 1.35 }
+          : null,
+    };
+  }
+
+  /** what it shows, for the tests */
+  debug() {
+    let ready = 0;
+    for (const s of this.slots.values()) if (s.ready) ready++;
+    return {
+      mode: this.mode,
+      cell: this.grid.cell,
+      covers: this.usable().length,
+      placed: this.placed.length,
+      ready,
+      failed: this.failed.size,
+      waiting: this.wanted.length,
+      decoding: this.decoding,
+      cam: { ...this.cam },
+      frames: this.frameNo,
+      ok: this.r.ok,
+      shown: this.state.shown,
+    };
+  }
+
+  dispose() {
+    this.gone = true;
+    cancelAnimationFrame(this.raf);
+    this.r.dispose();
+  }
+}
+
+/** The song's colour as the glass shows it: the cover's hue with little of its saturation, light (the title bar's wash
+ *  of 4.0.0: oklch 0.9 / 0.8 lightness, 45% of the chroma). */
+function haloColor(c: readonly number[], dark: boolean): Rgb {
+  const [h, s] = toHsl([c[0], c[1], c[2]]),
+    sat = (s < 0.08 ? s : Math.max(0.3, Math.min(0.56, s * 0.75))) * 0.45,
+    [r, g, b] = hsl(h, sat, dark ? 0.62 : 0.84);
+  return [r / 255, g / 255, b / 255];
+}
+const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+const ease = (k: number) => 1 - Math.pow(1 - k, 3);
+
+/** A cover read and cut to the texture's square (its middle), decoded off the page's thread. */
+async function decode(key: string): Promise<ImageBitmap> {
+  // (an online cover through the desktop, which serves it with CORS: a texture needs a picture read with it)
+  const url = key.startsWith('https://') ? pictureUrl(key) : coverUrl(key, 'row');
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('cover ' + res.status);
+  const whole = await createImageBitmap(await res.blob());
+  try {
+    const side = Math.min(whole.width, whole.height);
+    return await createImageBitmap(whole, (whole.width - side) / 2, (whole.height - side) / 2, side, side, {
+      resizeWidth: COVER_TEX,
+      resizeHeight: COVER_TEX,
+      resizeQuality: 'medium',
+    });
+  } finally {
+    whole.close();
+  }
+}

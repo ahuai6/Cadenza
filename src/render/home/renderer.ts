@@ -1,0 +1,467 @@
+/* The window's ground, the covers under it and the frosted glass over both, drawn on one WebGL2 canvas behind the
+   whole interface (docs/design/new-ui.md, 一 and 二). Each frame:
+
+     1. the covers, drawn small (a quarter of the window's side) from one texture array of thumbnails;
+     2. a dual Kawase blur of that, at the same small size;
+     3. the ground (the theme's colour and the song's colour spreading from the brand) with the blurred covers over it;
+     4. the glass: the whole tinted towards the theme's ground, its brightness held in a range (so the interface's text
+        always reads), and a still grain — drawn to the screen.
+
+   Nothing of the interface's own layout is known here: the app's glue (src/app/backdrop) says where each cover is, in
+   CSS pixels, and what the theme is. It has its own context, apart from the effect lyrics' shared device, so neither
+   waits on the other's frames. */
+
+/** a thumbnail's side in the texture array (px): the list rows' thumbnails, a little smaller */
+export const COVER_TEX = 128;
+/** covers held on the GPU at once (WebGL2 guarantees 256 layers) */
+export const COVER_LAYERS = 256;
+/** the covers' drawing size, as a part of the window's side */
+const COVER_SCALE = 0.25;
+
+export type Rgb = readonly [number, number, number];
+export interface HomeTile {
+  /** top left and side, in the window (CSS px) */
+  x: number;
+  y: number;
+  side: number;
+  /** its texture layer */
+  layer: number;
+  /** 0..1 */
+  alpha: number;
+}
+export interface HomeFrame {
+  /** the theme's ground */
+  ground: Rgb;
+  /** the song's colour spreading from the brand (null: none); its centre and radii in CSS px, its strength 0..1 */
+  halo: { color: Rgb; alpha: number; x: number; y: number; rx: number; ry: number } | null;
+  tiles: readonly HomeTile[];
+  /** how far the covers are blurred, 0..1 (1: as through the glass) */
+  blur: number;
+  /** the dark rim round the covers, 0..1 */
+  vignette: number;
+  /** the glass: the colour it leans to and how far, and the brightness its result is held between (relative luminance,
+   *  linear 0..1) */
+  tint: Rgb;
+  tintAmount: number;
+  luminance: readonly [number, number];
+  /** the grain's strength (in sRGB steps, ±) */
+  grain: number;
+}
+
+const QUAD = new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]);
+/** a tile's numbers in the instance buffer: x, y, side, layer, alpha */
+const TILE_FLOATS = 5;
+
+const TILE_VS = /* glsl */ `#version 300 es
+layout(location = 0) in vec2 corner;
+layout(location = 1) in vec4 box;
+layout(location = 2) in float alpha;
+uniform vec2 view;
+out vec2 uv;
+flat out float layer;
+out float a;
+void main() {
+  vec2 p = box.xy + corner * box.z;
+  uv = corner;
+  layer = box.w;
+  a = alpha;
+  vec2 clip = p / view * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+}`;
+const TILE_FS = /* glsl */ `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray covers;
+in vec2 uv;
+flat in float layer;
+in float a;
+out vec4 o;
+void main() {
+  o = texture(covers, vec3(uv, layer)) * a;
+}`;
+const FULL_VS = /* glsl */ `#version 300 es
+layout(location = 0) in vec2 corner;
+out vec2 uv;
+void main() {
+  uv = corner;
+  gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}`;
+// (dual Kawase: a down pass that halves the size, an up pass that doubles it; `spread` scales the taps' distance)
+const DOWN_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D src;
+uniform vec2 texel;
+uniform float spread;
+in vec2 uv;
+out vec4 o;
+void main() {
+  vec2 d = texel * spread;
+  o = texture(src, uv) * 4.0;
+  o += texture(src, uv - d);
+  o += texture(src, uv + d);
+  o += texture(src, uv + vec2(d.x, -d.y));
+  o += texture(src, uv - vec2(d.x, -d.y));
+  o /= 8.0;
+}`;
+const UP_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D src;
+uniform vec2 texel;
+uniform float spread;
+in vec2 uv;
+out vec4 o;
+void main() {
+  vec2 d = texel * spread;
+  o = texture(src, uv + vec2(-d.x * 2.0, 0.0));
+  o += texture(src, uv + vec2(-d.x, d.y)) * 2.0;
+  o += texture(src, uv + vec2(0.0, d.y * 2.0));
+  o += texture(src, uv + vec2(d.x, d.y)) * 2.0;
+  o += texture(src, uv + vec2(d.x * 2.0, 0.0));
+  o += texture(src, uv + vec2(d.x, -d.y)) * 2.0;
+  o += texture(src, uv + vec2(0.0, -d.y * 2.0));
+  o += texture(src, uv + vec2(-d.x, -d.y)) * 2.0;
+  o /= 12.0;
+}`;
+const GLASS_FS = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D covers;
+uniform float coversOn;
+uniform vec2 view;
+uniform vec3 ground;
+uniform vec4 halo;
+uniform vec4 haloAt;
+uniform float vignette;
+uniform vec3 tint;
+uniform float tintAmount;
+uniform vec2 luminance;
+uniform float grain;
+in vec2 uv;
+out vec4 o;
+vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+void main() {
+  // (uv from the bottom left, as the covers' target is laid out too; the window's CSS pixels from the top left)
+  vec2 px = vec2(uv.x, 1.0 - uv.y) * view;
+  vec3 c = ground;
+  // the song's colour from the brand: the falloff the title bar's wash had (Shell.module.css, 4.0.0)
+  if (halo.a > 0.0) {
+    float d = length((px - haloAt.xy) / haloAt.zw);
+    float h = d < 0.3 ? mix(1.0, 0.62, d / 0.3) : d < 0.62 ? mix(0.62, 0.28, (d - 0.3) / 0.32) : mix(0.28, 0.0, clamp((d - 0.62) / 0.38, 0.0, 1.0));
+    c = mix(c, halo.rgb, halo.a * h);
+  }
+  if (coversOn > 0.5) {
+    vec4 cv = texture(covers, uv);
+    float rim = 1.0 - vignette * smoothstep(0.3, 0.95, length((uv - 0.5) * vec2(1.0, view.y / view.x)) * 1.3);
+    c = c * (1.0 - cv.a) + cv.rgb * rim;
+  }
+  // the glass: leaning to the theme's colour, then its brightness held where the interface's text reads on it
+  c = mix(c, tint, tintAmount);
+  vec3 l = toLinear(clamp(c, 0.0, 1.0));
+  float y = dot(l, vec3(0.2126, 0.7152, 0.0722));
+  if (y < luminance.x) l = mix(l, vec3(1.0), (luminance.x - y) / max(1e-4, 1.0 - y));
+  else if (y > luminance.y) l *= luminance.y / y;
+  c = toSrgb(l);
+  // a still grain: the same at a pixel every frame, so it reads as the material, not as noise
+  float n = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  o = vec4(c + n * grain, 1.0);
+}`;
+
+interface Target {
+  tex: WebGLTexture;
+  fbo: WebGLFramebuffer;
+  w: number;
+  h: number;
+}
+
+export class HomeRenderer {
+  private gl: WebGL2RenderingContext | null = null;
+  private progs!: {
+    tile: WebGLProgram;
+    down: WebGLProgram;
+    up: WebGLProgram;
+    glass: WebGLProgram;
+  };
+  private quad!: WebGLBuffer;
+  private tileVao!: WebGLVertexArrayObject;
+  private fullVao!: WebGLVertexArrayObject;
+  private instances!: WebGLBuffer;
+  private instanceData = new Float32Array(TILE_FLOATS * 64);
+  private coversTex!: WebGLTexture;
+  private targets: Target[] = [];
+  private cssW = 1;
+  private cssH = 1;
+  private dpr = 1;
+  private lost = false;
+  private readonly onLost = (e: Event) => {
+    e.preventDefault();
+    this.lost = true;
+  };
+  private readonly onRestored = () => {
+    this.lost = false;
+    this.init();
+    this.restored?.();
+  };
+
+  constructor(
+    readonly canvas: HTMLCanvasElement,
+    /** called after the GPU came back from a loss: every cover has to be sent again */
+    private readonly restored?: () => void,
+  ) {
+    canvas.addEventListener('webglcontextlost', this.onLost);
+    canvas.addEventListener('webglcontextrestored', this.onRestored);
+    this.init();
+  }
+
+  /** whether it can draw (a GPU and a context that is not lost) */
+  get ok() {
+    return !!this.gl && !this.lost;
+  }
+
+  private init() {
+    const gl = this.canvas.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+      powerPreference: 'low-power',
+    });
+    if (!gl) {
+      this.gl = null;
+      return;
+    }
+    this.gl = gl;
+    const make = (vs: string, fs: string) => program(gl, vs, fs);
+    this.progs = {
+      tile: make(TILE_VS, TILE_FS),
+      down: make(FULL_VS, DOWN_FS),
+      up: make(FULL_VS, UP_FS),
+      glass: make(FULL_VS, GLASS_FS),
+    };
+    this.quad = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.bufferData(gl.ARRAY_BUFFER, QUAD, gl.STATIC_DRAW);
+    this.fullVao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.fullVao);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    this.instances = gl.createBuffer()!;
+    this.tileVao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.tileVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, TILE_FLOATS * 4, 0);
+    gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, TILE_FLOATS * 4, 16);
+    gl.vertexAttribDivisor(2, 1);
+    gl.bindVertexArray(null);
+    this.coversTex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.coversTex);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, COVER_TEX, COVER_TEX, COVER_LAYERS);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.targets = [];
+    this.fit();
+  }
+
+  /** The window's size (CSS px) and the canvas's pixel ratio. */
+  resize(cssW: number, cssH: number, dpr: number) {
+    if (cssW === this.cssW && cssH === this.cssH && dpr === this.dpr && this.targets.length) return;
+    this.cssW = Math.max(1, cssW);
+    this.cssH = Math.max(1, cssH);
+    this.dpr = dpr;
+    this.fit();
+  }
+
+  private fit() {
+    const gl = this.gl;
+    if (!gl) return;
+    this.canvas.width = Math.max(1, Math.round(this.cssW * this.dpr));
+    this.canvas.height = Math.max(1, Math.round(this.cssH * this.dpr));
+    for (const t of this.targets) {
+      gl.deleteTexture(t.tex);
+      gl.deleteFramebuffer(t.fbo);
+    }
+    // the covers' size, then each blur level down (½, ¼), and one back up (½): the covers come back at the first size
+    const w0 = Math.max(4, Math.ceil(this.cssW * COVER_SCALE)),
+      h0 = Math.max(4, Math.ceil(this.cssH * COVER_SCALE));
+    this.targets = [
+      target(gl, w0, h0),
+      target(gl, Math.ceil(w0 / 2), Math.ceil(h0 / 2)),
+      target(gl, Math.ceil(w0 / 4), Math.ceil(h0 / 4)),
+      target(gl, Math.ceil(w0 / 2), Math.ceil(h0 / 2)),
+      target(gl, w0, h0),
+    ];
+  }
+
+  /** A cover's thumbnail into its layer (COVER_TEX square). */
+  upload(layer: number, image: ImageBitmap) {
+    const gl = this.gl;
+    if (!gl || this.lost || layer < 0 || layer >= COVER_LAYERS) return;
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.coversTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, COVER_TEX, COVER_TEX, 1, gl.RGBA, gl.UNSIGNED_BYTE, image);
+  }
+
+  draw(f: HomeFrame) {
+    const gl = this.gl;
+    if (!gl || this.lost || !this.targets.length) return;
+    const [a, d1, d2, u1, b] = this.targets;
+    const coversOn = f.tiles.length > 0;
+    let covers: Target = a;
+    if (coversOn) {
+      // 1. the covers
+      gl.bindFramebuffer(gl.FRAMEBUFFER, a.fbo);
+      gl.viewport(0, 0, a.w, a.h);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      this.tiles(f.tiles);
+      gl.disable(gl.BLEND);
+      // 2. the blur (nothing to do at none)
+      if (f.blur > 0) {
+        const spread = 0.5 + f.blur * 1.5;
+        this.pass(this.progs.down, a, d1, spread);
+        this.pass(this.progs.down, d1, d2, spread);
+        this.pass(this.progs.up, d2, u1, spread);
+        this.pass(this.progs.up, u1, b, spread);
+        covers = b;
+      }
+    }
+    // 3 and 4. the ground, the covers and the glass, to the screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    const p = this.progs.glass;
+    gl.useProgram(p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, covers.tex);
+    gl.uniform1i(gl.getUniformLocation(p, 'covers'), 0);
+    gl.uniform1f(gl.getUniformLocation(p, 'coversOn'), coversOn ? 1 : 0);
+    gl.uniform2f(gl.getUniformLocation(p, 'view'), this.cssW, this.cssH);
+    gl.uniform3fv(gl.getUniformLocation(p, 'ground'), f.ground);
+    const h = f.halo;
+    gl.uniform4f(gl.getUniformLocation(p, 'halo'), h?.color[0] ?? 0, h?.color[1] ?? 0, h?.color[2] ?? 0, h?.alpha ?? 0);
+    gl.uniform4f(
+      gl.getUniformLocation(p, 'haloAt'),
+      h?.x ?? 0,
+      h?.y ?? 0,
+      Math.max(1, h?.rx ?? 1),
+      Math.max(1, h?.ry ?? 1),
+    );
+    gl.uniform1f(gl.getUniformLocation(p, 'vignette'), f.vignette);
+    gl.uniform3fv(gl.getUniformLocation(p, 'tint'), f.tint);
+    gl.uniform1f(gl.getUniformLocation(p, 'tintAmount'), f.tintAmount);
+    gl.uniform2f(gl.getUniformLocation(p, 'luminance'), f.luminance[0], f.luminance[1]);
+    gl.uniform1f(gl.getUniformLocation(p, 'grain'), f.grain);
+    gl.bindVertexArray(this.fullVao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindVertexArray(null);
+  }
+
+  private tiles(tiles: readonly HomeTile[]) {
+    const gl = this.gl!;
+    if (this.instanceData.length < tiles.length * TILE_FLOATS)
+      this.instanceData = new Float32Array(Math.ceil(tiles.length * 1.5) * TILE_FLOATS);
+    const d = this.instanceData;
+    tiles.forEach((t, i) => {
+      const o = i * TILE_FLOATS;
+      d[o] = t.x;
+      d[o + 1] = t.y;
+      d[o + 2] = t.side;
+      d[o + 3] = t.layer;
+      d[o + 4] = t.alpha;
+    });
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    gl.bufferData(gl.ARRAY_BUFFER, d.subarray(0, tiles.length * TILE_FLOATS), gl.STREAM_DRAW);
+    const p = this.progs.tile;
+    gl.useProgram(p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.coversTex);
+    gl.uniform1i(gl.getUniformLocation(p, 'covers'), 0);
+    gl.uniform2f(gl.getUniformLocation(p, 'view'), this.cssW, this.cssH);
+    gl.bindVertexArray(this.tileVao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, tiles.length);
+    gl.bindVertexArray(null);
+  }
+
+  private pass(p: WebGLProgram, from: Target, to: Target, spread: number) {
+    const gl = this.gl!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);
+    gl.viewport(0, 0, to.w, to.h);
+    gl.useProgram(p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, from.tex);
+    gl.uniform1i(gl.getUniformLocation(p, 'src'), 0);
+    gl.uniform2f(gl.getUniformLocation(p, 'texel'), 1 / from.w, 1 / from.h);
+    gl.uniform1f(gl.getUniformLocation(p, 'spread'), spread);
+    gl.bindVertexArray(this.fullVao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  /** Everything on the GPU let go, and the canvas's listeners. */
+  dispose() {
+    this.canvas.removeEventListener('webglcontextlost', this.onLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
+    const gl = this.gl;
+    if (!gl || this.lost) return;
+    for (const t of this.targets) {
+      gl.deleteTexture(t.tex);
+      gl.deleteFramebuffer(t.fbo);
+    }
+    this.targets = [];
+    gl.deleteTexture(this.coversTex);
+    gl.deleteBuffer(this.quad);
+    gl.deleteBuffer(this.instances);
+    gl.deleteVertexArray(this.tileVao);
+    gl.deleteVertexArray(this.fullVao);
+    for (const p of Object.values(this.progs)) gl.deleteProgram(p);
+    // (the context itself goes with its canvas; asking for its loss frees it now rather than at the next collection)
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    this.gl = null;
+  }
+}
+
+function program(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
+  const shader = (type: number, src: string) => {
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost())
+      throw new Error('home backdrop shader: ' + gl.getShaderInfoLog(s));
+    return s;
+  };
+  const p = gl.createProgram()!,
+    v = shader(gl.VERTEX_SHADER, vs),
+    f = shader(gl.FRAGMENT_SHADER, fs);
+  gl.attachShader(p, v);
+  gl.attachShader(p, f);
+  gl.linkProgram(p);
+  gl.deleteShader(v);
+  gl.deleteShader(f);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost())
+    throw new Error('home backdrop program: ' + gl.getProgramInfoLog(p));
+  return p;
+}
+
+function target(gl: WebGL2RenderingContext, w: number, h: number): Target {
+  const tex = gl.createTexture()!;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fbo = gl.createFramebuffer()!;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fbo, w, h };
+}

@@ -81,51 +81,15 @@
      and the wash beneath it, not in a rule) */
   border-bottom: 1px solid var(--line);
 }
-/* the wash beneath the bar: the mark's colour, spreading from the mark over most of the page and fading out before
-   the player bar's block (the listener's wish, 2026-12-05). Without a song there is none. Its own lightness, brighter
-   than the mark's (which keeps the ink's for reading): over the page only light is laid, never a dim colour — the
-   mark's own lightness read as a muddy patch (4.0.0, the listener's wish: larger, wider over the page, light, not
-   strong). It falls off slowly from the mark, over most of the window. Its colour is the mark's hue with little of its
-   chroma (--halo-sat): the page reads as the paper — white, or black — with the colour showing through it, as through
-   frosted glass, not as a coloured light (the listener's wish, 2026-12-06). */
-.halo {
+/* the backdrop: the ground, the song's colour spreading from the mark, the library's covers and the frosted glass over
+   them, drawn on one canvas (backdrop/HomeBackdrop.tsx, docs/design/new-ui.md); the song's colour moved there from the
+   wash this bar had (the listener's wish, 2026-12-10) */
+.backdrop {
   position: absolute;
-  inset: 0 var(--float-end, 0px) 0 0;
-  --halo-c: oklch(from var(--song-tint, transparent) var(--halo-l) calc(c * var(--halo-sat)) h);
-  background: radial-gradient(
-    ellipse 125% 135% at calc(var(--gutter) + 14px) calc((var(--tb-h) + var(--sa-t)) / 2),
-    color-mix(in srgb, var(--halo-c) var(--halo-a), transparent),
-    color-mix(in srgb, var(--halo-c) calc(var(--halo-a) * 0.62), transparent) 30%,
-    color-mix(in srgb, var(--halo-c) calc(var(--halo-a) * 0.28), transparent) 62%,
-    transparent 100%
-  );
-  /* (it fades in the first time there is a song's colour — at launch, with the window, the song restored or first
-     chosen — rather than being there at once, and out when no song is chosen: the listener's wish, 2026-12-06) */
-  opacity: 0;
-  transition:
-    --halo-c var(--t-slow) var(--ease),
-    opacity var(--t-song) var(--ease);
-  --halo-l: 0.8;
-  --halo-a: 15%;
-  --halo-sat: 0.45;
-}
-:global(html[data-tinted]) .halo {
-  opacity: 1;
-  @starting-style {
-    opacity: 0;
-  }
-}
-:global(html[data-theme='light']) .halo {
-  /* (on a light paper the wash only tints it, never darkens it: a colour darker than the paper brought the page down to
-     the blocks' grey, whose edges went — the listener, 2026-12-05. Lighter than the paper's blocks, laid lightly: the
-     page stays a step brighter than the blocks on it) */
-  --halo-l: 0.9;
-  --halo-a: 30%;
-}
-@property --halo-c {
-  syntax: '<color>';
-  inherits: false;
-  initial-value: transparent;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 @property --mark-c {
   syntax: '<color>';

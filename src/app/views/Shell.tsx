@@ -34,6 +34,7 @@ import { OnlineHint } from './OnlineHint';
 import { useEditing } from '../editing';
 import { songHsl } from '../ui/songColor';
 import { usePortraitPhone } from '../form';
+import { HomeBackdrop } from '../backdrop/HomeBackdrop';
 import s from './Shell.module.css';
 
 function resolveTheme(t: string) {
@@ -291,7 +292,8 @@ export function Shell() {
   );
 }
 
-/** The cover's tint belongs to the window surface, so the title bar and scroller see the same light. */
+/** The window's ground under everything: the backdrop (the song's colour, the library's covers, the glass), and an
+ *  album page's cover tint over it. */
 function ChapterWash() {
   const album = useStore(ui, (x) => (x.page === 'library' && x.detail?.kind === 'album' ? x.detail.key : null));
   const cover = useStore(
@@ -300,7 +302,7 @@ function ChapterWash() {
   );
   return (
     <div className={s.ambience} aria-hidden="true">
-      <div className={s.halo} />
+      <HomeBackdrop className={s.backdrop} />
       <Turn k={cover || ''} className={s.ambienceLayer} boxClassName={s.ambienceLayer}>
         {cover && <Cover k={cover} className={s.wash} eager />}
       </Turn>
@@ -434,7 +436,7 @@ function useSongTint() {
       }
       return;
     }
-    // (the title bar's wash fades in with it: Shell.module.css .halo)
+    // (the backdrop's wash of the song's colour follows the same colour: backdrop/HomeBackdrop.tsx)
     root.dataset.tinted = '';
     // (a grey cover stays grey; a coloured one is held between these, calmer than the cover itself — the listener's
     // wish of 2026-12-05. The lightness is the theme's, --song-l, set with the theme in Shell.module.css, so a change
@@ -481,7 +483,7 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
       >
         {/* the name, its C the mark itself (a mask: in the song's colour, or the bar's ink without one) */}
         <div className={s.brand} aria-label="Cadenza" role="img">
-          <i className={s.mark} style={{ ['--mark' as string]: `url("${mark}")` }} aria-hidden="true" />
+          <i className={s.mark} data-mark style={{ ['--mark' as string]: `url("${mark}")` }} aria-hidden="true" />
           <span className="display" aria-hidden="true">
             adenza
           </span>
