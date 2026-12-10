@@ -69,7 +69,7 @@ export async function applyUiFont(lang: string, font = cur.font, words?: string)
     '--font-ui',
     `${U.latin ? `"${U.latin}",` : '"Instrument Sans Variable","Instrument Sans",'}${cjkStack},${SYS},${U.serif ? 'serif' : 'system-ui,sans-serif'}`,
   );
-  // Chapter typography has its own serif scale. The editorial selection retains its distinct Latin face.
+  // The titles: Fraunces with the editorial face, the serif with a serif face, the interface's own sans otherwise.
   if (U.titles === 'fraunces') {
     root.setProperty(
       '--font-display',
@@ -78,12 +78,25 @@ export async function applyUiFont(lang: string, font = cur.font, words?: string)
     root.setProperty('--display-w', '420');
     root.setProperty('--display-wm', 'initial');
     root.setProperty('--display-ls', '-0.02em');
-  } else {
+  } else if (U.serif) {
     root.setProperty('--font-display', 'var(--font-book)');
     root.setProperty('--display-w', '760');
     root.setProperty('--display-wm', '680');
     root.setProperty('--display-ls', '-0.018em');
+  } else {
+    // (a sans face, the default among them: every word of the interface in it, the titles and the reading type too —
+    // the listener's wish, 2026-12-10; only the brand's name keeps its serif, tokens.css --font-brand)
+    root.setProperty('--font-display', 'var(--font-ui)');
+    root.setProperty('--font-book', 'var(--font-ui)');
+    root.setProperty('--display-w', '700');
+    root.setProperty('--display-wm', '640');
+    root.setProperty('--display-ls', '-0.022em');
   }
+  if (U.serif || U.titles === 'fraunces')
+    root.setProperty(
+      '--font-book',
+      `"Source Serif 4","Source Serif 4 Variable",Georgia,${serifCjk.map((f) => `"${f}"`).join(',')},serif`,
+    );
   document.documentElement.lang = lang;
   cur = { lang, font };
 }

@@ -65,21 +65,17 @@
   app-region: no-drag;
 }
 /* the bar's ground (Shell's tbGround), over the page only — not over the player bar's block, which lies above it with
-   its shadow: frosted glass, the page passing under it blurred and a little brighter, as an app's bar on macOS and iOS;
-   the same at the top of a page as further down */
+   its shadow. The bar is on the window's one sheet of glass (the backdrop), so it has no tint or line of its own; what
+   scrolls under it is frosted, as the glass frosts what lies behind it (the listener's wish, 2026-12-10). */
 .tbGround {
   position: fixed;
   z-index: calc(var(--z-dock) - 1);
   inset: 0 var(--tb-ground-end, 0px) auto 0;
   height: var(--tb-h);
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  backdrop-filter: blur(22px) saturate(1.2);
   pointer-events: none;
   transition: opacity var(--t-out) var(--ease);
-  /* (its foot: the paper's plain light line, the listener's wish of 2026-12-05 — the song's colour lives in the mark
-     and the wash beneath it, not in a rule) */
-  border-bottom: 1px solid var(--line);
 }
 /* the backdrop: the ground, the song's colour spreading from the mark, the library's covers and the frosted glass over
    them, drawn on one canvas (backdrop/HomeBackdrop.tsx, docs/design/new-ui.md); the song's colour moved there from the
@@ -127,7 +123,7 @@
   transition: --mark-c var(--t-slow) var(--ease);
 }
 .brand span {
-  font: italic 650 var(--brand-size) / 1 var(--font-book);
+  font: italic 650 var(--brand-size) / 1 var(--font-brand);
 }
 .places {
   display: flex;

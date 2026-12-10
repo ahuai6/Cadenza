@@ -2153,38 +2153,26 @@ const ok = (name, pass, detail) => {
   await W(600);
   await shot('settings-light');
   {
-    // (4.0.0 phase 6: the tone is 'neutral', the default — white pages, the dock a grey block; it was 'white')
-    await win.getByRole('radio', { name: '中性' }).click();
-    await W(500);
+    // (4.2: the paper tone is gone and with it the choice of tone — 4.0.0 phase 6 offered neutral or paper; the window is
+    // one sheet of glass, the backdrop's canvas, with acrylic blocks on it — the listener's wish, 2026-12-10)
+    const look = await C(() => {
+      const css = getComputedStyle(document.documentElement);
+      return {
+        tone: document.documentElement.dataset.tone ?? null,
+        choices: [...document.querySelectorAll('[role=radio]')].map((r) => r.textContent.trim()),
+        block: css.getPropertyValue('--block').trim(),
+        backdrop: !!document.querySelector('canvas[aria-hidden]') && !!window.__cadenza.backdrop?.().ok,
+      };
+    });
     await shot('settings-white');
-    const white = await C(() => ({
-      tone: document.documentElement.dataset.tone,
-      bg: getComputedStyle(document.documentElement).getPropertyValue('--surface').trim(),
-      dock: getComputedStyle(document.querySelector('[data-test=listening-dock]')).backgroundColor,
-    }));
-    await win.getByRole('radio', { name: '紙色' }).click();
-    await W(400);
-    const paper = await C(() => ({
-      tone: document.documentElement.dataset.tone,
-      bg: getComputedStyle(document.documentElement).getPropertyValue('--surface').trim(),
-      dock: getComputedStyle(document.querySelector('[data-test=listening-dock]')).backgroundColor,
-    }));
-    await win.locator('[data-test=listening-dock] [data-queue-button]').click();
-    const queueFill = await win.locator('[data-test=queue]').evaluate((el) => getComputedStyle(el).backgroundColor);
-    await win.keyboard.press('Escape');
     ok(
-      'settings: the light theme neutral (white pages, a grey dock) or paper',
-      white.tone === 'white' &&
-        ['#fff', '#ffffff'].includes(white.bg) &&
-        // (4.0.0-alpha.41: the light blocks a step darker, #efefef and #e7e2d8, so a base reads against the page)
-        white.dock === 'rgb(239, 239, 239)' &&
-        paper.tone === 'paper' &&
-        paper.bg === '#faf8f3' &&
-        // (4.0.0-alpha.18: the paper tone's player bar is a block of its own on the page, as the neutral one is; the
-        // queue keeps its floating ground)
-        paper.dock === 'rgb(231, 226, 216)' &&
-        queueFill === 'rgb(243, 241, 236)',
-      JSON.stringify({ white, paper, queueFill }),
+      'settings: no tone to choose; the window a sheet of glass with acrylic blocks',
+      look.tone === null &&
+        !look.choices.includes('紙色') &&
+        !look.choices.includes('中性') &&
+        /0\.55\)$/.test(look.block) &&
+        look.backdrop,
+      JSON.stringify(look),
     );
   }
   await win.getByRole('button', { name: '音樂庫' }).click();

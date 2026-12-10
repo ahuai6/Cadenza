@@ -119,7 +119,7 @@
   min-width: 0;
   padding: 6px var(--card-pad);
   /* (the same block as the library's: a tint over the paper took on the title bar's wash) */
-  background: var(--block);
+  background: var(--acrylic);
   box-shadow: var(--block-edge);
   border-radius: var(--r-3);
 }
@@ -317,7 +317,7 @@
   margin: var(--s-4) 0 0;
   padding: 6px 0;
   display: grid;
-  background: var(--block);
+  background: var(--acrylic);
   box-shadow: var(--block-edge);
   border-radius: var(--r-3);
 }

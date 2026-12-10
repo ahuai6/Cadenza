@@ -41,19 +41,17 @@ function resolveTheme(t: string) {
   return t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 function useTheme() {
-  const t = useStore(settings, (x) => x.theme),
-    tone = useStore(settings, (x) => x.tone);
+  const t = useStore(settings, (x) => x.theme);
   useLayoutEffect(() => {
     const apply = () => {
       const r = document.documentElement;
       r.dataset.theme = resolveTheme(t);
-      r.dataset.tone = tone === 'white' ? 'white' : 'paper';
     };
     apply();
     const mq = matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', apply);
     return () => mq.removeEventListener('change', apply);
-  }, [t, tone]);
+  }, [t]);
 }
 
 /** how long the pointer rests before the bars over the picture go (ms) */

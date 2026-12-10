@@ -117,7 +117,6 @@ export function SettingsView() {
           )}
           <Group title={tx('s.set.look')} id="look">
             <SettingField k="theme" />
-            {st.theme !== 'dark' && <SettingField k="tone" />}
             <Field label={tx('s.set.uiFont')}>
               <Dropdown
                 label={tx('s.set.uiFont')}

@@ -78,11 +78,9 @@ export function SpaceShell() {
   const lastDetail = useRef(detail);
   if (detail) lastDetail.current = detail;
   const detailPresence = usePresence(!!detail);
-  const tone = useStore(settings, (x) => x.tone);
   useEffect(() => {
     document.documentElement.dataset.theme = night ? 'dark' : 'light';
-    document.documentElement.dataset.tone = tone === 'white' ? 'white' : 'paper';
-  }, [night, tone]);
+  }, [night]);
   // The root carries which shell is up. Root-level space styles key on it instead of `:root:has(.space-root)`: a
   // `:has()` on the root made every text change anywhere (the playing time, each second) restyle the whole document.
   useEffect(() => {

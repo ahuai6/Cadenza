@@ -21,7 +21,7 @@
   inset-inline: calc(-1 * var(--s-2));
   height: calc(var(--shelves-h, 0px) + var(--head-h, 0px));
   border-radius: var(--r-5);
-  background: var(--block);
+  background: var(--acrylic);
   box-shadow: var(--block-edge);
 }
 .baseBlock[data-placed] {
@@ -42,7 +42,7 @@
 .head[data-alone] {
   padding-top: var(--base-pad);
   border-radius: var(--r-5);
-  background: var(--block);
+  background: var(--acrylic);
   box-shadow: var(--block-edge);
 }
 .headText {
@@ -127,7 +127,7 @@
   padding: var(--s-2);
   margin-inline: calc(-1 * var(--s-2));
   border-radius: var(--r-3);
-  background: var(--block);
+  background: var(--acrylic);
   box-shadow: var(--block-edge);
 }
 /* (where the window's foot cuts the list, the page rounds the cut: ui/foot-cut.ts, Shell.module.css .page[data-foot-cut]) */

@@ -52,9 +52,9 @@ export function bindSystemBars(): () => void {
   };
   const offUi = ui.subscribe(tell),
     offShell = shell.subscribe(tell);
-  // (the paper changes with the theme and tone: the root's attributes)
+  // (the paper changes with the theme: the root's attribute)
   const paper = new MutationObserver(tell);
-  paper.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-tone'] });
+  paper.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   send({ op: 'hello' });
   tell();
   return () => {

@@ -54,7 +54,7 @@ async function run(ui) {
       ui,
       rhythmEngine: 'dsp',
       closeToTray: false,
-      ...(ui === 'space' ? { theme: 'dark', tone: 'paper' } : {}),
+      ...(ui === 'space' ? { theme: 'dark' } : {}),
     }),
   );
   const app = await _electron.launch({

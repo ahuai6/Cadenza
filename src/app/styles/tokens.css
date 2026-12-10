@@ -3,7 +3,10 @@
   --font-ui: 'Instrument Sans Variable', 'Instrument Sans', var(--font-cjk), system-ui, sans-serif;
   --font-cjk: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans SC', 'Noto Sans JP', 'Noto Sans KR';
   --font-cjk-serif: 'Noto Serif TC', 'Noto Serif SC', 'Noto Serif JP', 'Noto Serif KR', serif;
-  --font-display: 'Fraunces Variable', 'Fraunces', var(--font-cjk-serif);
+  /* (the titles: sans with the default faces, as the rest — the listener's wish, 2026-12-10; uifont.ts sets them) */
+  --font-display: var(--font-ui);
+  /* the brand's name: a serif, whatever the interface's face (it is the logo, not the interface's type) */
+  --font-brand: 'Source Serif 4', 'Source Serif 4 Variable', Georgia, serif;
   --font-book: 'Source Serif 4', 'Source Serif 4 Variable', Georgia, var(--font-cjk-serif);
   /* grid: one unit of 8 px; spacing only on these steps (docs/DESIGN.md, 网格) */
   --u: 8px;
@@ -147,18 +150,20 @@
   --kicker: 600 10.5px/1.2 var(--font-ui);
   --kicker-track: 0.14em;
 
-  /* Dark, neutral (the default tone, white): black, greys and white in large blocks */
+  /* Dark. The window's ground and glass are the backdrop's (backdrop/HomeBackdrop.tsx); on it the blocks and the
+     elements are acrylic: a light veil, a hairline edge and a still grain, no blur of their own — what is under them
+     is already frosted (docs/design/new-ui.md, 四) */
   --bg: #0e0e0e;
-  --block: #171717; /* the player bar, a side index, a group: blocks of ground, not lines */
-  /* (a block's own edge: none on the dark paper, where the block reads by itself) */
-  --block-edge: 0 0 #0000;
+  --block: rgb(255 255 255 / 0.045); /* a side index, a group, the song list: blocks of the glass, not lines */
+  --block-edge: inset 0 0 0 1px rgb(255 255 255 / 0.06);
   --bg-side: var(--block);
   --surface: #171717;
-  --surface-2: #222222;
-  --surface-3: #2e2e2e;
+  --surface-2: rgb(255 255 255 / 0.08);
+  --surface-3: rgb(255 255 255 / 0.13);
   --float: #1a1a1a;
   --float-2: #262626;
-  --dock-ground: var(--block);
+  /* (the player bar keeps its own solid ground until it takes the playing page's picture) */
+  --dock-ground: #171717;
   /* the player bar's block above the places on a phone held upright: lifted off the list scrolling under it, its shadow
      mostly upward — under it, no more than the gap to the places, whose bar lies above it (Player.module.css); on the dark paper a hair of light along its top edge does the
      most */
@@ -193,6 +198,9 @@
   --menu-bg: var(--float);
   --menu-fg: var(--fg);
   --brand: linear-gradient(90deg, var(--fg), var(--fg-2));
+  /* the acrylic's grain: a faint, still noise over the block's veil */
+  --acrylic-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --acrylic: var(--acrylic-grain), linear-gradient(var(--block), var(--block));
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
@@ -226,53 +234,17 @@
 :root[data-form='landscape'] {
   --tb-h: calc(56px + var(--sa-t));
 }
-/* Dark paper (the tone that keeps the earlier warm palette) */
-:root[data-tone='paper'] {
-  --bg: #24211e;
-  --block: #292622;
-  --surface: #2f2b26;
-  --surface-2: #38332d;
-  --surface-3: #494239;
-  --float: #322e28;
-  --float-2: #413a32;
-  --dock-ground: var(--block);
-  --pick: #f3f1ec;
-  --on-pick: #1d1b18;
-  --fg: #f3f1ec;
-  --fg-2: #c8c0b3;
-  --fg-3: #a59b8f;
-  --line: #f3f1ec1c;
-  --line-2: #f3f1ec38;
-  --hover: #f3f1ec0f;
-  --press: #f3f1ec1a;
-  --accent: #efa17f;
-  --accent-2: var(--accent);
-  --accent-3: #f2b766;
-  --on-accent: #291d17;
-  --accent-soft: #efa17f28;
-  --accent-ink: #efa17f;
-  --glass: rgba(20, 20, 19, 0.72);
-  --glass-strong: rgba(22, 22, 21, 0.9);
-  --glass-blur: blur(28px) saturate(1.5);
-  --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
-  --brand: linear-gradient(90deg, var(--accent), var(--accent-3));
-  --spread-bg: #1d1b18;
-  --spread-fg: #f3f1ec;
-  --spread-muted: #c9c3b9;
-}
 /* Light, neutral (the default tone, white) */
 :root[data-theme='light'] {
   --dock-lift: 0 1px 2px rgba(0, 0, 0, 0.06), 0 -6px 24px -12px rgba(0, 0, 0, 0.24);
   --bg: #ffffff;
-  /* (a block a step darker than the paper, as plain as the dark theme's: at #f4 it all but vanished on white, the more
-     once the title bar's wash tints the paper — the listener, 2026-12-05) */
-  --block: #efefef;
-  /* (on white a block's edge also gets a faint line of its own, inside it: whatever lies behind the page — the title
-     bar's wash — its outline holds, the listener, 2026-12-05) */
-  --block-edge: inset 0 0 0 1px rgb(0 0 0 / 0.055);
+  /* (a white veil on the glass, its outline held by a faint line inside it) */
+  --block: rgb(255 255 255 / 0.55);
+  --block-edge: inset 0 0 0 1px rgb(0 0 0 / 0.06);
+  --dock-ground: #efefef;
   --surface: #ffffff;
-  --surface-2: #e5e5e5;
-  --surface-3: #d9d9d9;
+  --surface-2: rgb(0 0 0 / 0.055);
+  --surface-3: rgb(0 0 0 / 0.1);
   --float: #ffffff;
   --float-2: #efefef;
   --pick: #111111;
@@ -300,40 +272,6 @@
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.08);
   --shadow-2: 0 1px 1px rgba(0, 0, 0, 0.05), 0 12px 32px -8px rgba(0, 0, 0, 0.16), 0 28px 64px -20px rgba(0, 0, 0, 0.18);
   color-scheme: light;
-}
-/* Light paper */
-:root[data-theme='light'][data-tone='paper'] {
-  --bg: #f3f1ec;
-  --block: #e7e2d8;
-  --block-edge: inset 0 0 0 1px rgb(29 27 24 / 0.06);
-  --surface: #faf8f3;
-  /* (the element grey reads on the block: it was a shade lighter than the block itself) */
-  --surface-2: #ded8cc;
-  --surface-3: #d3ccbe;
-  --float: var(--bg);
-  --float-2: #ede9e0;
-  --dock-ground: var(--block);
-  --pick: #1d1b18;
-  --on-pick: #f3f1ec;
-  --fg: #1d1b18;
-  --fg-2: #5f5a52;
-  --fg-3: #716a60;
-  --line: #1d1b181a;
-  --line-2: #1d1b1833;
-  --hover: #1d1b180d;
-  --press: #1d1b1818;
-  --accent: #a03d18;
-  --accent-2: #7c2e10;
-  --accent-3: #a66c26;
-  --on-accent: #ffffff;
-  --accent-soft: #a03d181a;
-  --accent-ink: #973612;
-  --glass: rgba(253, 252, 249, 0.78);
-  --glass-strong: rgba(253, 252, 249, 0.94);
-  --glass-edge: rgba(26, 25, 22, 0.08);
-  --shadow-1: 0 1px 2px rgba(26, 25, 22, 0.08);
-  --shadow-2: 0 1px 1px rgba(26, 25, 22, 0.05), 0 12px 32px -8px rgba(26, 25, 22, 0.18),
-    0 28px 64px -20px rgba(26, 25, 22, 0.2);
 }
 /* Overlay controls read on a stable ink surface in either appearance. */
 .on-picture,
