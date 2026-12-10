@@ -1,8 +1,8 @@
 /* The window's ground, the covers under it and the frosted glass over both, drawn on one WebGL2 canvas behind the
    whole interface (docs/design/new-ui.md, 一 and 二). Each frame:
 
-     1. the covers, drawn small (a quarter of the window's side) from one texture array of thumbnails;
-     2. a dual Kawase blur of that, at the same small size;
+     1. the covers, drawn at half the window's side from one texture array of thumbnails;
+     2. a dual Kawase blur of that: one level for the glass's light frost, two for a deep one;
      3. the ground (the theme's colour and the song's colour spreading from the brand) with the blurred covers over it;
      4. the glass: the whole tinted towards the theme's ground, its brightness held in a range (so the interface's text
         always reads), and a still grain — drawn to the screen.
@@ -15,8 +15,9 @@
 export const COVER_TEX = 128;
 /** covers held on the GPU at once (WebGL2 guarantees 256 layers) */
 export const COVER_LAYERS = 256;
-/** the covers' drawing size, as a part of the window's side */
-const COVER_SCALE = 0.25;
+/** the covers' drawing size, as a part of the window's side: half, so they read through the glass (the listener,
+ *  2026-12-10: the glass clearer — the covers seen, the material still felt; a quarter was a wash of colour) */
+const COVER_SCALE = 0.5;
 
 export type Rgb = readonly [number, number, number];
 export interface HomeTile {
@@ -328,11 +329,18 @@ export class HomeRenderer {
       gl.disable(gl.BLEND);
       // 2. the blur (nothing to do at none)
       if (f.blur > 0) {
-        const spread = 0.5 + f.blur * 1.5;
-        this.pass(this.progs.down, a, d1, spread);
-        this.pass(this.progs.down, d1, d2, spread);
-        this.pass(this.progs.up, d2, u1, spread);
-        this.pass(this.progs.up, u1, b, spread);
+        // (up to half: one level down and back, the covers still read; beyond, two levels, a wash of their colours)
+        if (f.blur <= 0.5) {
+          const spread = 0.5 + f.blur * 2;
+          this.pass(this.progs.down, a, d1, spread);
+          this.pass(this.progs.up, d1, b, spread);
+        } else {
+          const spread = 0.5 + f.blur * 1.5;
+          this.pass(this.progs.down, a, d1, spread);
+          this.pass(this.progs.down, d1, d2, spread);
+          this.pass(this.progs.up, d2, u1, spread);
+          this.pass(this.progs.up, u1, b, spread);
+        }
         covers = b;
       }
     }

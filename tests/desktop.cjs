@@ -2170,7 +2170,7 @@ const ok = (name, pass, detail) => {
       look.tone === null &&
         !look.choices.includes('紙色') &&
         !look.choices.includes('中性') &&
-        /0\.55\)$/.test(look.block) &&
+        /0\.66\)$/.test(look.block) &&
         look.backdrop,
       JSON.stringify(look),
     );

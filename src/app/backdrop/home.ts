@@ -47,17 +47,20 @@ const PLANE_POOL = COVER_LAYERS - 32;
 /** a frame's step is never counted longer than this (ms): back from a stall, the plane does not jump */
 const STEP_MAX_MS = 100;
 
-/** The theme's ground and glass. The brightness bounds keep the interface's text at 4.5:1 or more over whatever the
- *  covers are: on light, the secondary text (#5C5C5C) needs the glass at 0.71 relative luminance or brighter; on dark,
- *  the secondary text (#8F8F8F) needs it at 0.022 or darker. */
+/** how far the glass frosts the covers (0..1): lightly — the covers are seen through it, the material still felt (the
+ *  listener, 2026-12-10) */
+const GLASS_BLUR = 0.35;
+/** The theme's ground and glass. A clear glass leaves the brightness free over a wide range: the interface's text reads
+ *  on its acrylic blocks (tokens.css), which carry the contrast; the bounds keep only the glass itself from going to a
+ *  cover's extremes — on light, never darker than 0.4 relative luminance; on dark, never brighter than 0.09. */
 const THEMES: Record<'light' | 'dark', Pick<HomeFrame, 'ground' | 'tint' | 'tintAmount' | 'luminance' | 'grain'>> = {
-  light: { ground: [1, 1, 1], tint: [1, 1, 1], tintAmount: 0.35, luminance: [0.71, 1], grain: 0.02 },
+  light: { ground: [1, 1, 1], tint: [1, 1, 1], tintAmount: 0.2, luminance: [0.4, 1], grain: 0.026 },
   dark: {
     ground: [14 / 255, 14 / 255, 14 / 255],
     tint: [14 / 255, 14 / 255, 14 / 255],
-    tintAmount: 0.45,
-    luminance: [0, 0.022],
-    grain: 0.016,
+    tintAmount: 0.3,
+    luminance: [0, 0.09],
+    grain: 0.02,
   },
 };
 
@@ -413,7 +416,7 @@ export class HomeBackdrop {
     return {
       ...theme,
       tiles,
-      blur: 1,
+      blur: GLASS_BLUR,
       vignette: 0.35,
       halo:
         h && h.alpha > 0.001 && mark

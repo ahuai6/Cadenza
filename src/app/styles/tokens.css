@@ -154,8 +154,9 @@
      elements are acrylic: a light veil, a hairline edge and a still grain, no blur of their own — what is under them
      is already frosted (docs/design/new-ui.md, 四) */
   --bg: #0e0e0e;
-  --block: rgb(255 255 255 / 0.045); /* a side index, a group, the song list: blocks of the glass, not lines */
-  --block-edge: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  /* (a dark veil: over a clear glass the covers show through, and the block is what keeps the words readable) */
+  --block: rgb(14 14 14 / 0.62); /* a side index, a group, the song list: blocks of the glass, not lines */
+  --block-edge: inset 0 0 0 1px rgb(255 255 255 / 0.07);
   --bg-side: var(--block);
   --surface: #171717;
   --surface-2: rgb(255 255 255 / 0.08);
@@ -239,7 +240,7 @@
   --dock-lift: 0 1px 2px rgba(0, 0, 0, 0.06), 0 -6px 24px -12px rgba(0, 0, 0, 0.24);
   --bg: #ffffff;
   /* (a white veil on the glass, its outline held by a faint line inside it) */
-  --block: rgb(255 255 255 / 0.55);
+  --block: rgb(255 255 255 / 0.66);
   --block-edge: inset 0 0 0 1px rgb(0 0 0 / 0.06);
   --dock-ground: #efefef;
   --surface: #ffffff;
