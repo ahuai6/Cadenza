@@ -237,25 +237,25 @@
   place-items: center;
   padding: 0;
 }
-.space-root .player .bar {
+.space-root :is(.player, .seekf) .bar {
   position: relative;
   min-height: 18px;
   touch-action: none;
   cursor: pointer;
 }
-.space-root .player .bar::before,
-.space-root .player .bar i {
+.space-root :is(.player, .seekf) .bar::before,
+.space-root :is(.player, .seekf) .bar i {
   content: '';
   position: absolute;
   inset: 8px auto auto 0;
   height: 2px;
   border-radius: var(--r-pill);
 }
-.space-root .player .bar::before {
+.space-root :is(.player, .seekf) .bar::before {
   width: 100%;
   background: var(--line-2);
 }
-.space-root .player .bar i {
+.space-root :is(.player, .seekf) .bar i {
   background: var(--accent);
 }
 .space-root .btn {
@@ -511,6 +511,9 @@
   border-radius: 0;
   border-bottom: 1px solid var(--line);
   box-shadow: none;
+  /* (lighter than the panels: the mosaic under it keeps the rooms' names and buttons readable — the listener,
+     2026-12-08) */
+  background: color-mix(in oklab, var(--float) 42%, transparent);
 }
 :root[data-form] .space-root .top .mark {
   display: none;
@@ -552,18 +555,26 @@
   width: 100%;
   opacity: 0;
 }
+/* (open, the field is the bar's middle, under the status bar: as wide as the row allows up to a comfortable line's
+   length, its results under it at the same width — the listener, 2026-12-08: not pushed to the left) */
 :root[data-form] .space-root .search:focus-within {
   position: absolute;
-  inset: 4px calc(2 * var(--hit) + 4px) auto 4px;
-  width: auto;
+  top: calc(var(--space-top) + (var(--space-row) - 44px) / 2);
+  left: 50%;
+  translate: -50%;
+  width: min(720px, calc(100% - 2 * var(--space-margin)));
   height: 44px;
   justify-content: start;
   padding-inline: 12px 6px;
   background: var(--surface-2);
   z-index: 2;
 }
+:root[data-form] .space-root .search:focus-within .results {
+  inset: calc(100% + 8px) 0 auto 0;
+  width: auto;
+}
 /* (the rooms step aside while it is used: the field lies where they were) */
-:root[data-form] .space-root .top:has(.search:focus-within) .places {
+:root[data-form] .space-root .top:has(.search:focus-within) :is(.places, #leave, #cfg) {
   visibility: hidden;
 }
 :root[data-form] .space-root .search:focus-within input {
@@ -605,21 +616,49 @@
 :root[data-form] .space-root:has(.search:focus-within) .player {
   visibility: hidden;
 }
-:root[data-form] .space-root .player .t {
-  flex: 1 1 0;
-  align-self: stretch;
-  /* (the song's name and its artist on one line, the progress under them; the two centred in the bar's height together,
-     as the rooms' names are — three lines stacked filled it from its top edge) */
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-  align-content: center;
-  align-items: baseline;
-  column-gap: 8px;
-  row-gap: 4px;
-  /* (the song's words a clear step from the play button, as the rooms' names are from each other) */
-  padding: 0 10px 0 12px;
+:root[data-form] .space-root .player {
+  /* (the player's own tools at the bar's right end, before the way out; the play button is the bar's middle) */
+  justify-content: flex-end;
 }
-:root[data-form] .space-root .player .t .bar {
-  grid-column: 1 / -1;
+:root[data-form] .space-root .player .t {
+  display: none;
+}
+:root[data-form] .space-root #pp {
+  position: absolute;
+  top: calc(var(--space-top) + (var(--space-row) - var(--hit)) / 2);
+  left: 50%;
+  translate: -50%;
+}
+/* (upright the player is the bar's second row, the play button in its middle: the headphones and the first of the
+   player's tools at its left, the rest at its right — the two sides near even, so neither runs under the button) */
+:root[data-form='portrait'] .space-root #pp {
+  top: calc(var(--space-top) + var(--space-row) + (var(--space-row) - var(--hit)) / 2);
+}
+:root[data-form='portrait'] .space-root .player .extras {
+  display: contents;
+}
+:root[data-form='portrait'] .space-root .player .extras > :first-child {
+  margin-inline-end: auto;
+}
+/* the progress line out of the bar (SpaceShell.tsx moves it here): alone at the foot of the screen, in its middle, no
+   ground of its own — a halo of the paper keeps it seen over any room (the listener, 2026-12-08) */
+.space-root .seekf {
+  display: none;
+}
+:root[data-form] .space-root .seekf {
+  inset: auto auto var(--space-bottom) 50%;
+  translate: -50%;
+  display: block;
+  width: min(560px, calc(100% - 4 * var(--space-margin)));
+  filter: drop-shadow(0 0 2px var(--bg)) drop-shadow(0 0 6px var(--bg));
+}
+:root[data-form] .space-root .seekf .bar {
+  min-height: 20px;
+}
+:root[data-form] .space-root .seekf .bar::before,
+:root[data-form] .space-root .seekf .bar i {
+  top: 8px;
+  height: 4px;
 }
 /* the song over the rooms, top left under the bar (SpaceShell.tsx moves its two lines here): words alone, kept
    readable over a bright or a dark room by a soft halo of the paper's colour rather than a ground */
@@ -653,16 +692,6 @@
 :root[data-form] .space-root .now span:empty {
   display: none;
 }
-/* (its progress line thicker, as the classic bar's on a phone, under the song; the line in the middle of a strip a
-   finger's edge can catch) */
-:root[data-form] .space-root .player .bar {
-  min-height: 12px;
-}
-:root[data-form] .space-root .player .bar::before,
-:root[data-form] .space-root .player .bar i {
-  top: 4px;
-  height: 4px;
-}
 :root[data-form] .space-root .player .hp {
   padding-inline: 8px;
   font-size: 12px;
@@ -670,8 +699,31 @@
 :root[data-form] .space-root .sign {
   top: var(--space-under);
 }
-:root[data-form] .space-root :is(.subs, .focus) {
+:root[data-form] .space-root .focus {
   bottom: var(--space-bottom);
+}
+/* the radio in the hand (world.ts radioTake): its two actions as buttons at the right, above the progress line — a
+   phone has not the keys that do them elsewhere */
+.space-root .radio-keys {
+  display: none;
+}
+:root[data-form] .space-root .radio-keys:not([hidden]) {
+  inset: auto max(var(--space-margin), env(safe-area-inset-right)) calc(var(--space-bottom) + 32px) auto;
+  display: flex;
+  gap: 8px;
+}
+:root[data-form] .space-root .radio-keys .btn[hidden] {
+  display: none;
+}
+:root[data-form] .space-root .radio-keys .btn {
+  background: var(--space-fill);
+  backdrop-filter: var(--space-blur);
+  box-shadow: var(--shadow-1);
+  font-size: 14px;
+}
+/* (the captions stand above the progress line) */
+:root[data-form] .space-root .subs {
+  bottom: calc(var(--space-bottom) + 28px);
 }
 :root[data-form] .space-root :is(#mini, #p-extra > label) {
   display: none;

@@ -18,6 +18,7 @@ import {
   MODES,
   MODE_ICON,
   playQueueAt,
+  replayQueueAt,
   removeFromQueue,
   reorderQueue,
   clearQueue,
@@ -33,7 +34,7 @@ import { EditModeButton } from '../ui/EditModeButton';
 import { PLAYER, iconOf, label, menuFor, run } from '../commands';
 import { chooseAll, endSelect, invertChosen, selection, startSelect, toggleChosen } from '../selection';
 import { songHsl } from '../ui/songColor';
-import { usePortraitPhone } from '../form';
+import { usePortraitPhone, tapStarts } from '../form';
 import s from './Player.module.css';
 
 /* ---------- progress: written straight to the DOM on every tick ---------- */
@@ -498,20 +499,14 @@ export function PlayerCard({ tools }: { tools?: React.ReactNode }) {
           <Transport big />
           <QueueButton />
         </div>
-        {/* (over the effect lyrics, their tools; on the playing page the edit mode is in the song's ⋯ by its title,
-            so the row is there only for what has no other place) */}
-        {tools ? (
+        {/* (over the effect lyrics, their tools; on the playing page the edit mode and the desktop lyrics are in the
+            song's ⋯ by its title, so the row is there only over the effect lyrics) */}
+        {tools && (
           <div className={s.phoneTools}>
             {tools}
             <EditModeButton bar />
             <Heart id={t.id} />
           </div>
-        ) : (
-          D?.deskFeed && (
-            <div className={s.phoneTools}>
-              <DeskButton />
-            </div>
-          )
         )}
       </div>
     );
@@ -754,9 +749,12 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
               aria-selected={picked ? picked.has(String(x.key)) : undefined}
               onPointerDown={(e) => !picked && down(e, k)}
               onClick={(e) => {
-                if (picked && !(e.target as HTMLElement).closest('button')) toggleChosen(String(x.key));
+                if ((e.target as HTMLElement).closest('button')) return;
+                if (picked) toggleChosen(String(x.key));
+                // (a tap on a phone plays it, the one playing from its start again: form.ts tapStarts)
+                else if (tapStarts()) void replayQueueAt(i);
               }}
-              onDoubleClick={() => !picked && playQueueAt(i)}
+              onDoubleClick={() => !picked && !tapStarts() && playQueueAt(i)}
             >
               <span className={s.qgrip} aria-hidden="true">
                 {picked ? (

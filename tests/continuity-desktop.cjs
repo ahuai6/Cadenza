@@ -184,7 +184,9 @@ async function main() {
       await page.waitForTimeout(3500);
     }
     // (4.0.0-alpha.13) a song running into the next in the effect lyrics: the next one's scene was made in the last
-    // moments of the one before, and is shown with its sound
+    // moments of the one before, and is shown with its sound. (2026-12-08, after 4.1.0: making it ahead is off —
+    // visual.ts MAKE_AHEAD, it brought hitches into the song playing; the next scene is now made as it comes, under the
+    // veil: nothing is made ahead, and the scene still follows its sound promptly)
     const starts = [];
     const onStart = (m) => m.text().startsWith('[start]') && starts.push(m.text());
     page.on('console', onStart);
@@ -210,10 +212,10 @@ async function main() {
     ahead.made = /"ahead":/.test(starts.at(-1) || '');
     console.log('ahead', JSON.stringify(ahead));
     results.ahead = ahead;
-    assert.ok(ahead.made, 'the next song: its scene was the one made ahead');
+    assert.ok(!ahead.made, 'the next song: nothing was made ahead (off)');
     assert.ok(
-      ahead.sceneAfterAudioMs !== null && ahead.sceneAfterAudioMs < 300,
-      'the next song: its scene is shown with its sound',
+      ahead.sceneAfterAudioMs !== null && ahead.sceneAfterAudioMs < 3000,
+      'the next song: its scene follows its sound',
     );
     await page.waitForTimeout(1500);
     // (4.0.0-alpha.9) the canvas left with no picture at all — nothing held over: the song's cover covers it, and goes

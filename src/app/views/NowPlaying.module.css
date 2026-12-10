@@ -317,6 +317,14 @@
 :global(html[data-form='portrait']) .info {
   width: var(--np-cover-phone);
 }
+:global(html[data-form='portrait']) .np:not([data-lyrics-up='true']) {
+  /* (under the big cover the lyrics have a few lines' room: the sung one is the first of them, right under the song's
+     tags, a grid step below them as the tags are below the name — no line left over it in a room this small; the
+     listener, 2026-12-08. NpLyrics reads it): its words on that step, as they are on the name's edge across — the line's
+     own padding (NpLyrics.module.css .line) left above the lyrics' top */
+  --lyr-anchor: 0;
+  --lyr-anchor-offset: -12px;
+}
 :global(html[data-form='portrait']) .np[data-lyrics-up='true'] .info {
   width: 100%;
 }

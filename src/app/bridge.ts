@@ -82,9 +82,13 @@ export interface Playlist {
   link?: { source: string; list: string; at: number };
 }
 /** a song of the library and the same recording on an online source (its twin), and which of them plays */
+/** The versions of one song, keyed by its lead (the library's song, else the first version; electron/versions.cjs):
+ *  `online` the source's version paired with a library song, `others` every further one, `version` the one that plays
+ *  for any of them ('online': `online`; none: each plays itself). */
 export interface Twin {
-  online: TrackId;
-  version?: 'online';
+  online?: TrackId;
+  others?: TrackId[];
+  version?: 'online' | TrackId;
 }
 export interface LibView {
   folders: string[];
@@ -100,6 +104,8 @@ export interface LibView {
   identityConflicts?: { id: TrackId; file: string; reason: 'missing' | 'changed' }[];
   /** online songs marked as instrumentals that are not kept (listed only, or let go from the cache) */
   instrumentals?: TrackId[];
+  /** the listener's own tags for online songs that are not kept, by song (electron/library.cjs onlineTagsView) */
+  onlineTags?: Record<TrackId, Partial<Track['tags']>>;
 }
 /** What changed in the library since the last update: songs whose view changed (new ones join at the end), songs that
  *  left it, and any list that changed. */
@@ -214,7 +220,9 @@ export interface LibApi {
   trash(ids: string[]): Promise<number>;
   playlist(op: string, a?: unknown, b?: unknown): Promise<unknown>;
   /** a library song and its twin: which plays (`version`: 'online' or 'local'), or they are told apart (`unpair`) */
-  twin(id: TrackId, op: 'version' | 'unpair', value?: 'online' | 'local'): Promise<boolean>;
+  /** `version`: the version that plays (a member's id, null for each its own); `unpair`: this one told apart from the
+   *  rest; `merge`: these songs (`id` a list) are one */
+  twin(id: TrackId | TrackId[], op: 'version' | 'unpair' | 'merge', value?: TrackId | null): Promise<boolean>;
   played(id: string): Promise<void>;
   analysis(id: string, version?: number): Promise<unknown>;
   analysisToken(id: string): Promise<AnalysisToken | null>;
@@ -598,6 +606,7 @@ interface HostGlobals {
 export interface PlayerLine {
   postMessage(data: string): void;
   addEventListener(type: 'message', f: (e: { data: unknown }) => void): void;
+  removeEventListener(type: 'message', f: (e: { data: unknown }) => void): void;
 }
 const W: HostGlobals = typeof window !== 'undefined' ? (window as Window & HostGlobals) : {};
 export const D: DesktopApi | null = W.cadenzaDesktop ?? null;
@@ -654,6 +663,10 @@ export const pcmUrl = (id: string, revision: string, at: number) =>
 /** why a request to a source failed */
 export type OnlineWhy =
   | 'verify'
+  | 'sms-number'
+  | 'sms-send'
+  | 'sms-refused'
+  | 'sms-again'
   | 'region'
   | 'signed-out'
   | 'cooldown'
@@ -668,7 +681,8 @@ export type OnlineResult<T> = { ok: true; value: T } | { ok: false; why: OnlineW
 export interface OnlineSource {
   id: string;
   on: boolean;
-  caps: { signIn: 'qr'; search: boolean; playlists: boolean; lyrics: boolean; tiers: string[] };
+  /** `phone`: it also signs in with a code texted to a phone number */
+  caps: { signIn: 'qr'; phone?: boolean; search: boolean; playlists: boolean; lyrics: boolean; tiers: string[] };
   status: 'signed-out' | 'connected' | 'expired';
   /** whether the sign-in is kept for the next start (no secure storage: only until the app closes) */
   kept: boolean;
@@ -693,6 +707,13 @@ export interface OnlineList {
   count: number;
   liked: boolean;
   mine: boolean;
+}
+/** The online home page (electron/online.cjs home): each source signed in with its playlists (or why it could not
+ *  answer), the songs liked on them, and which of those are one song on several sources (`groups`, not kept). */
+export interface OnlineHome {
+  sources: { source: string; lists: OnlineList[]; why: OnlineWhy | null }[];
+  songs: OnlineSong[];
+  groups: TrackId[][];
 }
 /** what a source puts forward on its search shelf: its charts and the playlists it recommends (each opened as a
  *  playlist), and the first songs of its hot chart (null: it has none, or they did not come) */
@@ -725,6 +746,10 @@ export interface OnlineApi {
   pin(ids: string[]): Promise<OnlineResult<void>>;
   signIn(source: string): Promise<OnlineResult<boolean>>;
   cancelSignIn(source: string): Promise<OnlineResult<void>>;
+  /** a phone sign-in: the source texts a code to the number (a QR sign-in under way is given up) */
+  phoneCode(source: string, phone: string): Promise<OnlineResult<boolean>>;
+  /** the phone sign-in done with the code texted */
+  phoneSignIn(source: string, phone: string, code: string): Promise<OnlineResult<boolean>>;
   signOut(source: string): Promise<OnlineResult<boolean>>;
   search(source: string, q: string, page: number): Promise<OnlineResult<{ songs: OnlineSong[]; more: boolean }>>;
   playlists(source: string): Promise<OnlineResult<OnlineList[]>>;
@@ -735,6 +760,8 @@ export interface OnlineApi {
   ): Promise<OnlineResult<{ songs: OnlineSong[]; total: number; next: number | null }>>;
   /** what the source puts forward while nothing is searched */
   discover(source: string): Promise<OnlineResult<OnlineDiscover>>;
+  /** the home page: each source signed in, its playlists, and the songs liked on all of them as one list */
+  home(): Promise<OnlineResult<OnlineHome>>;
   /** keep a source's playlist in the library: followed (`follow`) or copied once; the new playlist's id */
   take(source: string, list: string, name: string, follow: boolean): Promise<OnlineResult<string>>;
   /** what syncing a followed playlist would change, and the token that writes it */

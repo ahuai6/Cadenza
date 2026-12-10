@@ -340,6 +340,10 @@ async function present(
 // opening). When that song comes and nothing it was made from changed, it is shown at once; anything else — another
 // next song, an edit to it, the view closed, the song playing left — drops it. One at a time.
 export const AHEAD_SECONDS = 25;
+/** Whether the next song's scene is made ahead at all. Off since 2026-12-08 (the listener): made while the song
+ *  playing still draws, it brought hitches into that song's last seconds, and the veil between two songs covers the
+ *  wait as well. Kept, not removed, to be turned on again once making a scene no longer competes with the frames. */
+export const MAKE_AHEAD = false;
 let ahead: {
   id: string;
   key: string | null;

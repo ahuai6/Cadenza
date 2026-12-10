@@ -54,7 +54,7 @@ export function SpaceShell() {
   // on a phone the player is part of the bar along the top, after the search and before the way out (the listener,
   // 2026-12-07: one bar, the player right after the search, nothing left empty between them — space.css): its element
   // is moved into the bar, and leaves its own mosaic to the bar's; the song's name and artist leave it for the words
-  // floating at the top left (#now). Each HUD built anew (a language, a scene) is moved again; the scene finds its parts
+  // floating at the top left (#now), its progress line for the foot of the screen (#seekf, 2026-12-08). Each HUD built anew (a language, a scene) is moved again; the scene finds its parts
   // by id, wherever they are.
   useLayoutEffect(() => {
     const at = (id: string) => root.current?.querySelector<HTMLElement>('#' + id),
@@ -63,13 +63,16 @@ export function SpaceShell() {
       now = at('now'),
       title = at('p-title'),
       sub = at('p-sub'),
-      seek = at('p-seek');
-    if (!player || !leave?.parentElement || !now || !title || !sub || !seek) return;
+      seek = at('p-seek'),
+      foot = at('seekf'),
+      song = player?.querySelector<HTMLElement>('.t');
+    if (!player || !leave?.parentElement || !now || !title || !sub || !seek || !foot || !song) return;
     if (phone) {
       leave.parentElement.insertBefore(player, leave);
       player.removeAttribute('data-mosaic');
       now.append(title, sub);
-    } else if (now.contains(title)) seek.before(title, sub);
+      foot.append(seek);
+    } else if (now.contains(title)) song.append(title, sub, seek);
   }, [phone, lang, gen, night]);
   const cfgPresence = usePresence(cfg.open);
   const lastDetail = useRef(detail);

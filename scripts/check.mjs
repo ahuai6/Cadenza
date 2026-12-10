@@ -80,7 +80,7 @@ const SUITES = [
     id: 'playlist-sync',
     cmd: 'node --test tests/playlist-sync.cjs',
     lane: 'logic',
-    on: ['electron/playlist-sync', 'electron/library', 'electron/online'],
+    on: ['electron/playlist-sync', 'electron/versions', 'electron/library', 'electron/online'],
     what: "Playlists from a source: three-way merge, pairing a source's songs with the library's, follow, preview, apply",
   },
   {

@@ -19,6 +19,7 @@ const {
   registrationSeal,
   registrationOpen,
   aesHex,
+  aesOpen,
 } = require('../electron/source-kugou.cjs');
 const { encodeKrc } = require('../electron/krc.cjs');
 const { qrcEncrypt } = require('../electron/qq-lyrics.cjs');
@@ -578,6 +579,26 @@ function fakeKugou(over = {}) {
       st.verifySent = { q, body: JSON.parse(init.body) };
       return json({ status: 1, error_code: 0 });
     }
+    // a phone sign-in (2026-12-08): the code texted is 1234
+    if (u.pathname === '/v7/send_mobile_code') {
+      st.texted = JSON.parse(init.body);
+      return json({ status: 1, error_code: 0 });
+    }
+    if (u.pathname === '/v7/login_by_verifycode') {
+      const body = JSON.parse(init.body);
+      const { key } = openRaw(body.pk.toLowerCase());
+      const sealed = aesOpen(body.params, key);
+      st.phoneSignIn = { q, init, body, key, sealed };
+      if (sealed.code !== '1234') return json({ status: 0, error_code: 34175 });
+      const k = md5(key);
+      return json({
+        status: 1,
+        data: {
+          userid: 4242,
+          secu_params: aesHex({ token: 'PTOKEN', t1: 'PT1', vip_token: 'PVT', vip_type: 6 }, k, k.slice(16)),
+        },
+      });
+    }
     if (u.pathname === '/v2/qrcode') return json({ status: 1, data: { qrcode: 'QRKEY' } });
     if (u.pathname === '/v2/get_userinfo_qrcode') {
       const s = st.qr.shift() ?? 4;
@@ -674,6 +695,7 @@ const kgHosts = {
   risk: KG,
   tracker: KG,
   token: KG,
+  loginRetry: KG,
   verify: KG,
   mobile: KG,
 };
@@ -755,6 +777,45 @@ test('KuGou: signatures, QR sign-in and the account', async () => {
   assert.equal(info.q.appid, '3116');
   // (a member already: no day asked for)
   assert.equal(fake.st.claims.length, 0);
+});
+
+test('KuGou: the phone sign-in, as the concept client sends it (2026-12-08)', async () => {
+  const fake = fakeKugou();
+  const src = kugouOf(fake);
+  assert.equal(src.caps.phone, true);
+  const device = src.newDevice();
+  const session = { device, cookies: {} };
+  await src.phoneSend(session, '13800138000');
+  assert.deepEqual(fake.st.texted, { businessid: 5, mobile: '13800138000', plat: 3 });
+  // a wrong code is a refusal of the sign-in
+  await assert.rejects(src.phoneSignIn(session, '13800138000', '0000'), { code: 'sms-refused' });
+  const cookies = await src.phoneSignIn(session, '13800138000', '1234');
+  assert.deepEqual(
+    [cookies.token, cookies.userid, cookies.t1, cookies.vip_token, cookies.vip_type],
+    ['PTOKEN', '4242', 'PT1', 'PVT', '6'],
+  );
+  const { body, init, sealed, key } = fake.st.phoneSignIn;
+  // (the number and the code only under the fresh key; the number in the open masked as the client masks it)
+  assert.deepEqual(sealed, { mobile: '13800138000', code: '1234' });
+  assert.equal(body.mobile, '13*****0');
+  assert.match(body.pk, /^[0-9A-F]{256}$/);
+  assert.match(key, /^[0-9a-z]{16}$/);
+  assert.equal(body.key, md5('3116' + 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA' + '11440' + body.clienttime_ms));
+  assert.equal(body.t1, aesHex(`|${body.clienttime_ms}`, '5e4ef500e9597fe004bd09a46d8add98', '04bd09a46d8add98'));
+  assert.equal(
+    body.t2,
+    aesHex(
+      `${device.guid}|0f607264fc6318a92b9e13c65db7cd3c|${device.mac}|${device.dev}|${body.clienttime_ms}`,
+      'fd14b35e3f81af3817a20ae7adae7020',
+      '17a20ae7adae7020',
+    ),
+  );
+  assert.deepEqual(
+    [body.plat, body.support_multi, body.gitversion, body.dfid, body.dev],
+    [1, 1, '5f0b7c4', 'DFID1', device.dev],
+  );
+  assert.equal(init.headers['User-Agent'], 'Android16-1070-11440-130-0-LOGIN-wifi');
+  assert.equal(init.headers['support-calm'], '1');
 });
 
 test('KuGou: a request needing verification registers the device and is asked once more', async () => {

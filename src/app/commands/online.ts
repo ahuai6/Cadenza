@@ -1,10 +1,10 @@
 // What can be done with a source's playlist (keep it in the library: followed, or copied once), with a playlist
-// followed from a source (sync it, stop following it), and with a library song that has a twin on a source (which of
-// them plays, or telling them apart). Following and syncing: electron/playlist-sync.cjs.
+// followed from a source (sync it, stop following it), and with one song in several places (which version plays,
+// telling one apart, or saying songs are one). Following and syncing: electron/playlist-sync.cjs.
 import { tx } from '../../i18n';
 import { Lib } from '../bridge';
 import { lib, toast, trackOf } from '../state';
-import { followList, sourceName, syncPlaylist } from '../online';
+import { followList, keepVersions, sourceName, syncPlaylist, versionsOf } from '../online';
 import { define } from './registry';
 
 /** the library's playlist following this source's playlist, if any */
@@ -69,23 +69,30 @@ define({
   },
 });
 
-/* ---------- a library song with a twin on a source ---------- */
-const twinOf = (id: string) => lib.get().twins?.[id];
+/* ---------- one song in several places: the library and sources (electron/versions.cjs) ---------- */
+/** where a song is, as the listener knows it: the library's file, or its source's name */
+const placeOf = (id: string) => trackOf(id)?.origin?.source ?? 'local';
+const placeName = (id: string) => (placeOf(id) === 'local' ? tx('s.twin.local') : sourceName(placeOf(id)));
 define({
   id: 'track.version',
   on: 'track',
   section: 'play',
   icon: 'disc',
   label: () => tx('s.twin.version'),
-  when: (t) => !!twinOf(t.track.id) && !!trackOf(twinOf(t.track.id)!.online),
+  when: (t) => (versionsOf(t.track.id)?.members.filter((m) => trackOf(m)).length ?? 0) > 1,
   sub: (t) => {
-    const twin = twinOf(t.track.id)!;
-    const source = trackOf(twin.online)?.origin?.source ?? '';
-    const choose = (v: 'online' | 'local') => () => void Lib?.twin(t.track.id, 'version', v);
-    return [
-      { label: tx('s.twin.local'), icon: twin.version ? undefined : 'check', run: choose('local') },
-      { label: sourceName(source), icon: twin.version === 'online' ? 'check' : undefined, run: choose('online') },
-    ];
+    const v = versionsOf(t.track.id)!;
+    // (none chosen: each version plays itself — this one, here)
+    const playing = v.chosen ?? t.track.id;
+    // (a group the home page found is kept first: the library's lead may differ from the page's, so the version is
+    // named by itself — the lead chosen is none chosen)
+    const choose = async (m: string) => {
+      if (!(await keepVersions(v))) return toast(tx('s.twin.merge.no'));
+      await Lib?.twin(m, 'version', m);
+    };
+    return v.members
+      .filter((m) => trackOf(m))
+      .map((m) => ({ label: placeName(m), icon: m === playing ? 'check' : undefined, run: () => void choose(m) }));
   },
 });
 define({
@@ -94,8 +101,26 @@ define({
   section: 'remove',
   icon: 'close',
   label: () => tx('s.twin.unpair'),
-  when: (t) => !!twinOf(t.track.id),
+  when: (t) => !!versionsOf(t.track.id),
   run: async (t) => {
-    if (await Lib?.twin(t.track.id, 'unpair')) toast(tx('s.twin.unpair.done'));
+    const v = versionsOf(t.track.id)!;
+    if ((await keepVersions(v)) && (await Lib?.twin(t.track.id, 'unpair'))) toast(tx('s.twin.unpair.done'));
+  },
+});
+define({
+  id: 'tracks.merge',
+  on: 'tracks',
+  section: 'make',
+  icon: 'disc',
+  label: () => tx('s.twin.merge'),
+  // (songs from different places — one from the library, one from each source — not one song already)
+  when: (t) => {
+    if (t.ids.length < 2 || t.ids.length > 8 || !t.ids.every((id) => trackOf(id))) return false;
+    const lead = versionsOf(t.ids[0])?.lead;
+    if (lead && t.ids.every((id) => versionsOf(id)?.lead === lead)) return false;
+    return new Set(t.ids.map(placeOf)).size === t.ids.length;
+  },
+  run: async (t) => {
+    toast(tx((await Lib?.twin(t.ids, 'merge')) ? 's.twin.merge.done' : 's.twin.merge.no'));
   },
 });

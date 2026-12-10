@@ -147,6 +147,10 @@ export function NpLyrics({
     /** the lyrics' own height (px), measured with the lines (read in every frame of a move: never asked of the page
      *  there — asked after the lines were written to, it laid the page out again for each line, 4.0.0) */
     h: 600,
+    /** where the sung line stands, a share of the lyrics' height, when the page's layout says (--lyr-anchor); NaN: this
+     *  component's own place. `anchorPx` moves it further (px, --lyr-anchor-offset) */
+    anchorK: NaN,
+    anchorPx: 0,
     ls: [] as (LS | null)[],
     cur: -2,
     manual: 0,
@@ -300,7 +304,9 @@ export function NpLyrics({
     const S = st.current,
       H = S.h,
       // (on the bar the sung line stays near the top of the lines, however tall they are: the lines to come below it)
-      anchor = dock ? Math.min(H * 0.23, 52) : H * (compact ? 0.38 : 0.34),
+      anchor = dock
+        ? Math.min(H * 0.23, 52)
+        : H * (Number.isFinite(S.anchorK) ? S.anchorK : compact ? 0.38 : 0.34) + S.anchorPx,
       a = S.tops[Math.max(0, idx)] || 0,
       now = performance.now();
     S.ls.forEach((w, i) => {
@@ -388,6 +394,9 @@ export function NpLyrics({
     });
     S.tops = lineEls.current.map((el) => (el ? el.offsetTop : 0));
     S.h = box.current ? box.current.clientHeight : 600;
+    const own = box.current ? getComputedStyle(box.current) : null;
+    S.anchorK = own ? parseFloat(own.getPropertyValue('--lyr-anchor')) : NaN;
+    S.anchorPx = (own && parseFloat(own.getPropertyValue('--lyr-anchor-offset'))) || 0;
     const fs = lineEls.current.find(Boolean);
     S.gap = fs ? Math.round(parseFloat(getComputedStyle(fs).fontSize) * 0.9) : 0;
     if (box.current) box.current.style.setProperty('--gap', S.gap + 'px');

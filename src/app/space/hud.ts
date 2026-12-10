@@ -46,6 +46,8 @@ export const hudHtml = () => `
   </div>
 </header>
 <div class="hud now" id="now"></div>
+<div class="hud seekf" id="seekf"></div>
+<div class="hud radio-keys" id="radio-keys" hidden><button class="btn" id="radio-tune">${esc(ts('radio.change'))}</button><button class="btn" id="radio-drop">${esc(ts('radio.putDown'))}</button></div>
 <div class="hud pager card" id="pager" data-mosaic hidden><button class="cfg" id="pg-prev" aria-label="${esc(ts('pagePrev'))}" title="${esc(ts('pagePrev'))}">${chev('m15 18-6-6 6-6')}</button><span id="pg-n"></span><button class="cfg" id="pg-next" aria-label="${esc(ts('pageNext'))}" title="${esc(ts('pageNext'))}">${chev('m9 18 6-6-6-6')}</button></div>
 <div class="hud sign" id="sign" style="opacity:0"><i>The Gallery</i><b>${esc(ts('room.gallery'))} · ${esc(ts('room.gallery.sub'))}</b><u></u></div>
 <div class="hud focus card" id="focus" data-mosaic data-presence hidden>

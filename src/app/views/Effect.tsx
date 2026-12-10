@@ -229,7 +229,20 @@ export function FxPanelButton({ className }: { className?: string }) {
  *  cover over a blur of itself, as the playing page shows it, in place of an empty frame; it fades as the scene's first
  *  frame comes. While a change of style is made ready (Engine.restyling) the canvas still holds the last frame: a veil
  *  over it then, frosted, with no cover — the song's cover laid over the picture is for a canvas with nothing on it
- *  (4.1.0, the listener). The kind is kept while it fades, so the veil never turns into the cover as it goes. */
+ *  (4.1.0, the listener). The kind is kept while it fades, so the veil never turns into the cover as it goes. It leaves
+ *  VEIL_HOLD_MS after the first frame, not with it: the scene's first moments of drawing are its heaviest, and they
+ *  pass under the veil (the listener, 2026-12-08). */
+const VEIL_HOLD_MS = 1000;
+/** `on`, and still true for `ms` after it turns false (it turns true at once) */
+function useHeldOn(on: boolean, ms: number) {
+  const [held, setHeld] = useState(on);
+  useEffect(() => {
+    if (on) return setHeld(true);
+    const timer = setTimeout(() => setHeld(false), ms);
+    return () => clearTimeout(timer);
+  }, [on, ms]);
+  return on || held;
+}
 function Waiting({
   shown,
   cover,
@@ -245,9 +258,11 @@ function Waiting({
     (on) => engine.on('picture', on),
     () => engine.pictured,
   );
-  const up = shown && !pictured;
+  const waiting = useHeldOn(!pictured, VEIL_HOLD_MS),
+    up = shown && waiting;
   const veil = useRef(false);
-  if (up) veil.current = engine.restyling;
+  // (the kind read only while there is truly nothing new to show: not changed in the second it is held)
+  if (shown && !pictured) veil.current = engine.restyling;
   return (
     <div
       className={s.waiting}

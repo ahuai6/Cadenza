@@ -38,3 +38,38 @@ img.qr {
   max-width: 300px;
   margin: 0;
 }
+/* a phone sign-in: the number with its send button on one row, the code under it, what happened under both */
+.phone {
+  display: grid;
+  /* (the column no wider than the dialog: an input's own width, some 20 letters, had pushed the send button and the
+     code past a phone's dialog) */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 6px 0 4px;
+}
+.phone input {
+  width: 100%;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+/* (the send button keeps one width while it counts down: the number field beside it does not move) */
+.row > button {
+  min-width: 10.5em;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.phone > p {
+  margin: 0;
+  min-height: 2.6em;
+}
+/* the other way to sign in stands apart, at the footer's start */
+.other {
+  margin-inline-end: auto;
+}

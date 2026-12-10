@@ -17,6 +17,7 @@ import {
   libraryTracks,
 } from '../state';
 import { player, playIds, enqueue, setMode, shufflePick } from '../playback/player';
+import { tapStarts } from '../form';
 import { Icon } from '../ui/icons';
 import { Button, IconButton, Cover, Mosaic, Empty, Dropdown, Turn, Seg } from '../ui/kit';
 import { LiveEq } from '../ui/LiveEq';
@@ -42,7 +43,7 @@ import { askText } from './Modals';
 import { AlbumLine } from './AlbumLine';
 import { PlaylistCover } from '../ui/PlaylistCover';
 import { Marquee } from '../ui/Marquee';
-import { sourceName, whyText } from '../online';
+import { playable, sourceName, whyText } from '../online';
 import { SourceTag } from '../ui/SourceTag';
 import { PageBack } from './PageBack';
 import { jumpBack, jumpBackLabel } from '../actions/jump';
@@ -624,7 +625,7 @@ const TrackRow = memo(function TrackRow({
       onClick={(e) => {
         if (!(e.target as HTMLElement).closest('button, a, input')) actions.click(e, t, i);
       }}
-      onDoubleClick={() => !choosing && actions.play(t)}
+      onDoubleClick={() => !choosing && !tapStarts() && actions.play(t)}
       onKeyDown={(e) => {
         if (e.currentTarget !== e.target) return;
         if (e.key === 'Enter' && !choosing) actions.play(t);
@@ -826,26 +827,29 @@ export const TrackList = memo(function TrackList({
           startSelect(n.me, []);
           chooseRange(ids, n.anchor, i);
         }
-        // (a plain click only marks where a run with Shift starts)
+        // (a plain click only marks where a run with Shift starts — and on a phone, where a tap is all there is, plays the
+        // song, from its start again when it is the one playing, as a double click does: the listener, 2026-12-08)
         else {
           n.anchor = i;
+          if (tapStarts()) play(t);
           return;
         }
         n.anchor = i;
       },
-      play(t) {
-        if (t.protected) {
-          // (an online song this account may not play says so; a file a service encrypted, why it does not play)
-          toast(t.origin ? whyText(t.remote === 'gone' ? 'gone' : 'locked') : tx('s.protectedHelp'), 4200);
-          return;
-        }
-        const ids = now.current.shown.map((x) => x.id);
-        playIds(ids, ids.indexOf(t.id));
-      },
+      play,
       menu: (e, t) => trackMenu(e, t, now.current.shown, now.current.playlist, now.current.me),
     }),
     [],
   );
+  function play(t: Track) {
+    if (!playable(t.id)) {
+      // (an online song this account may not play says so; a file a service encrypted, why it does not play)
+      toast(t.origin ? whyText(t.remote === 'gone' ? 'gone' : 'locked') : tx('s.protectedHelp'), 4200);
+      return;
+    }
+    const ids = now.current.shown.map((x) => x.id);
+    playIds(ids, ids.indexOf(t.id));
+  }
   const { on: windowed, reveal } = win;
   useEffect(() => {
     if (!windowed) return;

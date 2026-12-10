@@ -208,12 +208,13 @@ function MetaModal({ m }: { m: { id: string; tab?: string } }) {
           onChange={setTab}
           options={[
             ['edit', tx('s.meta.edit'), 'lyrics'],
-            ['cover', tx('s.meta.cover'), 'image'],
+            // (an online song not kept has no file here to take a cover into: its tags only)
+            ...(t.remote ? [] : [['cover', tx('s.meta.cover'), 'image'] as [string, string, string]]),
           ]}
         />
       </div>
       {tab === 'edit' && <EditTab key={t.id} t={t} />}
-      {tab === 'cover' && <CoverTab t={t} />}
+      {tab === 'cover' && !t.remote && <CoverTab t={t} />}
     </>
   );
 }
@@ -267,7 +268,7 @@ function EditTab({ t }: { t: Track }) {
           </label>
         ))}
       </div>
-      <p className={s.help}>{tx('s.meta.editHelp')}</p>
+      <p className={s.help}>{tx(t.origin ? 's.meta.editHelpOnline' : 's.meta.editHelp')}</p>
       {filledTags && <p className={s.help}>{tx('s.filled.tagsNote', { source: t.filledFrom || '' })}</p>}
       <footer className={s.foot}>
         {t.edited && (

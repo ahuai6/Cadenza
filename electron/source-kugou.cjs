@@ -27,6 +27,8 @@ const HOSTS = {
   risk: 'https://userservice.kugou.com',
   tracker: 'http://tracker.kugou.com',
   token: 'http://login.user.kugou.com',
+  /** the phone sign-in's (upstream login_cellphone.js) */
+  loginRetry: 'https://loginserviceretry.kugou.com',
   verify: 'https://verifyservice.kugou.com',
   mobile: 'https://m.kugou.com',
   login: 'https://login-user.kugou.com',
@@ -844,7 +846,7 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
 
   return {
     id: 'kugou',
-    caps: { signIn: 'qr', search: true, playlists: true, lyrics: true, tiers: TIERS },
+    caps: { signIn: 'qr', phone: true, search: true, playlists: true, lyrics: true, tiers: TIERS },
     /** a fresh device as Folia's bridge makes one (createDeviceCookies): an id made up once (mid: md5 of it read as
      *  a number), a hardware code and a MAC address; its `dfid` is the one KuGou's registration gives (none yet: '-') */
     newDevice: () => {
@@ -918,6 +920,75 @@ function createKugou({ fetch, hosts: given = {}, now = Date.now, publicKey = PUB
           },
         };
       throw new SourceError('service', 'qr ' + status);
+    },
+    /**
+     * A phone sign-in (2026-12-08): KuGou texts a code to the account's number, and the code signs in as the concept
+     * client would (upstream module/captcha_sent.js and login_cellphone.js, its light-client branch: the number and the
+     * code sealed with a fresh key, the key under the client's public key, the device's t1/t2 as a renewal sends them).
+     */
+    async phoneSend(session, phone, signal) {
+      const json = await call(
+        session,
+        {
+          host: hosts.token,
+          path: '/v7/send_mobile_code',
+          method: 'POST',
+          body: { businessid: 5, mobile: phone, plat: 3 },
+        },
+        signal,
+      );
+      if (Number(json?.status) !== 1)
+        throw new SourceError('sms-send', 'status ' + json?.status + ' ' + json?.error_code);
+    },
+    async phoneSignIn(session, phone, code, signal) {
+      const d = session.device,
+        at = now();
+      const fresh = aesFresh({ mobile: phone, code });
+      const json = await call(
+        session,
+        {
+          host: hosts.loginRetry,
+          path: '/v7/login_by_verifycode',
+          method: 'POST',
+          headers: { 'support-calm': '1', 'User-Agent': 'Android16-1070-11440-130-0-LOGIN-wifi' },
+          body: {
+            plat: 1,
+            support_multi: 1,
+            t1: aesHex(`|${at}`, RENEW.t1Key, RENEW.t1Iv),
+            t2: aesHex(
+              `${d.guid}|${RENEW.t2Salt}|${d.mac || '02:00:00:00:00:00'}|${d.dev || ''}|${at}`,
+              RENEW.t2Key,
+              RENEW.t2Iv,
+            ),
+            clienttime_ms: at,
+            // (the number masked as the client masks it: the whole of it is in `params`)
+            mobile: `${phone.slice(0, 2)}*****${phone.slice(10, 11)}`,
+            key: md5(String(APPID) + PARAMS_SALT + String(CLIENTVER) + at),
+            pk: seal({ clienttime_ms: at, key: fresh.key }).toUpperCase(),
+            params: fresh.str,
+            dfid: d.dfid && d.dfid !== '-' ? d.dfid : randomString(24),
+            dev: d.dev || '',
+            gitversion: '5f0b7c4',
+          },
+        },
+        signal,
+      );
+      if (Number(json?.status) !== 1 || !json?.data)
+        throw new SourceError('sms-refused', 'status ' + json?.status + ' ' + json?.error_code);
+      let data = json.data;
+      if (data.secu_params) {
+        const opened = aesOpen(String(data.secu_params), fresh.key);
+        data = typeof opened === 'object' && opened ? { ...data, ...opened } : { ...data, token: opened };
+      }
+      if (!data.token || !data.userid) throw new SourceError('service', 'no token');
+      return {
+        token: String(data.token),
+        userid: String(data.userid),
+        ...(data.t1 ? { t1: String(data.t1) } : {}),
+        nickname: String(data.nickname || ''),
+        pic: String(data.pic || ''),
+        ...(data.vip_token ? { vip_token: String(data.vip_token), vip_type: String(data.vip_type ?? '') } : {}),
+      };
     },
     async account(session, signal) {
       const c = session.cookies;

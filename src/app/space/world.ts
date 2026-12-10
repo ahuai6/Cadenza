@@ -968,7 +968,9 @@ export function createWorld(
       g.rotation.y = s.ry;
       world.add(g);
       mesh(box(2.1, 2.1, 0.06), MAT.ink, g).position.z = 0.03;
-      mesh(box(1.98, 1.98, 0.07), MAT.ivory, g).position.z = 0.035;
+      // (the mount's back inside the frame's, not on the same plane: seen from behind as a page turns, the two backs
+      // fought over the same depth and flickered — 2026-12-08)
+      mesh(box(1.98, 1.98, 0.05), MAT.ivory, g).position.z = 0.045;
       const art = new THREE.Mesh(
         new THREE.PlaneGeometry(1.6, 1.6),
         flat('#fff', { map: thumbs.get(bind.cover(a.cover), a.key) }),
@@ -982,21 +984,38 @@ export function createWorld(
       albumMeshes.push({ g, art, pl, s });
     });
   }
-  // a page turned: each frame swings in about its upright axis, one after another along the wall
-  const flips: { o: THREE.Object3D; base: number; from: number; t0: number }[] = [];
+  // a page turned: each frame swings in about its upright axis, one after another along the wall — stood out from the
+  // wall by as much as its turned half would reach behind it, so no part of it passes through the wall (that crossing
+  // drew ink lines that came and went, 2026-12-08)
+  /** half a frame's width (m), what its edge reaches behind its middle when it is turned a quarter */
+  const FLIP_REACH = 1.08;
+  const flips: { o: THREE.Object3D; base: number; at: THREE.Vector3; from: number; t0: number }[] = [];
   function flipIn(objs: THREE.Object3D[], dir: number) {
     const t0 = performance.now();
     objs.forEach((o, k) => {
-      flips.push({ o, base: o.rotation.y, from: (dir >= 0 ? 1 : -1) * Math.PI * 0.5, t0: t0 + k * 45 });
-      o.rotation.y += (dir >= 0 ? 1 : -1) * Math.PI * 0.5;
+      flips.push({
+        o,
+        base: o.rotation.y,
+        at: o.position.clone(),
+        from: (dir >= 0 ? 1 : -1) * Math.PI * 0.5,
+        t0: t0 + k * 45,
+      });
+      flipPose(flips[flips.length - 1], 0);
     });
+  }
+  function flipPose(f: (typeof flips)[number], e: number) {
+    const a = f.from * (1 - e),
+      out = FLIP_REACH * Math.abs(Math.sin(a));
+    f.o.rotation.y = f.base + a;
+    // (out along the wall's normal: the frame's own +z as it hangs)
+    f.o.position.set(f.at.x + Math.sin(f.base) * out, f.at.y, f.at.z + Math.cos(f.base) * out);
   }
   function flipStep(now: number) {
     for (let k = flips.length - 1; k >= 0; k--) {
       const f = flips[k],
         u = Math.max(0, Math.min(1, (now - f.t0) / 420)),
         e = 1 - Math.pow(1 - u, 3);
-      f.o.rotation.y = f.base + f.from * (1 - e);
+      flipPose(f, e);
       if (u >= 1) flips.splice(k, 1);
     }
   }
@@ -1807,6 +1826,9 @@ export function createWorld(
     ui.openSettings(SECTION_OF[key]);
   }
   let shadowSize = 0;
+  /** the most picture pixels to a CSS pixel: a computer's, and a phone's (2026-12-08) */
+  const DESK_PIXELS = 1.5,
+    PHONE_PIXELS = 1;
   // Cadenza's picture-quality modes: as designed; optimised (no second ink scale, half the motes, softer bloom);
   // lite (no beams' volumes or bloom, four samples per mosaic block, a quarter of the motes, at most 75 % resolution)
   function quality() {
@@ -1827,13 +1849,22 @@ export function createWorld(
     updateAmbient();
     dream.enabled = S.dream !== false;
     glow.enabled = S.dream !== false && S.gfx !== 'lite';
-    ink.mat.uniforms.w.value = { thin: 0.8, mid: 1.2, bold: 1.8 }[S.line] || 1.2;
     const size = { high: 4096, mid: 2048, low: 1024 }[S.shadow] || 4096;
     if (size !== shadowSize) {
       shadowSize = size;
       fitSun(size);
     }
-    const pr = Math.min(1.5, devicePixelRatio || 1) * (+S.res || 1) * (S.gfx === 'lite' ? 0.75 : 1);
+    // (a phone draws the rooms at fewer pixels than a computer: its frames are dearer and its screen small enough that
+    // the difference is not seen — the listener, 2026-12-08; html[data-form] is set only on a phone, form.ts)
+    const phone = !!document.documentElement.dataset.form,
+      pr =
+        Math.min(phone ? PHONE_PIXELS : DESK_PIXELS, devicePixelRatio || 1) *
+        (+S.res || 1) *
+        (S.gfx === 'lite' ? 0.75 : 1);
+    // (the ink's width is in the picture's pixels: at fewer of them it is drawn as thin on the screen as at the
+    // computer's ratio, rather than wider with each larger pixel)
+    ink.mat.uniforms.w.value =
+      ({ thin: 0.8, mid: 1.2, bold: 1.8 }[S.line] || 1.2) * (phone ? Math.min(1, pr / DESK_PIXELS) : 1);
     if (Math.abs(renderer.getPixelRatio() - pr) > 0.001) {
       renderer.setPixelRatio(pr);
       composer.setPixelRatio(pr);
@@ -2156,6 +2187,8 @@ export function createWorld(
   const pager = $('pager'),
     pagerN = $('pg-n');
   $('pg-prev').addEventListener('click', () => turnPage(-1), { signal: ac.signal });
+  $('radio-tune').addEventListener('click', () => tuneRadio(), { signal: ac.signal });
+  $('radio-drop').addEventListener('click', () => radioTake(false), { signal: ac.signal });
   $('pg-next').addEventListener('click', () => turnPage(1), { signal: ac.signal });
   let pagerWas = '';
   function pagerTick() {
@@ -2531,12 +2564,14 @@ export function createWorld(
       // (from the camera's own turn this frame, not its last drawn matrix: the radio never trails the view)
       _rf.set(0, 0, -1).applyQuaternion(camera.quaternion);
       _rr.set(1, 0, 0).applyQuaternion(camera.quaternion);
-      // (a little smaller in the hand than on the floor, its face to you, clear of the player card)
+      // (a little smaller in the hand than on the floor, its face to you, clear of the player card; held further off
+      // on a screen narrower than it is tall, whose view is narrow across — near, it filled half a phone held upright)
+      const away = Math.sqrt(Math.max(1, 1 / camera.aspect));
       R.g.position
         .copy(camera.position)
-        .addScaledVector(_rf, 0.72)
-        .addScaledVector(_rr, 0.2)
-        .add(new V3(0, -0.26, 0));
+        .addScaledVector(_rf, 0.72 * away)
+        .addScaledVector(_rr, 0.2 * away)
+        .add(new V3(0, -0.26 * away, 0));
       R.g.rotation.set(0.25, me.yaw, 0, 'YXZ');
       R.g.scale.setScalar(0.78);
       R.src.pos.copy(R.g.position);
@@ -2566,8 +2601,13 @@ export function createWorld(
     if (on === R.held) return;
     R.held = on;
     R.blobAt.visible = !on;
-    // (in the hand it is out of the reticle, and its tip with it: how to put it down, and to tune it, said once)
-    if (on)
+    // (by touch there are no keys: while it is in the hand two buttons put it down and change the station — shown on a
+    // phone only, space.css; 2026-12-08)
+    $('radio-keys').hidden = !on;
+    ($('radio-tune') as HTMLButtonElement).hidden = !SOURCES.some((s) => s.connected);
+    // (in the hand it is out of the reticle, and its tip with it: how to put it down, and to tune it, said once — with
+    // the keys, which a phone has not)
+    if (on && !document.documentElement.dataset.form)
       bind.say([ts('radio.held'), SOURCES.some((s) => s.connected) && ts('radio.tune')].filter(Boolean).join(' · '));
     if (!on) {
       const ahead = new V3(-Math.sin(me.yaw), 0, -Math.cos(me.yaw)),

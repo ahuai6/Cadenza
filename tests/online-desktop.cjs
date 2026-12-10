@@ -148,15 +148,34 @@ async function main() {
     await page.locator('[data-test=online-connect]').waitFor();
     await shot('connect');
 
-    // connecting: the code, then (third poll) connected
+    // connecting: the code (kept waiting here), then by phone instead (2026-12-08): a number that is not one is said so,
+    // the code texted, a wrong code refused as a refusal (not a sign-in run out), the right one connects
+    fake.state.qrHold = true;
     await page.locator('[data-test=online-connect]').click();
     const dialog = page.locator('[data-test=online-signin]');
     await dialog.locator('svg').waitFor();
     await shot('qr');
+    await page.locator('[data-test=online-signin-phone]').click();
+    const byPhone = page.locator('[data-test=online-signin-by-phone]');
+    await byPhone.getByRole('textbox', { name: '手机号' }).fill('123');
+    await page.locator('[data-test=online-phone-send]').click();
+    await byPhone.getByText('请输入 11 位中国大陆手机号。').waitFor();
+    await byPhone.getByRole('textbox', { name: '手机号' }).fill('138 0013 8000');
+    await page.locator('[data-test=online-phone-send]').click();
+    await byPhone.getByText('验证码已发送，请查看短信。').waitFor();
+    assert.match(await page.locator('[data-test=online-phone-send]').textContent(), /秒后可重新发送/);
+    assert.deepEqual(fake.state.texted, { 13800138000: '1234' });
+    await byPhone.getByRole('textbox', { name: '验证码' }).fill('0000');
+    await page.locator('[data-test=online-phone-sign-in]').click();
+    await byPhone.getByText('登录没有成功，请检查验证码，或用二维码登录。').waitFor();
+    await shot('phone');
+    await byPhone.getByRole('textbox', { name: '验证码' }).fill('1234');
+    await page.locator('[data-test=online-phone-sign-in]').click();
     await page.waitForFunction(() => window.__cadenza.online.get().sources[0]?.status === 'connected', null, {
       timeout: 20000,
     });
-    await dialog.waitFor({ state: 'detached' });
+    await byPhone.waitFor({ state: 'detached' });
+    fake.state.qrHold = false;
     // (4.0.0) then whether to sync the account's playlists: choosing which, none chosen for the listener; given up here
     // (the playlists are followed one by one further down)
     const syncAsk = page.getByRole('dialog');
@@ -227,6 +246,15 @@ async function main() {
     await tabs.getByRole('button', { name: '网易云音乐' }).click();
     await page.locator('[data-test=online] [role=listitem]').nth(4).waitFor();
     assert.equal(await page.locator('[data-test=online-search]').inputValue(), 'ids:1,2,3,601,701');
+    // (2026-12-08) the home page, first among the sources: each signed-in source's playlists under its name, then the
+    // songs liked on any of them as one list (QQ Music is not signed in here: only NetEase's)
+    await tabs.getByRole('button', { name: '主页' }).click();
+    await page.locator('[data-test=online-home-netease] > div').first().waitFor({ timeout: 15000 });
+    assert.match(await page.locator('[data-test=online-home]').textContent(), /来自网易云音乐/);
+    await page.locator('[data-test=online-home-songs] [role=listitem]').first().waitFor({ timeout: 15000 });
+    await shot('home');
+    await tabs.getByRole('button', { name: '网易云音乐' }).click();
+    await page.locator('[data-test=online] [role=listitem]').nth(4).waitFor();
     await get(() => window.__cadenza.setSettings({ srcQq: false }));
     await tabs.waitFor({ state: 'detached' });
 
@@ -237,6 +265,31 @@ async function main() {
     await page.waitForFunction(() => window.__cadenza.ui.get().toast?.text.includes('不能播放'));
     assert.equal(await get(() => window.__cadenza.player.get().id), shownBefore);
     assert.equal(await get(() => window.__cadenza.player.get().playing), false);
+
+    // (2026-12-08) an online song not kept — this one may not even be played — takes the listener's own tags, kept in
+    // Cadenza by its identity and shown over what the source says; given up, the source's are shown again
+    const listedId = await get(() => window.__cadenza.online.get().found.songs[3]?.id ?? null);
+    assert.ok(listedId, 'a listed online song to edit');
+    // (edit mode on: the listener's changes are taken only in it)
+    await page.keyboard.press('Control+Shift+E');
+    const edited = await get(async (id) => {
+      const ok = await window.cadenzaLib.editMeta(id, { title: 'My own name', artist: '' });
+      const t0 = Date.now();
+      while (!window.__cadenza.lib.get().onlineTags?.[id] && Date.now() - t0 < 5000)
+        await new Promise((r) => setTimeout(r, 50));
+      return { ok, tags: window.__cadenza.lib.get().onlineTags?.[id] ?? null };
+    }, listedId);
+    assert.ok(edited.ok && edited.tags?.title === 'My own name', 'online tags kept: ' + JSON.stringify(edited));
+    await page.locator('[data-test=online]').getByText('My own name').first().waitFor();
+    const restored = await get(async (id) => {
+      const ok = await window.cadenzaLib.clearMeta(id, 'tags');
+      const t0 = Date.now();
+      while (window.__cadenza.lib.get().onlineTags?.[id] && Date.now() - t0 < 5000)
+        await new Promise((r) => setTimeout(r, 50));
+      return { ok, left: window.__cadenza.lib.get().onlineTags?.[id] ?? null };
+    }, listedId);
+    assert.ok(restored.ok && !restored.left, 'online tags given up: ' + JSON.stringify(restored));
+    await page.keyboard.press('Control+Shift+E');
 
     // play: fetched, kept, playing, with the platform's lyrics and their translation laid in
     await page.locator('[data-test=online] [role=listitem]').first().dblclick();
@@ -453,6 +506,22 @@ async function main() {
     await page.waitForTimeout(1500);
     p = await followed();
     assert.deepEqual(p.tracks, [key(1), key(3), key(9), key(4)]);
+    // (2026-12-08) the listener says they are one after all: the library's song leads, the source's is its version, what
+    // they were told apart by is forgotten; two songs from one place are never one
+    const merged = await get(
+      async ([a, b]) => {
+        const ok = await window.cadenzaLib.twin([a, b], 'merge');
+        const t0 = Date.now();
+        while (!window.__cadenza.lib.get().twins[a] && Date.now() - t0 < 5000)
+          await new Promise((r) => setTimeout(r, 50));
+        return { ok, twin: window.__cadenza.lib.get().twins[a] ?? null };
+      },
+      [local3, key(3)],
+    );
+    assert.deepEqual(merged, { ok: true, twin: { online: key(3) } });
+    assert.equal(await get(([a, b]) => window.cadenzaLib.twin([a, b], 'merge'), [key(1), key(3)]), false);
+    await get((id) => window.cadenzaLib.twin(id, 'unpair'), key(3));
+    await page.waitForFunction((id) => !window.__cadenza.lib.get().twins[id], local3);
     fake.state.trackIds = null;
     // (the queue as the restart below expects it: the favourited online song, paused)
     await get((id) => window.__cadenza.api.playIds([id], 0, { play: false }), id3);

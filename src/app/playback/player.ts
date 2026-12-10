@@ -26,6 +26,7 @@ import { NativeOutput, nativeOn, nativeStdMusic, onNativeCommand } from './nativ
 import { MODES, NO_MV, player, projection } from './projection';
 import {
   AHEAD_SECONDS,
+  MAKE_AHEAD,
   cancelVisual,
   dropAhead,
   makeAhead,
@@ -35,7 +36,7 @@ import {
   visualTrace,
 } from './visual';
 import { tracePhase } from './trace';
-import { ensurePlayable, mediaOf, pinOnline, twinOf, whyText } from '../online';
+import { ensurePlayable, fallbacksOf, mediaOf, pinOnline, playable, whyText } from '../online';
 export { MODES, MODE_ICON, player, type Mode, type MvState } from './projection';
 
 export function forgetPrepared(id: string) {
@@ -79,17 +80,21 @@ const transport = new PlaybackCoordinator<PreparedOutput>(
         await edit.catch(() => {});
       }
       request.signal.throwIfAborted();
-      // (the song's own file plays, or its twin on a source when the listener chose it; when its own file will not
-      // play, its twin does — online.ts mediaOf)
+      // (the song plays itself, or the version of it the listener chose; when that one will not play, the next of its
+      // versions that does — online.ts mediaOf, fallbacksOf)
       const own = mediaOf(request.entry.id);
-      let output: PreparedOutput;
-      try {
-        output = await openOutput(request, own);
-      } catch (error) {
-        const twin = own === request.entry.id ? twinOf(own) : null;
-        if (!twin || request.signal.aborted) throw error;
-        output = await openOutput(request, twin);
+      let output: PreparedOutput | null = null;
+      let failure: unknown = null;
+      for (const id of [own, ...fallbacksOf(request.entry.id, own)]) {
+        try {
+          output = await openOutput(request, id);
+          break;
+        } catch (error) {
+          failure ??= error;
+          if (request.signal.aborted) throw error;
+        }
       }
+      if (!output) throw failure;
       if (tr) tracePhase(tr, 'audioPrepared', performance.now() - tr.t0);
       return output;
     },
@@ -191,15 +196,17 @@ transport.subscribe((s, previous) => {
   engine.transportChanged();
 });
 /* The next song's scene is made in the last moments of the one playing, while a view that shows it is open (visual.ts
-   makeAhead); it follows the same next song the audio is read ahead for, and is let go when that changes. */
-engine.on('tick', () => {
-  // (not wanted at all: let go; between songs, paused or with nothing next: kept, and nothing new made)
-  if (engine.view === 'hidden' || settings.get().gfx === 'lite') return dropAhead();
-  const s = transport.get();
-  const next = s.candidate;
-  if (s.phase !== 'playing' || !next || !s.target || next.id === s.target.id) return;
-  if (s.duration > 0 && s.duration - transport.time <= AHEAD_SECONDS) makeAhead(next.id);
-});
+   makeAhead); it follows the same next song the audio is read ahead for, and is let go when that changes. Not listened
+   for while it is off (visual.ts MAKE_AHEAD): nothing is made ahead, and a song's scene is made as it comes. */
+if (MAKE_AHEAD)
+  engine.on('tick', () => {
+    // (not wanted at all: let go; between songs, paused or with nothing next: kept, and nothing new made)
+    if (engine.view === 'hidden' || settings.get().gfx === 'lite') return dropAhead();
+    const s = transport.get();
+    const next = s.candidate;
+    if (s.phase !== 'playing' || !next || !s.target || next.id === s.target.id) return;
+    if (s.duration > 0 && s.duration - transport.time <= AHEAD_SECONDS) makeAhead(next.id);
+  });
 /** The output for a request, playing the audio of `media` (the entry's own song, or its twin). */
 async function openOutput(request: PlaybackRequest, media: string): Promise<PreparedOutput> {
   // (an online song is fetched and kept first: from then on it plays like a file of the library)
@@ -254,10 +261,7 @@ function schedulePreload() {
 
 export async function playIds(ids: string[], index = 0, opts: { play?: boolean; album?: boolean } = {}) {
   if (!Lib) return;
-  const valid = (id: string) => {
-    const track = trackOf(id);
-    return track && !track.protected;
-  };
+  const valid = playable;
   const at = Math.min(Math.max(0, index), ids.length - 1);
   const q = ids.filter(valid);
   if (!q.length) return;
@@ -458,6 +462,12 @@ export async function playNext(ids: string[]) {
   toast(add.length > 1 ? tx('s.queue.nextN', { n: add.length }) : tx('s.queue.nextOne', { title: t ? t.title : '' }));
 }
 export const playQueueAt = (i: number) => transport.playAt(i);
+/** The queue's song at `i` played from its start, the one playing too (a phone's tap: form.ts tapStarts). */
+export async function replayQueueAt(i: number) {
+  if (i !== transport.get().index) return transport.playAt(i);
+  await transport.seek(0);
+  await transport.playAt(i);
+}
 export const removeFromQueue = (i: number) => transport.remove(i);
 export const reorderQueue = (keys: number[]) => transport.reorder(keys);
 export const clearQueue = () => transport.clearQueue();

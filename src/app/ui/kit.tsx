@@ -760,6 +760,8 @@ export function Input({
   placeholder,
   className,
   width,
+  inputMode,
+  autoComplete,
 }: {
   label: string;
   value: string;
@@ -768,6 +770,9 @@ export function Input({
   placeholder?: string;
   className?: string;
   width?: number | string;
+  /** the keyboard a phone shows, and what the system may fill in (a number, a texted code) */
+  inputMode?: 'text' | 'tel' | 'numeric';
+  autoComplete?: string;
 }) {
   return (
     <input
@@ -775,6 +780,8 @@ export function Input({
       className={s.input + (className ? ' ' + className : '')}
       aria-label={label}
       value={value}
+      inputMode={inputMode}
+      autoComplete={autoComplete}
       placeholder={placeholder ?? label}
       style={width != null ? { width } : undefined}
       onChange={(e) => onChange(e.target.value)}

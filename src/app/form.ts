@@ -33,3 +33,8 @@ read();
 /** The phone held upright: the places move to the foot, the player bar becomes a block above them. */
 export const usePortraitPhone = () => useStore(form, (f) => f.phone && f.portrait);
 export const usePhone = () => useStore(form, (f) => f.phone);
+
+/** How a song's row is started: by one tap on a phone, by a double click elsewhere (where one click marks or chooses).
+ *  A phone has no double tap at all — its second tap is only another tap — so rows there take `onClick` and never
+ *  `onDoubleClick` (the listener, 2026-12-08). */
+export const tapStarts = () => form.get().phone;

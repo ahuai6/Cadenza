@@ -17,7 +17,7 @@ export function bindSystemBars(): () => void {
   if (!line) return () => {};
   const root = document.documentElement;
   const send = (o: Record<string, unknown>) => line.postMessage(JSON.stringify(o));
-  line.addEventListener('message', (m) => {
+  const heard = (m: { data: unknown }) => {
     try {
       const r = JSON.parse(String(m.data)) as Report;
       if (r.e !== 'insets') return;
@@ -26,7 +26,8 @@ export function bindSystemBars(): () => void {
     } catch (error) {
       console.warn('system bars report', error);
     }
-  });
+  };
+  line.addEventListener('message', heard);
   // (the ground as the browser resolves it — rgb(r, g, b) — whatever way the theme writes it: #fff, color-mix(…))
   const probe = document.createElement('i');
   probe.style.cssText = 'position:fixed;width:0;height:0;visibility:hidden;color:var(--bg)';
@@ -51,6 +52,7 @@ export function bindSystemBars(): () => void {
   send({ op: 'hello' });
   tell();
   return () => {
+    line.removeEventListener('message', heard);
     offUi();
     paper.disconnect();
     probe.remove();

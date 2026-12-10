@@ -251,7 +251,7 @@ function createNetease({ fetch, hosts: given = {}, publicKey, now = Date.now } =
   return {
     id: 'netease',
     /** what this source can do: the interface shows only these */
-    caps: { signIn: 'qr', search: true, playlists: true, lyrics: true, tiers: TIERS },
+    caps: { signIn: 'qr', phone: true, search: true, playlists: true, lyrics: true, tiers: TIERS },
     newDevice,
     /** whether a saved session can be used again */
     restorable: (session) => !!session?.cookies?.MUSIC_U,
@@ -281,6 +281,34 @@ function createNetease({ fetch, hosts: given = {}, publicKey, now = Date.now } =
         return { state: 'done', cookies: r.set };
       }
       throw new SourceError('service', 'code ' + r.code);
+    },
+    /**
+     * A phone sign-in (2026-12-08): NetEase texts a code to the account's number (mainland numbers, country code 86).
+     * The routes and fields are the web client's (upstream module/captcha_sent.js, login_cellphone.js); a platform
+     * that asks to wait answers 405 or -460, which call() takes for a cooldown.
+     */
+    async phoneSend(session, phone, signal) {
+      const r = await call(
+        'weapi',
+        '/api/sms/captcha/sent',
+        { ctcode: '86', secrete: 'music_middleuser_pclogin', cellphone: phone },
+        session,
+        signal,
+      );
+      if (r.code !== 200) throw new SourceError('sms-send', 'code ' + r.code);
+    },
+    /** The code the listener read from the text, for the cookies of a sign-in (as qrPoll's once it is done). */
+    async phoneSignIn(session, phone, code, signal) {
+      const r = await call(
+        'weapi',
+        '/api/w/login/cellphone',
+        { type: '1', https: 'true', phone, countrycode: '86', captcha: code, remember: 'true', secureCaptcha: '' },
+        session,
+        signal,
+      );
+      if (r.code !== 200) throw new SourceError('sms-refused', 'code ' + r.code);
+      if (!r.set.MUSIC_U) throw new SourceError('service', 'no session cookie');
+      return r.set;
     },
     /** Who is signed in: their id, name, picture and whether they have a membership. */
     async account(session, signal) {

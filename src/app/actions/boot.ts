@@ -21,6 +21,7 @@ import * as layers from '../layers';
 import { back } from '../layers';
 import { jumpBack } from './jump';
 import { applyUiFont } from '../uifont';
+import { bindSystemBars } from '../system-bars';
 import { setSettings } from './settings';
 import { bindOnline, loadCatalogue, online } from '../online';
 import '../playback/desk'; // (the desktop lyrics are fed from here, in either interface)
@@ -87,6 +88,10 @@ export function boot(ready: () => void): () => void {
     ...(Online ? [Online.onLyrics(({ id }) => void lyricEdit.lyricsChanged(id))] : []),
     // (lyrics found for a song by themselves: read again, likewise)
     l.onLyricsFound(({ id }) => void lyricEdit.lyricsChanged(id)),
+    // (a phone's: its system bars — their room, hidden over the playing page — and its back and return; for either
+    // interface, from the start)
+    bindSystemBars(),
+    bindHost(),
   ];
   return () => {
     offs.forEach((f) => f());
@@ -140,6 +145,18 @@ export function redrawShown() {
   root.style.opacity = '0.999';
   requestAnimationFrame(() => requestAnimationFrame(() => (root.style.opacity = '')));
 }
+/** What the phone's app asks of the page, whichever interface is up (AndroidHost's MainActivity and PageHost): the
+ *  system's back before it leaves, and a picture drawn anew when the screen comes back. Bound at the start, not by an
+ *  interface: started in the space, the classic one that bound them was never shown (2026-12-08). */
+function bindHost(): () => void {
+  if (D?.platform !== 'android') return () => {};
+  window.cadenzaBack = systemBack;
+  window.cadenzaShown = redrawShown;
+  return () => {
+    if (window.cadenzaBack === systemBack) delete window.cadenzaBack;
+    if (window.cadenzaShown === redrawShown) delete window.cadenzaShown;
+  };
+}
 /** The keys: the player's own (space plays or pauses: commands/playback.ts) wherever no page takes the key for itself,
  *  Esc steps back (stepBack), arrows seek in the playing page and the effect view. The mouse's back button steps back
  *  as Esc does. */
@@ -169,11 +186,6 @@ export function bindKeys(): () => void {
   };
   addEventListener('keydown', k);
   addEventListener('mousedown', mouse);
-  // (the app asks the page for the system's back before leaving: AndroidHost's MainActivity)
-  if (D?.platform === 'android') {
-    window.cadenzaBack = systemBack;
-    window.cadenzaShown = redrawShown;
-  }
   const offEdit = bindEditingKey(),
     offInput = trackInputMode();
   return () => {
@@ -181,8 +193,6 @@ export function bindKeys(): () => void {
     offInput();
     removeEventListener('keydown', k);
     removeEventListener('mousedown', mouse);
-    if (window.cadenzaBack === systemBack) delete window.cadenzaBack;
-    if (window.cadenzaShown === redrawShown) delete window.cadenzaShown;
   };
 }
 /** Go to a page (closing the now-playing and effect layers). */

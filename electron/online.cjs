@@ -19,6 +19,7 @@ const { createQq } = require('./source-qq.cjs');
 const { createKugou } = require('./source-kugou.cjs');
 const { createBodian } = require('./source-bodian.cjs');
 const { SourceError } = require('./source-common.cjs');
+const versions = require('./versions.cjs');
 const { replace } = require('./library-storage.cjs');
 const { openStream, headerReady, mapPath } = require('./online-stream.cjs');
 
@@ -40,6 +41,14 @@ const DISCOVER_LISTS = 18;
 const HOT_NAME = /热歌|熱歌|top\s*500|hot/i;
 /** the song records remembered for fetching (by id), the oldest let go first */
 const KNOWN_MAX = 20000;
+/** a mainland mobile number, as the phone sign-in takes it */
+const PHONE = /^1\d{10}$/;
+/** how long a code texted for a phone sign-in is good for here (ms; the source's own limit may be shorter) */
+const PHONE_CODE_MS = 10 * 60_000;
+/** how long a phone sign-in's request may take (ms) */
+const PHONE_ASK_MS = 20_000;
+/** the most of one source's liked songs the home page reads (the newest first, as the source lists them) */
+const HOME_LIKED_MAX = 1000;
 /** a download that receives nothing for this long has stalled */
 const STALL_MS = 20000;
 /** the largest song file taken (a 24-bit FLAC of a long piece stays well under it) */
@@ -138,10 +147,9 @@ function onlineHost({
       ...(test?.kugou
         ? {
             hosts: Object.fromEntries(
-              ['gateway', 'login', 'vip', 'lyrics', 'risk', 'tracker', 'token', 'verify', 'mobile'].map((k) => [
-                k,
-                test.kugou,
-              ]),
+              ['gateway', 'login', 'loginRetry', 'vip', 'lyrics', 'risk', 'tracker', 'token', 'verify', 'mobile'].map(
+                (k) => [k, test.kugou],
+              ),
             ),
             ...(test.kugouKey ? { publicKey: test.kugouKey } : {}),
           }
@@ -332,21 +340,7 @@ function onlineHost({
           }
           if (r.state === 'done') {
             session.cookies = r.cookies;
-            const account = await src.account(session, signal);
-            const st = states.get(id);
-            st.session = session;
-            st.account = account;
-            st.status = 'connected';
-            refusals.clear();
-            refreshed.set(id, Promise.resolve());
-            try {
-              await vault.save(scope(id), { session, account });
-              st.kept = true;
-            } catch {
-              st.kept = false;
-            }
-            lists.clear();
-            pushState();
+            await signedIn(id, session, signal);
             tell('done');
             return;
           }
@@ -362,9 +356,86 @@ function onlineHost({
     })();
     return true;
   }
+  /** A sign-in done (by its code, or a phone's): the account read, the session kept, the source connected. */
+  async function signedIn(id, session, signal) {
+    const account = await sources[id].account(session, signal);
+    const st = states.get(id);
+    st.session = session;
+    st.account = account;
+    st.status = 'connected';
+    refusals.clear();
+    refreshed.set(id, Promise.resolve());
+    try {
+      await vault.save(scope(id), { session, account });
+      st.kept = true;
+    } catch {
+      st.kept = false;
+    }
+    lists.clear();
+    pushState();
+  }
   function cancelSignIn(id) {
     signIns.get(id)?.abort();
     signIns.delete(id);
+  }
+
+  /*
+   * Signing in with a phone number (2026-12-08, the listener; the sources whose own clients do it: caps.phone). The
+   * source texts a code to the number; the listener types it, and the sign-in is done with the same device the code was
+   * asked from. Mainland numbers only (both sources take country code 86 here). A source that asks to verify first is
+   * answered in its window, as any request is; a refusal of the sign-in is said as one, never as a sign-in run out.
+   */
+  const phoneSignIns = new Map();
+  async function phoneSource(id) {
+    await load();
+    if (!sources[id] || !on(id)) throw new SourceError('off');
+    if (!sources[id].caps.phone) throw new SourceError('service', 'no phone sign-in');
+    return sources[id];
+  }
+  const phoneNumber = (phone) => {
+    const n = String(phone || '').replace(/[\s-]/g, '');
+    if (!PHONE.test(n)) throw new SourceError('sms-number');
+    return n;
+  };
+  async function asListener(id, src, session, work) {
+    try {
+      try {
+        return await work();
+      } catch (error) {
+        if (error?.code !== 'verify' || !error.eventid || !src.verifyInfo || !verifier) throw error;
+        await verified(id, src, { session }, error);
+        return await work();
+      }
+    } catch (error) {
+      if (error?.code === 'signed-out') throw new SourceError('sms-refused', error.message);
+      throw error;
+    }
+  }
+  /** Ask the source to text a sign-in code to this number (a QR sign-in under way is given up). */
+  async function phoneCode(id, phone) {
+    const src = await phoneSource(id);
+    const number = phoneNumber(phone);
+    cancelSignIn(id);
+    const session = { device: src.newDevice(), cookies: {} };
+    phoneSignIns.set(id, { session, number, at: Date.now() });
+    await asListener(id, src, session, () => src.phoneSend(session, number, AbortSignal.timeout(PHONE_ASK_MS)));
+    return true;
+  }
+  /** Sign in with the code the source texted to this number. */
+  async function phoneSignIn(id, phone, code) {
+    const src = await phoneSource(id);
+    const number = phoneNumber(phone);
+    const entry = phoneSignIns.get(id);
+    const typed = String(code || '').replace(/\s/g, '');
+    if (!entry || entry.number !== number || Date.now() - entry.at > PHONE_CODE_MS) throw new SourceError('sms-again');
+    if (!/^\d{4,8}$/.test(typed)) throw new SourceError('sms-refused', 'not a code');
+    const signal = AbortSignal.timeout(PHONE_ASK_MS);
+    entry.session.cookies = await asListener(id, src, entry.session, () =>
+      src.phoneSignIn(entry.session, number, typed, signal),
+    );
+    phoneSignIns.delete(id);
+    await signedIn(id, entry.session, signal);
+    return true;
   }
   async function signOut(id) {
     await load();
@@ -572,6 +643,44 @@ function onlineHost({
       for (let at = 0; at < ids.length; at += LIST_PAGE)
         out.push(...(await src.details(st.session, ids.slice(at, at + LIST_PAGE))).map((s) => record(id, s)));
       pin(out.map((s) => s.id));
+      return out;
+    });
+  /**
+   * The home page (2026-12-08, the listener): every source on and signed in, with its playlists, and the songs each
+   * account liked as one list — the same song liked on two sources is one song there (versions.cjs groupUp, over the
+   * groups the library keeps). Those groups are not kept: a version chosen on the page keeps one (library.cjs). A
+   * source that cannot answer now says why, and the rest still show.
+   */
+  async function home() {
+    await load();
+    const ids = Object.keys(sources).filter((id) => on(id) && states.get(id).status === 'connected');
+    const per = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const all = await playlists(id);
+          const liked = all.find((p) => p.liked);
+          const songs = liked ? await likedSongs(id, liked.id) : [];
+          return { source: id, lists: all, songs, why: null };
+        } catch (error) {
+          return { source: id, lists: [], songs: [], why: reason(error) };
+        }
+      }),
+    );
+    const songs = per.flatMap((p) => p.songs);
+    const groups = versions.groupUp(
+      songs.map((s) => ({ id: s.id, place: s.source, title: s.title, artist: s.artist, duration: s.duration })),
+      library.versionTwins?.() ?? {},
+    );
+    return { sources: per.map(({ songs: _, ...p }) => p), songs, groups };
+  }
+  /** a source's liked songs, the newest first (not pinned: the page lists them, no list of the library holds them) */
+  const likedSongs = (id, list) =>
+    withSession(id, async (src, st) => {
+      const ids = (await src.playlistIds(st.session, String(list))).slice(0, HOME_LIKED_MAX);
+      lists.set(id + '\0' + list, { ids, at: Date.now() });
+      const out = [];
+      for (let at = 0; at < ids.length; at += LIST_PAGE)
+        out.push(...(await src.details(st.session, ids.slice(at, at + LIST_PAGE))).map((s) => record(id, s)));
       return out;
     });
   /** which source a request of the page was for, for a warning: its first argument names it, or a song of it */
@@ -1007,11 +1116,14 @@ function onlineHost({
     pin,
     signIn,
     cancelSignIn,
+    phoneCode,
+    phoneSignIn,
     signOut,
     search,
     playlists,
     playlist,
     playlistSongs,
+    home,
     discover,
     describe,
     sourceOf,
@@ -1020,6 +1132,8 @@ function onlineHost({
     cacheUsage,
     clearCache,
     keepOffline,
+    /** the catalogue read from disk (what entriesOf answers is whole once this settles) */
+    whenRead: () => readCatalogue(),
     /** What these online songs are, for a backup (prefs-share): { [id]: { source, song, meta } } of the ones known. */
     entriesOf(ids) {
       const out = {};
@@ -1113,6 +1227,10 @@ const delay = (ms, signal) =>
 /** a failure as one of the reasons the page can name */
 const REASONS = new Set([
   'verify',
+  'sms-number',
+  'sms-send',
+  'sms-refused',
+  'sms-again',
   'region',
   'signed-out',
   'cooldown',

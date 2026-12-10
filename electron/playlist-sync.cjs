@@ -14,20 +14,8 @@
 /** the most songs a followed playlist takes from its source */
 const SYNC_MAX = 5000;
 
-/** a name as compared: its letters and digits, in lower case */
-const nameKey = (s) =>
-  String(s || '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s\p{P}\p{S}]+/gu, '');
-/** the artists named in a credit, each as compared */
-const artistKeys = (s) =>
-  String(s || '')
-    .split(/\s*(?:[/,;&\u3001\uff0c\uff0f\uff06]|\bfeat\.?|\bft\.)\s*/i)
-    .map(nameKey)
-    .filter(Boolean);
-/** two recordings further apart in length than this are not the same one (seconds) */
-const TWIN_SECONDS = 3;
+const { TWIN_SECONDS, nameKey, artistKeys } = require('./versions.cjs');
+
 /**
  * Which songs of the library (`own`: { id, title, artist, duration }) these songs of a source are, online id to library
  * id: the same title, an artist in common, and lengths within TWIN_SECONDS; only where exactly one library song fits,
@@ -43,7 +31,10 @@ function pairUp(songs, own, twins, present = () => true) {
     byTitle.get(k).push({ id: t.id, artists: artistKeys(t.artist), duration: t.duration });
   }
   const taken = new Map();
-  for (const [local, twin] of Object.entries(twins)) if (twin.online) taken.set(twin.online, local);
+  // (a source's song already in a group stands for its lead: the version paired with it, and any further one —
+  // versions.cjs)
+  for (const [local, twin] of Object.entries(twins))
+    for (const id of [twin.online, ...(twin.others || [])]) if (id) taken.set(id, local);
   const used = new Set(taken.values());
   const out = new Map();
   for (const s of songs) {

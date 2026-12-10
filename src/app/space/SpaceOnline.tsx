@@ -1,6 +1,7 @@
 // An online source, opened where you stand in the space (its stand at the great window, or its card on the studio's
 // desk): connecting it, its account, a search and its playlists — the same logic as the classic online page (online.ts),
 // in the space's own card. Songs and playlists have the library's menus (the command registry).
+import { tapStarts } from '../form';
 import { useEffect, useRef, useState } from 'react';
 import { tx } from '../../i18n';
 import type { OnlineDiscover, OnlineList, OnlineSong, OnlineWhy, Track } from '../bridge';
@@ -23,6 +24,7 @@ import {
   searchOnline,
   searchTyped,
   OnlineError,
+  playable,
 } from '../online';
 import { useOutsideClose } from '../ui/outside';
 import { ts } from './i18n';
@@ -394,11 +396,12 @@ function ListSongs({ source, list, back }: { source: string; list: OnlineList; b
 
 /** songs of a source as rows: a press plays from there on through the list (one the account may not play says why) */
 function Songs({ songs }: { songs: OnlineSong[] }) {
-  // (made again when one of them is fetched and kept)
+  // (made again when one of them is fetched and kept, or the listener's own tags for one change)
   useStore(lib, (x) => x.online);
+  useStore(lib, (x) => x.onlineTags);
   const curId = useStore(player, (x) => x.id);
   const tracks = songs.map(asTrack);
-  const ids = tracks.filter((t) => !t.protected).map((t) => t.id);
+  const ids = tracks.map((t) => t.id).filter(playable);
   return (
     <ol className={s.list} data-test="space-online-songs">
       {tracks.map((t, i) => (
@@ -408,7 +411,7 @@ function Songs({ songs }: { songs: OnlineSong[] }) {
             n={i + 1}
             cur={t.id === curId}
             play={() => {
-              if (t.protected) return toast(whyText(t.remote === 'gone' ? 'gone' : 'locked'), 4200);
+              if (!playable(t.id)) return toast(whyText(t.remote === 'gone' ? 'gone' : 'locked'), 4200);
               void playIds(ids, ids.indexOf(t.id)).catch(() => {});
             }}
             menu={(e) => openMenu(e, menuFor({ kind: 'track', track: t, list: tracks }))}
@@ -459,8 +462,9 @@ export function SongRow({
     <button
       type="button"
       className={s.row}
-      onClick={pick?.toggle}
-      onDoubleClick={pick ? undefined : play}
+      // (a tap on a phone plays it, a double click elsewhere: form.ts tapStarts)
+      onClick={pick ? pick.toggle : tapStarts() ? play : undefined}
+      onDoubleClick={pick || tapStarts() ? undefined : play}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !pick) {
           e.preventDefault();

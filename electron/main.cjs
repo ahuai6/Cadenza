@@ -220,13 +220,18 @@ function showWin() {
   win.focus();
 }
 
+// The window keeps one shape, 16 : 10, and is made larger or smaller as a whole: a side dragged alone moves the other
+// with it (the listener, 2026-12-08). The small window (setMini) has the same shape; maximised and full screen fill the
+// screen as they are.
+const WIN_ASPECT = 16 / 10,
+  WIN_MIN = { width: 1024, height: 640 };
 function createWindow() {
   core.stopEditing();
   win = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 980,
-    minHeight: 640,
+    minWidth: WIN_MIN.width,
+    minHeight: WIN_MIN.height,
     backgroundColor: bgColor(),
     title: 'Cadenza',
     frame: false,
@@ -242,6 +247,7 @@ function createWindow() {
       backgroundThrottling: false,
     },
   });
+  win.setAspectRatio(WIN_ASPECT);
   const hidden = process.argv.includes('--hidden') && settings.closeToTray; // started at login into the tray
   win.once('ready-to-show', () => {
     if (!hidden) win.show();
@@ -413,7 +419,7 @@ function setMini(on) {
     const was = miniFrom;
     miniFrom = null;
     win.setAlwaysOnTop(false);
-    win.setMinimumSize(980, 640);
+    win.setMinimumSize(WIN_MIN.width, WIN_MIN.height);
     win.setBounds(was.bounds);
     if (was.max) win.maximize();
     win.webContents.send('win:state', { max: win.isMaximized(), full: false, mini: false });

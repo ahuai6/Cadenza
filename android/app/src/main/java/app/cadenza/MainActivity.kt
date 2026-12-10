@@ -39,8 +39,13 @@ class MainActivity : Activity(), HostServices.Picker {
         setContentView(root)
         // (turned, the window crossfades into the other way round; the page then plays the move between its two forms
         // itself: src/app/turn.ts)
+        // (and the window takes the whole screen, a camera's cut-out included, from the first launch: left to the
+        // system's default before Android 15, the cut-out's strip was a black band — along the top when the status bar
+        // is hidden over the playing page, along the side on its side — and some phones keep that per app until it is
+        // changed in their settings; SystemBars keeps the page's content clear of it)
         window.attributes = window.attributes.apply {
             rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         SystemBars.attach(this, root)
         PageHost.attach(this, root)

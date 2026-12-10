@@ -1,11 +1,12 @@
 // The engine's picture sits within the listening spread. The cover and song information share it with the lyric column.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { tx } from '../../i18n';
-import { ui, useStore, useTrack, trackOf, openMenu, lib } from '../state';
+import { ui, useStore, useTrack, trackOf, openMenu, lib, settings } from '../state';
 import { Icon } from '../ui/icons';
 import { IconButton, Cover, Swap, Badge, Popover, usePictureKey } from '../ui/kit';
 import { engine } from '../playback/stage';
-import { coverUrl } from '../bridge';
+import { coverUrl, D } from '../bridge';
+import { setSettings } from '../actions/settings';
 import { player } from '../playback/player';
 import { refs, openFx, refreshSpread } from '../layers';
 import { NpLyrics } from '../ui/NpLyrics';
@@ -169,6 +170,7 @@ export function NowPlaying() {
   const pictureKey = usePictureKey(t?.id, t?.cover);
   const phone = usePhone(),
     editing = useEditing();
+  const deskOn = useStore(settings, (x) => !!x.deskLyrics);
   if (!t) return null;
   // (the song's own menu, as in the library; its lyrics have their own button beside it, and the song playing is not
   // played again)
@@ -178,6 +180,14 @@ export function NowPlaying() {
       phone && { label: tx('np.lyrics'), icon: 'lyrics', run: () => void npLyrics() },
       // (and the edit mode, which the bar keeps as an icon on a computer and over the effect lyrics)
       phone && { label: tx('edit.mode'), icon: 'pencil', checked: editing, run: () => void toggleEditing() },
+      // (and the desktop lyrics, which had a row of their own under the player's buttons: the listener, 2026-12-08)
+      phone &&
+        !!D?.deskFeed && {
+          label: tx('s.desk'),
+          icon: 'desk',
+          checked: deskOn,
+          run: () => void setSettings({ deskLyrics: !deskOn }),
+        },
       phone && '-',
       ...menuFor({ kind: 'track', track: t, list: [t] }, ['track.play', 'track.playNext']),
     ]);

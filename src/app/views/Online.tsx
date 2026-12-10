@@ -1,9 +1,10 @@
 // The online page: the sources turned on, each with its shelves — a search, and the account's playlists (the liked
 // songs among them) — in the library's own rows, pills and cards. A song played from here is fetched and kept first
 // (online.ts), then plays like any other. A source not connected shows the way to connect it.
+import { tapStarts } from '../form';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { tx } from '../../i18n';
-import type { OnlineDiscover, OnlineList, OnlineSong, OnlineWhy, Track } from '../bridge';
+import type { OnlineDiscover, OnlineHome, OnlineList, OnlineSong, OnlineWhy, Track } from '../bridge';
 import { fmtTime, lib, openMenu, toast, useStore } from '../state';
 import { player, playIds } from '../playback/player';
 import { menuFor } from '../commands';
@@ -21,6 +22,11 @@ import {
   searchOnline as runSearch,
   searchTyped,
   OnlineError,
+  playable,
+  HOME,
+  homeNow,
+  homeSongs,
+  loadHome,
 } from '../online';
 import { Icon } from '../ui/icons';
 import { Button, Cover, Empty, Turn } from '../ui/kit';
@@ -43,6 +49,8 @@ export function OnlineView() {
     view = useStore(online, (x) => x.view);
   const src = sources.find((x) => x.id === view.source) ?? sources[0];
   if (!src) return null;
+  // (more than one source on: the home page stands first among them, and is where the page opens)
+  const atHome = sources.length > 1 && (view.source === HOME || !sources.some((x) => x.id === view.source));
   // (turned as the library's page is: a playlist opened, or the shelves, the outer turn; within the shelves the source,
   // then the shelf. Everything that changes with a turn is inside it — the source pills, a shelf's search box — so the
   // page never takes its next layout before the old one has gone: 4.0.0, the pills left and the box came at once and
@@ -67,12 +75,10 @@ export function OnlineView() {
                 way back, at the page's top as an album's way back does — ListSongs) */}
             {sources.length > 1 && (
               <div className={s.sources}>
-                <SourcePills current={src.id} />
+                <SourcePills current={atHome ? HOME : src.id} />
               </div>
             )}
-            <Turn k={src.id}>
-              <SourcePage src={src} />
-            </Turn>
+            <Turn k={atHome ? HOME : src.id}>{atHome ? <Home /> : <SourcePage src={src} />}</Turn>
           </>
         )}
       </Turn>
@@ -87,7 +93,7 @@ function SourcePills({ current, round }: { current: string; round?: boolean }) {
   return (
     <Pills
       label={tx('s.ol.sources')}
-      items={sources.map((x) => [x.id, sourceName(x.id)] as const)}
+      items={[[HOME, tx('s.ol.home')] as const, ...sources.map((x) => [x.id, sourceName(x.id)] as const)]}
       current={current}
       choose={(id) => setView({ source: id, list: null })}
       test="online-sources"
@@ -170,7 +176,7 @@ function Found({ source, kicker }: { source: string; kicker: string }) {
   const tracks = useTracks(songs);
   return (
     <>
-      <ShelfHead kicker={kicker} title={tx('s.ol.search')} actions={<PlayButtons ids={playable(tracks)} />} />
+      <ShelfHead kicker={kicker} title={tx('s.ol.search')} actions={<PlayButtons ids={playableIds(tracks)} />} />
       {!mine || !found.q.trim() ? (
         <Discover source={source} />
       ) : (
@@ -272,11 +278,11 @@ function Hot({ hot, open }: { hot: NonNullable<OnlineDiscover['hot']>; open(id: 
   const tracks = useTracks(hot.songs);
   const cur = useStore(player, (x) => x.id);
   const play = (t: Track) => {
-    if (t.protected) {
+    if (!playable(t.id)) {
       toast(whyText(t.remote === 'gone' ? 'gone' : 'locked'), 4200);
       return;
     }
-    const ids = playable(tracks);
+    const ids = playableIds(tracks);
     playIds(ids, ids.indexOf(t.id));
   };
   return (
@@ -284,13 +290,17 @@ function Hot({ hot, open }: { hot: NonNullable<OnlineDiscover['hot']>; open(id: 
       <GroupHead title={hot.name} all={() => open(hot.id, hot.name)} />
       <ol className={s.ranks} data-test="online-hot">
         {tracks.map((t, i) => (
-          // (as a song's row in a list: a double click plays it, as does its cover's button — the keyboard's way)
+          // (as a song's row in a list: a double click plays it — a tap on a phone, form.ts tapStarts —, as does its
+          // cover's button, the keyboard's way)
           <li
             key={t.id}
             className={s.rank}
             data-cur={t.id === cur || undefined}
             data-protected={t.protected || undefined}
-            onDoubleClick={() => play(t)}
+            onClick={(e) => {
+              if (tapStarts() && !(e.target as HTMLElement).closest('button, a')) play(t);
+            }}
+            onDoubleClick={() => !tapStarts() && play(t)}
             onContextMenu={(e) => trackMenu(e, t, tracks)}
           >
             <span className={s.no} data-top={i < 3 || undefined}>
@@ -369,6 +379,99 @@ function CardRows(p: {
   );
 }
 
+/* ---------- the home page ---------- */
+/**
+ * Every source signed in at once (2026-12-08, the listener): a row of each one's playlists, under its name as the
+ * library's followed playlists stand, then the songs liked on any of them as one list — a song liked on two sources is
+ * one row, and which of them plays is chosen from its menu (播放版本), as for any song with versions.
+ */
+function Home() {
+  const on = sourcesOn(useStore(online, (x) => x.sources));
+  const sources = on.filter((x) => x.status === 'connected');
+  const signedIn = sources.map((x) => x.id).join(',');
+  const [h, setH] = useState<OnlineHome | null>(homeNow);
+  const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: false, why: null });
+  const load = () => {
+    if (!homeNow()) setState({ busy: true, why: null });
+    loadHome().then(
+      (v) => {
+        setH(v);
+        setState({ busy: false, why: null });
+      },
+      (e) => setState({ busy: false, why: why(e) }),
+    );
+  };
+  // (asked anew each time it opens, or a source is signed in or out; what was there stays shown meanwhile)
+  useEffect(load, [signedIn]);
+  const twins = useStore(lib, (x) => x.twins);
+  const songs = useMemo(() => (h ? homeSongs(h) : []), [h, twins]);
+  const tracks = useTracks(songs);
+  const wrap = useRef<HTMLDivElement>(null);
+  const cols = useColumns(wrap, !!h);
+  // (no source signed in yet: the way to sign in to each, here where the listener landed — 2026-12-08, the page said
+  // only that one should, with nothing to do it with)
+  if (!sources.length)
+    return (
+      <Empty title={tx('s.ol.home')} help={tx('s.ol.home.signIn')} icon="user">
+        <div className={s.connects}>
+          {on.map((x, i) => (
+            <Button
+              key={x.id}
+              kind={i === 0 ? 'primary' : undefined}
+              icon="user"
+              onClick={() => connectSource(x.id)}
+              data-test="online-connect"
+            >
+              {tx('s.ol.qr.title', { name: sourceName(x.id) })}
+            </Button>
+          ))}
+        </div>
+      </Empty>
+    );
+  return (
+    <ShelfBase>
+      <ShelfHead
+        kicker={tx('s.online')}
+        title={tx('s.ol.home')}
+        actions={tracks.length > 0 ? <PlayButtons ids={playableIds(tracks)} /> : undefined}
+      />
+      {!h ? (
+        <More busy={state.busy} why={state.why} more={false} none={false} noneText="" load={load} />
+      ) : (
+        <div ref={wrap} className={s.discover} data-test="online-home">
+          {h.sources.map((p) =>
+            p.lists.length > 0 ? (
+              <CardRows
+                key={p.source}
+                title={tx('s.pl.from', { source: sourceName(p.source) })}
+                rows={1}
+                cols={cols}
+                test={'online-home-' + p.source}
+                source={p.source}
+                items={p.lists.map((l) => ({ ...l, note: tx('s.tracks', { n: l.count }) }))}
+                open={(id, name) => setView({ source: p.source, list: { id, name, home: true } })}
+              />
+            ) : p.why ? (
+              <section key={p.source} className={s.block}>
+                <GroupHead title={tx('s.pl.from', { source: sourceName(p.source) })} />
+                <p className={s.note}>{whyText(p.why)}</p>
+              </section>
+            ) : null,
+          )}
+          <section className={s.block} data-test="online-home-songs">
+            <GroupHead title={tx('s.ol.home.songs')} />
+            {tracks.length > 0 ? (
+              <TrackList tracks={tracks} primary />
+            ) : (
+              <p className={s.note}>{tx('s.ol.home.none')}</p>
+            )}
+          </section>
+        </div>
+      )}
+    </ShelfBase>
+  );
+}
+
 /* ---------- playlists ---------- */
 const listsCache = new Map<string, OnlineList[]>();
 function Lists({ source, kicker }: { source: string; kicker: string }) {
@@ -421,7 +524,8 @@ function Lists({ source, kicker }: { source: string; kicker: string }) {
     </>
   );
 }
-function ListSongs({ source, list, kicker }: { source: string; list: { id: string; name: string }; kicker: string }) {
+function ListSongs(p: { source: string; list: { id: string; name: string; home?: boolean }; kicker: string }) {
+  const { source, list, kicker } = p;
   const [page, setPage] = useState<{ songs: OnlineSong[]; total: number; next: number | null } | null>(null);
   const [state, setState] = useState<{ busy: boolean; why: OnlineWhy | null }>({ busy: true, why: null });
   const at = useRef(0),
@@ -449,10 +553,18 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
     <div className={L.detail}>
       {/* (back to the shelf it was opened from: a chart or a recommended playlist from the search, the account's own
           from its playlists) */}
-      <PageBack label={tx(shelf === 'search' ? 's.ol.search' : 's.ol.lists')} onBack={() => setView({ list: null })}>
+      <PageBack
+        label={tx(list.home ? 's.ol.home' : shelf === 'search' ? 's.ol.search' : 's.ol.lists')}
+        onBack={() => setView({ list: null, ...(list.home ? { source: HOME } : {}) })}
+      >
         {several && <SourcePills current={source} round />}
       </PageBack>
-      <ShelfHead kicker={facts.join(' · ')} title={list.name} actions={<PlayButtons ids={playable(tracks)} />} alone />
+      <ShelfHead
+        kicker={facts.join(' · ')}
+        title={list.name}
+        actions={<PlayButtons ids={playableIds(tracks)} />}
+        alone
+      />
       {tracks.length > 0 && <TrackList tracks={tracks} primary />}
       <More
         busy={state.busy}
@@ -469,11 +581,13 @@ function ListSongs({ source, list, kicker }: { source: string; list: { id: strin
 /* ---------- shared ---------- */
 /** the songs as rows: kept ones as kept (their quality shows), the rest as listed */
 function useTracks(songs: OnlineSong[]) {
-  // (made again when a song of them is fetched and kept)
-  const kept = useStore(lib, (x) => x.online);
-  return useMemo(() => songs.map(asTrack), [songs, kept]);
+  // (made again when a song of them is fetched and kept, and when the listener's own tags for one change)
+  const kept = useStore(lib, (x) => x.online),
+    own = useStore(lib, (x) => x.onlineTags);
+  return useMemo(() => songs.map(asTrack), [songs, kept, own]);
 }
-const playable = (tracks: { id: string; protected: boolean }[]) => tracks.filter((t) => !t.protected).map((t) => t.id);
+/** the songs of a list that play (themselves, or a version of them: online.ts playable) */
+const playableIds = (tracks: { id: string }[]) => tracks.map((t) => t.id).filter(playable);
 /** the foot of a list that comes in pages: loading, why it failed (and again), more, or that there is nothing */
 function More(p: {
   busy: boolean;

@@ -204,15 +204,27 @@ function positionsOf(tracks: Track[]) {
 export const listedOnline = new Map<string, Track>();
 /** whether a listed (not kept) online song is marked as an instrumental (electron/library.cjs instrumentalsView) */
 export const markedInstrumental = (id: string) => !!lib.get().instrumentals?.includes(id);
-// (a mark set or taken away: the listed songs it is about are listed again with it, as new objects for the views)
-let marksSeen: string[] | undefined;
+/** A listed (not kept) online song with the listener's own tags laid over what its source said (`t.tags` keeps the
+ *  source's: what "back to what it says" returns to). electron/library.cjs onlineTagsView. */
+export function withOnlineTags(t: Track): Track {
+  const own = lib.get().onlineTags?.[t.id];
+  const base = { ...t, ...t.tags, edited: false };
+  if (!own || !Object.keys(own).length) return base;
+  return { ...base, ...own, genre: own.genre ?? base.genre, edited: true } as Track;
+}
+// (a mark or a tag set or taken away: the listed songs it is about are listed again with it, as new objects for the
+// views)
+let marksSeen: string[] | undefined, tagsSeen: LibView['onlineTags'];
 lib.subscribe(() => {
-  const marks = lib.get().instrumentals;
-  if (marks === marksSeen) return;
+  const { instrumentals: marks, onlineTags: tags } = lib.get();
+  if (marks === marksSeen && tags === tagsSeen) return;
+  const tagsMoved = tags !== tagsSeen;
   marksSeen = marks;
+  tagsSeen = tags;
   for (const [id, t] of listedOnline) {
     const on = !!marks?.includes(id);
-    if (!!t.instrumental !== on) listedOnline.set(id, { ...t, instrumental: on });
+    if (!!t.instrumental !== on || (tagsMoved && (tags?.[id] || t.edited)))
+      listedOnline.set(id, withOnlineTags({ ...t, instrumental: on }));
   }
   libraryShown = null;
 });
@@ -258,6 +270,7 @@ export function patchLibrary(view: LibView, patch: LibPatch): Partial<LibView> {
     'twins',
     'identityConflicts',
     'instrumentals',
+    'onlineTags',
   ] as const)
     if (patch[k] !== undefined) (next as Record<string, unknown>)[k] = patch[k];
   return next;

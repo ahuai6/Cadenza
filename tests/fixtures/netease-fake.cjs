@@ -50,6 +50,9 @@ function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers
     /** song addresses handed out so far; those before `expireBefore` have expired */
     leases: 0,
     expireBefore: 0,
+    /** the QR sign-in kept waiting (the code never scanned), and the phone sign-in's code texted, by number */
+    qrHold: false,
+    texted: {},
   };
   // (the stand-in's own xeapi server key, handed out the way the platform does)
   const xkeys = crypto.generateKeyPairSync('x25519');
@@ -75,12 +78,32 @@ function fakeNetease({ host, cdn, privateKey, seconds = 180, audio = mp3, covers
     '/api/login/qrcode/unikey': () => json({ code: 200, unikey: 'key-1' }),
     '/api/login/qrcode/client/login': ({ data }) => {
       if (data.key !== 'key-1') return json({ code: 800 });
+      if (state.qrHold) return json({ code: 801 });
       state.scans++;
       if (state.scans === 1) return json({ code: 801 });
       if (state.scans === 2) return json({ code: 802 });
       state.signedIn = true;
       return json(
         { code: 803 },
+        {
+          headers: [
+            ['set-cookie', 'MUSIC_U=session-u; Max-Age=1000; Path=/'],
+            ['set-cookie', '__csrf=csrf-1; Path=/'],
+          ],
+        },
+      );
+    },
+    // a phone sign-in (2026-12-08): the code texted is 1234; any other is refused as the platform refuses it (503)
+    '/api/sms/captcha/sent': ({ data }) => {
+      if (data.ctcode !== '86' || !/^1\d{10}$/.test(data.cellphone)) return json({ code: 400 });
+      state.texted[data.cellphone] = '1234';
+      return json({ code: 200, data: true });
+    },
+    '/api/w/login/cellphone': ({ data }) => {
+      if (data.countrycode !== '86' || state.texted[data.phone] !== data.captcha) return json({ code: 503 });
+      state.signedIn = true;
+      return json(
+        { code: 200, account: { id: 42 } },
         {
           headers: [
             ['set-cookie', 'MUSIC_U=session-u; Max-Age=1000; Path=/'],

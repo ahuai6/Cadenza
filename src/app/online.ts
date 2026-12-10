@@ -3,7 +3,10 @@
 // Track of its own here until it is fetched; then the kept song (lib.online) stands in for it, under the same id.
 import { currentLang, tx } from '../i18n';
 import {
+  Lib,
   Online,
+  type LibView,
+  type OnlineHome,
   type OnlineDiscover,
   type OnlineList,
   type OnlineResult,
@@ -14,7 +17,7 @@ import {
   type Track,
 } from './bridge';
 import { createStore } from '../core/emitter';
-import { lib, listedOnline, markedInstrumental, patchLibrary, toast, trackOf } from './state';
+import { lib, listedOnline, markedInstrumental, patchLibrary, toast, trackOf, withOnlineTags } from './state';
 
 export const online = createStore({
   sources: [] as OnlineSource[],
@@ -22,11 +25,12 @@ export const online = createStore({
   signIn: null as OnlineSignIn | null,
   /** how far each song being fetched is (0..1) */
   progress: {} as Record<string, number>,
-  /** where the online page is: the source, the shelf, the playlist open (kept while the page is away) */
+  /** where the online page is: the source (HOME: every source at once), the shelf, the playlist open and whether it was
+   *  opened from the home page (kept while the page is away) */
   view: { source: '', shelf: 'search', list: null } as {
     source: string;
     shelf: 'search' | 'lists';
-    list: { id: string; name: string } | null;
+    list: { id: string; name: string; home?: boolean } | null;
   },
   /** the last search, and what it found so far */
   found: { source: '', q: '', songs: [] as OnlineSong[], more: false, busy: false, why: null as OnlineWhy | null },
@@ -35,6 +39,8 @@ export const online = createStore({
   asked: 0,
 });
 
+/** the online page's home: every source signed in at once (chosen as a source is; 2026-12-08) */
+export const HOME = 'home';
 /** the sources turned on (the online page and its title-bar entry show only when there is one) */
 export const sourcesOn = (s: OnlineSource[]) => s.filter((x) => x.on);
 /** a source's own name */
@@ -92,10 +98,12 @@ export function asTrack(s: OnlineSong): Track {
       disc: null,
     },
   };
-  listedOnline.set(t.id, t);
+  // (with the listener's own tags over what the source said)
+  const shown = withOnlineTags(t);
+  listedOnline.set(t.id, shown);
   // (only so many listed songs are remembered: the oldest go first)
   if (listedOnline.size > 20000) listedOnline.delete(listedOnline.keys().next().value!);
-  return t;
+  return shown;
 }
 
 /** A source's answer: its value, or a thrown OnlineError naming why. */
@@ -273,6 +281,10 @@ export const cancelSignIn = (source: string) => {
   void Online?.cancelSignIn(source);
 };
 export const signOut = (source: string) => answer(Online?.signOut(source));
+/** a phone sign-in's two steps: the code texted to the number, then the sign-in with it (an OnlineError says why not) */
+export const phoneCode = (source: string, phone: string) => answer(Online?.phoneCode(source, phone));
+export const phoneSignIn = (source: string, phone: string, code: string) =>
+  answer(Online?.phoneSignIn(source, phone, code));
 
 /** Keep a source's playlist in the library, as the listener asked: followed (synced again when asked) or copied. */
 export async function followList(source: string, list: string, name: string, follow: boolean) {
@@ -340,16 +352,81 @@ export async function syncPlaylist(
   }
 }
 
-/** The song whose audio plays for this one: a library song's twin on a source when the listener chose it, else itself
- *  (electron/library.cjs keeps the twins). */
-export function mediaOf(id: string): string {
-  const twin = lib.get().twins?.[id];
-  return twin?.version === 'online' && trackOf(twin.online) ? twin.online : id;
+/** One song in several places (electron/versions.cjs): its lead, its versions (the lead first), the one chosen, and
+ *  whether the library keeps it (not: found together on the home page only, kept once a version is chosen there). */
+export interface Versions {
+  lead: string;
+  members: string[];
+  chosen: string | null;
+  kept: boolean;
 }
-/** a library song's twin on a source (null: none), which plays when the song's own file will not */
-export const twinOf = (id: string) => {
-  const twin = lib.get().twins?.[id]?.online;
-  return twin && trackOf(twin) ? twin : null;
+/** the songs the home page found to be one, not kept (each song to its group) */
+let foundTogether = new Map<string, Versions>();
+let groupsOf: { twins: LibView['twins']; by: Map<string, Versions> } | null = null;
+/** the versions of the song this one is (null: it is in no group) */
+export function versionsOf(id: string): Versions | null {
+  const twins = lib.get().twins;
+  let known = groupsOf;
+  if (!known || known.twins !== twins) {
+    const by = new Map<string, Versions>();
+    for (const [lead, t] of Object.entries(twins || {})) {
+      const members = [lead, ...(t.online ? [t.online] : []), ...(t.others || [])];
+      const chosen = t.version === 'online' ? (t.online ?? null) : (t.version ?? null);
+      const group = { lead, members, chosen, kept: true };
+      for (const m of members) by.set(m, group);
+    }
+    known = groupsOf = { twins, by };
+  }
+  return known.by.get(id) ?? foundTogether.get(id) ?? null;
+}
+/** Make the versions of a song the listener's: a group found on the home page kept by the library (false: it could
+ *  not be). */
+export async function keepVersions(v: Versions) {
+  if (!v.kept && !(await Lib?.twin(v.members, 'merge'))) return false;
+  return true;
+}
+
+/* ---------- the home page ---------- */
+let home: OnlineHome | null = null;
+/** what the home page showed last (shown at once when it opens again, then asked anew) */
+export const homeNow = () => home;
+/** The home page asked anew: each source's playlists, the songs liked on them, the groups among those (not kept). */
+export async function loadHome(): Promise<OnlineHome> {
+  const r = await answer(Online!.home());
+  home = r;
+  const next = new Map<string, Versions>();
+  for (const members of r.groups) {
+    const group = { lead: members[0], members, chosen: null, kept: false };
+    for (const m of members) next.set(m, group);
+  }
+  foundTogether = next;
+  return r;
+}
+/** The home page's songs, one for each song however many sources it is liked on (the first source's version stands for
+ *  it; which plays is the listener's choice, versionsOf). */
+export function homeSongs(r: OnlineHome): OnlineSong[] {
+  const seen = new Set<string>();
+  const out: OnlineSong[] = [];
+  for (const s of r.songs) {
+    const key = versionsOf(s.id)?.lead ?? s.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
+}
+/** The song whose audio plays for this one: the version the listener chose for its song, else itself. */
+export function mediaOf(id: string): string {
+  const chosen = versionsOf(id)?.chosen;
+  return chosen && trackOf(chosen) ? chosen : id;
+}
+/** the other versions that may play when this one (`own`) will not: the library's first, those that play */
+export const fallbacksOf = (id: string, own = mediaOf(id)) =>
+  (versionsOf(id)?.members ?? []).filter((m) => m !== own && trackOf(m) && !trackOf(m)!.protected);
+/** whether a song plays: itself, or a version of it (one the platform will not give has one that plays) */
+export const playable = (id: string) => {
+  const t = trackOf(id);
+  return !!t && (!t.protected || fallbacksOf(id, id).length > 0);
 };
 
 let tokens = 0;

@@ -166,3 +166,60 @@ test('copy: a playlist of the library like any other, not followed', async () =>
   assert.equal(state.playlists.get(id).link, null);
   await assert.rejects(sync.preview(id));
 });
+
+/* ---------- one song in several places (electron/versions.cjs, 2026-12-08) ---------- */
+const { groupUp, leadsOf, sameSong } = require('../electron/versions.cjs');
+const song = (id, place, title = 'Paper Moon', artist = 'Ada Ink', duration = 200) => ({
+  id,
+  place,
+  title,
+  artist,
+  duration,
+});
+const sorted = (groups) => groups.map((g) => [...g].sort()).sort();
+
+test('sameSong: names compared loosely, an artist in common, lengths within 3 s', () => {
+  assert.ok(sameSong(song('a', 'x'), song('b', 'y', 'paper  moon!', 'Bo Lake / Ada Ink', 202.5)));
+  assert.ok(!sameSong(song('a', 'x'), song('b', 'y', 'Paper Moon', 'Bo Lake')));
+  assert.ok(!sameSong(song('a', 'x'), song('b', 'y', 'Paper Moon', 'Ada Ink', 204)));
+  // (a length not known does not stand in the way)
+  assert.ok(sameSong(song('a', 'x'), song('b', 'y', 'Paper Moon', 'Ada Ink', 0)));
+});
+
+test('groupUp: a library song and the same song on two sources, or on two sources with no file', () => {
+  const songs = [
+    song('L', 'local'),
+    song('n', 'netease', undefined, undefined, 201),
+    song('q', 'qq', undefined, undefined, 199),
+  ];
+  assert.deepEqual(sorted(groupUp(songs, {})), [['L', 'n', 'q']]);
+  assert.deepEqual(sorted(groupUp(songs.slice(1), {})), [['n', 'q']]);
+  // the same answer whatever order the songs come in
+  assert.deepEqual(sorted(groupUp([...songs].reverse(), {})), [['L', 'n', 'q']]);
+  // other songs are not taken in
+  assert.deepEqual(groupUp([song('n', 'netease'), song('q', 'qq', 'Other Song')], {}), []);
+});
+
+test('groupUp: one version from each place, nothing told apart, existing groups grow', () => {
+  // two versions from the same source: one joins (the first by id), the other stays alone
+  const twice = [song('L', 'local'), song('n1', 'netease'), song('n2', 'netease')];
+  assert.deepEqual(sorted(groupUp(twice, {})), [['L', 'n1']]);
+  // two songs of the library are never one
+  assert.deepEqual(groupUp([song('L1', 'local'), song('L2', 'local')], {}), []);
+  // told apart, either way round
+  const two = [song('L', 'local'), song('n', 'netease')];
+  assert.deepEqual(groupUp(two, { L: { apart: ['n'] } }), []);
+  assert.deepEqual(groupUp(two, { n: { apart: ['L'] } }), []);
+  // a pair a followed playlist made takes in a third place's version; a song already in a group is not asked again
+  const twins = { L: { online: 'n' } };
+  assert.deepEqual(sorted(groupUp([...two, song('k', 'kugou')], twins)), [['L', 'k', 'n']]);
+  assert.deepEqual(groupUp(two, twins), []);
+  assert.deepEqual(
+    [...leadsOf({ L: { online: 'n', others: ['k'] }, x: { apart: ['y'] } })],
+    [
+      ['L', 'L'],
+      ['n', 'L'],
+      ['k', 'L'],
+    ],
+  );
+});

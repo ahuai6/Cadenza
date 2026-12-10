@@ -13,7 +13,6 @@ import { LibraryView } from './Library';
 import { PosterWall } from './Wall';
 import { SettingsView } from './Settings';
 import { bindKeys, go } from '../actions/boot';
-import { bindSystemBars } from '../system-bars';
 import { bindTurn } from '../turn';
 import { shellShown, switchShell } from '../actions/shell';
 import { findOnline, online } from '../online';
@@ -91,8 +90,6 @@ export function Shell() {
   }, [anyOnline, onlineKnown]);
   // the keys (the app itself was started by main.tsx: actions/boot.ts)
   useEffect(bindKeys, []);
-  // (a phone's system bars: the page draws under them, and hides them over the playing page)
-  useEffect(bindSystemBars, []);
   useEffect(bindTurn, []);
   // (drawn: the space, if this is a move from it, fades off — two frames, so the first one is on the screen)
   useEffect(() => {

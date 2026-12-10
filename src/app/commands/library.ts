@@ -149,8 +149,10 @@ define({
   section: 'make',
   icon: 'tag',
   label: () => tx('s.meta.menu'),
-  when: (t, h) => !(t.track.remote && t.track.protected) && !!h.editTags,
-  run: (t, h) => kept(t.track, (k) => h.editTags!(k)),
+  // (an online song's too, kept or not, and whether or not this account may play it: its tags are the listener's,
+  // kept by its identity in Cadenza — electron/library.cjs editMeta; it is not fetched for them, 2026-12-08)
+  when: (t, h) => !!h.editTags,
+  run: (t, h) => h.editTags!(t.track),
 });
 define({
   id: 'track.reanalyze',

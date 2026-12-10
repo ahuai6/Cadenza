@@ -2214,7 +2214,11 @@ const ok = (name, pass, detail) => {
   {
     // 4.0.0-alpha.29: the space is entered from the title bar and left again without a restart. The song plays on
     // through each move, the space's scene is gone once it is left (its canvas, its hooks), the heap after the later
-    // round trips stays where the first one left it, and the app remembers the interface last used.
+    // round trips stays where the warm-up ones left it, and the app remembers the interface last used.
+    // (2026-12-08: measured from the second trip, three trips after it, under the same 6 MB. From the first, the code
+    // V8 compiles on the way and Blink's font and shaping caches filling the first time — the space's own type, ~1.4
+    // and ~1 MB in a heap snapshot comparison, the app's own objects +67 KB — had it read 6.05–6.12 MB at 24f323b as
+    // after it, so it failed or passed by how much of the app was used before.)
     await C((id) => window.__cadenza.api.playIds([id], 0), ids['晨光']);
     await W(1500);
     const cdp = await win.context().newCDPSession(win);
@@ -2235,7 +2239,7 @@ const ok = (name, pass, detail) => {
     const t0 = await C(() => window.__cadenza.engine.time);
     const trips = [];
     let heap0 = 0;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       await win.locator('[data-test=enter-space]').click();
       // (asked first since 4.0.0: the rooms take the graphics card and a moment to build)
       await win.locator('[data-test=confirm-yes]').click();
@@ -2254,7 +2258,7 @@ const ok = (name, pass, detail) => {
       await W(600);
       const back = await C(now);
       trips.push({ inSpace, back });
-      if (i === 0) heap0 = await heap();
+      if (i === 1) heap0 = await heap();
     }
     const heap1 = await heap();
     await W(800);
