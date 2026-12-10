@@ -155,8 +155,11 @@ function applyNp(value: number) {
   const fx = engine.view === 'effect';
   const on = p > 0 || fx;
   const rest = p === 0 && !fx && docked();
+  // (asked to open but not moved yet — the spring's first frames: the sheet stays as it lay under the bar; hidden for
+  // them, the bar showed its own light grey for two frames, a white blink as the page opened, 4.2 — the listener)
+  const held = rest || (p === 0 && !fx && opening() && !!refs.dock?.isConnected);
   const W = innerWidth;
-  const g = !fx && ((p > 0 && p < 1) || rest) ? grow : null;
+  const g = !fx && ((p > 0 && p < 1) || held) ? grow : null;
   engine.setDocked(rest);
   // (the strokes: opening, tall then wide; closing, wide all the way and tall at the end — see TALL. On a phone held
   // upright the block is the screen's width already: all its edges go out together, each as the flown cover goes —
@@ -167,15 +170,15 @@ function applyNp(value: number) {
     tall = upright ? p : smooth(ramp(p, 0, TALL)),
     wide = upright ? p : strokes === 'open' ? ramp(p, TALL, 1) : p;
   // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the move)
-  const x = fx || (rest && !g) ? 0 : g ? Math.round(g.x0 * (1 - wide)) : Math.round((1 - p) * W),
+  const x = fx || (held && !g) ? 0 : g ? Math.round(g.x0 * (1 - wide)) : Math.round((1 - p) * W),
     // (upright: the content as far below its rest as the flown cover is below its own — the two go up as one)
     y = g ? Math.round(g.y0 * (1 - tall)) : 0;
   // the visible sheet's edges in the window: the bar's block at 0, the whole window at 1
   const left = g ? g.l * (1 - wide) : x;
   lastX = x;
   if (panel) {
-    mark(panel, 'vis', on || rest);
-    mark(panel, 'rest', rest);
+    mark(panel, 'vis', on || held);
+    mark(panel, 'rest', held);
     mark(panel, 'moving', p > 0 && p < 1 && !fx);
     mark(panel, 'growing', !!g);
     panel.style.transform = `translate3d(${x}px, ${y}px, 0)`;
@@ -186,7 +189,7 @@ function applyNp(value: number) {
         radR = g.radR * (1 - p) + winCorner() * p;
       // (in the sheet's own coordinates: it stands x to the right and y down)
       panel.style.clipPath = `inset(${(g.t * kt - y).toFixed(1)}px ${(x + g.r * kw).toFixed(1)}px ${(g.b * kt + y).toFixed(1)}px ${(left - x).toFixed(1)}px round ${rad.toFixed(1)}px ${radR.toFixed(1)}px ${radR.toFixed(1)}px ${rad.toFixed(1)}px)`;
-    } else if (rest) panel.style.clipPath = restClip() ?? 'inset(100%)';
+    } else if (held) panel.style.clipPath = restClip() ?? 'inset(100%)';
     else if (panel.style.clipPath) panel.style.clipPath = '';
     // the grounds and what is written on them, both ways the same: the bar's own content (lifted over the sheet while
     // it grows — the sheet's grey stands in for the bar's own ground, the same block) fades out as the block starts to
@@ -195,7 +198,7 @@ function applyNp(value: number) {
     // (4.2: no grey any more — the bar's ground is the page's own dark and picture, whole from the start)
     const grey = 0,
       dark = 1,
-      text = g ? ramp(p, 0.3, 0.75) : rest ? 0 : 1;
+      text = g ? ramp(p, 0.3, 0.75) : held ? 0 : 1;
     if (refs.groundBar) refs.groundBar.style.opacity = grey.toFixed(3);
     if (refs.groundPage) refs.groundPage.style.opacity = dark.toFixed(3);
     for (const [el, rest] of grow?.fade ?? []) el.style.opacity = g ? (text * rest).toFixed(3) : '';
@@ -210,7 +213,7 @@ function applyNp(value: number) {
     const barContent = dock?.firstElementChild as HTMLElement | null | undefined;
     if (barContent) barContent.style.opacity = g ? (1 - ramp(p, 0.02, 0.28)).toFixed(3) : '';
   }
-  mark(dock, 'riding', !!g || rest);
+  mark(dock, 'riding', !!g || held);
   mark(dock, 'rest', rest);
   if (shade) {
     mark(shade, 'vis', p > 0 && p < 1 && !fx);
@@ -234,7 +237,7 @@ function applyNp(value: number) {
   // (the bar's cover under the page's while the two are one: never two edges)
   if (refs.dockCover && !flight) refs.dockCover.style.visibility = g?.bound && p > 0 ? 'hidden' : '';
   mark(spread, 'vis', on && !fx);
-  mark(stage, 'vis', on || rest);
+  mark(stage, 'vis', on || held);
   mark(np, 'vis', on && !fx);
   mark(dock, 'expanding', p > 0);
   // (the bar wholly under the sheet: its lyrics are not styled or laid out — Player.module.css)
@@ -316,6 +319,11 @@ function land() {
 }
 // (critically damped: it comes to rest at the edge without passing it, in about --t-panel)
 const np = new Drive(0, applyNp, { stiffness: 210, damping: 29 });
+/** the playing page asked to open, whether or not its spring has set out yet (it waits for the warm-up and the
+ *  measuring first) */
+function opening() {
+  return np.target > 0 || ui.get().layer !== 'none';
+}
 export const npProgress = () => np.x;
 export const npDrive = np;
 export function refreshSpread() {
@@ -764,20 +772,26 @@ async function go(target: 'none' | 'np' | 'fx') {
 async function warmSheet(my: number) {
   const panel = refs.panel;
   if (!panel || matchMedia('(prefers-reduced-motion: reduce)').matches) return true;
+  // (lying under the player bar as its ground already — 4.2 —, the sheet is seen and stays as it is, clipped to the bar:
+  // hidden for the warm-up, the bar showed its own light grey for those frames, a white blink as the page opened)
+  const atRest = panel.dataset.rest === 'true';
   panel.dataset.vis = 'true';
-  panel.style.transform = 'translate3d(0, 0, 0)';
-  panel.style.opacity = '0.001';
+  if (!atRest) {
+    panel.style.transform = 'translate3d(0, 0, 0)';
+    panel.style.opacity = '0.001';
+  }
   panel.style.pointerEvents = 'none';
   // (drawn as it is while it grows, too: its clip, and what fades in on it as layers of their own — the first growth
   // made them, 70-80 ms frames at its start, when the sheet had been warmed only as it is at rest)
   panel.dataset.growing = 'true';
-  panel.style.clipPath = 'inset(0 0 0 0 round 8px)';
-  const fading = [...panel.querySelectorAll<HTMLElement>('[data-sheet-fade]')];
+  if (!atRest) panel.style.clipPath = 'inset(0 0 0 0 round 8px)';
+  // (not the picture: at rest it is the bar's ground, as it is, all the way)
+  const fading = [...panel.querySelectorAll<HTMLElement>('[data-sheet-fade]:not([data-stage])')];
   for (const el of fading) el.style.opacity = '0.999';
   // (and the player bar riding over it, its content a layer of its own, as while the sheet grows out of it)
   const bar = refs.dock,
     barContent = bar?.firstElementChild as HTMLElement | null | undefined;
-  if (bar) bar.dataset.riding = 'warm';
+  if (bar && !atRest) bar.dataset.riding = 'warm';
   if (barContent) barContent.style.opacity = '0.999';
   // (until the frames run at their pace again — two in a row under 20 ms — or a third of a second at most)
   let last = await frame(),
@@ -790,13 +804,13 @@ async function warmSheet(my: number) {
   }
   panel.style.opacity = '';
   panel.style.pointerEvents = '';
-  panel.style.clipPath = '';
+  if (!atRest) panel.style.clipPath = '';
   // (their strengths back while their transitions are still off, and the style taken, before the transitions are back:
   // the other way round, each ran a fade of its own from 0.999 back to its rest)
   for (const el of fading) el.style.opacity = '';
   void panel.offsetWidth;
   delete panel.dataset.growing;
-  if (bar) bar.dataset.riding = 'false';
+  if (bar && !atRest) bar.dataset.riding = 'false';
   if (barContent) barContent.style.opacity = '';
   if (my !== tok) {
     applyNp(np.x);

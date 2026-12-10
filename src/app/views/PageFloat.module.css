@@ -16,9 +16,12 @@
   border-radius: var(--r-pill);
   display: grid;
   place-items: center;
-  background: var(--float);
+  /* (acrylic with the blocks' sealed edge, as the page's other blocks: 4.2) */
+  background: var(--acrylic);
+  -webkit-backdrop-filter: var(--acrylic-blur);
+  backdrop-filter: var(--acrylic-blur);
   color: var(--fg);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--block-edge);
   opacity: 0;
   visibility: hidden;
   transform: translateY(8px) scale(0.94);
@@ -40,7 +43,7 @@
     visibility 0s;
 }
 .btn:hover {
-  background: var(--surface-2);
+  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--acrylic);
 }
 .btn:active {
   transform: scale(0.95);

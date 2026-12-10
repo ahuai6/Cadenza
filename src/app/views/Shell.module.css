@@ -98,14 +98,7 @@
   height: 16px;
   background: linear-gradient(var(--seal-shade), transparent);
 }
-:global(html) {
-  --seal-hair: rgb(255 255 255 / 0.12);
-  --seal-shade: rgb(0 0 0 / 0.16);
-}
-:global(html[data-theme='light']) {
-  --seal-hair: rgb(0 0 0 / 0.07);
-  --seal-shade: rgb(0 0 0 / 0.05);
-}
+/* (its hair and shade are the blocks' seal's: tokens.css) */
 /* the backdrop: the ground, the song's colour spreading from the mark, the library's covers and the frosted glass over
    them, drawn on one canvas (backdrop/HomeBackdrop.tsx, docs/design/new-ui.md); the song's colour moved there from the
    wash this bar had (the listener's wish, 2026-12-10) */

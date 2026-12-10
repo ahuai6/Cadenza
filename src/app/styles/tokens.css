@@ -151,12 +151,21 @@
   --kicker-track: 0.14em;
 
   /* Dark. The window's ground and glass are the backdrop's (backdrop/HomeBackdrop.tsx); on it the blocks and the
-     elements are acrylic: a light veil, a hairline edge and a still grain, no blur of their own — what is under them
-     is already frosted (docs/design/new-ui.md, 四) */
+     elements are acrylic: a veil, a still grain, a frost of their own (--acrylic-blur) and a sealed edge
+     (docs/design/new-ui.md, 四) */
   --bg: #0e0e0e;
   /* (a dark veil: over a clear glass the covers show through, and the block is what keeps the words readable) */
-  --block: rgb(14 14 14 / 0.62); /* a side index, a group, the song list: blocks of the glass, not lines */
-  --block-edge: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  /* (0.62 until 2026-12-11: the listener found the blocks all but opaque) */
+  --block: rgb(14 14 14 / 0.48); /* a side index, a group, the song list: blocks of the glass, not lines */
+  /* the sealed edge (the listener, 2026-12-11: the blocks as the title bar's and the player bar's edges are): a hair of
+     sheen round it, brighter along its top as light from above, and a soft shade under it — the pane has a thickness
+     and lies a little above the glass. The title bar's seal takes the same hair and shade (Shell.module.css). */
+  --seal-hair: rgb(255 255 255 / 0.12);
+  --seal-sheen: rgb(255 255 255 / 0.1);
+  --seal-shade: rgb(0 0 0 / 0.16);
+  --seal-drop: rgb(0 0 0 / 0.34);
+  --block-edge: inset 0 0 0 1px var(--seal-hair), inset 0 1px 0 var(--seal-sheen), 0 1px 1px var(--seal-shade),
+    0 12px 26px -14px var(--seal-drop);
   --bg-side: var(--block);
   --surface: #171717;
   --surface-2: rgb(255 255 255 / 0.08);
@@ -243,8 +252,11 @@
   --dock-lift: 0 1px 2px rgba(0, 0, 0, 0.06), 0 -6px 24px -12px rgba(0, 0, 0, 0.24);
   --bg: #ffffff;
   /* (a white veil on the glass, its outline held by a faint line inside it) */
-  --block: rgb(255 255 255 / 0.66);
-  --block-edge: inset 0 0 0 1px rgb(0 0 0 / 0.06);
+  --block: rgb(255 255 255 / 0.5);
+  --seal-hair: rgb(0 0 0 / 0.07);
+  --seal-sheen: rgb(255 255 255 / 0.75);
+  --seal-shade: rgb(0 0 0 / 0.05);
+  --seal-drop: rgb(0 0 0 / 0.14);
   --dock-ground: #efefef;
   --surface: #ffffff;
   --surface-2: rgb(0 0 0 / 0.055);
