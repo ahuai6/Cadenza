@@ -115,7 +115,7 @@ export function SpaceSettings({
   return (
     <section
       className={`hud card ${s.panel}`}
-      data-mosaic=""
+      data-mosaic="dense"
       aria-label={ts('s.title')}
       data-test="space-settings"
       data-ledger=""

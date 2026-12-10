@@ -108,7 +108,11 @@ const ok = (name, pass, detail) => {
             ? e.handoff.p > 0.999
             : l === 'np'
               ? p > 0.999 && e.handoff.p < 0.001
-              : p < 0.001 && e.view === 'hidden';
+              : // (4.2: at rest beside the player bar the picture stays up, drawn quietly as the bar's ground)
+                p < 0.001 &&
+                (e.view === 'hidden' ||
+                  (e.view === 'ambient' &&
+                    document.querySelector('[data-test=listening-dock]')?.dataset.rest === 'true'));
         },
         l,
         { timeout: ms },
@@ -222,6 +226,19 @@ const ok = (name, pass, detail) => {
     (await layerIs('none')) &&
       (await C(() => !window.__cadenza.player.get().playing)) &&
       (await win.locator('[data-test=dock-cover]').isVisible()),
+    JSON.stringify(
+      await C(() => ({
+        layer: window.__cadenza.ui.get().layer,
+        playing: window.__cadenza.player.get().playing,
+        cover: (() => {
+          const el = document.querySelector('[data-test=dock-cover]');
+          if (!el) return null;
+          const r = el.getBoundingClientRect(),
+            st = getComputedStyle(el);
+          return { w: r.width, h: r.height, vis: st.visibility, op: st.opacity };
+        })(),
+      })),
+    ),
   );
   ok(
     'startup: Songs is selected by default',
@@ -555,16 +572,20 @@ const ok = (name, pass, detail) => {
     np: document.querySelector('[data-test=np]').dataset.vis,
     stage: document.querySelector('[data-test=stage]').dataset.vis,
     view: window.__cadenza.engine.view,
+    rest: document.querySelector('[data-test=listening-dock]').dataset.rest,
     source: getComputedStyle(document.querySelector('[data-test=dock-cover]')).opacity,
     shown: getComputedStyle(document.querySelector('[data-test=dock-cover]')).visibility,
   }));
   ok(
     'reversed half-way: the spread contracts and hands the artwork back to the dock',
+    // (4.2: back at rest the sheet stays as the player bar's ground — clipped to the bar, its picture drawn there
+    // quietly, the page's words hidden — so the stage shows and the view is 'ambient'; until then it all went)
     rev < 0.99 &&
       closed &&
       after.np === 'false' &&
-      after.stage === 'false' &&
-      after.view === 'hidden' &&
+      after.stage === 'true' &&
+      after.view === 'ambient' &&
+      after.rest === 'true' &&
       after.source === '1' &&
       after.shown === 'visible',
     JSON.stringify({ mid: mid.p, rev, ...after }),
@@ -2022,8 +2043,32 @@ const ok = (name, pass, detail) => {
   }
   /* ---------- poster wall, settings, light theme ---------- */
   await win.getByRole('button', { name: '海報牆' }).click();
-  await W(900);
+  await W(1500);
   await shot('wall');
+  // (4.2: the wall is the cover layer itself — the interface and the glass gone, the covers' own pictures over it, a
+  // small strip of tools; Esc goes back to the library)
+  const wall = await C(() => ({
+    tools: !!document.querySelector('[data-test=wall-tools]'),
+    covers: document.querySelectorAll('[data-test=wall] [data-key]').length,
+    glass: window.__cadenza.backdrop?.().wall,
+    places: getComputedStyle(document.querySelector('[data-test=places]')).visibility,
+  }));
+  await win.keyboard.press('Escape');
+  await W(700);
+  const back = await C(() => ({
+    page: window.__cadenza.ui.get().page,
+    wall: !!document.querySelector('[data-test=wall]'),
+  }));
+  ok(
+    'poster wall: the covers alone, the interface hidden, Esc back to the library',
+    wall.tools &&
+      wall.covers > 0 &&
+      wall.glass === 1 &&
+      wall.places === 'hidden' &&
+      back.page === 'library' &&
+      !back.wall,
+    JSON.stringify({ wall, back }),
+  );
   await win.getByRole('button', { name: '設定' }).click();
   // (3.1.1: the rhythm, the picture and the stored data are behind "advanced")
   await win.locator('[data-test=advanced]').click();
@@ -2170,7 +2215,8 @@ const ok = (name, pass, detail) => {
       look.tone === null &&
         !look.choices.includes('紙色') &&
         !look.choices.includes('中性') &&
-        /0\.66\)$/.test(look.block) &&
+        // (the build may write the colour as hex: 0.66 of 255 is a8)
+        /(0\.66\)|a8)$/.test(look.block) &&
         look.backdrop,
       JSON.stringify(look),
     );

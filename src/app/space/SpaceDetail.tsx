@@ -117,7 +117,7 @@ export function SpaceDetail({ detail, closing, onClose }: { detail: Detail; clos
   return (
     <section
       className={`hud card ${s.panel} ${s.detail}`}
-      data-mosaic=""
+      data-mosaic="dense"
       aria-label={view.title}
       data-test="space-detail"
       data-ledger=""

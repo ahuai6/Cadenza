@@ -26,6 +26,8 @@ export const refs = {
   /** the sheet's two grounds: the player bar's grey it grows out of, and the page's dark it turns into */
   groundBar: null as HTMLElement | null,
   groundPage: null as HTMLElement | null,
+  /** the sheet's sealed left edge (a sheen and a soft inner shade), riding on the edge as it moves */
+  seal: null as HTMLElement | null,
 };
 
 /** How much the library under the sheet is dimmed when the sheet is all the way in. */
@@ -99,7 +101,8 @@ function measureGrow() {
   // whole page's picture stepped down as the sheet landed and up as it left, 4.0.0-alpha.18)
   const was = panel.dataset.growing;
   panel.dataset.growing = 'true';
-  const fade = [...panel.querySelectorAll<HTMLElement>('[data-sheet-fade]')].map((el) => {
+  // (not the picture: it is the player bar's ground already, and stays whole all the way — 4.2)
+  const fade = [...panel.querySelectorAll<HTMLElement>('[data-sheet-fade]:not([data-stage])')].map((el) => {
     el.style.opacity = '';
     return [el, +getComputedStyle(el).opacity || 1] as [HTMLElement, number];
   });
@@ -123,6 +126,24 @@ const winCorner = () => {
   const r = document.documentElement.dataset;
   return r.winmax === 'true' || r.winfull === 'true' ? 0 : 8;
 };
+/* At rest with the player bar shown, the sheet is the bar (the listener, 2026-12-10: the bar and the playing page are
+   one, above the glass, with the page's picture for a ground): it stays up, clipped to the bar's block, its picture
+   drawn there — smaller and slower than on the page (engine.setDocked) — and the bar's content over it. Opening, the
+   same sheet grows from there; nothing of its ground changes on the way. */
+// (not under the poster wall: the bar is the interface, and the wall shows none)
+const docked = () =>
+  !!refs.dock?.isConnected &&
+  ui.get().layer === 'none' &&
+  ui.get().page !== 'wall' &&
+  document.visibilityState === 'visible';
+/** the bar's block at rest, for the sheet's clip where there is no growth measured (reduced motion) */
+function restClip(): string | null {
+  const d = refs.dock?.getBoundingClientRect();
+  if (!d || d.width < 8) return null;
+  const rad = parseFloat(getComputedStyle(refs.dock!).borderTopLeftRadius) || 0,
+    radR = parseFloat(getComputedStyle(refs.dock!).borderTopRightRadius) || 0;
+  return `inset(${d.top}px ${innerWidth - d.right}px ${innerHeight - d.bottom}px ${d.left}px round ${rad}px ${radR}px ${radR}px ${rad}px)`;
+}
 /* A frame of the move writes transforms, opacities and the sheet's clip — nothing that restyles the page: the sheet's
    place and clip (the bar's block growing to the window), its two grounds' strengths (the bar's grey, then the page's
    dark), the strength of what is written on it, its shadow's place and strength, and the scrim's. (Inherited custom
@@ -133,8 +154,10 @@ function applyNp(value: number) {
   const { panel, scrim, shade, stage, np, spread, dock } = refs;
   const fx = engine.view === 'effect';
   const on = p > 0 || fx;
+  const rest = p === 0 && !fx && docked();
   const W = innerWidth;
-  const g = !fx && p > 0 && p < 1 ? grow : null;
+  const g = !fx && ((p > 0 && p < 1) || rest) ? grow : null;
+  engine.setDocked(rest);
   // (the strokes: opening, tall then wide; closing, wide all the way and tall at the end — see TALL. On a phone held
   // upright the block is the screen's width already: all its edges go out together, each as the flown cover goes —
   // the same spring, the same share of the way —, so the sheet spreads from the bar with the cover as if the two were
@@ -144,14 +167,15 @@ function applyNp(value: number) {
     tall = upright ? p : smooth(ramp(p, 0, TALL)),
     wide = upright ? p : strokes === 'open' ? ramp(p, TALL, 1) : p;
   // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the move)
-  const x = fx ? 0 : g ? Math.round(g.x0 * (1 - wide)) : Math.round((1 - p) * W),
+  const x = fx || (rest && !g) ? 0 : g ? Math.round(g.x0 * (1 - wide)) : Math.round((1 - p) * W),
     // (upright: the content as far below its rest as the flown cover is below its own — the two go up as one)
     y = g ? Math.round(g.y0 * (1 - tall)) : 0;
   // the visible sheet's edges in the window: the bar's block at 0, the whole window at 1
   const left = g ? g.l * (1 - wide) : x;
   lastX = x;
   if (panel) {
-    mark(panel, 'vis', on);
+    mark(panel, 'vis', on || rest);
+    mark(panel, 'rest', rest);
     mark(panel, 'moving', p > 0 && p < 1 && !fx);
     mark(panel, 'growing', !!g);
     panel.style.transform = `translate3d(${x}px, ${y}px, 0)`;
@@ -162,22 +186,32 @@ function applyNp(value: number) {
         radR = g.radR * (1 - p) + winCorner() * p;
       // (in the sheet's own coordinates: it stands x to the right and y down)
       panel.style.clipPath = `inset(${(g.t * kt - y).toFixed(1)}px ${(x + g.r * kw).toFixed(1)}px ${(g.b * kt + y).toFixed(1)}px ${(left - x).toFixed(1)}px round ${rad.toFixed(1)}px ${radR.toFixed(1)}px ${radR.toFixed(1)}px ${rad.toFixed(1)}px)`;
-    } else if (panel.style.clipPath) panel.style.clipPath = '';
+    } else if (rest) panel.style.clipPath = restClip() ?? 'inset(100%)';
+    else if (panel.style.clipPath) panel.style.clipPath = '';
     // the grounds and what is written on them, both ways the same: the bar's own content (lifted over the sheet while
     // it grows — the sheet's grey stands in for the bar's own ground, the same block) fades out as the block starts to
     // grow, the grey turns into the page's dark, and the page's content fades in; closing, all of it backwards, so the
     // bar is back as it was with nothing to change at the end (the cover, bound to the move, is there throughout)
-    // (the grey stays whole under the dark as it comes: two half-strength grounds let the library show through)
-    const grey = g ? 1 : 0,
-      dark = g ? ramp(p, 0.18, 0.6) : 1,
-      text = g ? ramp(p, 0.3, 0.75) : 1;
+    // (4.2: no grey any more — the bar's ground is the page's own dark and picture, whole from the start)
+    const grey = 0,
+      dark = 1,
+      text = g ? ramp(p, 0.3, 0.75) : rest ? 0 : 1;
     if (refs.groundBar) refs.groundBar.style.opacity = grey.toFixed(3);
     if (refs.groundPage) refs.groundPage.style.opacity = dark.toFixed(3);
     for (const [el, rest] of grow?.fade ?? []) el.style.opacity = g ? (text * rest).toFixed(3) : '';
+    // the sealed edge rides on the sheet's visible left edge (in the sheet's own coordinates), on the tall bar only —
+    // the bar at the foot and a phone's block grow from all their sides; it fades over the last quarter of the way
+    // across, where the edge comes to the window's own (both ways the same: nothing jumps)
+    if (refs.seal) {
+      const on = g && g.radR === 0 && !upright ? 1 - ramp(wide, 0.75, 1) : 0;
+      refs.seal.style.opacity = on.toFixed(3);
+      refs.seal.style.transform = `translate3d(${(left - x).toFixed(1)}px, 0, 0)`;
+    }
     const barContent = dock?.firstElementChild as HTMLElement | null | undefined;
     if (barContent) barContent.style.opacity = g ? (1 - ramp(p, 0.02, 0.28)).toFixed(3) : '';
   }
-  mark(dock, 'riding', !!g);
+  mark(dock, 'riding', !!g || rest);
+  mark(dock, 'rest', rest);
   if (shade) {
     mark(shade, 'vis', p > 0 && p < 1 && !fx);
     // (the box under the sheet's visible part: its top and foot come in from the bar's block's as the sheet grows)
@@ -198,9 +232,9 @@ function applyNp(value: number) {
     scrim.style.opacity = (p * SCRIM).toFixed(3);
   }
   // (the bar's cover under the page's while the two are one: never two edges)
-  if (refs.dockCover && !flight) refs.dockCover.style.visibility = g?.bound ? 'hidden' : '';
+  if (refs.dockCover && !flight) refs.dockCover.style.visibility = g?.bound && p > 0 ? 'hidden' : '';
   mark(spread, 'vis', on && !fx);
-  mark(stage, 'vis', on);
+  mark(stage, 'vis', on || rest);
   mark(np, 'vis', on && !fx);
   mark(dock, 'expanding', p > 0);
   // (the bar wholly under the sheet: its lyrics are not styled or laid out — Player.module.css)
@@ -285,9 +319,44 @@ const np = new Drive(0, applyNp, { stiffness: 210, damping: 29 });
 export const npProgress = () => np.x;
 export const npDrive = np;
 export function refreshSpread() {
+  // (at rest the bar's block is the sheet's clip and the start of its growth: measured again as the window changes)
+  if (np.x === 0 && np.target === 0) {
+    measureGrow();
+    // (the bar's picture comes with the bar, and goes with it)
+    if (engine.view !== 'effect') {
+      const want = docked() ? 'ambient' : 'hidden';
+      if (engine.view !== want) engine.setView(want);
+    }
+  }
   applyNp(np.x);
 }
-addEventListener('resize', refreshSpread);
+// (and once more a frame later: a turn of the screen moves the player bar only after the interface has laid itself out
+// for the new shape — measured at the resize itself, the sheet kept the bar's old block at rest)
+addEventListener('resize', () => {
+  refreshSpread();
+  followBar();
+});
+/** After the window or the screen changes shape, the bar slides to its new place (its own transition): the sheet at rest
+ *  under it follows it frame by frame until it has stood still a few frames (or a second has passed). Measured once, at
+ *  the resize or a frame later, it kept a place the bar was only passing through. */
+let following = 0;
+function followBar() {
+  cancelAnimationFrame(following);
+  const t0 = performance.now();
+  let last = '',
+    still = 0;
+  const step = () => {
+    const d = refs.dock?.getBoundingClientRect(),
+      at = d ? `${d.left},${d.top},${d.width},${d.height}` : '';
+    if (at !== last) {
+      last = at;
+      still = 0;
+      refreshSpread();
+    } else still++;
+    following = still < 3 && performance.now() - t0 < 1000 ? requestAnimationFrame(step) : 0;
+  };
+  following = requestAnimationFrame(step);
+}
 
 /* The engine prewarms the ambient frame during idle time. It remains behind the closed dock. */
 let warmed: unknown = null;
@@ -621,7 +690,11 @@ settings.subscribe((x, y) => {
 });
 // (a phone turned: the shape of the other way round)
 form.subscribe((x, y) => {
-  if (x.phone !== y.phone || x.portrait !== y.portrait) reshape();
+  if (x.phone !== y.phone || x.portrait !== y.portrait) {
+    reshape();
+    // (the bar's block at rest is followed to its new place)
+    followBar();
+  }
 });
 engine.on('frame', () => {
   const el = refs.np;
@@ -647,7 +720,7 @@ async function go(target: 'none' | 'np' | 'fx') {
     const done = await np.to(0);
     if (!done || my !== tok) return;
     land();
-    engine.setView('hidden');
+    engine.setView(docked() ? 'ambient' : 'hidden');
     applyNp(0);
     return;
   }
@@ -758,7 +831,7 @@ document.addEventListener('visibilitychange', () => {
   if (np.target === 0) {
     if (np.x > 0) np.jump?.(0);
     if (engine.view !== 'effect') {
-      engine.setView('hidden');
+      engine.setView(docked() ? 'ambient' : 'hidden');
       applyNp(0);
     }
     if (refs.stage) refs.stage.style.opacity = '';

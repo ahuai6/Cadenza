@@ -242,11 +242,12 @@ const SONG = `(() => {
     };
   });
   ok(
-    'HUD: the navigation and player share translucent glass, while the location sign is unbacked',
+    'HUD: the navigation and player have no fill over their mosaic, the location sign unbacked',
     glass.top === glass.player &&
       glass.mosaic &&
-      // (4.0.0-alpha.18: the panels hold more of their own neutral ground over the scene, 46% -> 76%)
-      /\/\s*0\.76\b/.test(glass.top) &&
+      // (4.0.0-alpha.18: the panels hold more of their own neutral ground over the scene, 46% -> 76%; 4.2, the
+      // listener: no fill at all — the mosaic is their ground, their words outlined)
+      /\/\s*0\)/.test(glass.top) &&
       glass.sign === 'rgba(0, 0, 0, 0)' &&
       glass.signBorder === '0px',
     JSON.stringify(glass),

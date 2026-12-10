@@ -313,6 +313,9 @@ export class DreamPass extends Pass {
   }
 }
 
+/** how far a dense panel's mosaic settles toward the theme's ground (its words read at length, the scene's colours
+ *  quieter under them) */
+const DENSE_CALM = 0.55;
 /** The glass behind the marked gallery surfaces. The scene's draw advances each panel's animation before measuring
  *  it, so the HTML panel and the mosaic are painted from the same position and opacity. */
 export class GlassPass extends Pass {
@@ -320,6 +323,8 @@ export class GlassPass extends Pass {
   private rects = Array.from({ length: 12 }, () => new THREE.Vector4());
   private radii: number[] = new Array(12).fill(0);
   private weights: number[] = new Array(12).fill(0);
+  /** how far each panel's mosaic is calmed toward the theme's ground (data-mosaic="dense": words to read at length) */
+  private calms: number[] = new Array(12).fill(0);
   private starts = new WeakMap<Animation, number>();
   private time = 0;
   private q: FullScreenQuad;
@@ -336,20 +341,22 @@ export class GlassPass extends Pass {
         rects: { value: this.rects },
         radii: { value: this.radii },
         weights: { value: this.weights },
+        calms: { value: this.calms },
+        ground: { value: new THREE.Vector3(0.05, 0.05, 0.05) },
         n: { value: 0 },
         block: { value: 14 },
         taps: { value: 4 },
       },
-      fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform vec4 rects[12]; uniform float radii[12], weights[12]; uniform int n, taps; uniform float block; varying vec2 vUv;
-        void main(){ vec4 c = texture2D(tDiffuse, vUv); vec2 p = vUv*res; float inside = 0.; vec4 own = vec4(0.);
+      fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform vec4 rects[12]; uniform float radii[12], weights[12], calms[12]; uniform vec3 ground; uniform int n, taps; uniform float block; varying vec2 vUv;
+        void main(){ vec4 c = texture2D(tDiffuse, vUv); vec2 p = vUv*res; float inside = 0., calm = 0.; vec4 own = vec4(0.);
           for (int i = 0; i < 12; i++) { if (i >= n) break; vec4 r = rects[i]; vec2 hs = r.zw*.5; float rad = min(radii[i], min(hs.x, hs.y)); vec2 q = abs(p-(r.xy+hs))-hs+rad;
-            float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - rad, k = (1.-smoothstep(-1., 1., d)) * weights[i]; if (k > inside) { inside = k; own = r; } }
+            float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - rad, k = (1.-smoothstep(-1., 1., d)) * weights[i]; if (k > inside) { inside = k; own = r; calm = calms[i]; } }
           // the mosaic glass: each block shows the average of what is behind it
           // (the blocks are laid from the card's own corner and sized so whole blocks fill it exactly: no cut-off row at
           // its top or bottom, no column cut at its sides)
           if (inside > 0.) { vec2 bs = own.zw / max(vec2(1.), floor(own.zw/block + .5)), b = own.xy + (floor((p - own.xy)/bs) + .5)*bs; vec3 m = vec3(0.);
             for (int k = 0; k < 16; k++) { if (k >= taps*taps) break; vec2 o = ((vec2(float(k - (k/taps)*taps), float(k/taps)) + .5)/float(taps) - .5)*bs*1.6; m += texture2D(tDiffuse, (b+o)/res).rgb; }
-            m = m/float(taps*taps); m = mix(m, vec3(dot(m, vec3(.3,.55,.15))), .25); c.rgb = mix(c.rgb, m, inside); }
+            m = m/float(taps*taps); m = mix(m, vec3(dot(m, vec3(.3,.55,.15))), .25); m = mix(m, ground, calm); c.rgb = mix(c.rgb, m, inside); }
           gl_FragColor = c; }`,
     });
     this.q = new FullScreenQuad(this.mat);
@@ -402,9 +409,13 @@ export class GlassPass extends Pass {
           ? (parseFloat(radius) / 100) * Math.min(r.width, r.height)
           : ((parseFloat(radius) || 0) * r.width) / Math.max(1, el.offsetWidth)) * pr;
       this.weights[n] = alpha;
+      this.calms[n] = el.dataset.mosaic === 'dense' ? DENSE_CALM : 0;
       n++;
     }
     this.mat.uniforms.n.value = n;
+    // (the theme's ground: the panels without a fill of their own settle toward it where there is much to read)
+    const light = document.documentElement.dataset.theme === 'light';
+    this.mat.uniforms.ground.value.setScalar(light ? 0.94 : 0.05);
     this.mat.uniforms.block.value = 22 * pr;
   }
   override render(r: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {

@@ -1,13 +1,30 @@
 /* The gallery keeps its live scene and mosaic. Its navigation and reading surfaces use the book palette. */
 :root[data-shell='space'] {
-  /* (the panels hold the interface's own neutral ground over the scene's colours — a little of the mosaic shows
-     through, the room's colours no longer tint them) */
-  --space-opacity: 76%;
+  /* (no ground of their own: the panels are the mosaic of the scene behind them and their words, outlined, read on it
+     — 4.2, the listener: the space's interface without a fill, only the mosaic; it was 76% of the float colour) */
+  --space-opacity: 0%;
+  /* the words' outline: a hair of the opposite tone round every glyph, drawn under it (paint-order), so white words
+     hold on a light patch of the mosaic and black ones on a dark patch. The stroke is centred on the glyph's edge:
+     its outer half shows. Dense reading (the settings, a song's details) takes a thinner one over a calmer mosaic
+     (data-mosaic="dense", passes.ts). */
+  --space-stroke: 3px;
+  --space-outline: rgb(0 0 0 / 0.62);
   --space-fill: color-mix(in oklab, var(--float) var(--space-opacity), transparent);
   /* the element grey of the panels (buttons, fields, dropdowns): the ink at a low strength reads on any ground */
   --space-inset: color-mix(in oklab, var(--fg) 8%, transparent);
   --space-inset-2: color-mix(in oklab, var(--fg) 14%, transparent);
   --space-blur: blur(18px);
+}
+:root[data-shell='space'][data-theme='light'] {
+  --space-outline: rgb(255 255 255 / 0.8);
+}
+.space-root,
+:root[data-shell='space'] :is(.glass, [role='dialog'], [role='menu'], [role='listbox'], [data-mosaic]) {
+  -webkit-text-stroke: var(--space-stroke) var(--space-outline);
+  paint-order: stroke fill;
+}
+:root[data-shell='space'] [data-mosaic='dense'] {
+  --space-stroke: 2px;
 }
 .space-root {
   --surface: var(--space-fill);
@@ -514,9 +531,9 @@
   border-radius: 0;
   border-bottom: 1px solid var(--line);
   box-shadow: none;
-  /* (lighter than the panels: the mosaic under it keeps the rooms' names and buttons readable — the listener,
-     2026-12-08) */
-  background: color-mix(in oklab, var(--float) 42%, transparent);
+  /* (no fill, as the panels: the mosaic under it and the words' outline keep the rooms' names readable — 4.2; it was
+     42% of the float colour, 2026-12-08) */
+  background: transparent;
 }
 :root[data-form] .space-root .top .mark {
   display: none;

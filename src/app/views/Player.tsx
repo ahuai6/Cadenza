@@ -27,13 +27,12 @@ import {
 import { hifi, describe, refresh as hifiRefresh } from '../playback/hifi';
 import { Volume as SharedVolume } from '../ui/Volume';
 import { setSettings } from '../actions/settings';
-import { refs, openNp, npProgress } from '../layers';
+import { refs, openNp, npProgress, refreshSpread } from '../layers';
 import { Marquee } from '../ui/Marquee';
 import { NpLyrics } from '../ui/NpLyrics';
 import { EditModeButton } from '../ui/EditModeButton';
 import { PLAYER, iconOf, label, menuFor, run } from '../commands';
 import { chooseAll, endSelect, invertChosen, selection, startSelect, toggleChosen } from '../selection';
-import { songHsl } from '../ui/songColor';
 import { usePortraitPhone, tapStarts } from '../form';
 import s from './Player.module.css';
 
@@ -288,9 +287,15 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
   useLayoutEffect(() => {
     refs.dock = dock.current;
     refs.dockCover = artwork.current;
+    // (the playing page's sheet is the bar's ground at rest: it takes the bar's block, and follows its size)
+    refreshSpread();
+    const ro = dock.current ? new ResizeObserver(() => refreshSpread()) : null;
+    if (dock.current) ro?.observe(dock.current);
     return () => {
+      ro?.disconnect();
       refs.dock = null;
       refs.dockCover = null;
+      refreshSpread();
     };
   }, [track?.id]);
   const pictureKey = usePictureKey(track?.id, track?.cover);
@@ -307,6 +312,8 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
       inert={expanded}
       aria-label={tx('s.nowPlaying')}
       data-test="listening-dock"
+      // (its ground is the playing page's picture, dark in either theme: its words are the page's — 4.2)
+      data-on-picture="true"
       onClick={portrait ? (e) => onBlock(e) && openNp() : undefined}
       onPointerDown={portrait ? (e) => (swipe.current = { y: e.clientY, id: e.pointerId }) : undefined}
       // (held once it has clearly moved: a mouse's or a pen's release above the block still ends the swipe here)
@@ -339,7 +346,6 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
           </button>
         </header>
         <button type="button" className={s.dockArtwork} aria-label={tx('s.expand')} onClick={openNp}>
-          <DockWash />
           <span ref={artwork} data-test="dock-cover">
             <Swap k={pictureKey} dir={dir} fill>
               <Cover k={track.cover} full eager />
@@ -378,82 +384,6 @@ export function ListeningDock({ corner }: { corner?: React.ReactNode } = {}) {
         {corner}
       </div>
     </aside>
-  );
-}
-
-/** how many beats one slow turn of the dock's wash takes */
-const WASH_BEATS = 32;
-/** the most of a turn the wash goes on by between two frames: two beats (more is a jump, not music played) */
-const MAX_WASH_STEP = 2 / WASH_BEATS;
-/** The cover's colours spread under it in the player bar, flowing slowly in time with the song (the listener's wish,
- *  2026-12-05). Part of the bar's content, behind all of it: it fades with the content as the playing page grows out
- *  of the bar (layers.ts, --dock-content) and stays while the cover itself is carried across (--dock-cover). Its turn
- *  is the song's beat count (one turn a WASH_BEATS), its breath the beat's own pulse: read off the engine's tick, so a
- *  paused song holds it still and a seek eases it to its new place. Nothing is written while the bar is not shown as
- *  itself — the playing page over it, the compact bar, reduced motion. */
-/** the pools' saturation, low and high (a grey cover stays grey): the block's own grey with the cover's colours showing
- *  through it, as through frosted glass — not coloured lights (the listener's wish, 2026-12-06; it was 0.4–0.8, then
- *  0.14–0.32, still too present the same day) */
-const WASH_SAT = [0.1, 0.22] as const;
-function DockWash() {
-  const ambient = useStore(player, (x) => x.session?.ambient ?? (x.face?.id === x.id ? x.face.ambient : null)),
-    // (between two songs there is no palette for a moment: the colours stay and then ease to the next song's)
-    between = useStore(player, (x) => !!x.id && !x.session),
-    box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const cols = ambient ? (ambient.cols.length ? ambient.cols : [ambient.base]) : null;
-    for (let i = 0; i < 3; i++) {
-      if (cols)
-        el.style.setProperty(
-          '--w' + (i + 1),
-          songHsl(cols[i % cols.length], WASH_SAT[0], WASH_SAT[1], 'var(--wash-l)'),
-        );
-      else if (!between) el.style.removeProperty('--w' + (i + 1));
-    }
-    // (whether it has colours to show: it fades in when they first come and out when no song is chosen)
-    if (cols) el.setAttribute('data-tinted', '');
-    else if (!between) el.removeAttribute('data-tinted');
-  }, [ambient, between]);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const still = matchMedia('(prefers-reduced-motion: reduce)'),
-      compact = matchMedia('(max-width: 1000px), (max-height: 675px)');
-    // (the turn goes on by the beats played, never back: a new song's beats start again from 0, a jump goes to another
-    // beat and a rhythm map arriving changes the count — each was eased toward as a turn of its own, several turns in a
-    // moment, 4.0.0. Only steps the music could have played since the last frame are taken.)
-    let goal = 0,
-      shown = 0,
-      prev: number | null = null,
-      pulse = 0,
-      last = performance.now();
-    return engine.on('tick', (p) => {
-      if (still.matches || compact.matches || ui.get().layer !== 'none') {
-        prev = null;
-        return;
-      }
-      const now = performance.now(),
-        dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      // (without a rhythm map yet, a beat of half a second)
-      const turn = (p.rs ? p.rs.bt : p.t * 2) / WASH_BEATS,
-        step = prev === null ? 0 : turn - prev;
-      prev = turn;
-      if (step > 0 && step < MAX_WASH_STEP) goal += step;
-      shown += (goal - shown) * (1 - Math.exp(-dt * 4));
-      pulse += ((p.rs?.pulse ?? 0) - pulse) * (1 - Math.exp(-dt * 10));
-      el.style.setProperty('--ph', shown.toFixed(4));
-      el.style.setProperty('--pulse', pulse.toFixed(3));
-    });
-  }, []);
-  return (
-    <div ref={box} className={s.dockWash} aria-hidden="true">
-      <i />
-      <i />
-      <i />
-    </div>
   );
 }
 

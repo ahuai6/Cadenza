@@ -315,7 +315,8 @@ function NpPanel({ children }: { children: React.ReactNode }) {
     scrim = useRef<HTMLDivElement>(null),
     shade = useRef<HTMLDivElement>(null),
     groundBar = useRef<HTMLDivElement>(null),
-    groundPage = useRef<HTMLDivElement>(null);
+    groundPage = useRef<HTMLDivElement>(null),
+    seal = useRef<HTMLDivElement>(null);
   const layer = useStore(ui, (x) => x.layer);
   useLayoutEffect(() => {
     refs.panel = panel.current;
@@ -323,6 +324,7 @@ function NpPanel({ children }: { children: React.ReactNode }) {
     refs.shade = shade.current;
     refs.groundBar = groundBar.current;
     refs.groundPage = groundPage.current;
+    refs.seal = seal.current;
     refreshSpread();
     return () => {
       refs.panel = null;
@@ -343,6 +345,8 @@ function NpPanel({ children }: { children: React.ReactNode }) {
         <div className={s.npGround} ref={groundBar} data-ground="bar" aria-hidden="true" />
         <div className={s.npGround} ref={groundPage} data-ground="page" aria-hidden="true" />
         {children}
+        {/* (the bar's left edge sealed: a sheen and a soft shade inside it, riding on the edge — layers.ts) */}
+        <div className={s.npSeal} ref={seal} data-ground="seal" aria-hidden="true" />
         <div
           className={s.npBar}
           data-sheet-fade=""

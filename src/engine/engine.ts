@@ -104,6 +104,9 @@ const SWAP_FADE = 0.9; // seconds a newer rhythm's picture takes over from the o
 const SWAP_UNDER = 0.4; // … and at a blur's peak (the picture before, nearly all blur, dissolves into the new one)
 const RM = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** the player bar's ground (setDocked): its share of the pixels, and its frames a second */
+const DOCKED_SCALE = 0.5;
+const DOCKED_FPS = 30;
 /** how far ahead the look-ahead draws, in turn (s) */
 const AHEAD = [0.5, 1, 1.5];
 export class Engine extends Emitter<EngineEvents> {
@@ -127,6 +130,16 @@ export class Engine extends Emitter<EngineEvents> {
   setPageBackdrop(id: string) {
     if (id === this.pageBackdrop) return;
     this.pageBackdrop = id;
+    this.dirty = true;
+  }
+  /** Whether the picture is the player bar's ground (the playing page at rest, clipped to the bar's block): drawn at
+   *  half its pixels and at most DOCKED_FPS frames a second — a small, quiet patch of the window — until the page
+   *  opens. */
+  private docked = false;
+  setDocked(on: boolean) {
+    if (on === this.docked) return;
+    this.docked = on;
+    this.applyScale();
     this.dirty = true;
   }
   /** how the song's own video (MV mode) is graded and framed (an app setting) */
@@ -386,7 +399,7 @@ export class Engine extends Emitter<EngineEvents> {
   /** The aspect of the picture's box (for sessions whose style fills the view). */
   viewAspect = () => this.box.w / Math.max(1, this.box.h);
   private baseDpr() {
-    const d = Math.min(2, devicePixelRatio || 1);
+    const d = Math.min(2, devicePixelRatio || 1) * (this.docked ? DOCKED_SCALE : 1);
     return this.render.scale === 'auto' ? d : Math.max(0.5, d * clamp(+this.render.scale || 1, 0.3, 1));
   }
   private applyScale(redraw = true) {
@@ -1025,7 +1038,10 @@ export class Engine extends Emitter<EngineEvents> {
     if (this.playing && this.mv.k > 0) this.dirty = true;
     if (this.fadeOut || this.carry || ENGINE_WAIT.on) this.dirty = true;
     if (this.view === 'ambient') this.dirty = true; // the ambient field is alive even while paused
-    const due = frameDue(now, this.lastDraw, this.render.fps, this.refresh);
+    const fps = this.docked
+      ? Math.min(DOCKED_FPS, this.render.fps > 0 ? this.render.fps : DOCKED_FPS)
+      : this.render.fps;
+    const due = frameDue(now, this.lastDraw, fps, this.refresh);
     let drew = false;
     if (vis && this.dirty && due && !this.covered) {
       this.dirty = false;

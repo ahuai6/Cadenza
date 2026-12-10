@@ -105,6 +105,7 @@ export type { GfxMode } from '../render/gfx';
 // the window's ground, the library's covers under the glass and the glass itself (docs/design/new-ui.md)
 export {
   HomeRenderer,
+  MAX_BLOBS,
   COVER_TEX,
   COVER_LAYERS,
   type HomeFrame,

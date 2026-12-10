@@ -5,6 +5,7 @@
    playing page covers it. */
 import {
   HomeRenderer,
+  MAX_BLOBS,
   COVER_TEX,
   COVER_LAYERS,
   gridFor,
@@ -33,6 +34,27 @@ const TILE_FADE_MS = 600;
 const MODE_FADE_MS = 1200;
 /** the song's colour fading in or to another song's (ms) */
 const HALO_FADE_MS = 1200;
+/* A song playing (docs/design/new-ui.md, 三): the covers blur deeper and melt into one (MELT_S), then part into lights
+   of the cover's colours (PART_S) that turn slowly round the centre with the beat, swell a little on each and brighten
+   with the music. Paused, stopped or loading, the lights stay, dimmed and a little smaller, and hold still. No song at
+   all, it all goes back the way it came. */
+const MELT_S = 1.2;
+const PART_S = 1.4;
+/** the lights while the song does not play: their strength, and their size */
+const REST_DIM = 0.65;
+const REST_SCALE = 0.9;
+/** how quickly the lights dim or come back (seconds to most of the way, an exponential ease) */
+const DIM_TAU_S = 0.2;
+/** one turn of the lights round the centre, in beats (the player bar's colours turned as slowly, 4.0.0) */
+const TURN_BEATS = 32;
+/** the most of a turn taken between two ticks: two beats (more is a jump in the song, not music played) */
+const MAX_TURN_STEP = 2 / TURN_BEATS;
+/** the pointer's parallax (desktop): how far the covers and the lights move at most (CSS px), and how quickly */
+const PARALLAX_COVERS = 14;
+const PARALLAX_LIGHTS = 22;
+const PARALLAX_TAU_S = 0.35;
+/** the glass and the lights going, or coming back, as the poster wall opens or closes (ms) */
+const WALL_FADE_MS = 600;
 /** at most this many frames a second (the covers move slowly, and are blurred) */
 const FPS = 30;
 /** covers decoded at once */
@@ -68,6 +90,20 @@ export interface CoverItem {
   key: string;
   /** a favourite or one of the most played: two cells by two in the collage */
   big: boolean;
+  /** the album it is the cover of (the library's key, its name and artist), for the poster wall */
+  album?: { key: string; name: string; artist: string };
+}
+/** the poster wall's way of laying the covers: as the window chooses (the collage until they fill it), or either */
+export type WallMode = 'auto' | 'collage' | 'drift';
+/** a cover where it is drawn (window CSS px), for the poster wall's own pictures over it */
+export interface WallTile {
+  /** the place it is drawn in, the same from frame to frame (a cover may be drawn in more than one) */
+  id: string;
+  item: CoverItem;
+  x: number;
+  y: number;
+  side: number;
+  alpha: number;
 }
 export interface HomeView {
   /** the window (CSS px) */
@@ -88,6 +124,13 @@ export interface HomeState {
   moving: boolean;
   /** whether it is seen at all (the window shown, the playing page not over it) */
   shown: boolean;
+  /** a song is chosen; it is playing (not paused, stopped or loading) */
+  song: boolean;
+  playing: boolean;
+  /** the song's cover's colours (0..255 RGB), the lights' */
+  palette: readonly (readonly number[])[];
+  /** the pointer follows: the covers and the lights lean with it (a desktop's mouse) */
+  parallax: boolean;
 }
 
 interface Slot {
@@ -108,7 +151,32 @@ export class HomeBackdrop {
   private wanted: string[] = [];
   private decoding = 0;
   private view: HomeView = { w: 1, h: 1, end: 0, portraitPhone: false, mark: null };
-  private state: HomeState = { theme: 'light', songColor: null, moving: true, shown: true };
+  private state: HomeState = {
+    theme: 'light',
+    songColor: null,
+    moving: true,
+    shown: true,
+    song: false,
+    playing: false,
+    palette: [],
+    parallax: false,
+  };
+  /** how far along the melt and the parting it is (s, 0..MELT_S + PART_S): forward once a song has played, back with
+   *  none chosen */
+  private melt = 0;
+  /** a song has played since one was chosen: the covers melt from then on, and stay melted through its pauses */
+  private engaged = false;
+  /** the lights' strength and size now (eased to the song playing or not), their turn, the beat's pulse, the music's
+   *  level */
+  private dim = REST_DIM;
+  private turn = 0;
+  private lastBeats: number | null = null;
+  private pulse = 0;
+  private level = 0;
+  private lights: { from: Rgb[]; to: Rgb[]; t0: number } = { from: [], to: [], t0: 0 };
+  /** the pointer (-1..1 from the window's middle), and the lean that follows it */
+  private aim = { x: 0, y: 0 };
+  private lean = { x: 0, y: 0 };
   private grid: Grid = gridFor(1, 1);
   private mode: 'collage' | 'drift' = 'collage';
   private placed: ReturnType<typeof collage>['placed'] = [];
@@ -118,6 +186,13 @@ export class HomeBackdrop {
   private planeShown = 0;
   private planeAsked = 0;
   private cam = { x: 0, y: 0 };
+  /** the poster wall: shown or not, its way of laying, how far the glass has gone (0..1), where the collage was moved,
+   *  and who is told where the covers are drawn */
+  private wall = { on: false, mode: 'auto' as WallMode, k: 0, held: false };
+  private pan = { x: 0, y: 0 };
+  private tileItems: CoverItem[] = [];
+  private tileIds: string[] = [];
+  private tileListeners = new Set<(tiles: WallTile[]) => void>();
   private fadeFrom: { tiles: HomeTile[]; t0: number } | null = null;
   private halo: { from: Rgb; to: Rgb; t0: number; alpha0: number; alpha1: number } | null = null;
   private frameNo = 0;
@@ -161,6 +236,64 @@ export class HomeBackdrop {
     const prev = this.state;
     this.state = s;
     if (s.songColor !== prev.songColor || s.theme !== prev.theme) this.haloTo(s.songColor, s.theme !== prev.theme);
+    if (!s.song) this.engaged = false;
+    else if (s.playing) this.engaged = true;
+    if (s.palette !== prev.palette && s.palette.length) {
+      const now = performance.now();
+      this.lights = { from: this.lightsNow(now), to: s.palette.map((c) => lightColor(c)), t0: now };
+    }
+    if (!s.parallax) this.aim = { x: 0, y: 0 };
+    this.wake();
+  }
+  /** The song's beat and level, as the engine ticks while it plays (the beats played so far; the pulse on each event,
+   *  0..1; the music's level, 0..1). */
+  setRhythm(beats: number, pulse: number, level: number) {
+    const turn = beats / TURN_BEATS,
+      step = this.lastBeats === null ? 0 : turn - this.lastBeats / TURN_BEATS;
+    this.lastBeats = beats;
+    if (step > 0 && step < MAX_TURN_STEP) this.turn += step;
+    this.pulse = pulse;
+    this.level = level;
+  }
+  /** The poster wall over the covers: the glass and the song's lights go, and the covers are laid its way. */
+  setWall(on: boolean, mode: WallMode) {
+    const was = this.wall;
+    this.wall = { ...was, on, mode };
+    if (on !== was.on) this.pan = { x: 0, y: 0 };
+    if (mode !== was.mode || on !== was.on) this.relayout();
+    this.wake();
+  }
+  /** Held by a hand on the poster wall (a drag): the drifting view waits for it. */
+  hold(on: boolean) {
+    this.wall.held = on;
+    this.wake();
+  }
+  /** Moved by a hand on the poster wall (CSS px, the way the covers move). */
+  panBy(dx: number, dy: number) {
+    if (this.mode === 'drift') {
+      this.cam.x -= dx;
+      this.cam.y -= dy;
+    } else {
+      // (the collage stays in reach: never further than its own extent from the centre)
+      const g = this.grid,
+        far = Math.ceil(Math.sqrt(this.placed.length + 1)) * g.pitch;
+      this.pan.x = Math.max(-far, Math.min(far, this.pan.x + dx));
+      this.pan.y = Math.max(-far, Math.min(far, this.pan.y + dy));
+    }
+    this.dirty = true;
+    this.wake();
+  }
+  /** Where the covers are drawn, each frame drawn while anyone listens (the poster wall). */
+  onTiles(f: (tiles: WallTile[]) => void) {
+    this.tileListeners.add(f);
+    this.dirty = true;
+    this.wake();
+    return () => void this.tileListeners.delete(f);
+  }
+  /** The pointer, in the window (CSS px): the covers and the lights lean towards it a little. */
+  setPointer(x: number, y: number) {
+    if (!this.state.parallax) return;
+    this.aim = { x: (x / Math.max(1, this.view.w)) * 2 - 1, y: (y / Math.max(1, this.view.h)) * 2 - 1 };
     this.wake();
   }
 
@@ -181,10 +314,13 @@ export class HomeBackdrop {
     const { aw, ah, anchor } = this.area(),
       list = this.usable();
     this.grid = gridFor(aw, ah);
-    const need = windowCells(this.view.w, this.view.h, anchor, this.grid);
+    // (the poster wall's collage lays every cover, round the centre, as far as they reach: it is moved by hand)
+    const wallCollage = this.wall.on && this.wall.mode === 'collage';
+    const need = wallCollage ? allCells(list, aw / ah) : windowCells(this.view.w, this.view.h, anchor, this.grid);
     const spans: Span[] = list.map((c) => (c.big ? 2 : 1));
     const laid = collage(spans, aw / ah, need);
-    const mode = laid.full ? 'drift' : 'collage';
+    const forced = this.wall.on && this.wall.mode !== 'auto' ? this.wall.mode : null,
+      mode = forced ?? (laid.full ? 'drift' : 'collage');
     if (mode !== this.mode && this.frameNo > 0)
       this.fadeFrom = { tiles: this.tilesNow(performance.now()), t0: performance.now() };
     this.mode = mode;
@@ -211,13 +347,18 @@ export class HomeBackdrop {
       g = this.grid,
       { w, h } = this.view,
       out: HomeTile[] = [],
-      want: string[] = [];
+      want: string[] = [],
+      items: CoverItem[] = [],
+      ids: string[] = [];
     // (all of it a little smaller about the window's centre: further away)
     const cx = w / 2,
       cy = h / 2,
-      place = (x: number, y: number, side: number, key: string, alpha: number) => {
-        const sx = cx + (x - cx) * DEPTH_SCALE,
-          sy = cy + (y - cy) * DEPTH_SCALE,
+      lx = -this.lean.x * PARALLAX_COVERS,
+      ly = -this.lean.y * PARALLAX_COVERS,
+      place = (x: number, y: number, side: number, c: CoverItem, alpha: number, id: string) => {
+        const key = c.key;
+        const sx = cx + (x - cx) * DEPTH_SCALE + lx,
+          sy = cy + (y - cy) * DEPTH_SCALE + ly,
           ss = side * DEPTH_SCALE;
         if (sx + ss < 0 || sy + ss < 0 || sx > w || sy > h) return;
         const slot = this.slots.get(key);
@@ -227,6 +368,8 @@ export class HomeBackdrop {
         }
         slot.used = this.frameNo;
         out.push({ x: sx, y: sy, side: ss, layer: slot.layer, alpha });
+        items.push(c);
+        ids.push(id);
       };
     if (this.mode === 'collage') {
       const { anchor } = this.area();
@@ -236,7 +379,14 @@ export class HomeBackdrop {
         const side = p.span * g.cell + (p.span - 1) * (g.pitch - g.cell),
           slot = this.slots.get(c.key),
           a = slot?.ready ? Math.min(1, (now - slot.at) / TILE_FADE_MS) : 0;
-        place(anchor.x + p.c * g.pitch - g.cell / 2, anchor.y + p.r * g.pitch - g.cell / 2, side, c.key, a);
+        place(
+          anchor.x + p.c * g.pitch - g.cell / 2 + this.pan.x,
+          anchor.y + p.r * g.pitch - g.cell / 2 + this.pan.y,
+          side,
+          c,
+          a,
+          'p' + p.item,
+        );
       }
     } else if (this.plane) {
       const ready = (i: number) => !!list[i] && !!this.slots.get(list[i].key)?.ready;
@@ -256,6 +406,8 @@ export class HomeBackdrop {
       if (!this.planeShown) {
         if (have < Math.min(list.length, PLANE_FIRST) && now - this.planeAsked < PLANE_WAIT_MS) {
           this.ask(want);
+          this.tileItems = items;
+          this.tileIds = ids;
           return out;
         }
         this.planeShown = now;
@@ -273,10 +425,12 @@ export class HomeBackdrop {
       for (const cell of seen) {
         const i = this.plane.get(cell.c, cell.r);
         if (i === undefined || !list[i]) continue;
-        place(cell.x - this.cam.x, cell.y - this.cam.y, g.cell, list[i].key, shownFor);
+        place(cell.x - this.cam.x, cell.y - this.cam.y, g.cell, list[i], shownFor, cell.c + ',' + cell.r);
       }
     }
     this.ask(want);
+    this.tileItems = items;
+    this.tileIds = ids;
     return out;
   }
 
@@ -373,13 +527,41 @@ export class HomeBackdrop {
     const step = Math.min(STEP_MAX_MS, this.lastStep ? now - this.lastStep : 0);
     this.lastStep = now;
     // the view travels over the drifting plane
-    const travelling = this.mode === 'drift' && this.state.moving;
+    const dt = step / 1000;
+    // the melt goes forward once a song has played, back with none; the lights dim while it does not play
+    const meltTo = this.engaged ? MELT_S + PART_S : 0,
+      melting = this.melt !== meltTo;
+    if (melting)
+      this.melt =
+        meltTo > this.melt
+          ? Math.min(meltTo, this.melt + (dt || 1 / 60))
+          : Math.max(meltTo, this.melt - (dt || 1 / 60));
+    const dimTo = this.state.playing ? 1 : REST_DIM,
+      dimming = Math.abs(this.dim - dimTo) > 0.002;
+    this.dim = dimming ? dimTo + (this.dim - dimTo) * Math.exp(-dt / DIM_TAU_S) : dimTo;
+    const leaning = Math.abs(this.lean.x - this.aim.x) + Math.abs(this.lean.y - this.aim.y) > 0.002;
+    if (leaning) {
+      const k = 1 - Math.exp(-dt / PARALLAX_TAU_S);
+      this.lean.x += (this.aim.x - this.lean.x) * k;
+      this.lean.y += (this.aim.y - this.lean.y) * k;
+    }
+    const wallTo = this.wall.on ? 1 : 0,
+      walling = this.wall.k !== wallTo;
+    if (walling) {
+      const d = (dt || 1 / 60) / (WALL_FADE_MS / 1000);
+      this.wall.k = wallTo > this.wall.k ? Math.min(1, this.wall.k + d) : Math.max(0, this.wall.k - d);
+    }
+    // (the lights move with the music while it plays; once they have the covers' place the covers need not travel —
+    // on the poster wall they always do, unless a hand holds them)
+    const lit = this.melt >= MELT_S + PART_S && !this.wall.on,
+      alive = this.melt > MELT_S && this.state.playing && this.state.moving && !this.wall.on;
+    const travelling = this.mode === 'drift' && this.state.moving && !lit && !this.wall.held;
     if (travelling) {
       const v = driftVelocity();
       this.cam.x += (v.x * step) / 1000;
       this.cam.y += (v.y * step) / 1000;
     }
-    const moving = travelling || this.fading(now);
+    const moving = travelling || melting || dimming || leaning || alive || walling || this.fading(now);
     if ((moving && now - this.lastDraw >= 1000 / FPS - 2) || this.dirty) {
       this.dirty = false;
       this.lastDraw = now;
@@ -400,6 +582,12 @@ export class HomeBackdrop {
   }
   private frame(now: number): HomeFrame {
     let tiles = this.tilesNow(now);
+    if (this.tileListeners.size) {
+      const items = this.tileItems,
+        ids = this.tileIds,
+        shown = tiles.map((t, i) => ({ id: ids[i], item: items[i], x: t.x, y: t.y, side: t.side, alpha: t.alpha }));
+      for (const f of this.tileListeners) f(shown);
+    }
     if (this.fadeFrom) {
       const k = Math.min(1, (now - this.fadeFrom.t0) / MODE_FADE_MS);
       if (k >= 1) this.fadeFrom = null;
@@ -413,16 +601,77 @@ export class HomeBackdrop {
       h = this.haloNow(now),
       { aw } = this.area(),
       mark = this.view.mark;
+    // the poster wall: the glass, its tint and grain, the lights and the melt all go — the covers as they are
+    const open = 1 - smooth(this.wall.k);
+    const melt = smooth(Math.min(1, this.melt / MELT_S)) * open,
+      part = smooth(Math.max(0, Math.min(1, (this.melt - MELT_S) / PART_S))) * open;
     return {
       ...theme,
+      tintAmount: theme.tintAmount * open,
+      luminance: [theme.luminance[0] * open, 1 - (1 - theme.luminance[1]) * open],
+      grain: theme.grain * open,
       tiles,
-      blur: GLASS_BLUR,
-      vignette: 0.35,
+      blur: GLASS_BLUR * open,
+      deep: melt,
+      blobs: part > 0 ? this.blobsNow(now, part) : [],
+      blobMix: part,
+      vignette: 0.35 * open,
       halo:
-        h && h.alpha > 0.001 && mark
-          ? { color: h.color, alpha: h.alpha, x: mark.x, y: mark.y, rx: aw * 1.25, ry: this.view.h * 1.35 }
+        h && h.alpha > 0.001 && mark && open > 0
+          ? { color: h.color, alpha: h.alpha * open, x: mark.x, y: mark.y, rx: aw * 1.25, ry: this.view.h * 1.35 }
           : null,
     };
+  }
+
+  /** The lights: each colour a soft, uneven shape of its own, set out from the covers' centre as the melted covers part
+   *  (`part` 0..1) to a place of its own spread over the whole area — not round the middle — and wandering there with
+   *  the beats, its shape turning and its rim changing slowly; swelling on each beat, brighter as the music is louder;
+   *  dimmer and smaller while the song does not play. */
+  private blobsNow(now: number, part: number) {
+    const cols = this.lightsNow(now);
+    if (!cols.length) return [];
+    const { aw, ah, anchor } = this.area(),
+      n = Math.min(MAX_BLOBS, Math.max(3, cols.length)),
+      size = Math.min(aw, ah),
+      lx = -this.lean.x * PARALLAX_LIGHTS,
+      ly = -this.lean.y * PARALLAX_LIGHTS,
+      scale = (REST_SCALE + (1 - REST_SCALE) * ((this.dim - REST_DIM) / (1 - REST_DIM))) * (1 + 0.05 * this.pulse),
+      strength = this.dim * (0.82 + 0.3 * this.level) * part,
+      turn = this.turn * Math.PI * 2;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      // (each one's own place: an even spread over the area by the golden ratio, the lower part weighed a little more
+      // — the lights read as lying in the window, not hanging from its top)
+      const hx = (0.17 + i * 0.618034) % 1,
+        hy = (0.41 + i * 0.381966) % 1,
+        home = { x: aw * (0.1 + 0.8 * hx), y: ah * (0.2 + 0.72 * hy) },
+        // (a slow wander round it, each at its own pace)
+        wx = Math.cos(turn * (0.7 + 0.23 * i) + i * 1.9) * aw * 0.09,
+        wy = Math.sin(turn * (0.55 + 0.19 * i) + i * 2.6) * ah * 0.08,
+        x = anchor.x + (home.x + wx - anchor.x) * part,
+        y = anchor.y + (home.y + wy - anchor.y) * part;
+      out.push({
+        x: x + lx,
+        y: y + ly,
+        r: size * (0.3 + 0.06 * ((i * 7) % 3)) * scale,
+        color: cols[i % cols.length],
+        alpha: Math.min(1, strength),
+        angle: i * 1.3 + turn * 0.15 * (i % 2 ? 1 : -1),
+        stretch: 1.35 + 0.35 * ((i * 5) % 3) * 0.5,
+        phase: i * 2.1 + turn * 0.4,
+      });
+    }
+    return out;
+  }
+  private lightsNow(now: number): Rgb[] {
+    const { from, to, t0 } = this.lights;
+    if (!from.length) return to;
+    const k = ease(Math.min(1, (now - t0) / HALO_FADE_MS));
+    if (k >= 1) return to;
+    return to.map((c, i) => {
+      const f = from[i % from.length];
+      return [mix(f[0], c[0], k), mix(f[1], c[1], k), mix(f[2], c[2], k)] as Rgb;
+    });
   }
 
   /** what it shows, for the tests */
@@ -439,6 +688,9 @@ export class HomeBackdrop {
       waiting: this.wanted.length,
       decoding: this.decoding,
       cam: { ...this.cam },
+      melt: this.melt,
+      wall: this.wall.k,
+      dim: this.dim,
       frames: this.frameNo,
       ok: this.r.ok,
       shown: this.state.shown,
@@ -452,6 +704,15 @@ export class HomeBackdrop {
   }
 }
 
+/** the cells round the centre that hold every cover (each 2×2 one four), a little more than enough: as wide as the
+ *  view against its height */
+function allCells(list: CoverItem[], aspect: number) {
+  const area = list.reduce((n, c) => n + (c.big ? 4 : 1), 0) * 1.1,
+    kx = Math.max(1, Math.ceil((Math.sqrt(area * aspect) - 1) / 2)),
+    ky = Math.max(1, Math.ceil((Math.sqrt(area / aspect) - 1) / 2));
+  return { x0: -kx, x1: kx, y0: -ky, y1: ky };
+}
+
 /** The song's colour as the glass shows it: the cover's hue with little of its saturation, light (the title bar's wash
  *  of 4.0.0: oklch 0.9 / 0.8 lightness, 45% of the chroma). */
 function haloColor(c: readonly number[], dark: boolean): Rgb {
@@ -461,6 +722,14 @@ function haloColor(c: readonly number[], dark: boolean): Rgb {
   return [r / 255, g / 255, b / 255];
 }
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+const smooth = (k: number) => k * k * (3 - 2 * k);
+/** A cover colour as a light behind the glass: its own hue, its saturation kept up (a grey cover's lights stay grey),
+ *  a middle lightness — the glass's bounds take it to the theme's. */
+function lightColor(c: readonly number[]): Rgb {
+  const [h, s, l] = toHsl([c[0], c[1], c[2]]),
+    [r, g, b] = hsl(h, s < 0.08 ? s : Math.min(0.85, Math.max(0.35, s)), Math.min(0.7, Math.max(0.35, l)));
+  return [r / 255, g / 255, b / 255];
+}
 const ease = (k: number) => 1 - Math.pow(1 - k, 3);
 
 /** A cover read and cut to the texture's square (its middle), decoded off the page's thread. */

@@ -3,7 +3,8 @@
 
      1. the covers, drawn at half the window's side from one texture array of thumbnails;
      2. a dual Kawase blur of that: one level for the glass's light frost, two for a deep one;
-     3. the ground (the theme's colour and the song's colour spreading from the brand) with the blurred covers over it;
+     3. the ground (the theme's colour and the song's colour spreading from the brand) with the blurred covers over it —
+        or, while a song plays, the covers blurred deeper and melting into soft lights of its cover's colours;
      4. the glass: the whole tinted towards the theme's ground, its brightness held in a range (so the interface's text
         always reads), and a still grain — drawn to the screen.
 
@@ -38,6 +39,22 @@ export interface HomeFrame {
   tiles: readonly HomeTile[];
   /** how far the covers are blurred, 0..1 (1: as through the glass) */
   blur: number;
+  /** how far they have melted into one deeper blur, 0..1 (a song starting to play) */
+  deep: number;
+  /** the song's lights, up to MAX_BLOBS: centre and radius in CSS px, colour, strength 0..1 */
+  blobs: readonly {
+    x: number;
+    y: number;
+    r: number;
+    color: Rgb;
+    alpha: number;
+    /** its shape: the long axis's angle (rad), how much longer than wide (1..), and the phase of its uneven rim */
+    angle: number;
+    stretch: number;
+    phase: number;
+  }[];
+  /** how far the lights have taken the covers' place, 0..1 */
+  blobMix: number;
   /** the dark rim round the covers, 0..1 */
   vignette: number;
   /** the glass: the colour it leans to and how far, and the brightness its result is held between (relative luminance,
@@ -49,6 +66,8 @@ export interface HomeFrame {
   grain: number;
 }
 
+/** the most lights drawn */
+export const MAX_BLOBS = 5;
 const QUAD = new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]);
 /** a tile's numbers in the instance buffer: x, y, side, layer, alpha */
 const TILE_FLOATS = 5;
@@ -58,12 +77,14 @@ layout(location = 0) in vec2 corner;
 layout(location = 1) in vec4 box;
 layout(location = 2) in float alpha;
 uniform vec2 view;
+uniform float pad;
 out vec2 uv;
 flat out float layer;
 out float a;
 void main() {
-  vec2 p = box.xy + corner * box.z;
-  uv = corner;
+  // (a pixel of the target wider on each side: room for the edge's own antialiased step)
+  vec2 p = box.xy - pad + corner * (box.z + 2.0 * pad);
+  uv = (p - box.xy) / box.z;
   layer = box.w;
   a = alpha;
   vec2 clip = p / view * 2.0 - 1.0;
@@ -78,7 +99,12 @@ flat in float layer;
 in float a;
 out vec4 o;
 void main() {
-  o = texture(covers, vec3(uv, layer)) * a;
+  // the edge antialiased: how much of this pixel the cover covers, from its distance to the nearest side in pixels.
+  // Without it a cover moving by fractions of a pixel (the drifting view) stepped a whole pixel at a time at its
+  // edges, and the blur made each step a flicker along them (the listener, 2026-12-10).
+  vec2 e = min(uv, 1.0 - uv) / max(fwidth(uv), vec2(1e-5));
+  float cover = clamp(min(e.x, e.y) + 0.5, 0.0, 1.0);
+  o = texture(covers, vec3(clamp(uv, 0.0, 1.0), layer)) * (a * cover);
 }`;
 const FULL_VS = /* glsl */ `#version 300 es
 layout(location = 0) in vec2 corner;
@@ -126,6 +152,12 @@ void main() {
 const GLASS_FS = /* glsl */ `#version 300 es
 precision highp float;
 uniform sampler2D covers;
+uniform sampler2D coversDeep;
+uniform float deep;
+uniform vec4 blobs[${MAX_BLOBS}];
+uniform vec3 blobColors[${MAX_BLOBS}];
+uniform vec3 blobShapes[${MAX_BLOBS}];
+uniform float blobMix;
 uniform float coversOn;
 uniform vec2 view;
 uniform vec3 ground;
@@ -150,11 +182,35 @@ void main() {
     float h = d < 0.3 ? mix(1.0, 0.62, d / 0.3) : d < 0.62 ? mix(0.62, 0.28, (d - 0.3) / 0.32) : mix(0.28, 0.0, clamp((d - 0.62) / 0.38, 0.0, 1.0));
     c = mix(c, halo.rgb, halo.a * h);
   }
+  float rim = 1.0 - vignette * smoothstep(0.3, 0.95, length((uv - 0.5) * vec2(1.0, view.y / view.x)) * 1.3);
+  vec3 under = c;
   if (coversOn > 0.5) {
     vec4 cv = texture(covers, uv);
-    float rim = 1.0 - vignette * smoothstep(0.3, 0.95, length((uv - 0.5) * vec2(1.0, view.y / view.x)) * 1.3);
-    c = c * (1.0 - cv.a) + cv.rgb * rim;
+    if (deep > 0.0) cv = mix(cv, texture(coversDeep, uv), deep);
+    under = c * (1.0 - cv.a) + cv.rgb * rim;
   }
+  // the song's lights: soft discs of its colours, each weighed by its own fall-off, over the ground
+  if (blobMix > 0.0) {
+    vec3 sum = vec3(0.0);
+    float w = 0.0;
+    for (int i = 0; i < ${MAX_BLOBS}; i++) {
+      vec4 b = blobs[i];
+      if (b.w <= 0.0) continue;
+      // (not a disc: a long, turned shape with an uneven rim that slowly changes)
+      vec3 sh = blobShapes[i];
+      vec2 v = px - b.xy;
+      vec2 q = vec2(cos(sh.x) * v.x + sin(sh.x) * v.y, -sin(sh.x) * v.x + cos(sh.x) * v.y);
+      q.x /= sh.y;
+      float ang = atan(q.y, q.x);
+      float rim = 1.0 + 0.22 * sin(3.0 * ang + sh.z) + 0.12 * sin(5.0 * ang - 1.7 * sh.z) + 0.07 * sin(2.0 * ang + 0.6 * sh.z);
+      float d = length(q) / (b.z * rim);
+      float k = exp(-d * d * 1.6) * b.w;
+      sum += blobColors[i] * k;
+      w += k;
+    }
+    vec3 lit = w > 0.0 ? mix(c, sum / w, clamp(w, 0.0, 1.0)) : c;
+    c = mix(under, lit * mix(1.0, rim, 0.5), blobMix);
+  } else c = under;
   // the glass: leaning to the theme's colour, then its brightness held where the interface's text reads on it
   c = mix(c, tint, tintAmount);
   vec3 l = toLinear(clamp(c, 0.0, 1.0));
@@ -299,6 +355,8 @@ export class HomeRenderer {
       target(gl, Math.ceil(w0 / 4), Math.ceil(h0 / 4)),
       target(gl, Math.ceil(w0 / 2), Math.ceil(h0 / 2)),
       target(gl, w0, h0),
+      // (the deeper blur, the covers melting as a song starts)
+      target(gl, w0, h0),
     ];
   }
 
@@ -314,9 +372,10 @@ export class HomeRenderer {
   draw(f: HomeFrame) {
     const gl = this.gl;
     if (!gl || this.lost || !this.targets.length) return;
-    const [a, d1, d2, u1, b] = this.targets;
+    const [a, d1, d2, u1, b, deepB] = this.targets;
     const coversOn = f.tiles.length > 0;
     let covers: Target = a;
+    const deep = coversOn && f.deep > 0;
     if (coversOn) {
       // 1. the covers
       gl.bindFramebuffer(gl.FRAMEBUFFER, a.fbo);
@@ -327,7 +386,13 @@ export class HomeRenderer {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       this.tiles(f.tiles);
       gl.disable(gl.BLEND);
-      // 2. the blur (nothing to do at none)
+      // 2. the blur (nothing to do at none); the deep one first, while the covers melt — its levels are the light one's
+      if (deep) {
+        this.pass(this.progs.down, a, d1, 2);
+        this.pass(this.progs.down, d1, d2, 2);
+        this.pass(this.progs.up, d2, u1, 2);
+        this.pass(this.progs.up, u1, deepB, 2);
+      }
       if (f.blur > 0) {
         // (up to half: one level down and back, the covers still read; beyond, two levels, a wash of their colours)
         if (f.blur <= 0.5) {
@@ -352,7 +417,24 @@ export class HomeRenderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, covers.tex);
     gl.uniform1i(gl.getUniformLocation(p, 'covers'), 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, deepB.tex);
+    gl.uniform1i(gl.getUniformLocation(p, 'coversDeep'), 1);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1f(gl.getUniformLocation(p, 'deep'), deep ? f.deep : 0);
     gl.uniform1f(gl.getUniformLocation(p, 'coversOn'), coversOn ? 1 : 0);
+    const bl = new Float32Array(MAX_BLOBS * 4),
+      bc = new Float32Array(MAX_BLOBS * 3),
+      bs = new Float32Array(MAX_BLOBS * 3);
+    f.blobs.slice(0, MAX_BLOBS).forEach((o, i) => {
+      bl.set([o.x, o.y, Math.max(1, o.r), o.alpha], i * 4);
+      bc.set(o.color, i * 3);
+      bs.set([o.angle, Math.max(1, o.stretch), o.phase], i * 3);
+    });
+    gl.uniform3fv(gl.getUniformLocation(p, 'blobShapes'), bs);
+    gl.uniform4fv(gl.getUniformLocation(p, 'blobs'), bl);
+    gl.uniform3fv(gl.getUniformLocation(p, 'blobColors'), bc);
+    gl.uniform1f(gl.getUniformLocation(p, 'blobMix'), f.blobMix);
     gl.uniform2f(gl.getUniformLocation(p, 'view'), this.cssW, this.cssH);
     gl.uniform3fv(gl.getUniformLocation(p, 'ground'), f.ground);
     const h = f.halo;
@@ -395,6 +477,7 @@ export class HomeRenderer {
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.coversTex);
     gl.uniform1i(gl.getUniformLocation(p, 'covers'), 0);
     gl.uniform2f(gl.getUniformLocation(p, 'view'), this.cssW, this.cssH);
+    gl.uniform1f(gl.getUniformLocation(p, 'pad'), 1 / COVER_SCALE);
     gl.bindVertexArray(this.tileVao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, tiles.length);
     gl.bindVertexArray(null);

@@ -207,11 +207,14 @@ async function run(browser, theme) {
       lastFoot: last ? Math.round(last.bottom) : null,
       dockTop: Math.round(dock.getBoundingClientRect().top),
       glass: st.backdropFilter,
+      rest: dock.dataset.rest,
     };
   });
   ok(
-    `${theme}: the last row scrolls clear of the block, nothing cut round, the block frosted`,
-    under.mask === 'none' && under.lastFoot !== null && under.lastFoot <= under.dockTop && /blur/.test(under.glass),
+    `${theme}: the last row scrolls clear of the block, nothing cut round, the playing page's picture its ground`,
+    // (4.2: the block's ground is the playing page's own picture under it — the page's sheet at rest, clipped to the
+    // block — no longer a frosted glass of its own)
+    under.mask === 'none' && under.lastFoot !== null && under.lastFoot <= under.dockTop && under.rest === 'true',
     JSON.stringify(under),
   );
   await p.evaluate(() => (document.querySelector('[data-test="sheet"]').scrollTop = 0));

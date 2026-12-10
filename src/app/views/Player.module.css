@@ -168,6 +168,11 @@
   background: transparent;
   box-shadow: none;
 }
+/* at rest the playing page's sheet lies under the bar as its ground (layers.ts): the bar rides over it, keeping its own
+   shadow on the glass (4.2: the bar and the page are one, the page's picture its ground) */
+.dock[data-rest='true'] {
+  box-shadow: var(--dock-shadow);
+}
 /* (and while the sheet is warmed before it first grows, its content is made a layer of its own the same way — but
    the bar stays as it is: made see-through then, over a sheet nobody can see yet, its grey and its shadow went for a
    frame or two as the page was asked for, 4.0.0-alpha.20) */
@@ -261,154 +266,6 @@
 .dockArtwork [data-ph] > svg {
   width: 44%;
   height: 44%;
-}
-/* the cover's colours under it (Player.tsx, DockWash): three soft pools of them, larger than the cover and running
-   down past it, turning slowly round the cover's middle (--ph, in turns) and breathing with the beat (--pulse). Only
-   their placing and their light change from frame to frame. */
-.dockWash {
-  position: absolute;
-  z-index: -1;
-  inset: -34% -58% -125%;
-  pointer-events: none;
-  /* (quieter, 4.0.0: less of it, and less coloured — WASH_SAT — the listener found it too present) */
-  --wash-a: 0.46;
-  /* (how long and how evenly it comes in when it first has colours: slow, on an even curve that starts and lands
-     softly — the interface's own curve covered most of it in the first frames, a blink rather than a dawn) */
-  --wash-fade: var(--t-dawn);
-  /* (how slowly it comes back once the cover rests, the playing page gone: a breath, not a blink — 4.0.0, the
-     listener found the slow transition's 420 ms hasty) */
-  --wash-return: var(--t-song);
-  opacity: calc(var(--wash-a) * var(--wash-on) * var(--wash-in) * (0.86 + 0.14 * var(--pulse, 0)));
-  /* (faded at its top as well as its foot: its box ends a third of the cover above the cover, and cut there it drew a
-     straight edge across the bar when the cover sat low — a tall window, 4.0.0. 13% of its height is that third) */
-  -webkit-mask-image: linear-gradient(transparent, #000 13%, #000 30%, transparent 92%);
-  mask-image: linear-gradient(transparent, #000 13%, #000 30%, transparent 92%);
-  transition:
-    --w1 var(--t-slow) var(--ease),
-    --w2 var(--t-slow) var(--ease),
-    --w3 var(--t-slow) var(--ease),
-    --wash-on var(--wash-return) var(--ease),
-    --wash-in var(--wash-fade) var(--ease-io);
-}
-/* (it fades in the first time it has colours — at launch, with the window, the song restored or first chosen — rather
-   than being there at once, and out when no song is chosen: the listener's wish, 2026-12-06) */
-.dockWash[data-tinted] {
-  --wash-in: 1;
-  @starting-style {
-    --wash-in: 0;
-  }
-}
-:global(html[data-theme='light']) .dockWash {
-  --wash-a: 0.38;
-}
-/* While the playing page grows out of the bar or goes back into it, the bar's own cover is hidden and the page's cover
-   (on the sheet, under the bar's content) moves in its place; the wash would lie over it all the way. It goes quickly
-   as the move starts and comes back once the cover rests (a hole where the cover rests did not follow it: closing, the
-   cover still on its way came out from under the hole, 4.0.0). It goes at once, in the move's first frame: faded over
-   even a short while, it lay over the cover as the cover set off (the listener, 2026-12-06). */
-.dock[data-riding='true'] .dockWash {
-  --wash-on: 0;
-  transition:
-    --w1 var(--t-slow) var(--ease),
-    --w2 var(--t-slow) var(--ease),
-    --w3 var(--t-slow) var(--ease),
-    --wash-on 0s,
-    --wash-in var(--wash-fade) var(--ease-io);
-}
-.dockWash > i {
-  position: absolute;
-  border-radius: 50%;
-  will-change: transform;
-  --o: 0;
-  --rx: 12%;
-  --ry: 8%;
-  transform: translate(
-      calc(cos(calc((var(--ph, 0) + var(--o)) * 1turn)) * var(--rx)),
-      calc(sin(calc((var(--ph, 0) + var(--o)) * 1turn)) * var(--ry))
-    )
-    scale(calc(1 + 0.05 * var(--pulse, 0)));
-}
-/* (each pool full to well past its middle and fading late — a plain fall-off from the centre left each one a ball with
-   a thin rim, and three of them read as three balls, 4.0.0 — and large enough that they always overlap. Under them a
-   wide ground of all three, so the space between the pools is never bare) */
-.dockWash::before {
-  content: '';
-  position: absolute;
-  left: 6%;
-  top: 2%;
-  width: 82%;
-  height: 74%;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, color-mix(in srgb, var(--w1), var(--w2)) 50%, var(--w3)),
-    color-mix(in srgb, color-mix(in srgb, var(--w1), var(--w2)) 50%, transparent) 60%,
-    transparent
-  );
-  opacity: 0.7;
-}
-.dockWash > i:nth-child(1) {
-  left: 6%;
-  top: 0%;
-  width: 72%;
-  aspect-ratio: 1;
-  background: radial-gradient(closest-side, var(--w1), color-mix(in srgb, var(--w1) 62%, transparent) 52%, transparent);
-}
-.dockWash > i:nth-child(2) {
-  left: 28%;
-  top: 10%;
-  width: 66%;
-  aspect-ratio: 1;
-  --o: 0.33;
-  --rx: 11%;
-  background: radial-gradient(closest-side, var(--w2), color-mix(in srgb, var(--w2) 62%, transparent) 52%, transparent);
-}
-.dockWash > i:nth-child(3) {
-  left: 16%;
-  top: 24%;
-  width: 64%;
-  aspect-ratio: 1;
-  --o: 0.66;
-  --ry: 11%;
-  background: radial-gradient(closest-side, var(--w3), color-mix(in srgb, var(--w3) 62%, transparent) 52%, transparent);
-}
-/* (their lightness on each paper: light pools on the light grey, deeper ones on the dark; their saturation is held low
-   in Player.tsx, so the block reads as its own grey with the cover's colours showing through, as frosted glass) */
-:global(html) {
-  --wash-l: 46%;
-}
-:global(html[data-theme='light']) {
-  --wash-l: 64%;
-}
-@property --wash-in {
-  syntax: '<number>';
-  inherits: false;
-  initial-value: 0;
-}
-@property --wash-on {
-  syntax: '<number>';
-  inherits: false;
-  initial-value: 1;
-}
-@property --w1 {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: transparent;
-}
-@property --w2 {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: transparent;
-}
-@property --w3 {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: transparent;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dockWash > i {
-    transform: none;
-  }
 }
 /* (the title stops well short of the heart: its own fade ran up to the heart's circle, 4.0.0 — the listener) */
 .dockMeta {
@@ -512,10 +369,6 @@
   min-width: 0;
 }
 @media (max-width: 1000px), (max-height: 675px) {
-  /* (the compact bar at the window's foot has no room under a cover for it) */
-  .dockWash {
-    display: none;
-  }
   .dock {
     inset: auto var(--dock-inset) var(--dock-inset);
     width: auto;
@@ -857,6 +710,9 @@
 :global(html[data-form='portrait']) .dock[data-riding='true'] {
   box-shadow: none;
 }
+:global(html[data-form='portrait']) .dock[data-rest='true'] {
+  box-shadow: var(--dock-lift);
+}
 :global(html[data-form='portrait']) .dockContent {
   grid-template-columns: 48px minmax(0, 1fr) auto;
   gap: 12px;
@@ -997,4 +853,16 @@
 /* (the bar at the library's foot on its side: on the blocks' edge, as the shelf's base above it) */
 :global(html[data-form='landscape']) .dock {
   inset-inline: var(--phone-edge);
+}
+/* (under the poster wall the player bar goes with the rest of the interface: Shell.module.css) */
+.dock {
+  transition-property: opacity, visibility;
+}
+:global([data-page='wall']) .dock {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--t-slow) var(--ease),
+    visibility 0s linear var(--t-slow);
 }

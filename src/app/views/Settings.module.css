@@ -120,6 +120,8 @@
   padding: 6px var(--card-pad);
   /* (the same block as the library's: a tint over the paper took on the title bar's wash) */
   background: var(--acrylic);
+  -webkit-backdrop-filter: var(--acrylic-blur);
+  backdrop-filter: var(--acrylic-blur);
   box-shadow: var(--block-edge);
   border-radius: var(--r-3);
 }
@@ -318,6 +320,8 @@
   padding: 6px 0;
   display: grid;
   background: var(--acrylic);
+  -webkit-backdrop-filter: var(--acrylic-blur);
+  backdrop-filter: var(--acrylic-blur);
   box-shadow: var(--block-edge);
   border-radius: var(--r-3);
 }

@@ -77,6 +77,35 @@
   pointer-events: none;
   transition: opacity var(--t-out) var(--ease);
 }
+/* the title bar's lower edge sealed, as the player bar's left one is (the listener, 2026-12-10): a hair of sheen along
+   it and, under it, a soft shade a little deep, so the frosted bar ends as a pane's edge over the page rather than a
+   cut. Both are the bar's ground's own, so they go with it — under the player bar's block, under the playing page as
+   it grows, under the poster wall — and nothing of them jumps. */
+.tbGround::before,
+.tbGround::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+}
+.tbGround::before {
+  bottom: 0;
+  height: 1px;
+  background: var(--seal-hair);
+}
+.tbGround::after {
+  top: 100%;
+  height: 16px;
+  background: linear-gradient(var(--seal-shade), transparent);
+}
+:global(html) {
+  --seal-hair: rgb(255 255 255 / 0.12);
+  --seal-shade: rgb(0 0 0 / 0.16);
+}
+:global(html[data-theme='light']) {
+  --seal-hair: rgb(0 0 0 / 0.07);
+  --seal-shade: rgb(0 0 0 / 0.05);
+}
 /* the backdrop: the ground, the song's colour spreading from the mark, the library's covers and the frosted glass over
    them, drawn on one canvas (backdrop/HomeBackdrop.tsx, docs/design/new-ui.md); the song's colour moved there from the
    wash this bar had (the listener's wish, 2026-12-10) */
@@ -456,6 +485,15 @@
   background: var(--spread-bg);
 }
 /* (what is written on the sheet fades in as it grows: a layer of its own for as long as it moves) */
+/* at rest under the player bar (layers.ts) only the sheet's ground and picture are up: the page's words and controls are
+   not seen, reached by the pointer or by the keyboard until it grows (4.2) */
+.npPanel[data-rest='true'] > :not([data-stage], [data-ground]) {
+  visibility: hidden;
+}
+/* (nor does it take the pointer: the bar over it does, and what is round the bar is the page's own) */
+.npPanel[data-rest='true'] {
+  pointer-events: none;
+}
 .npPanel[data-growing='true'] [data-sheet-fade] {
   will-change: opacity;
   /* (set every frame from the move itself: no transition of their own to lag behind it) */
@@ -498,6 +536,23 @@
   /* a window's small corners, none when the window fills the screen */
   border-radius: var(--r-win);
   contain: layout paint;
+}
+/* the player bar's left edge sealed (the listener, 2026-12-10: the bar's picture cut sharply against the glass): a
+   hair of sheen along it, brightest at the top as light from above, and inside it a soft shade the width of a finger,
+   so the picture turns at its edge as a pane's bevel does rather than ending in a cut. It lies over the picture and
+   under the bar's words; layers.ts moves it with the sheet's visible edge and fades it over the last of the way out. */
+.npSeal {
+  position: absolute;
+  z-index: 3;
+  inset: 0 auto 0 0;
+  width: 28px;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    linear-gradient(rgb(255 255 255 / 0.24), rgb(255 255 255 / 0.08) 45%, rgb(255 255 255 / 0.05)) 0 0 / 1px 100%
+      no-repeat,
+    linear-gradient(90deg, rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.07) 45%, transparent);
+  will-change: transform, opacity;
 }
 /* (a layer of its own for as long as it shows: promoted only while it moved, it was rasterised again as it started) */
 .npPanel[data-vis='true'] {
@@ -759,4 +814,28 @@
 }
 :global(html[data-form]) .page::-webkit-scrollbar {
   display: none;
+}
+/* The poster wall (Wall.tsx) shows the covers alone: the page, the title bar's places and tools, the song's wash and
+   the places along a phone's foot fade out under it — the window's own buttons stay. Hidden once faded, so nothing
+   under the wall is reached by the keyboard either. */
+.shell .page,
+.shell .foot,
+.shell .tbGround,
+.shell .ambienceLayer,
+.shell .tb > :not(.tbWin) {
+  transition:
+    opacity var(--t-slow) var(--ease),
+    visibility 0s linear 0s;
+}
+.shell[data-page='wall'] .page,
+.shell[data-page='wall'] .foot,
+.shell[data-page='wall'] .tbGround,
+.shell[data-page='wall'] .ambienceLayer,
+.shell[data-page='wall'] .tb > :not(.tbWin) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--t-slow) var(--ease),
+    visibility 0s linear var(--t-slow);
 }
