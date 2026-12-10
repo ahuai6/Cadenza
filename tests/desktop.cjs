@@ -2043,7 +2043,9 @@ const ok = (name, pass, detail) => {
   }
   /* ---------- poster wall, settings, light theme ---------- */
   await win.getByRole('button', { name: '海報牆' }).click();
-  await W(1500);
+  // (4.2: with the song's lights up, opening the wall first plays the melt backwards — up to 1.3 s — before the glass
+  // goes in 0.6 s)
+  await W(2500);
   await shot('wall');
   // (4.2: the wall is the cover layer itself — the interface and the glass gone, the covers' own pictures over it, a
   // small strip of tools; Esc goes back to the library)
@@ -2051,6 +2053,8 @@ const ok = (name, pass, detail) => {
     tools: !!document.querySelector('[data-test=wall-tools]'),
     covers: document.querySelectorAll('[data-test=wall] [data-key]').length,
     glass: window.__cadenza.backdrop?.().wall,
+    melt: window.__cadenza.backdrop?.().melt,
+    sharp: getComputedStyle(document.querySelector('[data-test=wall] [role=group]')).opacity,
     places: getComputedStyle(document.querySelector('[data-test=places]')).visibility,
     // (4.2: the hint in the tools whole in a wide window — it was cut to half the window's width by how the strip was
     // centred)
@@ -2070,6 +2074,8 @@ const ok = (name, pass, detail) => {
     wall.tools &&
       wall.covers > 0 &&
       wall.glass === 1 &&
+      wall.melt === 0 &&
+      wall.sharp === '1' &&
       wall.places === 'hidden' &&
       wall.help &&
       back.page === 'library' &&

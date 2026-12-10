@@ -14,11 +14,11 @@
   pointer-events: auto;
   touch-action: none;
   cursor: grab;
-  /* (the pictures come once the glass has gone: the covers under them are the same, blurred, until then) */
-  animation: wall-in var(--t-slow) var(--ease) 0.35s both;
+  /* (the pictures shown as the backdrop's glass goes, in its second half — the covers under them already clear — and
+     gone as it comes back: written each frame from the backdrop's own progress, Wall.tsx) */
+  opacity: var(--sharp, 0);
 }
-/* (leaving, its pictures and its tools fade as the glass comes back over the covers they lie on) */
-.wall[data-leaving] .field,
+/* (leaving, its tools fade as the glass comes back) */
 .wall[data-leaving] .tools {
   animation: wall-out 0.42s var(--ease) both;
 }

@@ -37,7 +37,22 @@ ManifestDPIAware true
   Var czFontX
   Var czImg
   Var czImg2
+  Var czBar     ; the bar the copying page shows (moved by cz-bar.exe, native/install-bar)
 !endif
+
+; the installer's progress bar, moved smoothly beside it (native/install-bar; built by npm run build:native)
+!define CZ_BAR_EXE "${BUILD_RESOURCES_DIR}\..\native\install-bar\target\x86_64-pc-windows-gnu\release\cz-install-bar.exe"
+
+; One flow from page to page (the listener, 2026-12-11): the window stops drawing as a page is left and draws again
+; once the next one is set out, so the pages change in place — no blank window, no stock controls between them.
+!macro czFreeze
+  SendMessage $HWNDPARENT ${WM_SETREDRAW} 0 0
+!macroend
+!macro czThaw
+  SendMessage $HWNDPARENT ${WM_SETREDRAW} 1 0
+  ; (RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW)
+  System::Call 'user32::RedrawWindow(p $HWNDPARENT, p 0, p 0, i 0x587)'
+!macroend
 
 ; a length at 100 % to this display's pixels
 !macro czPx OUT V
@@ -191,6 +206,7 @@ ManifestDPIAware true
   FunctionEnd
 
   Function czNext
+    !insertmacro czFreeze
     SendMessage $HWNDPARENT 0x408 1 0
   FunctionEnd
 
@@ -281,11 +297,36 @@ ManifestDPIAware true
     System::Call 'user32::GetWindowLong(p r1, i -16) i .r2'
     IntOp $2 $2 & 0xFF7FFFFF
     System::Call 'user32::SetWindowLong(p r1, i -16, i r2)'
-    SendMessage $1 0x409 0 0x111111   ; PBM_SETBARCOLOR (#111111)
-    SendMessage $1 0x2001 0 0xE3E3E3  ; PBM_SETBKCOLOR (#E3E3E3)
-    !insertmacro czPlace $1 bar
+    ; the installer's own bar hidden: it jumps with each long step, and back (cz-bar.exe reads it)
+    ShowWindow $1 ${SW_HIDE}
+    ; the bar shown: the same look, its own range, moved smoothly by cz-bar.exe, filled when the work is done
+    !insertmacro czPx $5 ${CZ_bar_W}
+    !insertmacro czPx $6 ${CZ_bar_H}
+    System::Call 'user32::CreateWindowEx(i 0, w "msctls_progress32", w "", i 0x50000001, i 0, i 0, i r5, i r6, p r0, p 0, p 0, p 0) p .r2'
+    StrCpy $czBar $2
+    System::Call 'uxtheme::SetWindowTheme(p r2, w "", w "")'
+    SendMessage $czBar 0x406 0 1000      ; PBM_SETRANGE32 0..1000
+    SendMessage $czBar 0x409 0 0x111111  ; PBM_SETBARCOLOR (#111111)
+    SendMessage $czBar 0x2001 0 0xE3E3E3 ; PBM_SETBKCOLOR (#E3E3E3)
+    !insertmacro czPlace $czBar bar
+    File "/oname=$PLUGINSDIR\cz-bar.exe" "${CZ_BAR_EXE}"
+    Exec '"$PLUGINSDIR\cz-bar.exe" $czBar $1'
+    ; (the page shown before the window draws again: no frame of the window without it)
+    ShowWindow $0 ${SW_SHOW}
+    !insertmacro czThaw
   FunctionEnd
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW czInstShow
+!macroend
+
+; the work done: the bar fills (cz-bar.exe reads the word; without it, filled here), a moment to see it full, and the
+; window stops drawing until the last page is set out
+!macro customInstall
+  ${ifNot} ${Silent}
+    SendMessage $czBar ${WM_SETTEXT} 0 "STR:done"
+    Sleep 420
+    SendMessage $czBar 0x402 1000 0
+    !insertmacro czFreeze
+  ${endIf}
 !macroend
 
 !macro customFinishPage
@@ -306,6 +347,9 @@ ManifestDPIAware true
     SendMessage $0 ${WM_SETFONT} $czFontS 1
     SetCtlColors $0 0x111111 transparent
     ${NSD_OnClick} $0 czNext
+    ; (the page shown before the window draws again: no frame of the window without it)
+    ShowWindow $czDlg ${SW_SHOW}
+    !insertmacro czThaw
     nsDialogs::Show
     ${NSD_FreeImage} $czImg
     ${NSD_FreeImage} $czImg2

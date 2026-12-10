@@ -128,7 +128,8 @@ function applySettings() {
   // (the menu's words follow the language chosen)
   setTrayMenu();
 }
-const bgColor = () => (nativeTheme.shouldUseDarkColors ? '#101014' : '#f5f4f7');
+// (the page's ground, --bg and the backdrop's: the window before its first frame and the startup mask's are one colour)
+const bgColor = () => (nativeTheme.shouldUseDarkColors ? '#0e0e0e' : '#ffffff');
 const asset = (f) => path.join(__dirname, 'assets', f);
 
 function makeTray() {

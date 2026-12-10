@@ -1,5 +1,6 @@
 // The canvas behind the classic interface: the ground, the library's covers and the frosted glass (home.ts). It
 // follows the library, the window's size, the theme, the song's colour and whether it is seen at all.
+import { bootShown } from '../boot-mask';
 import { useEffect, useRef } from 'react';
 import { lib, ui, useStore, libraryTracks, libraryIndex, trackOf } from '../state';
 import { player } from '../playback/player';
@@ -92,6 +93,17 @@ export function HomeBackdrop({ className }: { className?: string }) {
     const covers = () => b.setCovers(coverItems(ui.get().page === 'wall' ? ui.get().wallSource : 'all'));
     view();
     covers();
+    // the startup mask clears once the first screen of covers is drawn — at once with none to draw (an empty library,
+    // once it is read, or no WebGL to draw them with)
+    const offSettled = b.onSettled(() => {
+      document.documentElement.dataset.bootBy = 'covers';
+      bootShown();
+    });
+    const bare = () => {
+      if (!b.debug().ok || (lib.get().loaded && !coverItems('all').length)) bootShown();
+    };
+    bare();
+    const offBare = lib.subscribe(bare);
     const ro = new ResizeObserver(view);
     ro.observe(document.body);
     const offLib = lib.subscribe((x, y) => {
@@ -123,6 +135,8 @@ export function HomeBackdrop({ className }: { className?: string }) {
     const mo = new MutationObserver(view);
     mo.observe(shell, { attributes: true, attributeFilter: ['data-card', 'data-mini'] });
     return () => {
+      offSettled();
+      offBare();
       ro.disconnect();
       mo.disconnect();
       offLib();

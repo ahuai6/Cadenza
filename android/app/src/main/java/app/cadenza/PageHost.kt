@@ -93,6 +93,8 @@ object PageHost {
     private fun make(): WebView {
         val context = MutableContextWrapper(app).also { wrapper = it }
         val view = WebView(context)
+        // (its ground before the page's first frame: the page's own, not the browser's white or a black screen)
+        view.setBackgroundColor(SystemBars.groundOf(app))
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
         view.settings.mediaPlaybackRequiresUserGesture = false

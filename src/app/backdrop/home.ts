@@ -41,6 +41,13 @@ const HALO_FADE_MS = 1200;
    all, it all goes back the way it came. */
 const MELT_S = 1.2;
 const PART_S = 1.4;
+/* The poster wall over the lights (the listener, 2026-12-11): the lights are the covers melted, so opening it plays the
+   melt backwards — the lights gather back into one, the one clears into the covers — and only then does the glass go
+   and the view tilt; closing it, the glass comes back and the view lies flat, and from halfway the covers melt and part
+   into the lights again, as when a song starts. Backwards it goes this much faster than forwards. */
+const WALL_GATHER_RATE = 2;
+/** how far the glass has come back (1 - wall progress) before the covers melt again, closing the poster wall */
+const WALL_MELT_AT = 0.5;
 /** the lights while the song does not play: their strength, and their size */
 const REST_DIM = 0.65;
 const REST_SCALE = 0.9;
@@ -110,6 +117,9 @@ export type WallMode = 'auto' | 'collage' | 'drift';
 /** a cover where it is drawn (window CSS px), for the poster wall's own pictures over it */
 /** the view's tilt (HomeFrame.tilt): the wall's pictures take it as a CSS transform */
 export type Tilt = { pitch: number; yaw: number; dist: number };
+/** the poster wall as drawn now: its view's tilt, and how far the covers' own pictures are shown over them (0..1: from
+ *  halfway through the glass going, so they come over covers already clear) */
+export type WallView = { tilt: Tilt; sharp: number };
 export interface WallTile {
   /** the place it is drawn in, the same from frame to frame (a cover may be drawn in more than one) */
   id: string;
@@ -208,7 +218,11 @@ export class HomeBackdrop {
   private pan = { x: 0, y: 0 };
   private tileItems: CoverItem[] = [];
   private tileIds: string[] = [];
-  private tileListeners = new Set<(tiles: WallTile[], tilt: Tilt) => void>();
+  private tileListeners = new Set<(tiles: WallTile[], view: WallView) => void>();
+  /** told once, the first time a frame has every cover it shows decoded (the startup mask clears then) */
+  private settledListeners = new Set<() => void>();
+  /** the covers in view this frame whose pictures were not ready */
+  private missed = 0;
   private fadeFrom: { tiles: HomeTile[]; t0: number } | null = null;
   private halo: { from: Rgb; to: Rgb; t0: number; alpha0: number; alpha1: number } | null = null;
   private frameNo = 0;
@@ -312,7 +326,12 @@ export class HomeBackdrop {
     this.wake();
   }
   /** Where the covers are drawn, each frame drawn while anyone listens (the poster wall). */
-  onTiles(f: (tiles: WallTile[], tilt: Tilt) => void) {
+  /** Told once, the first frame drawn with every cover in view on it (none told if it never is). */
+  onSettled(f: () => void) {
+    this.settledListeners.add(f);
+    return () => void this.settledListeners.delete(f);
+  }
+  onTiles(f: (tiles: WallTile[], view: WallView) => void) {
     this.tileListeners.add(f);
     this.dirty = true;
     this.wake();
@@ -408,6 +427,7 @@ export class HomeBackdrop {
         const slot = this.slots.get(key);
         if (!slot?.ready) {
           want.push(key);
+          this.missed++;
           return;
         }
         slot.used = this.frameNo;
@@ -573,14 +593,16 @@ export class HomeBackdrop {
     this.lastStep = now;
     // the view travels over the drifting plane
     const dt = step / 1000;
-    // the melt goes forward once a song has played, back with none; the lights dim while it does not play
-    const meltTo = this.engaged ? MELT_S + PART_S : 0,
+    // the melt goes forward once a song has played, back with none — and back, faster, for the poster wall, which shows
+    // the covers themselves; it goes forward again only once the wall's glass is half back. The lights dim while the
+    // song does not play.
+    const meltTo = this.engaged && !this.wall.on && this.wall.k <= WALL_MELT_AT ? MELT_S + PART_S : 0,
       melting = this.melt !== meltTo;
     if (melting)
       this.melt =
         meltTo > this.melt
           ? Math.min(meltTo, this.melt + (dt || 1 / 60))
-          : Math.max(meltTo, this.melt - (dt || 1 / 60));
+          : Math.max(meltTo, this.melt - (dt || 1 / 60) * (this.wall.on ? WALL_GATHER_RATE : 1));
     const dimTo = this.state.playing ? 1 : REST_DIM,
       dimming = Math.abs(this.dim - dimTo) > 0.002;
     this.dim = dimming ? dimTo + (this.dim - dimTo) * Math.exp(-dt / DIM_TAU_S) : dimTo;
@@ -590,7 +612,8 @@ export class HomeBackdrop {
       this.lean.x += (this.aim.x - this.lean.x) * k;
       this.lean.y += (this.aim.y - this.lean.y) * k;
     }
-    const wallTo = this.wall.on ? 1 : 0,
+    // (opening, the glass waits for the lights to have gathered back into the covers)
+    const wallTo = this.wall.on && this.melt <= 0 ? 1 : this.wall.on ? this.wall.k : 0,
       walling = this.wall.k !== wallTo;
     if (walling) {
       const d = (dt || 1 / 60) / (WALL_FADE_MS / 1000);
@@ -628,13 +651,19 @@ export class HomeBackdrop {
     return false;
   }
   private frame(now: number): HomeFrame {
+    this.missed = 0;
     let tiles = this.tilesNow(now);
+    if (this.settledListeners.size && tiles.length && !this.missed && (this.mode !== 'drift' || this.planeShown)) {
+      const told = [...this.settledListeners];
+      this.settledListeners.clear();
+      for (const f of told) f();
+    }
     if (this.tileListeners.size) {
       const items = this.tileItems,
         ids = this.tileIds,
         shown = tiles.map((t, i) => ({ id: ids[i], item: items[i], x: t.x, y: t.y, side: t.side, alpha: t.alpha })),
-        tilt = this.tilt();
-      for (const f of this.tileListeners) f(shown, tilt);
+        view = { tilt: this.tilt(), sharp: smooth(Math.max(0, Math.min(1, this.wall.k * 2 - 1))) };
+      for (const f of this.tileListeners) f(shown, view);
     }
     if (this.fadeFrom) {
       const k = Math.min(1, (now - this.fadeFrom.t0) / MODE_FADE_MS);
@@ -651,8 +680,9 @@ export class HomeBackdrop {
       mark = this.view.mark;
     // the poster wall: the glass, its tint and grain, the lights and the melt all go — the covers as they are
     const open = 1 - smooth(this.wall.k);
-    const melt = smooth(Math.min(1, this.melt / MELT_S)) * open,
-      part = smooth(Math.max(0, Math.min(1, (this.melt - MELT_S) / PART_S))) * open;
+    // (the melt is run back before the wall opens and forward after it closes: not weighed by the glass here)
+    const melt = smooth(Math.min(1, this.melt / MELT_S)),
+      part = smooth(Math.max(0, Math.min(1, (this.melt - MELT_S) / PART_S)));
     return {
       ...theme,
       tintAmount: theme.tintAmount * open,
@@ -660,7 +690,6 @@ export class HomeBackdrop {
       grain: theme.grain * open,
       tiles,
       tilt: this.tilt(),
-      coversOver: smooth(Math.min(1, this.wall.k * 2)),
       blocks: open > 0 ? blocksNow(open) : [],
       blur: GLASS_BLUR * open,
       deep: melt,

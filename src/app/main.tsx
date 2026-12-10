@@ -16,7 +16,9 @@ import { installScrollHover } from './ui/scroll-hover';
 import { shell, startIn, type ShellName } from './actions/shell';
 import { useStore } from './state';
 import sw from './ui/ShellSwap.module.css';
+import { installBootMask } from './boot-mask';
 
+installBootMask();
 pointerFocusRelease();
 
 // (each interface's code is fetched the first time it is shown: the classic pages never load the space's scene)

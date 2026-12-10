@@ -20,7 +20,7 @@
     "fonts:previews": "node scripts/font-previews.mjs",
     "gen:settings": "node scripts/settings.mjs",
     "gen:ipc": "node scripts/ipc.mjs",
-    "build:native": "cargo build --release --manifest-path native/cadenza-audio/Cargo.toml --target x86_64-pc-windows-gnu",
+    "build:native": "cargo build --release --manifest-path native/cadenza-audio/Cargo.toml --target x86_64-pc-windows-gnu && cargo build --release --manifest-path native/install-bar/Cargo.toml --target x86_64-pc-windows-gnu",
     "build:native:android": "node scripts/native-android.mjs",
     "dist:android": "node scripts/android-release.mjs",
     "test:render": "node tests/render.cjs",

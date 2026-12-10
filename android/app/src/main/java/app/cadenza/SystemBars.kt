@@ -32,6 +32,8 @@ import org.json.JSONObject
 object SystemBars {
     private const val TAG = "CadenzaBars"
     private const val PREFS = "system-bars"
+    private const val GROUND = "ground"
+    private const val LIGHT = "light"
 
     private var activity: Activity? = null
     private var root: View? = null
@@ -62,7 +64,13 @@ object SystemBars {
         window.isStatusBarContrastEnforced = false
         keptKey = "kept-" + runCatching { screen.packageManager.getPackageInfo(screen.packageName, 0).longVersionCode }
             .getOrDefault(0L)
-        kept = screen.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).getBoolean(keptKey, false)
+        val prefs = screen.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+        kept = prefs.getBoolean(keptKey, false)
+        // (the page's ground and its bars' tone as it last had them, from the first frame: not a black screen while the
+        // page starts — the page's own startup mask then shows the same ground, index.html)
+        ground = prefs.getInt(GROUND, groundOf(screen))
+        light = prefs.getBoolean(LIGHT, Color.luminance(ground) > 0.5f)
+        view.setBackgroundColor(ground)
         view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> checkKept(v) }
         view.setOnApplyWindowInsetsListener { v, insets ->
             // (the bars' room as when shown: hiding them over the playing page leaves the page where it is)
@@ -115,10 +123,22 @@ object SystemBars {
                 shown = o.optBoolean("shown", true)
                 light = o.optBoolean("light", true)
                 ground = color(o.optString("ground")) ?: ground
+                activity?.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)?.edit()
+                    ?.putInt(GROUND, ground)?.putBoolean(LIGHT, light)?.apply()
                 apply()
             }
             else -> Log.w(TAG, "unknown message: ${data.take(80)}")
         }
+    }
+
+    /** The ground the page has before it has said: the one it last had (kept), or the theme's for the system's mode —
+     *  the page's own --bg, light or dark. */
+    fun groundOf(context: android.content.Context): Int {
+        val kept = context.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
+        if (kept.contains(GROUND)) return kept.getInt(GROUND, Color.WHITE)
+        val night = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return if (night) Color.rgb(14, 14, 14) else Color.WHITE
     }
 
     /** The page's colour as the browser resolves it: rgb(r, g, b) or rgba(r, g, b, a), the alpha left out. */

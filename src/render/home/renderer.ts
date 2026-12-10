@@ -41,9 +41,6 @@ export interface HomeFrame {
    *  away) and `yaw` (its right going away), radians, seen from `dist` CSS px — as the CSS transform
    *  `perspective(dist) rotateX(pitch) rotateY(yaw)` about the window's centre, which the wall's own pictures take. */
   tilt: { pitch: number; yaw: number; dist: number };
-  /** how far the covers lie over the song's lights, 0..1: coming in for the poster wall they cover the lights going,
-   *  rather than the lights fading over them */
-  coversOver: number;
   /** how far the covers are blurred, 0..1 (1: as through the glass) */
   blur: number;
   /** how far they have melted into one deeper blur, 0..1 (a song starting to play) */
@@ -179,7 +176,6 @@ uniform vec3 blobColors[${MAX_BLOBS}];
 uniform vec3 blobShapes[${MAX_BLOBS}];
 uniform float blobMix;
 uniform float coversOn;
-uniform float coversOver;
 uniform vec4 blocks[${MAX_BLOCKS}];
 uniform vec2 blockShape[${MAX_BLOCKS}];
 uniform int nBlocks;
@@ -220,13 +216,11 @@ void main() {
     float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
     inBlock = max(inBlock, (1.0 - smoothstep(-0.5, 0.5, d)) * blockShape[i].y);
   }
-  float coverA = 0.0;
   if (coversOn > 0.5) {
     vec4 cv = texture(covers, uv);
     float dk = max(deep, inBlock);
     if (dk > 0.0) cv = mix(cv, texture(coversDeep, uv), dk);
     under = c * (1.0 - cv.a) + cv.rgb * rim;
-    coverA = cv.a;
   }
   // the song's lights: soft discs of its colours, each weighed by its own fall-off, over the ground
   if (blobMix > 0.0) {
@@ -249,8 +243,6 @@ void main() {
     }
     vec3 lit = w > 0.0 ? mix(c, sum / w, clamp(w, 0.0, 1.0)) : c;
     c = mix(under, lit * mix(1.0, rim, 0.5), blobMix);
-    // (the covers coming in over the lights, as the poster wall opens: where a cover is, it lies over them)
-    if (coversOver > 0.0) c = mix(c, under, coversOver * coverA);
   } else c = under;
   // the glass: leaning to the theme's colour, then its brightness held where the interface's text reads on it
   c = mix(c, tint, tintAmount);
@@ -476,7 +468,6 @@ export class HomeRenderer {
     gl.uniform2fv(gl.getUniformLocation(p, 'blockShape'), bsh);
     gl.uniform1i(gl.getUniformLocation(p, 'nBlocks'), nb);
     gl.uniform1f(gl.getUniformLocation(p, 'coversOn'), coversOn ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(p, 'coversOver'), f.coversOver);
     const bl = new Float32Array(MAX_BLOBS * 4),
       bc = new Float32Array(MAX_BLOBS * 3),
       bs = new Float32Array(MAX_BLOBS * 3);

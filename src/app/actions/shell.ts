@@ -11,6 +11,7 @@
 import { createStore } from '../../core/emitter';
 import { duration } from '../motion';
 import { ui } from '../state';
+import { bootShown } from '../boot-mask';
 
 export type ShellName = 'classic' | 'space';
 
@@ -53,6 +54,8 @@ export function switchShell(to: ShellName) {
 
 /** Called by an interface once its first frame is on the screen: the veil over it fades off. */
 export function shellShown() {
+  // (the space's first frame clears the startup mask; the classic pages wait for their covers: HomeBackdrop.tsx)
+  if (shell.get().now === 'space') bootShown();
   if (shell.get().veil !== 'on') return;
   clearTimeout(liftTimer);
   shell.set({ veil: 'lifting' });

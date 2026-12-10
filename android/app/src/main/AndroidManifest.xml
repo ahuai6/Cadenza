@@ -24,6 +24,7 @@
         <!-- (one activity, kept across turns, size and theme changes: the page lays itself out again, nothing reloads) -->
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Cadenza"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">

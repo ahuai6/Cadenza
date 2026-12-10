@@ -22,6 +22,10 @@ jobs:
           cargo build --release --manifest-path native/cadenza-audio/Cargo.toml
           mkdir -p native/cadenza-audio/target/x86_64-pc-windows-gnu/release
           cp native/cadenza-audio/target/release/cadenza-audio.exe native/cadenza-audio/target/x86_64-pc-windows-gnu/release/
+          # (the installer's progress bar, build/installer.nsh)
+          cargo build --release --manifest-path native/install-bar/Cargo.toml
+          mkdir -p native/install-bar/target/x86_64-pc-windows-gnu/release
+          cp native/install-bar/target/release/cz-install-bar.exe native/install-bar/target/x86_64-pc-windows-gnu/release/
           npx electron-builder --win --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:

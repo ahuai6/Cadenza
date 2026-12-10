@@ -9,7 +9,7 @@ import { coverUrl } from '../bridge';
 import { ui, lib, useStore, keep } from '../state';
 import { rememberSpot } from '../actions/jump';
 import { onBackdrop } from '../backdrop/HomeBackdrop';
-import type { HomeBackdrop, Tilt, WallTile } from '../backdrop/home';
+import type { HomeBackdrop, WallTile, WallView } from '../backdrop/home';
 import { Icon } from '../ui/icons';
 import { Seg, Dropdown } from '../ui/kit';
 import s from './Wall.module.css';
@@ -52,7 +52,10 @@ function PosterWall({ leaving }: { leaving: boolean }) {
     const box = plane.current;
     if (!b || !box) return;
     const shown = new Map<string, HTMLButtonElement>();
-    const off = b.onTiles((tiles: WallTile[], tilt: Tilt) => {
+    const off = b.onTiles((tiles: WallTile[], { tilt, sharp }: WallView) => {
+      // (the pictures shown as the backdrop's glass goes — after the lights have gathered back into the covers — and
+      // gone as it comes back: one progress, whatever the way in took)
+      field.current?.style.setProperty('--sharp', sharp.toFixed(3));
       // (the pictures on the plane the backdrop tilts its covers by: the same transform, about the window's centre)
       box.style.transform = tilt.pitch
         ? `perspective(${tilt.dist.toFixed(1)}px) rotateX(${tilt.pitch.toFixed(5)}rad) rotateY(${tilt.yaw.toFixed(5)}rad)`

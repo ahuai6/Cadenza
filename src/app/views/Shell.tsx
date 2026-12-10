@@ -235,9 +235,11 @@ export function Shell() {
         inert={layer !== 'none'}
       >
         {/* a page turns: the old one fades out, the new one rises in */}
-        <Turn k={page} className={s.pageInner} boxClassName={s.pageBox}>
-          <Guard name="page" k={page}>
-            {page === 'library' && <LibraryView />}
+        {/* (the poster wall lies over the library, which is only faded under it: kept as it was — its scroll, its
+            rows — and back without being built again, which was a few heavy frames as the wall closed) */}
+        <Turn k={page === 'wall' ? 'library' : page} className={s.pageInner} boxClassName={s.pageBox}>
+          <Guard name="page" k={page === 'wall' ? 'library' : page}>
+            {(page === 'library' || page === 'wall') && <LibraryView />}
             {page === 'online' && <OnlineView />}
             {page === 'settings' && <SettingsView />}
             {page === 'workshop' && <WorkshopPage />}
