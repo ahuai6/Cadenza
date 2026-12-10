@@ -35,10 +35,14 @@ pub enum Cmd {
     Barrier { ticket: u64 },
     Clearnext,
     // after the song `seq` plays its last sample, the preloaded `next` follows in the same stream as run `run` (gapless)
+    // `hw_db`: the next song's volume balance as the device's hardware volume, set as the device plays its first sample
+    // (the boundary heard), so neither song is heard at the other's level
     Chain {
         seq: u64,
         next: u64,
         run: u64,
+        #[serde(default)]
+        hw_db: Option<f64>,
     },
     Gain {
         g: f64,

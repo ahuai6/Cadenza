@@ -6,6 +6,7 @@ import { clearNativeAhead, keepNativeAhead, nativeOn, openNative, preloadNative 
 import { PcmOutput } from './pcm-output';
 import { decodeFile } from './pcm';
 import { engine } from './stage';
+import { balanceFor } from './balance';
 
 /** The song played in the page's own output on Android, not the app's player (player.ts songInPage): what the space
  *  hears with its headphones off must pass through the page's Web Audio, which the app's player never reaches. */
@@ -40,7 +41,11 @@ export function preload(
   if (appPlays() && !(current instanceof PcmOutput)) return preloadNative(track, current, album);
   if (route === 'hifi') {
     clearPreload();
-    void native.preload(track && track.id !== current?.id ? track.id : null);
+    const next = track && track.id !== current?.id ? track : null;
+    void native.preload(
+      next?.id ?? null,
+      next && native.hifi.get().hw?.supported !== false ? balanceFor(next) : undefined,
+    );
     return;
   }
   keepPreload(track, album);

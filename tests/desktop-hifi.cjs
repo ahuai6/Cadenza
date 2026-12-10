@@ -325,8 +325,9 @@ const ok = (name, pass, detail) => {
       JSON.stringify(q),
     );
   }
-  // the volume balance with the fixed volume: the device's hardware volume asked first; the test DAC has none, so the
-  // balance goes to the samples after all (the songs are evened out) and the badge no longer says bit-perfect
+  // the volume balance with the fixed volume: the device's hardware volume asked first; the test DAC has none, so there
+  // is no balance and the samples stay untouched (4.5.0, the listener: bit-perfect before an even level — this used to
+  // assert a balance on the samples, which the settings' own note already said was not done)
   {
     await W(600);
     const hw = await C(() => ({
@@ -336,8 +337,8 @@ const ok = (name, pass, detail) => {
       badge: document.querySelector('[data-k]')?.getAttribute('data-k') ?? null,
     }));
     ok(
-      'volume balance on Hi-Fi with a fixed volume: the hardware volume asked; a device without one balances on the samples, not bit-perfect then',
-      !!hw.ev && hw.ev.supported === false && hw.bal !== 1 && hw.badge !== 'bp',
+      'volume balance on Hi-Fi: the hardware volume asked; a device without one gets no balance, still bit-perfect',
+      !!hw.ev && hw.ev.supported === false && hw.bal === 1 && hw.badge === 'bp',
       JSON.stringify(hw),
     );
   }

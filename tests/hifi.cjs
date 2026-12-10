@@ -351,6 +351,30 @@ function maxStep(a, full, from = 0, to = a.length) {
     ok(nh.supported === false, 'a device without a hardware volume: nothing is touched (and the page is told)');
     await B.done();
   }
+  /* 6b. a chained song's balance (4.5.0): set as its first sample is heard, not when it is written ahead into the stream
+     — the song before is heard to its end at its own level */
+  console.log('volume balance at a gapless join');
+  {
+    const A = start('rates=96000;fmts=i24in32;hwvol=-20', 'hwchain');
+    A.send({ cmd: 'config', mode: 'exclusive' });
+    A.send({ cmd: 'load', id: 'a', path: F.hr, seq: 1 });
+    await A.wait((e) => e.ev === 'ready' && e.seq === 1);
+    A.send({ cmd: 'hwgain', db: -6 });
+    A.send({ cmd: 'play', pos: 4.5, seq: 1, run: 1 });
+    await A.wait((e) => e.ev === 'hwvol' && e.db === -6);
+    A.send({ cmd: 'load', id: 'b', path: F.hr, next: true, seq: 2 });
+    await A.wait((e) => e.ev === 'preloaded' && e.seq === 2);
+    A.send({ cmd: 'chain', seq: 1, next: 2, run: 2, hw_db: -2 });
+    const joined = await A.wait((e) => e.ev === 'joined' && e.seq === 2, 6000);
+    const h = await A.wait((e) => e.ev === 'hwvol' && e.db === -2, 6000);
+    const ended = A.evs.find((e) => e.ev === 'ended' && e.seq === 1);
+    const order = (e) => A.evs.indexOf(e);
+    ok(
+      h.level === -22 && !!ended && order(joined) < order(ended) && order(ended) < order(h),
+      `the next song's balance at the boundary heard (written ${joined.at - ended?.at} ms ahead): ${h.level} dB`,
+    );
+    await A.done();
+  }
   /* 7. the chosen device is not there (unplugged): the system's default plays in its place, nothing to choose again */
   console.log('a chosen device that is gone');
   {

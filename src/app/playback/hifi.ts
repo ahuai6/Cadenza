@@ -64,6 +64,8 @@ let chained: {
   after: number;
   joined: boolean;
   info: Ready | null;
+  /** its balance in the hardware volume, handed to the core with the chain */
+  hwDb?: number;
 } | null = null;
 const waiting = new Map<number, { res: (e: Ready) => void; rej: (e: Error) => void }>();
 const barriers = new Map<number, (ok: boolean) => void>();
@@ -130,10 +132,10 @@ function onPos(
 }
 let lastGain = -1,
   lastHw: number | null = null;
-/** The player's gain: whole (or silent, muted) — Hi-Fi's volume is the DAC's or the device's; where the device has no
- *  volume of its own, the balance's level (4.0.0 phase 7: always so, the choice of a volume here taken away). */
+/** The player's gain: whole, or silent when muted — Hi-Fi's volume is the DAC's or the device's, and the balance is the
+ *  device's hardware volume or none (player.ts applyBalance; 4.5.0: never on the samples). */
 export function gain(fixed: number) {
-  const v = hifi.get().hw?.supported === false ? fixed : fixed > 0 ? 1 : 0;
+  const v = fixed > 0 ? 1 : 0;
   if (Math.abs(v - lastGain) <= 0.002 && (v === 0) === (lastGain === 0)) return;
   lastGain = v;
   void cmd({ cmd: 'gain', g: v });
@@ -184,17 +186,20 @@ export function load(id: string, signal: AbortSignal): Promise<Ready> {
     });
   });
 }
-/** Decode the next song ahead and chain it to the one loaded, so it follows without a gap where the formats allow. */
-export function preload(id: string | null) {
+/** Decode the next song ahead and chain it to the one loaded, so it follows without a gap where the formats allow.
+ *  `hwDb`: its balance in the device's hardware volume, set by the core as its first sample is heard. */
+export function preload(id: string | null, hwDb?: number) {
   if (!id) {
     chained = null;
     return cmd({ cmd: 'clearnext' });
   }
   if (chained && chained.id === id && chained.after === selected) return Promise.resolve(true);
-  const next = { id, seq: ++seq, runId: ++runId, after: selected, joined: false, info: null };
+  const next = { id, seq: ++seq, runId: ++runId, after: selected, joined: false, info: null, hwDb };
   chained = next;
   return cmd({ cmd: 'load', id, next: true, seq: next.seq }).then((ok) =>
-    ok && chained === next ? cmd({ cmd: 'chain', seq: next.after, next: next.seq, run: next.runId }) : false,
+    ok && chained === next
+      ? cmd({ cmd: 'chain', seq: next.after, next: next.seq, run: next.runId, hw_db: hwDb ?? null })
+      : false,
   );
 }
 /** Whether the native core joined this load's song to the one before it and is playing it now. */
@@ -331,7 +336,11 @@ if (A) {
       case 'joined': {
         // (written into the stream ahead of the speaker: the song before is still heard until its own 'ended')
         const next = chained;
-        if (next && next.seq === e.seq && next.runId === e.runId) next.joined = true;
+        if (next && next.seq === e.seq && next.runId === e.runId) {
+          next.joined = true;
+          // (the core sets its balance at the boundary itself: the page's own, sent when the song shows, is then a repeat)
+          if (next.hwDb !== undefined) lastHw = next.hwDb;
+        }
         break;
       }
       case 'fallback':

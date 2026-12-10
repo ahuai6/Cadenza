@@ -83,6 +83,8 @@ struct Join {
     seq: u64,
     run_id: u64,
     t: f64,
+    /// the next song's balance in the hardware volume, set when the boundary is heard (Cmd::Chain)
+    hw_db: Option<f64>,
 }
 
 struct MeterBlock {
@@ -131,6 +133,10 @@ pub struct Player {
     next: Option<Track>,
     /// (current seq, next seq, next run): play the preloaded next song right after the current one's last sample
     chain: Option<(u64, u64, u64)>,
+    /// the chained song's balance in the hardware volume (Cmd::Chain), carried to its Join
+    chain_hw: Option<f64>,
+    /// a balance due in the hardware volume now: its song's boundary was just heard (report)
+    hw_due: Option<f64>,
     joins: VecDeque<Join>,
     closing: Closing,
     queued_load: Option<(String, String, u64)>,
@@ -236,6 +242,8 @@ pub fn run(rx: Receiver<Cmd>) {
         incoming: None,
         next: None,
         chain: None,
+        chain_hw: None,
+        hw_due: None,
         joins: VecDeque::new(),
         closing: Vec::new(),
         queued_load: None,
@@ -626,10 +634,11 @@ impl Player {
                 replace_track(&mut self.next, None, &mut self.closing);
                 self.chain = None;
             }
-            Cmd::Chain { seq, next, run } => {
+            Cmd::Chain { seq, next, run, hw_db } => {
                 let current = self.cur.as_ref().is_some_and(|t| t.seq == seq);
                 let preloaded = self.next.as_ref().is_some_and(|t| t.seq == next);
                 self.chain = (current && preloaded).then_some((seq, next, run));
+                self.chain_hw = hw_db.filter(|db| db.is_finite()).map(|db| db.clamp(-24.0, 12.0));
             }
             Cmd::Gain { g } => {
                 // (above 1 only for the volume balance's boost, which keeps within the song's own headroom)
@@ -1142,7 +1151,8 @@ impl Player {
             }
         }
         let dev = self.dev_written + (self.frames.len() / f.ch) as u64;
-        self.joins.push_back(Join { dev, id: cur.id.clone(), seq: cur.seq, run_id: self.run_id, t: self.head as f64 / f.rate as f64 });
+        let hw_db = self.chain_hw.take();
+        self.joins.push_back(Join { dev, id: cur.id.clone(), seq: cur.seq, run_id: self.run_id, t: self.head as f64 / f.rate as f64, hw_db });
         replace_track(&mut self.cur, self.next.take(), &mut self.closing);
         self.chain = None;
         self.run_id = run;
@@ -1194,8 +1204,15 @@ impl Player {
         if resume { self.retry(e.message); }
     }
 
-    // Map the stream's observed consumption to file time through the submitted frame marks.
+    // Map the stream's observed consumption to file time through the submitted frame marks; then a chained song's balance
+    // whose boundary was heard goes to the hardware volume (outside the reading, which holds the stream).
     fn report(&mut self) {
+        self.report_clock();
+        if let Some(db) = self.hw_due.take() {
+            self.hw(db);
+        }
+    }
+    fn report_clock(&mut self) {
         if self.last_emit.elapsed() < Duration::from_millis(20) {
             return;
         }
@@ -1218,6 +1235,10 @@ impl Player {
         while self.joins.front().is_some_and(|j| h >= j.dev) {
             let j = self.joins.pop_front().unwrap();
             emit(json!({ "ev": "ended", "id": &*j.id, "seq": j.seq, "runId": j.run_id, "epoch": self.epoch, "t": j.t }));
+            // (the next song's balance from its first sample heard: the device's level changes at the boundary itself)
+            if let Some(db) = j.hw_db {
+                self.hw_due = Some(db);
+            }
         }
         if h > self.last_consumed.0 {
             self.last_consumed = (h, Instant::now());

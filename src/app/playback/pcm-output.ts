@@ -1,6 +1,6 @@
-import { balanceDb, PcmPlayer, type AudioLike, type PcmEvent, type PcmSourceSpec, type PcmTrack } from '../../engine';
+import { PcmPlayer, type AudioLike, type PcmEvent, type PcmSourceSpec, type PcmTrack } from '../../engine';
+import { balanceFor } from './balance';
 import { mediaUrl, pcmUrl, type Track } from '../bridge';
-import { settings } from '../state';
 import type { OutputEvent } from './coordinator';
 import { decodeFile } from './pcm';
 import { engine } from './stage';
@@ -23,7 +23,7 @@ function sourceOf(t: Track): PcmSourceSpec {
 
 /** The volume balance of one song, applied to its own samples so it changes exactly where the song begins. */
 export function balanceOf(t: Track) {
-  return settings.get().volBalance !== false ? 10 ** (balanceDb(t.loudness) / 20) : 1;
+  return 10 ** (balanceFor(t) / 20);
 }
 
 /** The standard output of one song: a PCM stream, replaced by a new one on a seek. The next song can be chained to it,

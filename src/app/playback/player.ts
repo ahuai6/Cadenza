@@ -2,7 +2,6 @@
 // balance, media keys, and the file edits that must release a song's output first. The scene is built beside it
 // (visual.ts), what is bound to the song is kept by song-data.ts and mv.ts, and the interface reads it all through
 // `player` (projection.ts).
-import { balanceDb } from '../../engine';
 import { tx } from '../../i18n';
 import { Lib } from '../bridge';
 import { lib, ui, settings, toast, trackOf, keep, NP_BACKDROP } from '../state';
@@ -36,6 +35,7 @@ import {
   visualTrace,
 } from './visual';
 import { tracePhase } from './trace';
+import { balanceFor } from './balance';
 import { ensurePlayable, fallbacksOf, mediaOf, pinOnline, playable, whyText } from '../online';
 export { MODES, MODE_ICON, player, type Mode, type MvState } from './projection';
 
@@ -378,19 +378,19 @@ lib.subscribe((L, prev) => {
 });
 
 /* ---------- volume ---------- */
-/** The volume balance for the song now playing: a steady gain towards a like loudness. Through the standard output, or
- *  the Hi-Fi output with its own volume, it is a plain gain on the samples; with a fixed (bit-perfect) volume the samples
- *  are left untouched and the balance goes to the device's own hardware volume — and on a device without one, to the
- *  samples after all (the balance is on: the songs are evened out, the output is then not bit-perfect). */
+/** The volume balance for the song now playing (balance.ts). Through the standard output it is a plain gain on the
+ *  samples. Hi-Fi sends the samples untouched: the balance goes to the device's own hardware volume, and a device without
+ *  one gets none (4.5.0, the listener: bit-perfect comes before an even level — before, such a device had the balance
+ *  on its samples, against what the settings said). */
 export function applyBalance() {
   const p = player.get(),
-    t = p.shownId ? trackOf(p.shownId) : null,
-    st = settings.get();
-  const db = st.volBalance !== false && t ? balanceDb(t.loudness) : 0,
-    fixed = p.route === 'hifi';
-  const hw = fixed && hifi.get().hw?.supported !== false;
-  engine.setBalance(hw ? 1 : 10 ** (db / 20));
-  if (p.route === 'hifi') hwGain(hw ? db : 0);
+    db = balanceFor(p.shownId ? trackOf(p.shownId) : null);
+  if (p.route !== 'hifi') {
+    engine.setBalance(10 ** (db / 20));
+    return;
+  }
+  engine.setBalance(1);
+  hwGain(hifi.get().hw?.supported === false ? 0 : db);
 }
 // (the device answers whether it has a hardware volume: the balance goes where it can)
 hifi.subscribe((h, prev) => {
