@@ -296,6 +296,7 @@ async function run(route, crash = false) {
         'partita',
         'still',
         'tilt',
+        'claddagh',
         'story',
       ]) {
         api.chooseSongPreset({ kind: 'pairing', id });

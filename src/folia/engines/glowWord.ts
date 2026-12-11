@@ -53,7 +53,7 @@ export function fillBlurred(
 
 /** Draws `paint` far off the canvas (shifted `dx` along the current x axis) and casts only its shadow back in
  *  place: a blurred copy whose blur, in device px, is the transform's own business (canvas shadows ignore it). */
-function shadowOnly(g: CanvasRenderingContext2D, color: string, sigma: number, paint: (dx: number) => void) {
+export function shadowOnly(g: CanvasRenderingContext2D, color: string, sigma: number, paint: (dx: number) => void) {
   const m = g.getTransform();
   const k = Math.hypot(m.a, m.b) || 1;
   const dx = OFFSTAGE / k;

@@ -96,7 +96,9 @@
     "src/components/visualizer/partita/partitaLayout.ts",
     "src/components/visualizer/partita/partitaOverlap.ts",
     "src/components/visualizer/runtime.ts",
-    "src/utils/lyrics/sentenceLayout.ts"
+    "src/utils/lyrics/sentenceLayout.ts",
+    "src/components/visualizer/claddagh/claddaghTimeline.ts",
+    "src/components/visualizer/claddagh/claddaghLayout.ts"
   ],
   "extract": [
     {

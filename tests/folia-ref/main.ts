@@ -46,6 +46,7 @@ import ClassicVisualizer from '../src/components/visualizer/classic/Visualizer';
 import PartitaVisualizer from '../src/components/visualizer/partita/VisualizerPartita';
 import StillVisualizer from '../src/components/visualizer/still/VisualizerStill';
 import TiltVisualizer from '../src/components/visualizer/tilt/VisualizerTilt';
+import CladdaghVisualizer from '../src/components/visualizer/claddagh/VisualizerCladdagh';
 import { VisualizerBackdropContext } from '../src/components/visualizer/VisualizerBackdrop';
 
 /** The DOM styles (Folia's React and framer-motion visualizers) the reference mounts, by mode. */
@@ -54,6 +55,7 @@ const DOM_STYLES: Record<string, { component: any; tuningProp: string }> = {
   partita: { component: PartitaVisualizer, tuningProp: 'partitaTuning' },
   still: { component: StillVisualizer, tuningProp: 'stillTuning' },
   tilt: { component: TiltVisualizer, tuningProp: 'tiltTuning' },
+  claddagh: { component: CladdaghVisualizer, tuningProp: 'claddaghTuning' },
 };
 /** index.html's clock for them (framer-motion's frame loop was handed its requestAnimationFrame) */
 const vt = (window as any).__vt as {

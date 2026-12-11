@@ -64,7 +64,7 @@ export interface Style {
   /** how a transition looks (render/transitions.ts); the frosted blur by default */
   transFx?: string;
   /** the lyric type (director/lyrictypes.ts): how the lyrics are presented and come in; 'flow' by default */ ltype?: string;
-  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera', 'hanabi', 'lumiere', 'fume', 'nebbia', 'metaphor', 'machi', 'diorama', 'classic', 'partita', 'still', 'tilt') that lays out, moves and
+  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera', 'hanabi', 'lumiere', 'fume', 'nebbia', 'metaphor', 'machi', 'diorama', 'classic', 'partita', 'still', 'tilt', 'claddagh') that lays out, moves and
    *  draws the lyrics itself over Cadenza's backdrop (render/engines.ts) */
   engine?: string;
   /** each lyric engine's own settings, by engine id (missing values take the engine's defaults) */
@@ -415,6 +415,9 @@ export const MOTIONS: Record<string, MotionRecipe> = {
   /** 倾诉 (Folia's Tilt): the line broken into rows shown one by one, now and then a row in large light italics with its
    *  glyphs staggered, each glyph swelling as it is sung */
   tilt: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'tilt' },
+  /** 回环 (Folia's Claddagh): each line along a tilted ring, the sung glyph brought round to the front, half a turn a
+   *  line */
+  claddagh: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'claddagh' },
 };
 export const DEFAULT_MOTION = 'story';
 /* ---- themes (主題, 4.0.0 phase 6): a look and a style chosen together, as each was made to go — the director's styles
@@ -450,6 +453,7 @@ export const PAIRINGS: Pairing[] = [
   // (Folia's Still draws no background of its own: the plain ground)
   { id: 'still', motion: 'still', look: 'cover', bg: 'solid' },
   { id: 'tilt', motion: 'tilt', look: 'cover', bg: 'f-latent' },
+  { id: 'claddagh', motion: 'claddagh', look: 'cover', bg: 'f-latent' },
 ];
 /** Whether a style is the theme `p` as it comes: one chosen as that theme, or a look's own preset with that style (a
  *  new song's — the cover with 敘事 is the first theme). A custom theme is never a built-in one, whatever it holds. */
