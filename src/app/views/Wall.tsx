@@ -12,14 +12,17 @@ import { onBackdrop } from '../backdrop/HomeBackdrop';
 import type { HomeBackdrop, WallTile, WallView } from '../backdrop/home';
 import { Icon } from '../ui/icons';
 import { Seg, Dropdown } from '../ui/kit';
+import { turnAtOnce } from '../page-turn';
 import s from './Wall.module.css';
 
 const MODES: [string, string, string][] = [
   ['collage', 's.wall.mosaic', 'wall'],
   ['drift', 's.wall.drift', 'drift'],
 ];
-/** how far a press may move and still be a click on a cover (CSS px) */
-const CLICK_SLOP = 6;
+/** how far a press may move and still be a click on a cover (CSS px): a finger's more — it rolls as it is pressed and
+ *  lifted, and its tap on a phone was taken for a drag, the album never opened (Android's own slop is 8 dp; 2026-12-11) */
+const CLICK_SLOP = 6,
+  TOUCH_SLOP = 12;
 /** how long the wall's own pictures take to go as it is left (ms): the glass comes back over the covers meanwhile */
 const LEAVE_MS = 420;
 /** The hand's glide: a drag let go carries on at the speed it had and slows as on a smooth table; the wheel's steps
@@ -60,17 +63,42 @@ function PosterWall({ leaving }: { leaving: boolean }) {
     const box = plane.current;
     if (!b || !box) return;
     const shown = new Map<string, HTMLElement>();
+    // Each picture's own place on the plane, written once; the plane itself carries the move all of them share — the
+    // drifting view's camera, the hand's pan, the lean —, one transform a frame. Each picture moved on its own every
+    // frame restyled every one of them each frame, and a picture's restyle copies all the root's variables: with a
+    // large library that was nine tenths of the wall's frame (measured 2026-12-11: 117 ms a frame, 4 ms without).
+    const local = new Map<string, { x: number; y: number; side: number }>();
+    let shift = { x: 0, y: 0 };
     const off = b.onTiles((tiles: WallTile[], { tilt, sharp }: WallView) => {
       // (the pictures shown as the backdrop's glass goes — after the lights have gathered back into the covers — and
       // gone as it comes back: one progress, whatever the way in took)
-      // (written as the property itself, never as a custom property: an element given one of its own copies every
-      // variable it inherits, and the root has many — written each frame on each poster, that was most of the wall's
-      // frame time with a large library)
       if (field.current) field.current.style.opacity = sharp.toFixed(3);
-      // (the pictures on the plane the backdrop tilts its covers by: the same transform, about the window's centre)
+      // (the shift all the pictures already placed share this frame: any one of them tells it, and all must agree — a
+      // collage laid out again, a size changed: then each is placed anew)
+      let next: { x: number; y: number } | null = null,
+        agree = true;
+      for (const t of tiles) {
+        const at = local.get(t.id);
+        if (!at || shown.get(t.id)?.dataset.key !== t.item.key) continue;
+        const dx = t.x - at.x,
+          dy = t.y - at.y;
+        if (!next) next = { x: dx, y: dy };
+        if (Math.abs(dx - next.x) > 0.5 || Math.abs(dy - next.y) > 0.5 || Math.abs(t.side - at.side) > 0.5) {
+          agree = false;
+          break;
+        }
+      }
+      if (!agree) {
+        local.clear();
+        next = { x: 0, y: 0 };
+      }
+      shift = next ?? shift;
+      // (the pictures on the plane the backdrop tilts its covers by: the same transform, about the window's centre, the
+      // shared shift inside it)
+      const move = `translate3d(${shift.x.toFixed(1)}px, ${shift.y.toFixed(1)}px, 0)`;
       box.style.transform = tilt.pitch
-        ? `perspective(${tilt.dist.toFixed(1)}px) rotateX(${tilt.pitch.toFixed(5)}rad) rotateY(${tilt.yaw.toFixed(5)}rad)`
-        : '';
+        ? `perspective(${tilt.dist.toFixed(1)}px) rotateX(${tilt.pitch.toFixed(5)}rad) rotateY(${tilt.yaw.toFixed(5)}rad) ${move}`
+        : move;
       const now = new Set<string>();
       for (const t of tiles) {
         now.add(t.id);
@@ -79,20 +107,24 @@ function PosterWall({ leaving }: { leaving: boolean }) {
           el?.remove();
           el = poster(t);
           shown.set(t.id, el);
+          local.delete(t.id);
           box.append(el);
         }
-        // (only what changed is written: each write restyles the poster)
-        const at = `translate3d(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px, 0)`,
-          side = t.side.toFixed(1) + 'px',
-          a = t.alpha.toFixed(3);
-        if (el.style.transform !== at) el.style.transform = at;
-        if (el.style.width !== side) el.style.width = el.style.height = side;
+        if (!local.has(t.id)) {
+          const at = { x: t.x - shift.x, y: t.y - shift.y, side: t.side };
+          local.set(t.id, at);
+          el.style.transform = `translate3d(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px, 0)`;
+          el.style.width = el.style.height = at.side.toFixed(1) + 'px';
+        }
+        // (only what changed is written: each write restyles the picture)
+        const a = t.alpha.toFixed(3);
         if (el.style.opacity !== a) el.style.opacity = a;
       }
       for (const [id, el] of shown)
         if (!now.has(id)) {
           el.remove();
           shown.delete(id);
+          local.delete(id);
         }
     });
     return () => {
@@ -107,7 +139,9 @@ function PosterWall({ leaving }: { leaving: boolean }) {
     const box = field.current;
     if (!b || !box) return;
     let press: { id: number; x: number; y: number; lx: number; ly: number; moved: boolean } | null = null;
-    // the recent moves of the press (time, dx, dy), for the speed it is let go at
+    // the press's recent places (time, x, y), each sample the browser had — a frame's moves come merged into one event
+    // while the wall's frames are slow, a fast flick on a phone one event in all: its glide was lost —, for the speed it
+    // is let go at
     let trail: [number, number, number][] = [];
     // the glide after a release or a wheel's push: its speed (CSS px/s) and its frame
     const v = { x: 0, y: 0 };
@@ -141,12 +175,13 @@ function PosterWall({ leaving }: { leaving: boolean }) {
       // (a hand on the moving covers stops them where they are)
       stopGlide();
       press = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
-      trail = [];
+      trail = [[e.timeStamp, e.clientX, e.clientY]];
       b.hold(true);
     };
     const move = (e: PointerEvent) => {
       if (!press || e.pointerId !== press.id) return;
-      if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > CLICK_SLOP) {
+      const slop = e.pointerType === 'mouse' ? CLICK_SLOP : TOUCH_SLOP;
+      if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > slop) {
         press.moved = true;
         box.setPointerCapture(e.pointerId);
         box.dataset.dragging = '';
@@ -155,9 +190,9 @@ function PosterWall({ leaving }: { leaving: boolean }) {
         const dx = e.clientX - press.lx,
           dy = e.clientY - press.ly;
         b.panBy(dx, dy);
-        trail.push([e.timeStamp, dx, dy]);
-        while (trail.length && e.timeStamp - trail[0][0] > RELEASE_WINDOW_MS * 2) trail.shift();
       }
+      for (const c of e.getCoalescedEvents?.() ?? [e]) trail.push([c.timeStamp, c.clientX, c.clientY]);
+      while (trail.length > 2 && e.timeStamp - trail[0][0] > RELEASE_WINDOW_MS * 2) trail.shift();
       press.lx = e.clientX;
       press.ly = e.clientY;
     };
@@ -166,13 +201,17 @@ function PosterWall({ leaving }: { leaving: boolean }) {
       const moved = press.moved;
       press = null;
       delete box.dataset.dragging;
-      // (let go moving: the speed of its last moments carries on; let go still — or after a pause — nothing does)
-      const recent = trail.filter(([t]) => e.timeStamp - t <= RELEASE_WINDOW_MS);
+      // (let go moving: the speed of its last moments carries on — from the earliest place in them, or the last before
+      // them where the samples are few, to where it was let go; let go still — or after a pause — nothing does)
+      trail.push([e.timeStamp, e.clientX, e.clientY]);
+      const from = trail.find(([t]) => e.timeStamp - t <= RELEASE_WINDOW_MS) ?? trail[trail.length - 1],
+        at = trail.indexOf(from),
+        start = at > 0 && e.timeStamp - from[0] < RELEASE_WINDOW_MS / 2 ? trail[at - 1] : from,
+        span = (e.timeStamp - start[0]) / 1000;
       trail = [];
-      if (moved && recent.length >= 2) {
-        const span = Math.max(16, e.timeStamp - recent[0][0]) / 1000;
-        v.x = recent.reduce((s, m) => s + m[1], 0) / span;
-        v.y = recent.reduce((s, m) => s + m[2], 0) / span;
+      if (moved && span > 0 && span <= (RELEASE_WINDOW_MS * 2) / 1000) {
+        v.x = (e.clientX - start[1]) / Math.max(span, 0.016);
+        v.y = (e.clientY - start[2]) / Math.max(span, 0.016);
       }
       if (Math.hypot(v.x, v.y) > GLIDE_STOP * 4) startGlide();
       else {
@@ -318,10 +357,12 @@ function poster(t: WallTile): HTMLElement {
   return el;
 }
 
-/** The album of a cover, on its page in the library (its way back returns to the wall: actions/jump.ts). */
+/** The album of a cover, on its page in the library (its way back returns to the wall: actions/jump.ts): opened
+ *  straight away under the wall as it leaves — the library's own shelf left as it was, and no turn of its page. */
 function openAlbum(el: HTMLElement) {
   const key = el.dataset.album;
   if (key === undefined) return;
   rememberSpot({ kind: 'album', key });
-  ui.set({ page: 'library', section: 'albums', detail: { kind: 'album', key }, layer: 'none', queue: false });
+  turnAtOnce();
+  ui.set({ page: 'library', detail: { kind: 'album', key }, layer: 'none', queue: false });
 }

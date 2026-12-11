@@ -19,6 +19,7 @@ import { tx, has } from '../../i18n';
 import { ui, useStore, type MenuItem } from '../state';
 import { duration } from '../motion';
 import s from './kit.module.css';
+import { turnsAtOnce } from '../page-turn';
 export { s as kit };
 
 /** A choice's description (docs/COPY.md 文案标准): a name is a name — what it means is said apart, under it in a
@@ -1205,7 +1206,14 @@ export function Toast() {
 }
 export const unknownArtist = () => tx('s.unknownArtist');
 
-/** Fade out the current page before replacing it. Navigation can change the pending destination during that fade. */
+/** how long the view takes to ease up to a shorter turned page's end (ms), the box keeping the old height meanwhile */
+const TURN_EASE_MS = 420;
+
+/** Fade out the current page before replacing it. Navigation can change the pending destination during that fade.
+ *  A page shorter than the one it replaces, the view scrolled further down than it reaches: the box keeps the old
+ *  height for a moment and the view eases up to the new page's end — the page's own head, outside the turn (the
+ *  library's shelves), jumped up with the scroll as the browser cut it to the shorter page (the listener, 2026-12-11).
+ *  Where the new page is long enough, the view stays where it was: the pages share it. */
 export function Turn({
   k,
   children,
@@ -1220,13 +1228,63 @@ export function Turn({
   const [current, setCurrent] = useState({ key: k, entered: false });
   const last = useRef(children);
   const destination = useRef(k);
+  const box = useRef<HTMLDivElement>(null),
+    held = useRef(0);
   const leaving = k !== current.key;
   useLayoutEffect(() => {
     destination.current = k;
     if (!leaving) last.current = children;
   });
+  // (the old page's height, kept under the new one until the view has eased to the new page's end)
+  useLayoutEffect(() => {
+    const el = box.current,
+      h = held.current;
+    held.current = 0;
+    if (!el || !h) return;
+    // (the box holds the old height from the start of the turn — read under a shorter page, the browser had already cut
+    // the scroll to it —, its page at its top meanwhile, not stretched to it, so the page's own height is read)
+    const page = el.firstElementChild as HTMLElement | null,
+      short = h - (page?.offsetHeight ?? h),
+      sc = el.closest<HTMLElement>('[data-scroll]'),
+      end = sc ? sc.scrollHeight - sc.clientHeight - short : 0;
+    if (short <= 1 || !sc || sc.scrollTop <= end) {
+      el.style.minHeight = el.style.alignItems = '';
+      return;
+    }
+    // (eased in frames of its own: the browser's smooth scroll ended at once on a busy page, and the height went with it)
+    const from = sc.scrollTop,
+      to = Math.max(0, end),
+      t0 = performance.now(),
+      still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let frame = 0;
+    const release = () => {
+      cancelAnimationFrame(frame);
+      el.style.minHeight = el.style.alignItems = '';
+    };
+    const step = (now: number) => {
+      const p = still ? 1 : Math.min(1, (now - t0) / TURN_EASE_MS),
+        e = 1 - (1 - p) ** 3;
+      sc.scrollTop = from + (to - from) * e;
+      if (p < 1) frame = requestAnimationFrame(step);
+      else release();
+    };
+    frame = requestAnimationFrame(step);
+    return release;
+  }, [current.key]);
   useLayoutEffect(() => {
     if (!leaving) return;
+    held.current = box.current?.offsetHeight ?? 0;
+    if (box.current && held.current) {
+      box.current.style.minHeight = held.current + 'px';
+      box.current.style.alignItems = 'start';
+    }
+    // (a move made under the poster wall: page-turn.ts)
+    if (turnsAtOnce()) {
+      held.current = 0;
+      if (box.current) box.current.style.minHeight = box.current.style.alignItems = '';
+      setCurrent({ key: destination.current, entered: false });
+      return;
+    }
     const swap = () => setCurrent({ key: destination.current, entered: true });
     const ms = duration('--t-out');
     if (!ms) return swap();
@@ -1235,7 +1293,7 @@ export function Turn({
   }, [leaving]);
   const cls = s.turn + (className ? ' ' + className : '');
   return (
-    <div className={s.turnBox + (boxClassName ? ' ' + boxClassName : '')}>
+    <div ref={box} className={s.turnBox + (boxClassName ? ' ' + boxClassName : '')}>
       <div
         key={current.key}
         className={cls}

@@ -6,6 +6,7 @@ import { tx } from '../../i18n';
 import { lib, libraryIndex, libraryTracks, ui, type Page } from '../state';
 import { online } from '../online';
 import type { Where } from '../commands/registry';
+import { turnAtOnce } from '../page-turn';
 
 type View = ReturnType<typeof online.get>['view'];
 interface Spot {
@@ -76,6 +77,8 @@ export function jumpBack(): boolean {
   spot = null;
   if (!s) return false;
   online.set({ view: s.view });
+  // (back to the poster wall: the library under it is put back as it was at once, the wall coming over it)
+  if (s.page === 'wall') turnAtOnce();
   ui.set({ page: s.page, section: s.section, detail: s.detail, layer: s.layer, queue: false });
   // (the page laid out again first — its rows come in as it is drawn: tried until it is long enough or the time is up)
   const until = performance.now() + SCROLL_TRY_MS;
