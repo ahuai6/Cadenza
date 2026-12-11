@@ -4,8 +4,16 @@ import { resolve } from 'node:path';
 // two sides read the same hits instead of Folia's in-browser stem separation.
 const SHIM = process.env.CADENZA_FOLIA_SHIM;
 if (!SHIM) throw new Error('CADENZA_FOLIA_SHIM must point to the Cadenza fixture shim');
+// Folia's settings store (町景's runtime reads the smart-beat setting from it) imports its translations as virtual
+// modules its own build makes; the reference page draws no text from them, so each is an empty table.
+const locales = {
+  name: 'folia-locales',
+  resolveId: (id) => (id.startsWith('virtual:folia-') ? '\0' + id : null),
+  load: (id) => (id.startsWith('\0virtual:folia-') ? 'export default {};' : null),
+};
 export default defineConfig({
   root: import.meta.dirname,
+  plugins: [locales],
   css: { postcss: {} },
   resolve: {
     alias: [

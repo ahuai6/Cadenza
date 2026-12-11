@@ -2,7 +2,7 @@
   "repo": "https://github.com/chthollyphile/folia-major",
   "commit": "a82d000d",
   "vendor": "src/folia/vendor",
-  "packages": ["@chenglou/pretext", "@paper-design/shaders", "pixi.js"],
+  "packages": ["@chenglou/pretext", "@paper-design/shaders", "@react-three/fiber", "pixi.js", "react", "three"],
   "copy": [
     "src/components/visualizer/sonnet/*.ts",
     "!src/components/visualizer/sonnet/createSonnetPixiRuntime.ts",
@@ -57,7 +57,37 @@
     "!src/components/visualizer/fume/useFumeCanvasStage.ts",
     "!src/components/visualizer/fume/tuning.ts",
     "!src/components/visualizer/fume/backgroundConfig.ts",
-    "src/utils/glowBlurQuantize.ts"
+    "src/utils/glowBlurQuantize.ts",
+    "src/components/visualizer/nebbia/*.ts",
+    "!src/components/visualizer/nebbia/createNebbiaRuntime.ts",
+    "!src/components/visualizer/nebbia/tuning.ts",
+    "!src/components/visualizer/nebbia/nebbiaBehind.ts",
+    "!src/components/visualizer/nebbia/nebbiaShaderWarmup.ts",
+    "!src/components/visualizer/nebbia/nebbiaStrokes.ts",
+    "src/components/visualizer/metaphor/*.ts",
+    "!src/components/visualizer/metaphor/createMetaphorRuntime.ts",
+    "!src/components/visualizer/metaphor/tuning.ts",
+    "src/utils/whenIdle.ts",
+    "!src/components/visualizer/machi/createMachiRuntime.ts",
+    "!src/components/visualizer/machi/tuning.ts",
+    "src/components/visualizer/machi/*.ts",
+    "src/components/visualizer/machi/engine/*.ts",
+    "src/components/visualizer/machi/engine/actors/*.ts",
+    "src/components/visualizer/machi/engine/fx/*.ts",
+    "src/components/visualizer/machi/engine/geometry/*.ts",
+    "src/components/visualizer/machi/scenes/*.ts",
+    "src/components/visualizer/machi/scenes/konbini/*.ts",
+    "src/components/visualizer/machi/scenes/kowloon/*.ts",
+    "src/components/visualizer/machi/scenes/station/*.ts",
+    "src/utils/themeColorMath.ts",
+    "src/utils/oklab.ts",
+    "src/components/visualizer/diorama/*.ts",
+    "!src/components/visualizer/diorama/tuning.ts",
+    "src/components/visualizer/diorama/CameraRig.tsx",
+    "src/components/visualizer/diorama/DioramaScene.tsx",
+    "src/components/visualizer/diorama/DioramaParticleField.tsx",
+    "src/components/visualizer/diorama/DioramaActiveUnitPlanes.tsx",
+    "src/utils/lyrics/textDirection.ts"
   ],
   "extract": [
     {
@@ -87,7 +117,24 @@
         "DEFAULT_LUMIERE_TUNING",
         "LumiereRenderQuality",
         "FumeTuning",
-        "DEFAULT_FUME_TUNING"
+        "DEFAULT_FUME_TUNING",
+        "DEFAULT_DIORAMA_TUNING",
+        "DIORAMA_MOTE_CIRCUMFERENCE_MAX",
+        "DIORAMA_MOTE_CIRCUMFERENCE_MIN",
+        "DIORAMA_MOTE_RADIAL_MAX",
+        "DIORAMA_MOTE_RADIAL_MIN",
+        "DIORAMA_PARTICLE_DENSITY_MAX",
+        "DIORAMA_PARTICLE_DENSITY_MIN",
+        "DIORAMA_PARTICLE_DENSITY_STEP",
+        "DioramaGeometryMode",
+        "DioramaGeometryVisibility",
+        "DioramaTuning",
+        "DIORAMA_PARTICLE_SIZE_MIN",
+        "DIORAMA_PARTICLE_SIZE_MAX",
+        "DIORAMA_PARTICLE_GLOW_INTENSITY_MIN",
+        "DIORAMA_PARTICLE_GLOW_INTENSITY_MAX",
+        "DIORAMA_MOTE_CIRCUMFERENCE_STEP",
+        "DIORAMA_MOTE_RADIAL_STEP"
       ]
     },
     {
@@ -96,7 +143,7 @@
     },
     {
       "file": "src/services/beatFx/beatEffects.ts",
-      "names": ["BEAT_EFFECT_IDS"]
+      "names": ["BEAT_EFFECT_IDS", "beatEffectPartId"]
     },
     {
       "file": "src/components/visualizer/backgrounds/latent/LatentBackground.tsx",
@@ -127,6 +174,14 @@
     {
       "file": "src/components/visualizer/tuningDefinition.ts",
       "names": ["numberWithin"]
+    },
+    {
+      "file": "src/components/visualizer/machi/createMachiRuntime.ts",
+      "names": ["MachiSongContext"]
+    },
+    {
+      "file": "src/components/visualizer/panelRows.tsx",
+      "names": ["times"]
     }
   ],
   "shims": {
@@ -139,7 +194,10 @@
     "src/services/analysis/drumHits.ts": "src/folia/shim/drumHits.ts",
     "@cadenza/scene-random": "src/folia/shim/sceneRandom.ts",
     "@chenglou/pretext": "src/folia/shim/pretext.ts",
-    "src/services/lucideIconResolver.ts": "src/folia/shim/lucideIconResolver.ts"
+    "src/services/lucideIconResolver.ts": "src/folia/shim/lucideIconResolver.ts",
+    "src/services/analysis/vocalEnvelope.ts": "src/folia/shim/vocalEnvelope.ts",
+    "src/components/visualizer/nebbia/nebbiaStrokes.ts": "src/folia/shim/nebbiaStrokes.ts",
+    "src/utils/lyrics/parserCore.ts": "src/folia/shim/parserCore.ts"
   },
   "patches": [
     {
@@ -281,6 +339,70 @@
       "why": "unused name (noUnusedLocals): upstream keeps the old font sizing beside the measured one",
       "find": "const chooseFontPx = (",
       "replace": "export const chooseFontPx = ("
+    },
+    {
+      "file": "src/components/visualizer/nebbia/nebbiaInk.ts",
+      "why": "unused name (noUnusedLocals)",
+      "find": "    const { ctx, motion } = ink;\n    let clarity = clarityIn",
+      "replace": "    const { ctx } = ink;\n    let clarity = clarityIn"
+    },
+    {
+      "file": "src/components/visualizer/machi/engine/fx/lensPass.ts",
+      "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
+      "find": "    setSize(width: number, height: number) {\n        this.fullSize.set(",
+      "replace": "    override setSize(width: number, height: number) {\n        this.fullSize.set("
+    },
+    {
+      "file": "src/components/visualizer/machi/engine/fx/lensPass.ts",
+      "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
+      "find": "    render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget) {",
+      "replace": "    override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget) {"
+    },
+    {
+      "file": "src/components/visualizer/machi/engine/fx/lensPass.ts",
+      "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
+      "find": "    dispose() {\n        this.chain.forEach(",
+      "replace": "    override dispose() {\n        this.chain.forEach("
+    },
+    {
+      "file": "src/components/visualizer/machi/engine/fx/postPasses.ts",
+      "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
+      "find": "    setSize(width: number, height: number) {\n        (this.material.uniforms.uTexel",
+      "replace": "    override setSize(width: number, height: number) {\n        (this.material.uniforms.uTexel"
+    },
+    {
+      "file": "src/components/visualizer/machi/engine/fx/postPasses.ts",
+      "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
+      "find": "    render(renderer: THREE.WebGLRenderer) {\n        this.material.uniforms.tDiffuse!.value = this.scene.target.texture;",
+      "replace": "    override render(renderer: THREE.WebGLRenderer) {\n        this.material.uniforms.tDiffuse!.value = this.scene.target.texture;"
+    },
+    {
+      "file": "src/components/visualizer/machi/engine/fx/postPasses.ts",
+      "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
+      "find": "    dispose() {\n        this.material.dispose();\n        this.quad.dispose();",
+      "replace": "    override dispose() {\n        this.material.dispose();\n        this.quad.dispose();"
+    },
+    {
+      "file": "src/components/visualizer/machi/engine/fx/postPasses.ts",
+      "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
+      "find": "    setSize(width: number, height: number) {\n        this.width = Math.max(1, Math.round(width / 4));",
+      "replace": "    override setSize(width: number, height: number) {\n        this.width = Math.max(1, Math.round(width / 4));"
+    },
+    {
+      "file": "src/components/visualizer/machi/engine/fx/postPasses.ts",
+      "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
+      "find": "    render(renderer: THREE.WebGLRenderer) {\n        const [a, b] = this.targets",
+      "replace": "    override render(renderer: THREE.WebGLRenderer) {\n        const [a, b] = this.targets"
+    },
+    {
+      "file": "src/components/visualizer/machi/engine/fx/postPasses.ts",
+      "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
+      "find": "    dispose() {\n        this.targets.forEach(target => target.dispose());",
+      "replace": "    override dispose() {\n        this.targets.forEach(target => target.dispose());"
     }
+  ],
+  "assets": [
+    "src/components/visualizer/nebbia/nebbiaRaindrop.png",
+    "src/components/visualizer/nebbia/nebbiaRaindrop.LICENSE.txt"
   ]
 }

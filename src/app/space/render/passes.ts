@@ -432,7 +432,8 @@ const BLOOM_RADIUS = 11;
  *  builds one program per width, five programs compiled at the scene's first frame (4.0.0 phase 7: the first entry waits
  *  on every program the scene needs). The picture is the same: a zero weight adds nothing. */
 export class OneBlurBloomPass extends UnrealBloomPass {
-  override getSeperableBlurMaterial(kernelRadius = BLOOM_RADIUS): THREE.ShaderMaterial {
+  // (three.js 0.185 calls it _getSeparableBlurMaterial from its constructor; the declarations leave it out)
+  _getSeparableBlurMaterial(kernelRadius = BLOOM_RADIUS): THREE.ShaderMaterial {
     const weights = Array.from({ length: BLOOM_RADIUS }, (_, i) =>
       i < kernelRadius ? (0.39894 * Math.exp((-0.5 * i * i) / (kernelRadius * kernelRadius))) / kernelRadius : 0,
     );

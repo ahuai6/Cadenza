@@ -282,7 +282,18 @@ async function run(route, crash = false) {
       await engine.setView('effect', {}, { instant: true });
       // (chosen as themes: since 4.0.0 (a80136e) a style with a world of its own comes only as its theme, never as a
       // motion style put on one's own theme)
-      for (const id of ['sonnet', 'tempera', 'hanabi', 'lumiere', 'fume', 'story']) {
+      for (const id of [
+        'sonnet',
+        'tempera',
+        'hanabi',
+        'lumiere',
+        'fume',
+        'nebbia',
+        'metaphor',
+        'machi',
+        'diorama',
+        'story',
+      ]) {
         api.chooseSongPreset({ kind: 'pairing', id });
         await player.get().session.flush();
         if ((player.get().session.style.engine ?? null) !== (id === 'story' ? null : id))

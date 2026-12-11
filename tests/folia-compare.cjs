@@ -1,8 +1,8 @@
 // How close Cadenza's Folia styles are to Folia itself: the same lyrics, theme and times drawn by Folia's own runtimes
 // with real Pixi (tests/folia-ref, built inside a Folia checkout) and by Cadenza's port, compared frame by frame.
 //   node tests/folia-compare.cjs <folia checkout> <out dir> [sonnet,tempera] [step s]
-// (modes: sonnet, tempera, hanabi, lumiere, fume, each also as <mode>-beat; fume's camera is a spring stepped frame to
-// frame, so run it with REOPEN_EVERY=1000 to draw the frames in order on both sides)
+// (modes: sonnet, tempera, hanabi, lumiere, fume, nebbia, metaphor, machi, each also as <mode>-beat; fume's camera and nebbia's glass
+// are stepped frame to frame, so run them with REOPEN_EVERY=1000 to draw the frames in order on both sides)
 // The checkout needs Folia's visualizer dependencies (pixi.js, framer-motion, react, react-dom, lucide-react,
 // @chenglou/pretext, vite) at the versions its lockfile pins; npx vite build --mode harness first for Cadenza's side.
 // Per frame: the share of the picture whose ink (anything off the ground colour) both sides agree on (IoU), and the
@@ -220,6 +220,9 @@ class Side {
         hanabi: { 'hanabi.beatBursts': 1, 'hanabi.beatPulse': 1 },
         lumiere: {},
         fume: {},
+        metaphor: { 'metaphor.annihilation': 1 },
+        machi: { 'machi.neonPulse': 1, 'machi.drumRipple': 1, 'machi.screenFlash': 1 },
+        nebbia: { 'nebbia.drizzleRide': 1, 'nebbia.drizzleRide:bump': 1, 'nebbia.drizzleRide:rain': 1 },
         sonnet: { 'sonnet.lensTear': 1 },
       }[base];
     const EVENTS = [];
@@ -302,9 +305,16 @@ class Side {
                     ? new H.folia.LumiereEngine(spec)
                     : base === 'fume'
                       ? new H.folia.FumeEngine(spec)
-                      : new H.folia.SonnetEngine(spec);
-            // (fume lays its article out before its first frame, as its component does before it shows)
-            if (base === 'fume')
+                      : base === 'nebbia'
+                        ? new H.folia.NebbiaEngine(spec)
+                        : base === 'metaphor'
+                          ? new H.folia.MetaphorEngine(spec)
+                          : base === 'machi'
+                            ? new H.folia.MachiEngine(spec)
+                            : new H.folia.SonnetEngine(spec);
+            // (fume lays its article out and nebbia builds its shaders before the first frame, as their components do
+            // before they show)
+            if (['fume', 'nebbia', 'metaphor', 'machi'].includes(base))
               await window.__eng.prepare(
                 { t: 0, W: 1280, H: 720, px: 1, alpha: 1, playing: false, purpose: 'offline' },
                 new AbortController().signal,
@@ -323,7 +333,7 @@ class Side {
             if (beat) window.__beatTo(t, EVENTS, EFFECTS);
             window.__reseed(Math.round(t * 1000));
             // (fume's camera, a spring, stepped there at 30 frames a second from the frame before, as on Folia's side)
-            if (window.__eng.id === 'fume') {
+            if (['fume', 'nebbia', 'metaphor', 'machi'].includes(window.__eng.id)) {
               for (let u = (window.__lastT ?? 0) + 1 / 30; u < t - 1e-6; u += 1 / 30)
                 window.__eng.render({ t: u, W: 1280, H: 720, px: 1, alpha: 1, playing: beat, purpose: 'offline' });
               window.__lastT = t;

@@ -447,6 +447,14 @@ const GLYPHS: Record<string, string> = {
   // (a firework opening above its trail, a smaller one beside it)
   // (a beam falling from a lamp onto a line of type)
   // (a page of type, one line being printed with a cursor)
+  // (a winding path into the distance, a line of text standing on it)
+  diorama: 'M4 16c8-2 10-6 16-6s8-4 16-6M10 9h8M22 6h6M30 3h4',
+  // (a little shop front under an awning, a lit sign, rain falling)
+  machi: 'M8 16V8h16v8M6 8l3-4h14l3 4M13 16v-4h4v4M30 3v13M28 5h6v4h-6M36 4l-2 4M39 7l-2 4',
+  // (an ink blob beside a halftone of dots and a stroke)
+  metaphor: 'M12 9a6 6 0 1 1-.1 0M24 6h1M28 6h1M32 6h1M24 10h1M28 10h1M32 10h1M24 14h1M28 14h1M6 3l34 12',
+  // (a window pane, a word wiped through the fog, drops running down)
+  nebbia: 'M6 2h32v14H6zM11 8c2-3 4 3 6 0s4 3 6 0M33 5v3M29 10v2M35 11v3',
   fume: 'M6 3h32v13H6zM10 7h14M10 10h20M10 13h9M30 7h4M21 13v-2',
   lumiere: 'M20 2h4M22 2L12 15M22 2l10 13M14 15h16M18 11h.01M26 9h.01',
   hanabi:

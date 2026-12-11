@@ -145,7 +145,7 @@
 
 ```
 node tests/folia-compare.cjs <checkout> <输出> sonnet,tempera,hanabi,lumiere 0.5     # 全曲逐格（静止）
-REOPEN_EVERY=1000 node tests/folia-compare.cjs <checkout> <输出> fume 2               # 浮名：镜头是弹簧，两边按 1/30 秒逐步推进到每一格
+REOPEN_EVERY=1000 node tests/folia-compare.cjs <checkout> <输出> fume,nebbia,metaphor,machi 4   # 浮名、雾笺、隐喻、町景：镜头、玻璃逐帧推进，两边按 1/30 秒推进到每一格
 node tests/folia-compare.cjs <checkout> <输出> sonnet-beat,hanabi-beat 2.1            # 播放中、拍点特效打开（任一风格加 -beat）
 node tests/folia-bg-compare.cjs <checkout> <输出>                                   # 五种背景（静止）＋动态（几何图形、莫奈漂移）
 ```
@@ -168,6 +168,9 @@ node tests/folia-bg-compare.cjs <checkout> <输出>                             
 | 花火，静止（每秒一格）／播放中拍点打开 | | | 99.9%（中位 100%，平均色差 0.04%）／99.9%（平均色差 0.05%） |
 | 绘光，静止（每两秒一格，2026-12-11） | | | 99.5%（中位 99.9%，墨迹重合 99.4%，平均色差 0.04%） |
 | 浮名，按顺序每两秒一格（2026-12-11） | | | 96.1%（中位 96.4%，平均色差 0.24%）；画面相同，差在弹簧镜头逐步推进时累积的几像素位置 |
+| 雾笺，按顺序每四秒一格（2026-12-11） | | | 100%（9 格全部相同，平均色差 0.00%） |
+| 隐喻，按顺序每四秒一格（2026-12-11，three.js 0.185） | | | 100%（9 格全部相同，平均色差 0.00%） |
+| 町景，按顺序每八秒一格（2026-12-11） | | | 第一格 100%（平均色差 0.06%）；镜台没有参考页，只在测试页里逐格看过 |
 | 五种背景（静止，平均色差） | 0.00%–0.14% | | |
 | 通用背景的几何图形／莫奈的漂移（平均色差） | 0.02%／0.25% | | |
 

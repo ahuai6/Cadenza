@@ -47,6 +47,7 @@ import type {
 } from '../vendor/components/visualizer/fume/fumeTypes';
 import { liveBands, livePower } from '../live';
 import { nextTask } from '../../core/frames';
+import { lineIndexAt } from './lineIndex';
 import type { EngineParam, FoliaEngine, FoliaEngineFrame, FoliaEngineSpec } from './types';
 
 const D = DEFAULT_FUME_TUNING;
@@ -134,16 +135,6 @@ function tuningOf(t: Record<string, unknown> | undefined): FumeTuning {
     glowIntensity: num('glowIntensity', 0, 1.8),
     heroScale: num('heroScale', 0.82, 1.32),
   };
-}
-
-/** The line playing at `time` (upstream's findLatestActiveLineIndex, the player's line read-head). */
-function lineIndexAt(lines: Line[], time: number) {
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index];
-    if (!line || time < line.startTime) continue;
-    if (time <= (line.renderHints?.renderEndTime ?? line.endTime)) return index;
-  }
-  return -1;
 }
 
 /** A snapshot unused this long is released; it is cheap to draw again (upstream's SNAPSHOT_IDLE_MS). */

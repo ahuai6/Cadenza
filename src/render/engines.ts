@@ -11,6 +11,10 @@ import { TemperaEngine, TEMPERA_PARAMS } from '../folia/engines/tempera';
 import { HanabiEngine, HANABI_PARAMS } from '../folia/engines/hanabi';
 import { LumiereEngine, LUMIERE_PARAMS } from '../folia/engines/lumiere';
 import { FumeEngine, FUME_PARAMS } from '../folia/engines/fume';
+import { NebbiaEngine, NEBBIA_PARAMS } from '../folia/engines/nebbia';
+import { MetaphorEngine, METAPHOR_PARAMS } from '../folia/engines/metaphor';
+import { MachiEngine, MACHI_PARAMS } from '../folia/engines/machi';
+import { DioramaEngine, DIORAMA_PARAMS } from '../folia/engines/diorama';
 import type { EngineParam, FoliaEngine } from '../folia/engines/types';
 import { foliaLines, foliaTheme, rgbHex } from '../folia/adapt';
 import { FoliaFrameMusic, sonnetLineLift } from '../folia/live';
@@ -65,6 +69,9 @@ interface World {
   beatEffects?: (tuning: Record<string, unknown>) => Record<string, number>;
   /** whether it reads the song's drum hits as tuned (the drum stem is then read for the song: app/playback/drums.ts) */
   drums?: (tuning: Record<string, unknown>) => boolean;
+  /** the settings its runtime is built from (its shaders compiled for them): a change of these makes it again, the
+   *  rest is applied in place */
+  builtFrom?: (tuning: Record<string, unknown>) => unknown;
 }
 const worlds = {
   sonnet: { create: (input) => new SonnetEngine(input), params: SONNET_PARAMS, usesCover: false },
@@ -87,6 +94,43 @@ const worlds = {
   },
   lumiere: { create: (input) => new LumiereEngine(input), params: LUMIERE_PARAMS, usesCover: false },
   fume: { create: (input) => new FumeEngine(input), params: FUME_PARAMS, usesCover: false },
+  diorama: { create: (input) => new DioramaEngine(input), params: DIORAMA_PARAMS, usesCover: false },
+  machi: {
+    create: (input) => new MachiEngine(input),
+    params: MACHI_PARAMS,
+    usesCover: false,
+    beatEffects: (tuning) => ({
+      'machi.neonPulse': Number(tuning.neonPulse ?? 1),
+      'machi.drumRipple': Number(tuning.drumRipple ?? 1),
+      'machi.screenFlash': Number(tuning.screenFlash ?? 1),
+    }),
+    // (the ripples on wet ground and the screen's flash: struck on the drum hits)
+    drums: (tuning) => Number(tuning.drumRipple ?? 1) > 0 || Number(tuning.screenFlash ?? 1) > 0,
+  },
+  metaphor: {
+    create: (input) => new MetaphorEngine(input),
+    params: METAPHOR_PARAMS,
+    usesCover: false,
+    beatEffects: (tuning) => ({ 'metaphor.annihilation': Number(tuning.annihilation ?? 1) }),
+  },
+  nebbia: {
+    create: (input) => new NebbiaEngine(input),
+    params: NEBBIA_PARAMS,
+    usesCover: false,
+    // (each effect with its parts at its own strength: upstream's parts untouched are at 1; one turned off is not
+    // playing at all, so the rain falls back to the vocal band as upstream's does)
+    beatEffects: (tuning) => {
+      const out: Record<string, number> = {};
+      const ride = Number(tuning.drizzleRide ?? 1),
+        aqua = Number(tuning.aquaBeat ?? 1);
+      if (ride > 0) for (const k of ['', ':bump', ':rain']) out['nebbia.drizzleRide' + k] = ride;
+      if (aqua > 0) for (const k of ['', ':jelly', ':weed', ':bubble', ':spot']) out['nebbia.aquaBeat' + k] = aqua;
+      return out;
+    },
+    // (the kick jolts the bus: 疏雨轻车 reads the drum hits)
+    drums: (tuning) => Number(tuning.drizzleRide ?? 1) > 0,
+    builtFrom: (tuning) => [tuning.behind ?? 'night', tuning.glass ?? 'rain'],
+  },
 } satisfies Record<string, World>;
 export type EngineId = keyof typeof worlds;
 export const ENGINES = Object.keys(worlds) as EngineId[];
@@ -150,6 +194,7 @@ function specOf(f: RenderFrame, id: EngineId) {
     tuning.beatFx,
     tuning.credits,
     worlds[id].usesCover ? f.ambient.cols : null,
+    (worlds[id] as World).builtFrom?.(tuning) ?? null,
   ]);
   return { key, theme, tuning };
 }

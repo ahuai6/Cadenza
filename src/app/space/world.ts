@@ -1622,12 +1622,12 @@ export function createWorld(
   composer.addPass(ink);
   const shafts = new ShaftsPass(
     camera,
-    () => ink.rt.depthTexture,
+    () => ink.rt.depthTexture!,
     () => ({ tex: segs.tex(), count: segs.length }),
     C.beam,
   );
   composer.addPass(shafts);
-  const dream = new DreamPass(camera, () => ink.rt.depthTexture, lightInView, C.wheat);
+  const dream = new DreamPass(camera, () => ink.rt.depthTexture!, lightInView, C.wheat);
   composer.addPass(dream);
   const glow = new OneBlurBloomPass(new V2(4, 4), 0.32, 0.7, 1.1);
   composer.addPass(glow);
@@ -3109,7 +3109,7 @@ export function createWorld(
     },
     // (for the tests: the beams the shaft pass is given — how many, and each one's strength as the pass reads it)
     beamInfo: () => {
-      const d = segs.tex().image.data;
+      const d = segs.tex().image.data!;
       return {
         count: segs.length,
         k: segs.list.map((x) => +x[4].toFixed(3)),

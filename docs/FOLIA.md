@@ -50,6 +50,19 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `lumiere/VisualizerLumiere.tsx`、`LumiereSettingsPanel.tsx`、`entry.tsx`、`tuning.ts` | Cadenza 的风格页（不搬）；画质跟随 Cadenza 自己的画面设置 |
 | `components/visualizer/fume/*.ts`（排版、镜头、印字、纸面装饰）与 `utils/glowBlurQuantize.ts` | `src/folia/vendor/components/visualizer/fume/`（原样，一处修补见清单） |
 | `fume/useFumeCanvasStage.ts` 与 `VisualizerFume.tsx` 里跑舞台的部分 | `src/folia/engines/fume.ts`（重写：整页排版分片做在 prepare 里，每帧的绘制照搬；镜头弹簧与纸面漂浮在导出时按歌曲时间走；首句印出时的缩放按歌曲时间算；字幕层与排版中的等待卡由 Cadenza 自己的字幕与准备代替） |
+| `components/visualizer/nebbia/*.ts`（书写、雾面、雨珠、凝露、雪、萤火、水族箱、聚光、着色器）与雨珠贴图 | `src/folia/vendor/components/visualizer/nebbia/`（原样；贴图按 `assets` 逐字节复制，一处修补见清单） |
+| `nebbia/createNebbiaRuntime.ts` | `src/folia/engines/nebbia.ts`（重写：每帧的顺序照搬；玻璃、雨和窗外景物的时钟在导出时按歌曲时间走；「窗外」「玻璃上」改了要重编着色器，由执行层重建；人声能量读 Cadenza 的实时人声频段） |
+| `services/analysis/vocalEnvelope.ts`（浏览器内分离人声取起音） | `src/folia/shim/vocalEnvelope.ts`（返回空：Cadenza 有人声响度但没有起音，雾笺的雨按上游的退路跟着人声频段落） |
+| `nebbia/nebbiaStrokes.ts`（载入 AnimCJK 笔顺数据） | `src/folia/shim/nebbiaStrokes.ts`（返回空：笔顺数据是 Arphic 授权，不随附；书写按上游的退路沿字形骨架描） |
+| `components/visualizer/metaphor/*.ts`（分镜、版面、融球、线稿、网点、字形图集、着色器） | `src/folia/vendor/components/visualizer/metaphor/`（原样） |
+| `metaphor/createMetaphorRuntime.ts` | `src/folia/engines/metaphor.ts`（重写：一个 cue 一套、空闲时备下一套、两遍绘制照搬；导出时下一套在画帧里现建；音量平滑在导出时按歌曲时间走） |
+| `components/visualizer/machi/**/*.ts`（三个场景、镜头、天光、天气、湿地面、倒影、后处理、招牌、编排、环境） | `src/folia/vendor/components/visualizer/machi/`（原样；后处理 pass 的方法补上 `override`，见清单） |
+| `machi/createMachiRuntime.ts` | `src/folia/engines/machi.ts`（重写：场景分段建、着色器在后台编好再画第一帧、环境渐变、编排、换场景经黑场淡入淡出照搬；不能拖动视角，只用默认构图；不自动降级，细节按上游的高、平衡、低三档；导出时时钟按歌曲时间走，换场景不淡入淡出） |
+| `components/visualizer/diorama/*.ts` 与 `CameraRig.tsx`、`DioramaScene.tsx`、`DioramaParticleField.tsx`、`DioramaActiveUnitPlanes.tsx`（路径、镜头、点云、浮尘、立体歌词） | `src/folia/vendor/components/visualizer/diorama/`（原样，React Three Fiber 组件照搬） |
+| `diorama/VisualizerDiorama.tsx` | `src/folia/engines/diorama.tsx`（重写：用 R3F 自己的 `createRoot` 把场景挂到执行层自己的画布上，帧循环设为 `never`，每帧按歌曲时间 `advance` 一次；行号状态机、纯音乐的虚拟行、间奏停在上一句、单曲循环时飞回开头照搬；换歌由 Cadenza 自己过渡，字幕和等待文字是 Cadenza 的） |
+| `@react-three/fiber` | 真正的 React Three Fiber 9.8.1（与上游同版本） |
+| `utils/lyrics/parserCore.ts`（歌词解析） | `src/folia/shim/parserCore.ts`（只留认出间奏行的函数：Cadenza 自己解析歌词） |
+| `three`（three.js） | 真正的 three.js，与上游同为 0.185（空间界面一起从 0.160 升上来） |
 | `services/lucideIconResolver.ts`（动态载入 lucide-react） | `src/folia/shim/lucideIconResolver.ts`（从内置的 Lucide SVG 解析，只给有内置的图标） |
 | `@chenglou/pretext` | `src/folia/shim/pretext.ts`（转出原套件，`prepare` 的字号取到同一网格） |
 | `services/analysis/drumHits.ts`（浏览器内分离鼓轨） | `src/folia/shim/drumHits.ts`（鼓点来自 Cadenza 节奏分析的 htdemucs 鼓轨） |
@@ -91,7 +104,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 
 ## 还没搬的
 
-按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）已接入；自己画 WebGL 的 nebbia 其次；歌词是 DOM 的 pendolo 归入 DOM 一批；three.js 的 diorama、machi、metaphor 与 DOM 加 framer-motion 的 classic、still、tilt、partita、claddagh、cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
+按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 classic、still、tilt、partita、claddagh、cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
 
 ## 授权与注意
 

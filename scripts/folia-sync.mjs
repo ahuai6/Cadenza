@@ -6,6 +6,7 @@
 //
 // The manifest lists:
 //   copy     upstream files (or globs) copied whole, kept at their upstream paths under vendor/
+//   assets   upstream files that are not code (a picture, its licence), copied byte for byte
 //   extract  named declarations pulled from a large upstream file (with the local types they need)
 //   shims    upstream modules Cadenza stands in for (its stage for 'pixi.js', its rhythm for the beat clock…)
 //   patches  the few literal edits Cadenza's stricter compiler needs (unused names); each says why, and
@@ -70,7 +71,7 @@ function copyList() {
 
 const copied = copyList();
 const extracted = manifest.extract.map((e) => e.file);
-const vendored = new Set([...copied, ...extracted]);
+const vendored = new Set([...copied, ...extracted, ...(manifest.assets ?? [])]);
 const shims = manifest.shims;
 
 /** The upstream file a relative specifier from `fromRel` names, as a path from the upstream root. */
@@ -308,6 +309,19 @@ const walkDir = (d) => {
 walkDir(VENDOR);
 
 let stale = 0;
+// (assets — pictures and their licence texts — copied byte for byte, no header)
+for (const rel of manifest.assets ?? []) {
+  const src = fs.readFileSync(path.join(upstream, rel));
+  const dest = path.join(VENDOR, destRel(rel));
+  existing.delete(destRel(rel));
+  if (exists(dest) && fs.readFileSync(dest).equals(src)) continue;
+  stale += 1;
+  if (check) console.error(`stale: ${rel}`);
+  else {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, src);
+  }
+}
 for (const [rel, text] of outputs) {
   const dest = path.join(VENDOR, destRel(rel));
   const same = exists(dest) && readSource(dest) === text;

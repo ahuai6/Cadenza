@@ -64,7 +64,7 @@ export interface Style {
   /** how a transition looks (render/transitions.ts); the frosted blur by default */
   transFx?: string;
   /** the lyric type (director/lyrictypes.ts): how the lyrics are presented and come in; 'flow' by default */ ltype?: string;
-  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera', 'hanabi', 'lumiere', 'fume') that lays out, moves and
+  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera', 'hanabi', 'lumiere', 'fume', 'nebbia', 'metaphor', 'machi', 'diorama') that lays out, moves and
    *  draws the lyrics itself over Cadenza's backdrop (render/engines.ts) */
   engine?: string;
   /** each lyric engine's own settings, by engine id (missing values take the engine's defaults) */
@@ -391,6 +391,18 @@ export const MOTIONS: Record<string, MotionRecipe> = {
   /** 浮名 (Folia's Fume): the whole song set as one printed page, the camera gliding from line to line as each is
    *  printed glyph by glyph, sung lines dimming behind, the page seen whole at the end */
   fume: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'fume' },
+  /** 雾笺 (Folia's Nebbia): the lyrics written with a fingertip on a fogged window, a rainy night street seen through
+   *  the strokes, drops running down the glass, the bus jolting on the kick */
+  nebbia: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'nebbia' },
+  /** 隐喻 (Folia's Metaphor): a page of ink — molten blobs, halftone dots and line drawings around the line, the camera
+   *  cutting hard on the beats */
+  metaphor: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'metaphor' },
+  /** 町景 (Folia's Machi): a little town at night — a corner shop, a station forecourt or a walled-city bar — its signs and
+   *  screen showing the lyrics, rain or snow on wet asphalt, neon on the beats */
+  machi: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'machi' },
+  /** 镜台 (Folia's Diorama): a flythrough — the lines staged along a winding path, the camera travelling it with a shot
+   *  per line, point clouds and dust around them */
+  diorama: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'diorama' },
 };
 export const DEFAULT_MOTION = 'story';
 /* ---- themes (主題, 4.0.0 phase 6): a look and a style chosen together, as each was made to go — the director's styles
@@ -417,6 +429,10 @@ export const PAIRINGS: Pairing[] = [
   { id: 'hanabi', motion: 'hanabi', look: 'cover', bg: 'f-latent' },
   { id: 'lumiere', motion: 'lumiere', look: 'cover', bg: 'f-latent' },
   { id: 'fume', motion: 'fume', look: 'cover', bg: 'f-latent' },
+  { id: 'nebbia', motion: 'nebbia', look: 'cover', bg: 'f-latent' },
+  { id: 'metaphor', motion: 'metaphor', look: 'cover', bg: 'f-latent' },
+  { id: 'machi', motion: 'machi', look: 'cover', bg: 'f-latent' },
+  { id: 'diorama', motion: 'diorama', look: 'cover', bg: 'f-latent' },
 ];
 /** Whether a style is the theme `p` as it comes: one chosen as that theme, or a look's own preset with that style (a
  *  new song's — the cover with 敘事 is the first theme). A custom theme is never a built-in one, whatever it holds. */

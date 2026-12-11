@@ -33,24 +33,32 @@ const findLatestActiveLineIndex = (lines: any[], t: number) => {
 };
 import { getLineRenderEndTime } from '../src/utils/lyrics/renderHints';
 import { DEFAULT_FUME_TUNING } from '../src/types';
+import { MachiRuntime } from '../src/components/visualizer/machi/createMachiRuntime';
+import { DEFAULT_MACHI_TUNING } from '../src/components/visualizer/machi/types';
+import { useVisualizerSettingsStore } from '../src/stores/useVisualizerSettingsStore';
+import { MetaphorRuntime } from '../src/components/visualizer/metaphor/createMetaphorRuntime';
+import { DEFAULT_METAPHOR_TUNING } from '../src/components/visualizer/metaphor/types';
+import { NebbiaRuntime } from '../src/components/visualizer/nebbia/createNebbiaRuntime';
+import { DEFAULT_NEBBIA_TUNING } from '../src/components/visualizer/nebbia/types';
 
 // Fume's stage runs on its own animation frames and the wall clock (its camera is a spring): here both are the page's
 // own, stepped by REF.frame — performance.now() is song time, and the frames queued run when a frame is asked for — so
 // a frame is the same frame each time, as Cadenza's export draws it (song time as its clock).
 let virtualNow = 0;
 let queued: FrameRequestCallback[] = [];
-let fumeMode = false;
+let virtualMode = false;
 const realNow = performance.now.bind(performance);
-performance.now = () => (fumeMode ? virtualNow : realNow());
+performance.now = () => (virtualMode ? virtualNow : realNow());
 const realRaf = window.requestAnimationFrame.bind(window);
 window.requestAnimationFrame = (cb) => {
-  if (!fumeMode) return realRaf(cb);
+  if (!virtualMode) return realRaf(cb);
   queued.push(cb);
   return queued.length;
 };
 window.cancelAnimationFrame = () => {};
 let fumeRoot: Root | null = null;
-let lastFumeT = 0;
+let lastVirtualT = 0;
+let refMode = '';
 
 /** VisualizerFume's stage as its component runs it: the article laid out, the background scene, the overview shot, the
  *  stage hook drawing it (upstream's own code; its subtitle overlay and loading card are left out on both sides). */
@@ -139,6 +147,7 @@ const time = motionValue(0);
     return true;
   },
   async open(o: any) {
+    refMode = o.mode;
     rt?.destroy();
     host.innerHTML = '';
     host.style.background = o.bg;
@@ -157,10 +166,160 @@ const time = motionValue(0);
       songArtist: o.artist,
       songAlbum: o.album,
     };
-    if (o.mode === 'fume') {
-      fumeMode = true;
+    if (o.mode === 'machi') {
+      virtualMode = true;
       virtualNow = 0;
-      lastFumeT = 0;
+      lastVirtualT = 0;
+      queued = [];
+      useVisualizerSettingsStore.setState({ smartBeat: { mode: o.beat ? 'on' : 'off', effects: {} } } as any);
+      const el = document.createElement('div');
+      Object.assign(el.style, { position: 'absolute', left: '0', top: '0', width: '1280px', height: '720px' });
+      host.appendChild(el);
+      const flush = () => {
+        const run = queued;
+        queued = [];
+        for (const cb of run) cb(virtualNow);
+      };
+      const zero = motionValue(0);
+      const create = MachiRuntime.create({
+        host: el,
+        song: {
+          seed: o.seed,
+          lines: o.lines,
+          isInstrumental: false,
+          title: o.title,
+          artist: o.artist,
+          album: o.album ?? '',
+        },
+        theme: o.theme,
+        // (its own degrading off, as Cadenza never degrades on its own)
+        tuning: { ...DEFAULT_MACHI_TUNING, quality: { ...DEFAULT_MACHI_TUNING.quality, adaptive: false } },
+        renderQuality: { scale: 1, antialias: 'auto' },
+        currentTime: time,
+        audioPower: zero,
+        audioBands: { bass: zero, lowMid: zero, mid: zero, vocal: zero, treble: zero },
+        paused: !o.beat,
+        staticMode: false,
+        showText: true,
+        previewMode: false,
+        transparent: true,
+        fallbackIcons: ['Store', 'Umbrella', 'CloudRain', 'Moon'],
+        onContextLost: () => console.warn('machi lost'),
+        signal: new AbortController().signal,
+      } as any);
+      // (its scene builds in parts between tasks: real time passes, its frames held)
+      const mr = await create;
+      const sink = document.createElement('canvas').getContext('2d')!;
+      rt = {
+        renderOnce() {
+          mr.renderOnce();
+          flush();
+          const c = el.querySelector('canvas');
+          if (c) sink.drawImage(c, 0, 0, 1, 1, 0, 0, 1, 1);
+        },
+        destroy() {
+          mr.destroy();
+          virtualMode = false;
+        },
+      };
+    } else if (o.mode === 'metaphor') {
+      virtualMode = true;
+      virtualNow = 0;
+      lastVirtualT = 0;
+      queued = [];
+      const el = document.createElement('div');
+      Object.assign(el.style, { position: 'absolute', left: '0', top: '0', width: '1280px', height: '720px' });
+      host.appendChild(el);
+      const flush = () => {
+        const run = queued;
+        queued = [];
+        for (const cb of run) cb(virtualNow);
+      };
+      const mr = await MetaphorRuntime.create({
+        host: el,
+        song: { seed: o.seed, lines: o.lines, title: o.title },
+        theme: o.theme,
+        tuning: DEFAULT_METAPHOR_TUNING,
+        renderScale: 1,
+        currentTime: time,
+        audioPower: motionValue(0),
+        paused: !o.beat,
+        staticMode: false,
+        showText: true,
+        seeThrough: true,
+        onContextLost: () => console.warn('metaphor lost'),
+        signal: new AbortController().signal,
+      } as any);
+      const sink = document.createElement('canvas').getContext('2d')!;
+      rt = {
+        renderOnce() {
+          mr.requestFrame();
+          flush();
+          const c = el.querySelector('canvas');
+          if (c) sink.drawImage(c, 0, 0, 1, 1, 0, 0, 1, 1);
+        },
+        destroy() {
+          mr.destroy();
+          virtualMode = false;
+        },
+      };
+    } else if (o.mode === 'nebbia') {
+      virtualMode = true;
+      virtualNow = 0;
+      lastVirtualT = 0;
+      queued = [];
+      const el = document.createElement('div');
+      Object.assign(el.style, { position: 'absolute', left: '0', top: '0', width: '1280px', height: '720px' });
+      host.appendChild(el);
+      const zero = motionValue(0);
+      const nr = new NebbiaRuntime(
+        {
+          host: el,
+          seeThrough: false,
+          scene: 'night',
+          glass: 'rain',
+          currentTime: time,
+          vocal: zero,
+          onFirstFrame: () => {},
+          onFailed: () => console.warn('nebbia failed'),
+          onRestored: () => {},
+        } as any,
+        o.theme,
+        DEFAULT_NEBBIA_TUNING,
+        1,
+      );
+      nr.setFontScale(1);
+      nr.setShowText(true);
+      nr.setDaylight(false);
+      nr.setPlayback(!o.beat, false);
+      nr.setSong({ lines: o.lines, seed: o.seed, title: o.title, artist: o.artist });
+      const flush = () => {
+        const run = queued;
+        queued = [];
+        for (const cb of run) cb(virtualNow);
+      };
+      // (its shaders build and its song is laid out in the background: real time passes, its frames held)
+      for (let i = 0; i < 200 && !(nr as any).gl.ready; i++) await new Promise((r) => setTimeout(r, 25));
+      await new Promise((r) => setTimeout(r, 300));
+      // (one pixel read back after each step: the software GPU's queue is drained as Cadenza's copy drains its own, so
+      // a long run of steps does not pile up behind the screenshot)
+      const sink = document.createElement('canvas').getContext('2d')!;
+      rt = {
+        renderOnce() {
+          nr.requestFrame();
+          flush();
+          const c = el.querySelector('canvas');
+          if (c) sink.drawImage(c, 0, 0, 1, 1, 0, 0, 1, 1);
+        },
+        destroy() {
+          nr.destroy();
+          virtualMode = false;
+        },
+      };
+    } else if (o.mode === 'fume') {
+      virtualMode = true;
+      virtualNow = 0;
+      lastVirtualT = 0;
       queued = [];
       const article = await new Promise((done) =>
         runLayoutInSlices(
@@ -185,7 +344,7 @@ const time = motionValue(0);
         destroy() {
           fumeRoot?.unmount();
           fumeRoot = null;
-          fumeMode = false;
+          virtualMode = false;
         },
       };
     } else if (o.mode === 'lumiere') {
@@ -244,18 +403,18 @@ const time = motionValue(0);
     return true;
   },
   async frame(t: number) {
-    if (fumeMode) {
+    if (virtualMode) {
       // (its camera, a spring, stepped there at 30 frames a second from the frame before)
-      for (let u = lastFumeT + 1 / 30; u < t - 1e-6; u += 1 / 30) {
+      for (let u = lastVirtualT + 1 / 30; u < t - 1e-6; u += 1 / 30) {
         time.set(u);
         virtualNow = u * 1000;
         rt!.renderOnce();
       }
-      lastFumeT = t;
+      lastVirtualT = t;
     }
     time.set(t);
     virtualNow = t * 1000;
-    if (fumeMode) {
+    if (virtualMode && refMode === 'fume') {
       // (VisualizerFume's ease-in as the first line prints, by song time as Cadenza draws it)
       const first = (window as any).__fumeFirst ?? Infinity;
       const p = (t - first) / 0.45;
