@@ -87,6 +87,8 @@ function frame(offline = false): RenderFrame {
     offline,
     playing: true,
     view: { effect: 1 },
+    // (4.5.0 after: engines get the frame's cover, so the frame has its media, none of it here)
+    media: { cover: null, coverKey: '', video: null, mv: null },
   } as unknown as RenderFrame;
 }
 
