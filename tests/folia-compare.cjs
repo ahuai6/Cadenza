@@ -227,6 +227,7 @@ class Side {
         classic: {},
         partita: {},
         still: {},
+        tilt: {},
       }[base];
     const EVENTS = [];
     for (let i = 0, t = 1; t < song.dur; i++, t += 0.5)
@@ -314,16 +315,18 @@ class Side {
                           ? new H.folia.PartitaEngine(spec)
                           : base === 'still'
                             ? new H.folia.StillEngine(spec)
-                            : base === 'nebbia'
-                              ? new H.folia.NebbiaEngine(spec)
-                              : base === 'metaphor'
-                                ? new H.folia.MetaphorEngine(spec)
-                                : base === 'machi'
-                                  ? new H.folia.MachiEngine(spec)
-                                  : new H.folia.SonnetEngine(spec);
+                            : base === 'tilt'
+                              ? new H.folia.TiltEngine(spec)
+                              : base === 'nebbia'
+                                ? new H.folia.NebbiaEngine(spec)
+                                : base === 'metaphor'
+                                  ? new H.folia.MetaphorEngine(spec)
+                                  : base === 'machi'
+                                    ? new H.folia.MachiEngine(spec)
+                                    : new H.folia.SonnetEngine(spec);
             // (fume lays its article out and nebbia builds its shaders before the first frame, as their components do
             // before they show)
-            if (['fume', 'nebbia', 'metaphor', 'machi', 'classic', 'partita', 'still'].includes(base))
+            if (['fume', 'nebbia', 'metaphor', 'machi', 'classic', 'partita', 'still', 'tilt'].includes(base))
               await window.__eng.prepare(
                 { t: 0, W: 1280, H: 720, px: 1, alpha: 1, playing: false, purpose: 'offline' },
                 new AbortController().signal,
@@ -342,9 +345,11 @@ class Side {
             if (beat) window.__beatTo(t, EVENTS, EFFECTS);
             window.__reseed(Math.round(t * 1000));
             // (fume's camera, a spring, stepped there at 30 frames a second from the frame before, as on Folia's side)
-            if (['fume', 'nebbia', 'metaphor', 'machi', 'classic', 'partita', 'still'].includes(window.__eng.id)) {
+            if (
+              ['fume', 'nebbia', 'metaphor', 'machi', 'classic', 'partita', 'still', 'tilt'].includes(window.__eng.id)
+            ) {
               // (the DOM styles' words change state as song time passes them: stepped as finely as the reference)
-              const dt = ['classic', 'partita', 'still'].includes(window.__eng.id) ? 1 / 60 : 1 / 30;
+              const dt = ['classic', 'partita', 'still', 'tilt'].includes(window.__eng.id) ? 1 / 60 : 1 / 30;
               for (let u = (window.__lastT ?? 0) + dt; u < t - 1e-6; u += dt)
                 window.__eng.render({ t: u, W: 1280, H: 720, px: 1, alpha: 1, playing: beat, purpose: 'offline' });
               window.__lastT = t;

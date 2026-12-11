@@ -95,7 +95,8 @@
     "src/components/visualizer/wordGlow.ts",
     "src/components/visualizer/partita/partitaLayout.ts",
     "src/components/visualizer/partita/partitaOverlap.ts",
-    "src/components/visualizer/runtime.ts"
+    "src/components/visualizer/runtime.ts",
+    "src/utils/lyrics/sentenceLayout.ts"
   ],
   "extract": [
     {
@@ -201,6 +202,23 @@
     {
       "file": "src/components/visualizer/panelRows.tsx",
       "names": ["times"]
+    },
+    {
+      "file": "src/components/visualizer/tilt/VisualizerTilt.tsx",
+      "values": true,
+      "names": [
+        "buildTiltLayout",
+        "findSegmentWordRange",
+        "buildCharTimings",
+        "getCharPulseIntensity",
+        "seededRandom",
+        "TiltSegment",
+        "TiltLayout",
+        "CharTiming",
+        "GRAPHEME_SEGMENTER",
+        "REM_PX",
+        "tiltViewport"
+      ]
     }
   ],
   "shims": {
@@ -436,6 +454,31 @@
       "why": "Unused upstream (noUnusedLocals): the direction is read by nothing.",
       "find": "        const direction = row.rtl ? 'rtl' : 'ltr';\n",
       "replace": ""
+    },
+    {
+      "file": "src/utils/lyrics/sentenceLayout.ts",
+      "why": "Unused upstream (noUnusedLocals): exported so the module compiles unchanged otherwise.",
+      "find": "const WESTERN_WORD_REGEX = ",
+      "replace": "export const WESTERN_WORD_REGEX = "
+    },
+    {
+      "file": "src/utils/lyrics/sentenceLayout.ts",
+      "why": "Unused upstream (noUnusedLocals): a private helper nothing calls, made public.",
+      "find": "    private static splitWesternPhrase(",
+      "replace": "    static splitWesternPhrase("
+    },
+    {
+      "file": "src/components/visualizer/tilt/VisualizerTilt.tsx",
+      "why": "Cadenza lays Tilt out at its frame's width (an export, a panel), not the window's: a width the engine sets.",
+      "find": "const getAvailableWidth = (): number => {\n    if (typeof window === 'undefined') return 1200;\n    return Math.max(320, window.innerWidth) * 0.85;\n};",
+      "replace": "/** Cadenza: the frame's width (upstream reads the window's). */\nconst tiltViewport = { width: 1200 };\n\nconst getAvailableWidth = (): number => {\n    return Math.max(320, tiltViewport.width) * 0.85;\n};"
+    },
+    {
+      "file": "src/components/visualizer/tilt/VisualizerTilt.tsx",
+      "why": "The frame's width, as above.",
+      "find": "typeof window !== 'undefined' ? window.innerWidth : 1200",
+      "replace": "tiltViewport.width",
+      "count": 2
     }
   ],
   "assets": [

@@ -66,6 +66,9 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `classic/Visualizer.tsx` | `src/folia/engines/classic.ts`（重写：整句的随机排版、词距与防重叠、flex 换行、行的进出（旧行在原处离场）、整片歌词区的呼吸浮动逐步照搬；字幕和等待文字是 Cadenza 的） |
 | `utils/lyrics/cjkSemanticLayout.ts`（显示用的词组） | 原样 |
 | `partita/partitaLayout.ts`、`partitaOverlap.ts`（云阶的分段、错位与防重叠间距） | 原样（三处没用到的声明按 `noUnusedLocals` 修补） |
+| `tilt/VisualizerTilt.tsx` 里的排版与时序函数（分行、斜体行、逐字时间、鼓起曲线） | 用 `extract` 原样抽出（同步脚本这次支持抽出的声明保留原来的值导入、先打补丁再抽）；补丁把窗口宽度换成引擎设的画面宽度 |
+| `tilt/VisualizerTilt.tsx` 的组件 | `src/folia/engines/tilt.ts`（重写：行的竖排与间距、每行的进出、逐字淡入、斜体行上下错落、唱到的字鼓起） |
+| `utils/lyrics/sentenceLayout.ts` | 原样（两处没用到的声明按 `noUnusedLocals` 修补） |
 | `still/VisualizerStill.tsx` | `src/folia/engines/still.ts`（重写：三格居中的列、每行在 max-w-4xl 里按字号换行、字距、投影、译文和暗角；歌词间隙里保持上一句。上游不画背景，主题配 Cadenza 的纯色背景） |
 | `partita/VisualizerPartita.tsx`、`PartitaChunk.tsx` | `src/folia/engines/partita.ts`（重写：一列的 flex 排版、每段自己的滑入与引导线、长句缩小与防重叠的缩放逐步照搬；防重叠给出的 `calc()`、`max()` 长度由 `src/folia/cssLength.ts` 算成像素）；歌词区、浮动和行的进出与流光共用 `src/folia/engines/domLine.ts` |
 | `utils/lyrics/parserCore.ts`（歌词解析） | `src/folia/shim/parserCore.ts`（只留认出间奏行的函数：Cadenza 自己解析歌词） |
@@ -111,7 +114,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 
 ## 还没搬的
 
-按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama），以及 DOM 加 framer-motion 的流光（classic）、云阶（partita）、静止（still）（画布重画）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 tilt、claddagh、cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
+按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama），以及 DOM 加 framer-motion 的流光（classic）、云阶（partita）、静止（still）、倾诉（tilt）（画布重画）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 claddagh、cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
 
 ## 授权与注意
 

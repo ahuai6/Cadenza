@@ -197,22 +197,28 @@ function topLevel(text) {
   return out;
 }
 
-/** Pulls `names` (and the top-level declarations they reference, transitively) out of a large file. */
-function extract(rel, names) {
-  const text = readSource(path.join(upstream, rel));
+/** Pulls `names` (and the top-level declarations they reference, transitively) out of a large file. Its imports are
+ *  kept as type imports, or with `values` as upstream wrote them (for declarations that call what they import). */
+function extract(rel, names, values = false) {
+  // (the manifest's patches for the file apply before the declarations are taken out)
+  const text = patch(rel, readSource(path.join(upstream, rel)));
   const decls = new Map();
   const imports = new Map();
+  const typeOnly = new Set();
   for (const st of topLevel(text)) {
     const code = st.text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').trim();
-    const imp = code.match(/^import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'([^']+)'/);
+    const imp = code.match(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'([^']+)'/);
     if (imp) {
-      for (const part of imp[1].split(',')) {
+      for (const part of imp[2].split(',')) {
         const nm = part
           .trim()
           .replace(/^type\s+/, '')
           .split(/\s+as\s+/)
           .pop();
-        if (nm) imports.set(nm, imp[2]);
+        if (nm) {
+          imports.set(nm, imp[3]);
+          if (imp[1] || /^\s*type\s/.test(part)) typeOnly.add(nm);
+        }
       }
       continue;
     }
@@ -242,9 +248,12 @@ function extract(rel, names) {
       if (id !== name && (decls.has(id) || imports.has(id))) visit(id);
   };
   names.forEach(visit);
-  const importLines = [...keepImports].map(
-    ([spec, used]) => `import type { ${[...used].sort().join(', ')} } from '${spec}';`,
-  );
+  const importLines = [...keepImports].map(([spec, used]) => {
+    const sorted = [...used].sort();
+    if (!values || sorted.every((nm) => typeOnly.has(nm)))
+      return `import type { ${sorted.join(', ')} } from '${spec}';`;
+    return `import { ${sorted.map((nm) => (typeOnly.has(nm) ? `type ${nm}` : nm)).join(', ')} } from '${spec}';`;
+  });
   // (a name asked for is exported, also where upstream keeps it to its own module: Cadenza uses it from outside)
   const asked = new Set(names.map((nm) => decls.get(nm)).filter(Boolean));
   const body = [...keep]
@@ -285,7 +294,7 @@ for (const rel of copied) {
 for (const e of manifest.extract) {
   outputs.set(
     e.file,
-    header(e.file, ` (declarations: ${e.names.join(', ')})`) + rewrite(e.file, extract(e.file, e.names)),
+    header(e.file, ` (declarations: ${e.names.join(', ')})`) + rewrite(e.file, extract(e.file, e.names, e.values)),
   );
 }
 

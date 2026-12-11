@@ -447,6 +447,8 @@ const GLYPHS: Record<string, string> = {
   // (a firework opening above its trail, a smaller one beside it)
   // (a beam falling from a lamp onto a line of type)
   // (a page of type, one line being printed with a cursor)
+  // (two plain rows and a slanted one between them, its letters stepping up and down)
+  tilt: 'M10 4h24M12 9l2-3M17 11l2-3M22 9l2-3M27 11l2-3M12 15h20',
   // (three centred lines, the middle one full)
   still: 'M12 5h20M6 9h32M13 13h18',
   // (rows of a line stepping down left and right, a guide line under the lit one)

@@ -144,6 +144,7 @@ async function main() {
     'classic',
     'partita',
     'still',
+    'tilt',
   ].includes(steady.swap?.motion);
   assert.ok(
     folia ? !!steady.swap : steady.swap?.atPassage,
