@@ -68,7 +68,9 @@ export const SCHEMA = {
   // the interface the app starts in: the one last used (actions/shell.ts writes it; moved between from the title bar,
   // never chosen on a settings page)
   ui: choice(['classic', 'space'], 'classic', { device: true, group: 'look' }),
-  theme: choice(['system', 'light', 'dark'], 'system', {
+  // (dark by default, not the system's: the covers and the light behind the glass are made for it — the listener,
+  // 2026-12-11)
+  theme: choice(['system', 'light', 'dark'], 'dark', {
     group: 'look',
     label: 's.set.theme',
     optionLabel: (o) => ['s.set.' + o],

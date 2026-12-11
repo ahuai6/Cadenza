@@ -197,7 +197,8 @@ function setTrayMenu() {
   const ink = nativeTheme.shouldUseDarkColors ? 'light' : 'dark';
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: w.show, click: showWin },
+      // (every row has its icon: rows without one set their words off from the others', 2026-12-11)
+      { label: w.show, icon: thumbIcon('window', ink), click: showWin },
       { type: 'separator' },
       {
         label: thumbPlaying ? w.pause : w.play,
@@ -209,6 +210,7 @@ function setTrayMenu() {
       { type: 'separator' },
       {
         label: w.quit,
+        icon: thumbIcon('quit', ink),
         click: () => {
           quitting = true;
           app.quit();
@@ -349,6 +351,14 @@ function thumbIcon(kind, ink) {
     if (kind === 'play') return inTri(x, y, 10, 25, 1);
     if (kind === 'pause') return inRect(x, y, 9, 7, 14, 25) || inRect(x, y, 18, 7, 23, 25);
     if (kind === 'next') return inTri(x, y, 7, 21, 1) || inRect(x, y, 22, 7, 25, 25);
+    // (a window: its outline 2.5 units thick and a filled title band)
+    if (kind === 'window') return inRect(x, y, 5, 7, 27, 25) && !inRect(x, y, 7.5, 12, 24.5, 22.5);
+    // (power: a ring open at the top, its bar through the gap)
+    if (kind === 'quit') {
+      const d = Math.hypot(x - 16, y - 17.5);
+      const ring = d >= 7 && d < 9.5 && !(y < 14 && Math.abs(x - 16) < 5);
+      return ring || inRect(x, y, 14.75, 5.5, 17.25, 16.5);
+    }
     return inTri(x, y, 11, 25, -1) || inRect(x, y, 7, 7, 10, 25);
   };
   const buf = Buffer.alloc(N * N * 4);

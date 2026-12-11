@@ -13,15 +13,21 @@
       (function () {
         var r = document.documentElement,
           k = null;
+        // (the desktop lyrics' own window, see-through over the desktop: no mask — it would stand over its lines)
+        if (location.hash === '#desk') r.setAttribute('data-desk', '');
         try {
           k = JSON.parse(localStorage.getItem('cadenza.boot') || 'null');
         } catch (e) {}
-        var dark = k ? k.dark : matchMedia('(prefers-color-scheme: dark)').matches;
+        // (before any start has kept it: the default theme's, dark — settings/schema.ts)
+        var dark = k ? k.dark : true;
         r.style.setProperty('--boot-ground', (k && k.ground) || (dark ? '#0e0e0e' : '#ffffff'));
         r.style.setProperty('--boot-ink', dark ? 'rgba(255,255,255,0.42)' : 'rgba(0,0,0,0.36)');
       })();
     </script>
     <style>
+      html[data-desk] #boot {
+        display: none;
+      }
       #boot {
         position: fixed;
         inset: 0;

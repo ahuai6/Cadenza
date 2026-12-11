@@ -225,7 +225,7 @@ export function Shell() {
       data-card={(page !== 'workshop' && hasTrack) || undefined}
     >
       <ChapterWash />
-      <TitleBar sheet={sheet} />
+      <TitleBar sheet={sheet} buttonsOnBar={page !== 'workshop' && page !== 'wall' && hasTrack} />
       <main
         ref={sheet}
         data-scroll
@@ -254,8 +254,9 @@ export function Shell() {
         <ListeningDock
           corner={
             // (the window's buttons, where the title bar has them: they stay while the playing page grows over the
-            // title bar's corner and fade with the bar's content, instead of going at once under the page — 4.0.0-alpha.19)
-            <div className={s.winRide} inert aria-hidden="true">
+            // title bar's corner and fade with the bar's content, instead of going at once under the page — 4.0.0-alpha.19;
+            // since 4.2 the bar lies over the title bar at rest, so these are the ones that are clicked)
+            <div className={s.winRide}>
               <WindowButtons className={s.winbtns} />
             </div>
           }
@@ -452,7 +453,7 @@ function useSongTint() {
   }, [ambient, between]);
 }
 
-function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
+function TitleBar({ sheet, buttonsOnBar }: { sheet: React.RefObject<HTMLElement | null>; buttonsOnBar: boolean }) {
   const bar = useRef<HTMLElement>(null),
     settingsButton = useRef<HTMLButtonElement>(null);
   const page = useStore(ui, (x) => x.page),
@@ -542,7 +543,11 @@ function TitleBar({ sheet }: { sheet: React.RefObject<HTMLElement | null> }) {
         </div>
         {/* (the window's buttons sit at the window's corner — over the player bar's block when it is there — and the
           title bar's own controls end at the page's edge, never across the two) */}
-        <WindowButtons className={s.winbtns + ' ' + s.tbWin} />
+        {/* (under the player bar's block while it is there, which draws them again and takes the clicks: these are
+          then out of the way of a screen reader too) */}
+        <div className={s.tbWin} inert={buttonsOnBar} aria-hidden={buttonsOnBar || undefined}>
+          <WindowButtons className={s.winbtns} />
+        </div>
       </header>
     </>
   );

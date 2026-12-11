@@ -205,8 +205,8 @@
   display: flex;
   align-items: center;
 }
-/* (the same buttons drawn again on the player bar, exactly where the title bar's are — under them at rest: see
-   ListeningDock's corner) */
+/* (the same buttons drawn again on the player bar, exactly where the title bar's are: the bar lies over the title bar
+   (4.2), so these take the clicks while it is there — see ListeningDock's corner) */
 .winRide {
   position: fixed;
   inset: 0 12px auto auto;
@@ -215,6 +215,10 @@
   align-items: center;
   color: var(--fg);
   pointer-events: none;
+}
+.winRide button {
+  pointer-events: auto;
+  app-region: no-drag;
 }
 /* the title bar's quieter controls: blocks of grey, no outlines; a mode that is on, a darker block and heavier type */
 .modeEntry {

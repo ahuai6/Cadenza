@@ -50,7 +50,15 @@ function keepGround() {
 
 /** Started with the page: the ground kept from now on, and the mask gone at the latest after LIFT_AT_LATEST_MS. */
 export function installBootMask() {
-  if (!document.getElementById('boot')) return;
+  const el = document.getElementById('boot');
+  if (!el) return;
+  // (the desktop lyrics' window has none: index.html hides it there; it is taken away, and nothing is kept from a page
+  // that has no theme of its own)
+  if (location.hash === '#desk') {
+    lifted = true;
+    el.remove();
+    return;
+  }
   keepGround();
   window.setTimeout(bootShown, LIFT_AT_LATEST_MS);
 }

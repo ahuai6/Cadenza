@@ -329,6 +329,42 @@ const ok = (name, pass, detail) => {
     JSON.stringify(p1),
   );
   await shot('playing');
+  // (4.5.0 after: the player bar lies over the title bar's corner at rest, and the window's buttons under it took no
+  // clicks — each must be the topmost thing at its own centre, and a real click at that point must work)
+  {
+    const hits = await C(() =>
+      [...document.querySelectorAll('button[aria-label]')]
+        .filter((b) => b.closest('[class*=winbtns]') && !b.closest('[inert]'))
+        .map((b) => {
+          const q = b.getBoundingClientRect(),
+            x = q.x + q.width / 2,
+            y = q.y + q.height / 2;
+          const top = document.elementFromPoint(x, y);
+          return {
+            label: b.getAttribute('aria-label'),
+            x,
+            y,
+            on: q.width > 0 && x < innerWidth,
+            mine: !!top && b.contains(top),
+          };
+        })
+        .filter((h) => h.on),
+    );
+    const max = hits.find((h) => h.label === '最大化');
+    let maxed = false;
+    if (max) {
+      await win.mouse.click(max.x, max.y);
+      await W(600);
+      maxed = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMaximized());
+      if (maxed) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].unmaximize());
+      await W(600);
+    }
+    ok(
+      "play: the window's buttons take clicks with the player bar over the title bar's corner",
+      hits.length === 5 && hits.every((h) => h.mine) && maxed,
+      JSON.stringify({ hits: hits.map((h) => [h.label, h.mine]), maxed }),
+    );
+  }
   // the dock uses the same timed words and line layout as the full reading page, aligned with its song information
   {
     await win
@@ -381,9 +417,15 @@ const ok = (name, pass, detail) => {
       locked = false,
       tools = false,
       shadow = false,
-      gone = false;
+      gone = false,
+      // (4.5.0 after: the startup mask stood over the lines for its whole 6 s fallback — the window has none)
+      mask = true;
     if (desk) {
       await desk.waitForSelector('p', { timeout: 8000 }).catch(() => {});
+      mask = await desk.evaluate(() => {
+        const b = document.getElementById('boot');
+        return !!b && getComputedStyle(b).display !== 'none';
+      });
       lines = await desk.$$eval('p', (ps) => ps.map((p) => p.textContent));
       await app.evaluate(({ BrowserWindow, screen }) => {
         const overlay = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('#desk'));
@@ -428,8 +470,16 @@ const ok = (name, pass, detail) => {
     }
     ok(
       'desktop lyrics: show unclipped shadows and controls from the drag area, lock, and close',
-      !!desk && lines.length >= 1 && lines.length <= 3 && lines[0].length > 0 && tools && shadow && locked && gone,
-      JSON.stringify({ desk: !!desk, lines, tools, shadow, locked, gone }),
+      !!desk &&
+        lines.length >= 1 &&
+        lines.length <= 3 &&
+        lines[0].length > 0 &&
+        tools &&
+        shadow &&
+        locked &&
+        gone &&
+        !mask,
+      JSON.stringify({ desk: !!desk, lines, tools, shadow, locked, gone, mask }),
     );
   }
   // a song change while the bar shows a late line of the last song, into one with fewer lines (here none): the bar must

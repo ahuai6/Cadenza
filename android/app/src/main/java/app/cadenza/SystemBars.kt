@@ -131,14 +131,12 @@ object SystemBars {
         }
     }
 
-    /** The ground the page has before it has said: the one it last had (kept), or the theme's for the system's mode —
-     *  the page's own --bg, light or dark. */
+    /** The ground the page has before it has said: the one it last had (kept), or the default theme's — dark
+     *  (settings/schema.ts), the page's own --bg. */
     fun groundOf(context: android.content.Context): Int {
         val kept = context.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
         if (kept.contains(GROUND)) return kept.getInt(GROUND, Color.WHITE)
-        val night = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        return if (night) Color.rgb(14, 14, 14) else Color.WHITE
+        return Color.rgb(14, 14, 14)
     }
 
     /** The page's colour as the browser resolves it: rgb(r, g, b) or rgba(r, g, b, a), the alpha left out. */
