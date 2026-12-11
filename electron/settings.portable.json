@@ -1,7 +1,11 @@
 {
   "theme": {
     "kind": "choice",
-    "options": ["system", "light", "dark"]
+    "options": [
+      "system",
+      "light",
+      "dark"
+    ]
   },
   "uiFont": {
     "kind": "text"
@@ -20,7 +24,10 @@
   },
   "lyricsTarget": {
     "kind": "choice",
-    "options": ["tag", "lrc"]
+    "options": [
+      "tag",
+      "lrc"
+    ]
   },
   "deskLyrics": {
     "kind": "toggle"
@@ -53,11 +60,21 @@
   },
   "onlineTier": {
     "kind": "choice",
-    "options": ["standard", "exhigh", "lossless", "hires"]
+    "options": [
+      "standard",
+      "exhigh",
+      "lossless",
+      "hires"
+    ]
   },
   "fxAspect": {
     "kind": "choice",
-    "options": ["16:9", "16:10", "9:16", "1:1"]
+    "options": [
+      "16:9",
+      "16:10",
+      "9:16",
+      "1:1"
+    ]
   },
   "volBalance": {
     "kind": "toggle"
@@ -98,7 +115,10 @@
   },
   "spaceTint": {
     "kind": "choice",
-    "options": ["cover", "fixed"]
+    "options": [
+      "cover",
+      "fixed"
+    ]
   },
   "spaceTintColor": {
     "kind": "text"
@@ -137,11 +157,19 @@
   },
   "spaceLine": {
     "kind": "choice",
-    "options": ["thin", "mid", "bold"]
+    "options": [
+      "thin",
+      "mid",
+      "bold"
+    ]
   },
   "spaceShadow": {
     "kind": "choice",
-    "options": ["high", "mid", "low"]
+    "options": [
+      "high",
+      "mid",
+      "low"
+    ]
   },
   "spaceAmbient": {
     "kind": "toggle"
@@ -156,6 +184,10 @@
   },
   "spaceLyric": {
     "kind": "choice",
-    "options": ["s", "m", "l"]
+    "options": [
+      "s",
+      "m",
+      "l"
+    ]
   }
 }

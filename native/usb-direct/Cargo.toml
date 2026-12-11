@@ -1,0 +1,22 @@
+[package]
+name = "cadenza-usb"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Cadenza on Android: a USB audio device driven by the app itself (bit-perfect beside the system's audio path)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rubato = "=5.0.1"
+
+[target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "=0.21.1"
+
+[profile.release]
+opt-level = 3
+lto = true

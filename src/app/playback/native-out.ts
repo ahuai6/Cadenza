@@ -8,7 +8,7 @@
 // opened on the 'hifi' route carries the setting's device, its samples untouched by this side (no balance, no fade at
 // its end — the desktop's Hi-Fi output does the same), and what its stream got is told back for the Hi-Fi state.
 //
-// page → player  {op:'hello'} · {op:'load', seq, url, at, balance, fade, meta, hifi} · {op:'queue', seq, after, url, …}
+// page → player  {op:'hello'} · {op:'load', seq, url, at, balance, fade, meta, hifi, direct} · {op:'queue', seq, after, url, …}
 //                {op:'play', seq, epoch, at?} · {op:'pause', seq} · {op:'stop', seq} · {op:'gain', seq, g, balance}
 // player → page  {e:'pos', seq, epoch, t, run, limit, db} · {e:'ready', seq, dur} · {e:'joined', seq, dur}
 //                {e:'ended', seq} · {e:'error', seq, msg} · {e:'cmd', op, at?} (the system's controls)
@@ -69,6 +69,8 @@ const songOf = (t: Track, album: boolean, route: Route) => ({
   fade: album || route === 'hifi' ? 0 : END_FADE_SECONDS,
   meta: { title: t.title, artist: t.artist, album: t.album, cover: t.cover ? pictureUrl(t.cover) : '' },
   hifi: route === 'hifi' ? settings.get().audioDevice || '' : null,
+  // (Hi-Fi on the app's own USB driver, where the listener chose it)
+  direct: route === 'hifi' && settings.get().usbDirect === true,
 });
 
 /** What each Hi-Fi song's stream got (by its number), told as its stream opened — for a queued song, ahead of it. */

@@ -153,6 +153,8 @@ export const SCHEMA = {
   volBalance: toggle(true, { group: 'sound', label: 's.set.balance', help: 's.set.balanceHelp' }),
   // DSD to the DAC as DoP, untouched (Hi-Fi on Windows): only the listener knows the DAC takes it
   dsdDop: toggle(false, { device: true, group: 'sound', label: 's.set.dop', help: 's.set.dopHelp' }),
+  // Hi-Fi on a phone through the app's own USB driver (the DAC held while it plays): only the listener knows their DAC
+  usbDirect: toggle(false, { device: true, group: 'sound', label: 's.set.usbDirect', help: 's.set.usbDirectHelp' }),
   // the song's own video
   mvDark: range(0, 0.9, 0.01, 0.34, { group: 'video', only: 'classic' }),
   mvBlur: range(0, 1, 0.01, 0.12, { group: 'video', only: 'classic' }),

@@ -98,6 +98,13 @@ const SUITES = [
     what: 'the native reader of a song still arriving: whole and torn maps, a read waiting for its piece',
   },
   {
+    id: 'usb-direct',
+    cmd: 'cargo test --release --manifest-path native/usb-direct/Cargo.toml --target x86_64-pc-windows-gnu',
+    lane: 'logic',
+    on: ['native/usb-direct'],
+    what: "the phone's own USB audio driver on a simulated DAC: descriptors, bit-perfect samples, feedback, resampled length, volume, release",
+  },
+  {
     id: 'hifi-clock',
     cmd: 'node --test tests/hifi-clock.cjs',
     lane: 'logic',

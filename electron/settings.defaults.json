@@ -29,6 +29,7 @@
   "audioDevice": "",
   "volBalance": true,
   "dsdDop": false,
+  "usbDirect": false,
   "mvDark": 0.34,
   "mvBlur": 0.12,
   "mvDesat": 0,

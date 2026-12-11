@@ -398,6 +398,8 @@ function AudioGroup({ st }: { st: Settings }) {
           {h.caps?.why === 'no-bit-perfect' && <Note>{tx('s.set.noBitPerfect')}</Note>}
           {/* (DoP: the desktop's own player only — a phone's Hi-Fi goes through the system) */}
           {!phone && <SettingField k="dsdDop" />}
+          {/* (a phone: the app's own USB driver, untouched on any phone) */}
+          {phone && <SettingField k="usbDirect" />}
         </>
       )}
       <SettingField k="volBalance" />

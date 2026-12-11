@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -63,6 +64,8 @@ object NativePlayer {
     /** how long Media3's position may stand still while the song plays before it is carried on by the clock (ms: the
      *  emulator renews it every 250) */
     private const val STUCK_MS = 500L
+    /** how long the player ignores "becoming noisy" after the app takes or gives back a DAC */
+    private const val NOISY_HOLD_MS = 2000L
 
     /** One song the page opened: its sequence number (the page's), its volume balance, the seconds it fades out over
      *  at its end (0: none, it runs on into the next of its album). */
@@ -111,15 +114,24 @@ object NativePlayer {
         if (::exo.isInitialized) return
         app = context.applicationContext
         UsbOutput.init(app)
-        // (a USB output plugged in or out: the page asks again what Hi-Fi can do)
+        UsbDirect.init(app)
+        // (a USB output plugged in or out, or held and given back by the app's own driver: the page asks again what
+        // Hi-Fi can do)
         UsbOutput.onDevices = { tell(JSONObject().put("e", "devices")) }
+        UsbDirect.onChange = { tell(JSONObject().put("e", "devices")) }
         // (float output: a 24-bit song reaches the system as 32-bit float, not cut to 16 bits; 16-bit songs stay 16-bit)
         val renderers = object : DefaultRenderersFactory(app) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioOutputPlaybackParams: Boolean,
-            ): AudioSink = Sink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build())
+            ): AudioSink = Sink(
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(true)
+                    // (songs bound for a DAC the app drives itself go to its driver: UsbDirect)
+                    .setAudioOutputProvider(UsbDirect.Provider(AudioTrackAudioOutputProvider.Builder(context).build()))
+                    .build(),
+            )
         }
         // (the library's files from the host's media server, as the page's own come: MediaProxy)
         val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(mapOf("x-cadenza-token" to NodeHost.token))
@@ -147,12 +159,20 @@ object NativePlayer {
         try {
             when (o.optString("op")) {
                 // a page that has just started knows of nothing playing: nothing plays on that it cannot stop
-                "hello" -> clear()
+                "hello" -> {
+                    clear()
+                    UsbDirect.release()
+                }
                 "load" -> load(o, seq)
                 "queue" -> queue(o, seq)
                 "play" -> play(o, seq)
                 "pause" -> if (seq == current()) exo.pause()
-                "stop" -> stop(seq)
+                "stop" -> {
+                    stop(seq)
+                    // (nothing plays here now: a DAC the app holds goes back to the system — the page may play through
+                    // it next, as the space does without headphones)
+                    if (exo.mediaItemCount == 0) UsbDirect.releaseSoon()
+                }
                 "gain" -> {
                     volume = o.optDouble("g", 1.0).toFloat()
                     songs[seq]?.balance = o.optDouble("balance", 1.0).toFloat()
@@ -166,23 +186,47 @@ object NativePlayer {
         }
     }
 
-    /** The output for what follows: Hi-Fi to the setting's USB device (`id`; "" the first), or the standard (null). */
-    private fun useHifi(id: String?, seq: Int) {
+    /** The output for what follows: Hi-Fi to the setting's USB device (`id`; "" the first), or the standard (null);
+     *  `direct`: Hi-Fi on the app's own driver ([UsbDirect]) where the device allows it. */
+    private fun useHifi(id: String?, direct: Boolean, seq: Int) {
         val to = id?.let { UsbOutput.pick(it) }
         if (id != null && to == null) {
             tell(JSONObject().put("e", "error").put("seq", seq).put("msg", "no USB output"))
             return
         }
+        if (to == null || !direct) UsbDirect.release()
         if (to?.id != UsbOutput.device?.id) {
             UsbOutput.use(to)
             exo.setPreferredAudioDevice(to)
         }
+        if (to != null && direct && !UsbDirect.holds(to)) {
+            quietly {
+                UsbDirect.hold(to) { held ->
+                    // (held after the system asked the listener: the stream opened meanwhile moves over)
+                    if (held && UsbOutput.device?.id == to.id) {
+                        exo.setPreferredAudioDevice(null)
+                        exo.setPreferredAudioDevice(to)
+                    }
+                }
+            }
+        }
     }
+
+    /** The system's driver taken from or given back to a DAC looks to it like the device unplugged: the player does
+     *  not pause for that ("becoming noisy") while it happens. */
+    private fun quietly(f: () -> Unit) {
+        exo.setHandleAudioBecomingNoisy(false)
+        main.removeCallbacks(noisyBack)
+        f()
+        main.postDelayed(noisyBack, NOISY_HOLD_MS)
+    }
+
+    private val noisyBack = Runnable { exo.setHandleAudioBecomingNoisy(true) }
 
     /** A song in place of whatever was there, at `at` seconds, paused; `ready` follows once it can play. */
     private fun load(o: JSONObject, seq: Int) {
         clear()
-        useHifi(if (o.has("hifi") && !o.isNull("hifi")) o.getString("hifi") else null, seq)
+        useHifi(if (o.has("hifi") && !o.isNull("hifi")) o.getString("hifi") else null, o.optBoolean("direct"), seq)
         songs[seq] = Song(seq, o.optDouble("balance", 1.0).toFloat(), o.optDouble("fade", 0.0))
         exo.setMediaItem(item(o, seq), (o.optDouble("at", 0.0) * 1000).toLong())
         exo.playWhenReady = false
@@ -443,7 +487,11 @@ object NativePlayer {
             encoding = config.format.pcmEncoding
             frameBytes = runCatching { Util.getPcmFrameSize(encoding, config.format.channelCount) }.getOrDefault(0)
             rate = config.format.sampleRate.coerceAtLeast(0)
-            if (UsbOutput.device != null) {
+            if (UsbDirect.holds(UsbOutput.device)) {
+                UsbOutput.setDirect(UsbDirect.appliedFor(rate, encoding))
+                val seq = seqOf(config)
+                if (seq != null) main.post { tellFormat(seq) }
+            } else if (UsbOutput.device != null) {
                 UsbOutput.prepareFor(config.format)
                 val seq = seqOf(config)
                 if (seq != null) main.post { tellFormat(seq) }

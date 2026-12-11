@@ -1,4 +1,4 @@
-// The audio program (native/cadenza-audio) for the Android app: built for the phones (aarch64) and the emulator
+// The audio program (native/cadenza-audio) and the USB audio driver (native/usb-direct) for the Android app: built for the phones (aarch64) and the emulator
 // (x86_64), linked with the NDK's clang at the app's floor (API 31). android/app packs each as lib/<abi>/
 // libcadenza_audio.so. The Rust targets come first: rustup target add aarch64-linux-android x86_64-linux-android.
 //   node scripts/native-android.mjs [aarch64|x86_64 …]
@@ -34,11 +34,14 @@ for (const arch of wanted) {
   }
   const clang = path.join(bin, `${target}${API}-clang${process.platform === 'win32' ? '.cmd' : ''}`);
   const env = { ...process.env, [`CARGO_TARGET_${target.toUpperCase().replace(/-/g, '_')}_LINKER`]: clang };
-  console.log(`cadenza-audio for ${target}`);
-  const run = spawnSync(
-    'cargo',
-    ['build', '--release', '--manifest-path', 'native/cadenza-audio/Cargo.toml', '--target', target],
-    { stdio: 'inherit', env, shell: process.platform === 'win32' },
-  );
-  if (run.status !== 0) process.exit(run.status || 1);
+  // the audio program, and the app's own USB audio driver (native/usb-direct, a JNI library)
+  for (const crate of ['cadenza-audio', 'usb-direct']) {
+    console.log(`${crate} for ${target}`);
+    const run = spawnSync(
+      'cargo',
+      ['build', '--release', '--manifest-path', `native/${crate}/Cargo.toml`, '--target', target],
+      { stdio: 'inherit', env, shell: process.platform === 'win32' },
+    );
+    if (run.status !== 0) process.exit(run.status || 1);
+  }
 }

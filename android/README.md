@@ -23,7 +23,7 @@ echo 'sdk.dir=C:/Users/33318/AppData/Local/Android/Sdk' > local.properties
 - 下载偶尔仍会被切断，重跑一次即可，已下载的部分 Gradle 会保留。
 - nodejs-mobile 不在仓库里，默认取 `%LOCALAPPDATA%\Android\nodejs-mobile\v18.20.4-icu`，可用 `-Pcadenza.nodeMobile=<目录>` 指定。它是自己从源码编译的：发布包没有 ICU（不能归一化文字、读不了 Unicode 属性），`libnode.so` 也只按 4 KB 页对齐。在 WSL 里运行 `android/node-mobile/build.sh`（要 Python 3.11，见 `docs/MAINTENANCE.md`），它下载 v18.20.4 的源码、NDK r24 和 Node 指定的 ICU 源码并逐个核对校验和，打开完整 ICU、按 16 KB 页链接，编出 arm64-v8a 与 x86_64 两份（八个并行时一份约半小时），产物在 WSL 的 `~/nm/out/v18.20.4-icu`，复制到上面的目录即可。
 
-应用要先在仓库根目录构建界面和宿主的 Node 包（`npm run build:android`）和音频程序（`npm run build:native:android`，要先 `rustup target add aarch64-linux-android x86_64-linux-android`），节奏模型（`node scripts/models.mjs`）也要在 `models/` 下，然后 `./gradlew :app:assembleDebug`；产物在 `app/build/outputs/apk/debug/app-debug.apk`，约 330 MB。探针是 `./gradlew :probe:assembleDebug`。两者都只含 arm64-v8a。
+应用要先在仓库根目录构建界面和宿主的 Node 包（`npm run build:android`）和音频程序与 USB 驱动（`npm run build:native:android`，`native/cadenza-audio` 与 `native/usb-direct`，要先 `rustup target add aarch64-linux-android x86_64-linux-android`），节奏模型（`node scripts/models.mjs`）也要在 `models/` 下，然后 `./gradlew :app:assembleDebug`；产物在 `app/build/outputs/apk/debug/app-debug.apk`，约 330 MB。探针是 `./gradlew :probe:assembleDebug`。两者都只含 arm64-v8a。
 
 应用的调试版开着 WebView 调试：电脑上的 Chrome 打开 `chrome://inspect` 可以看页面；Node 的输出在 logcat 的 `CadenzaNode`，应用一侧在 `CadenzaHost`。
 

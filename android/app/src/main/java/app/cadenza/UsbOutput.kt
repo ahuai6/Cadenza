@@ -35,8 +35,17 @@ object UsbOutput {
     private const val TAG = "CadenzaUsb"
     private const val ID_PREFIX = "usb:"
 
-    /** What a song's stream was given: the mixer's format, and whether it is bit-perfect. */
-    data class Applied(val rate: Int, val encoding: Int, val channels: Int, val bitPerfect: Boolean, val name: String)
+    /** What a song's stream was given: the mixer's format (or the device's, on the app's own driver: [UsbDirect], with
+     *  its bits and container), and whether it is bit-perfect. */
+    data class Applied(
+        val rate: Int,
+        val encoding: Int,
+        val channels: Int,
+        val bitPerfect: Boolean,
+        val name: String,
+        val bits: Int = 0,
+        val container: Int = 0,
+    )
 
     private lateinit var audio: AudioManager
     private val main = Handler(Looper.getMainLooper())
@@ -70,6 +79,8 @@ object UsbOutput {
 
                 override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
                     if (removed.none(::isUsb)) return
+                    // (the device the app's own driver holds leaves the system's list: it is still Hi-Fi's)
+                    if (removed.all(UsbDirect::holds)) return
                     val gone = device?.let { d -> removed.any { it.id == d.id } } == true
                     if (gone) {
                         device = null
@@ -86,11 +97,23 @@ object UsbOutput {
     private fun isUsb(d: AudioDeviceInfo) =
         d.isSink && (d.type == AudioDeviceInfo.TYPE_USB_DEVICE || d.type == AudioDeviceInfo.TYPE_USB_HEADSET)
 
-    private fun usbOutputs(): List<AudioDeviceInfo> =
-        if (!::audio.isInitialized) emptyList() else audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter(::isUsb)
+    /** The USB outputs: the system's, and the one the app's own driver holds (gone from the system's list meanwhile). */
+    private fun usbOutputs(): List<AudioDeviceInfo> {
+        if (!::audio.isInitialized) return emptyList()
+        val all = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter(::isUsb)
+        val held = UsbDirect.held
+        return if (held == null || all.any { it.id == held.id }) all else listOf(held) + all
+    }
 
-    /** Hi-Fi can be chosen: Android 14 or later (the mixer attributes) and a USB audio output plugged in. */
-    fun supported() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && usbOutputs().isNotEmpty()
+    /** Hi-Fi can be chosen: a USB audio output plugged in, and Android 14 or later (the mixer attributes) or the app's
+     *  own driver to play it with. */
+    fun supported() = usbOutputs().isNotEmpty() &&
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE || UsbDirect.usable())
+
+    /** A stream on the app's own driver: what it got. */
+    fun setDirect(a: Applied?) {
+        applied = a
+    }
 
     /** The device for a setting's id ("" or one gone: the first USB output). */
     fun pick(id: String): AudioDeviceInfo? {
@@ -159,6 +182,15 @@ object UsbOutput {
 
     /** A mixer's format as the page's Hi-Fi state reads it (HifiFormat). */
     fun formatJson(a: Applied): JSONObject {
+        if (a.bits > 0) {
+            return JSONObject()
+                .put("rate", a.rate)
+                .put("bits", a.bits)
+                .put("containerBits", a.container)
+                .put("fmt", "s${a.container}")
+                .put("ch", a.channels)
+                .put("exclusive", true)
+        }
         val bits = resolution(a.encoding)
         return JSONObject()
             .put("rate", a.rate)
@@ -188,6 +220,15 @@ object UsbOutput {
     private fun caps(d: AudioDeviceInfo): JSONObject {
         var rates = d.sampleRates.toSortedSet()
         var perfect = false
+        // (the app's own driver: what the device plays, untouched)
+        UsbDirect.rates(d)?.let { r ->
+            return JSONObject()
+                .put("name", d.productName.toString())
+                .put("exclusive", true)
+                .put("why", JSONObject.NULL)
+                .put("rates", JSONArray(r))
+                .put("mix", JSONObject.NULL)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val attrs = audio.getSupportedMixerAttributes(d)
             if (attrs.isNotEmpty()) rates = attrs.map { it.format.sampleRate }.toSortedSet()

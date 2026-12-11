@@ -77,6 +77,10 @@ val gatherAudio = tasks.register<Copy>("gatherAudio") {
             into(abi)
             rename { "libcadenza_audio.so" }
         }
+        // the app's own USB audio driver (native/usb-direct), loaded by UsbDirect.kt
+        from(File(repo, "native/usb-direct/target/$target/release/libcadenza_usb.so")) {
+            into(abi)
+        }
     }
     into(audioLibs)
 }
