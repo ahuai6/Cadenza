@@ -10,12 +10,8 @@ import type { ClassicTuning, Line, Word } from '../vendor/types';
 import { DEFAULT_CLASSIC_TUNING } from '../vendor/types';
 import { buildDisplayWordsFromLayoutUnits, buildPostLyricLayoutUnits } from '../vendor/utils/lyrics/cjkSemanticLayout';
 import { resolveLyricTextDirection } from '../vendor/utils/lyrics/textDirection';
-import { resolveThemeFontStack, resolveThemeFontWeight } from '../vendor/utils/fontStacks';
 import { resolveWordColor } from '../vendor/components/visualizer/wordColoring';
-import {
-  getGlowWordLineContainerMotion,
-  resolveGlowWordRenderProfile,
-} from '../vendor/components/visualizer/glowWordTiming';
+import { resolveGlowWordRenderProfile } from '../vendor/components/visualizer/glowWordTiming';
 import { buildGlowWordLayoutVariants, glowWordBodyVariants } from '../vendor/components/visualizer/glowWordVariants';
 import {
   getGlowWordOverflow,
@@ -24,11 +20,11 @@ import {
   measureGlowWordWidth,
   type GlowWordPlacement,
 } from '../vendor/components/visualizer/glowWordOverlap';
-import type { WorldLayer } from '../../core/layer';
-import { blurOf, loopKeyframes, MotionNode, type Target, type Variants } from '../motion';
+import type { Variants } from '../motion';
+import { cssLength, REM_PX } from '../cssLength';
 import { GlowWordSprite } from './glowWord';
-import { lineIndexAt } from './lineIndex';
-import type { EngineParam, FoliaEngine, FoliaEngineFrame, FoliaEngineSpec } from './types';
+import { AREA_HEIGHT, AREA_PADDING, clampFont, DomLineEngine, FIT_SLACK, MIN_FIT, type ShownLine } from './domLine';
+import type { EngineParam } from './types';
 
 const D = DEFAULT_CLASSIC_TUNING;
 /** Classic's settings on the style pages (upstream's ClassicSettingsPanel in its order). */
@@ -81,24 +77,9 @@ export const classicTuningOf = (t: Record<string, unknown> | undefined): Classic
   avoidOverlap: typeof t?.avoidOverlap === 'boolean' ? t.avoidOverlap : (D.avoidOverlap ?? false),
 });
 
-/** CSS px per rem (the page's root size upstream). */
-const REM = 16;
-/** The lyric area: 70vh tall with 2rem padding, its line at most max-w-6xl wide. */
-const AREA_HEIGHT = 0.7;
-const AREA_PADDING = 32;
-const LINE_MAX_WIDTH = 1152;
-/** The line box's height when the overlap spacing does not set it (upstream's min-height 300px). */
+/** The line at most max-w-6xl wide, and its box's height when the overlap spacing does not set it (min-height). */
+const LINE_MAX_WIDTH = 72 * REM_PX;
 const LINE_MIN_HEIGHT = 300;
-/** Never shrink a line below this share of its size, and a hair more than the ratio (useOverlapFit). */
-const MIN_FIT = 0.5;
-const FIT_SLACK = 0.98;
-
-/** The breathing float per intensity (upstream's configByIntensity): its reach (px) and period (s). */
-const FLOAT_BY_INTENSITY = {
-  calm: { distance: 10, duration: 8.5 },
-  normal: { distance: 14, duration: 7 },
-  chaotic: { distance: 18, duration: 5.8 },
-} as const;
 
 interface WordLayoutConfig {
   id: string;
@@ -121,61 +102,20 @@ interface LineLayoutConfig {
   reachBottom?: number;
 }
 
-/** A line on screen: its words placed in its box, its container's motion, and whether it is on its way out. */
-interface ShownLine {
-  key: number;
-  words: { sprite: GlowWordSprite; x: number; y: number }[];
-  /** its box in the frame (CSS px) */
-  box: { x: number; y: number; w: number; h: number };
-  container: MotionNode;
-  leaving: boolean;
-}
-
-/** A length as upstream writes the margins ('0.8rem', '12.3px'). */
-const lengthPx = (value: string) => (value.endsWith('rem') ? parseFloat(value) * REM : parseFloat(value) || 0);
-
-/** upstream's isCJK is unused by its layout; the font size is its CSS clamp() at the frame's width */
-const pixelFontSize = (fontScale: number, width: number) =>
-  Math.max(2.25 * fontScale * REM, Math.min((6 * fontScale * width) / 100, 4.5 * fontScale * REM));
-
-export interface ClassicOptions extends FoliaEngineSpec {
-  tuning?: Record<string, unknown>;
-}
-
-export class ClassicEngine implements FoliaEngine {
+export class ClassicEngine extends DomLineEngine {
   readonly id = 'classic';
-  private readonly canvas = document.createElement('canvas');
-  private readonly g = this.canvas.getContext('2d')!;
-  private readonly lines: Line[];
-  private tuning: ClassicTuning;
-  private shown: ShownLine[] = [];
-  private shownIndex = -2;
-  private sizeKey = '';
-  private W = 0;
-  private H = 0;
-  private px = 1;
-  private fontReady = false;
-  private destroyed = false;
+  private tuning: ClassicTuning = classicTuningOf(this.spec.tuning);
 
-  constructor(private readonly spec: ClassicOptions) {
-    this.lines = spec.lines;
-    this.tuning = classicTuningOf(spec.tuning);
+  protected layoutKey() {
+    return JSON.stringify(this.tuning);
   }
 
-  get ready() {
-    return true;
+  protected floatMultiplier() {
+    return this.tuning.breathingFloatMultiplier;
   }
 
-  get hasLyrics() {
-    return this.lines.length > 0;
-  }
-
-  private get fontStack() {
-    return resolveThemeFontStack(this.spec.theme);
-  }
-
-  private get fontWeight() {
-    return resolveThemeFontWeight(this.spec.theme, 700);
+  setTuning(tuning: Record<string, unknown>) {
+    this.tuning = classicTuningOf(tuning);
   }
 
   /** The words a line shows (upstream's displayWords: its layout units, or its raw words in the legacy layout). */
@@ -363,7 +303,7 @@ export class ClassicEngine implements FoliaEngine {
   }
 
   /** The line laid out in the frame and its words made, entering at `now`. */
-  private enter(line: Line, now: number): ShownLine {
+  protected enter(line: Line, now: number): ShownLine {
     const theme = this.spec.theme;
     const words = this.displayWords(line);
     const innerWidth = Math.min(this.W - AREA_PADDING * 2, LINE_MAX_WIDTH);
@@ -375,9 +315,14 @@ export class ClassicEngine implements FoliaEngine {
     let built: ReturnType<ClassicEngine['configure']>;
     let flowed: ReturnType<ClassicEngine['flow']>;
     for (let pass = 0; ; pass++) {
-      pxFontSize = pixelFontSize(this.spec.fontScale * fit, this.W);
+      pxFontSize = clampFont(
+        2.25 * this.spec.fontScale * fit,
+        6 * this.spec.fontScale * fit,
+        4.5 * this.spec.fontScale * fit,
+        this.W,
+      );
       built = this.configure(line, words, pxFontSize);
-      const margins = built.wordConfigs.map((c) => lengthPx(c.marginRight));
+      const margins = built.wordConfigs.map((c) => cssLength(c.marginRight, pxFontSize));
       flowed = this.flow(
         built.wordWidths,
         margins,
@@ -398,164 +343,44 @@ export class ClassicEngine implements FoliaEngine {
       this.tuning.enableWordRotation,
     ) as unknown as Variants;
     const font = `${this.fontWeight} ${pxFontSize}px ${this.fontStack}`;
-    const motion = getGlowWordLineContainerMotion(profile);
-    const container = new MotionNode({}, null, motion.initial as Target, { opacity: 1, scale: 1, filter: 'none' });
-    container.to(motion.animate as Target, now);
     const box = {
       x: (this.W - innerWidth) / 2,
       y: (this.H - flowed.height) / 2,
       w: innerWidth,
       h: flowed.height,
     };
+    const placed = words.map((word, i) => {
+      const config = built.wordConfigs[i]!;
+      const roll = Math.sin(line.startTime * 7.31 + i * 12.97) * 43758.5453;
+      return {
+        ...flowed.places[i]!,
+        sprite: new GlowWordSprite({
+          word,
+          config,
+          layoutVariants,
+          bodyVariants: glowWordBodyVariants as unknown as Variants,
+          baseColor: theme.primaryColor,
+          activeColor: resolveWordColor(word.text, theme.wordColors, theme.accentColor),
+          profile,
+          isChorus: Boolean(line.isChorus),
+          font,
+          fontPx: pxFontSize,
+          width: built.wordWidths[i] ?? 0,
+          rippleRoll: roll - Math.floor(roll),
+        }),
+      };
+    });
     return {
       key: line.startTime,
       box,
-      container,
+      container: this.containerFor(line, now),
       leaving: false,
-      words: words.map((word, i) => {
-        const config = built.wordConfigs[i]!;
-        const roll = Math.sin(line.startTime * 7.31 + i * 12.97) * 43758.5453;
-        return {
-          ...flowed.places[i]!,
-          sprite: new GlowWordSprite({
-            word,
-            config,
-            layoutVariants,
-            bodyVariants: glowWordBodyVariants as unknown as Variants,
-            baseColor: theme.primaryColor,
-            activeColor: resolveWordColor(word.text, theme.wordColors, theme.accentColor),
-            profile,
-            isChorus: Boolean(line.isChorus),
-            font,
-            fontPx: pxFontSize,
-            width: built.wordWidths[i] ?? 0,
-            rippleRoll: roll - Math.floor(roll),
-          }),
-        };
-      }),
+      update(t, now) {
+        for (const w of placed) w.sprite.update(t, now);
+      },
+      draw(g, now, state) {
+        for (const w of placed) w.sprite.draw(g, w.x, w.y, now, state);
+      },
     };
-  }
-
-  /** The line playing at `t` on screen: a new one enters, the one it replaces leaves where it stood. */
-  private follow(t: number, now: number) {
-    const index = lineIndexAt(this.lines, t);
-    if (index === this.shownIndex) return;
-    this.shownIndex = index;
-    const line = index >= 0 ? this.lines[index] : null;
-    for (const shown of this.shown) {
-      if (shown.leaving) continue;
-      shown.leaving = true;
-      const profile = resolveGlowWordRenderProfile(this.lines.find((l) => l.startTime === shown.key) ?? null);
-      shown.container.to(getGlowWordLineContainerMotion(profile).exit as Target, now);
-    }
-    if (line) this.shown.push(this.enter(line, now));
-  }
-
-  private resize(f: FoliaEngineFrame) {
-    const px = Math.min(2, f.px);
-    const width = Math.max(1, Math.round(f.W * px));
-    const height = Math.max(1, Math.round(f.H * px));
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
-    }
-    this.W = f.W;
-    this.H = f.H;
-    this.px = px;
-    const key = `${f.W}|${f.H}|${this.spec.fontScale}|${JSON.stringify(this.tuning)}`;
-    if (key !== this.sizeKey) {
-      // (a new size lays the line out again in place, as a re-render does)
-      this.sizeKey = key;
-      this.shown = [];
-      this.shownIndex = -2;
-    }
-  }
-
-  /** The clock the motion runs on: the screen's, or song time for an export (so a frame always comes out the same). */
-  private now(f: FoliaEngineFrame) {
-    return f.purpose === 'offline' ? f.t : performance.now() / 1000;
-  }
-
-  private draw(f: FoliaEngineFrame) {
-    const now = this.now(f);
-    const g = this.g;
-    this.follow(f.t, now);
-    for (const shown of this.shown) for (const w of shown.words) w.sprite.update(f.t, now);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    // the lyric area's breathing float, about its centre
-    const multiplier = this.tuning.breathingFloatMultiplier;
-    let floatY = 0;
-    let floatScale = 1;
-    if (multiplier > 0 && !this.spec.still) {
-      const { distance, duration } =
-        FLOAT_BY_INTENSITY[this.spec.theme.animationIntensity] ?? FLOAT_BY_INTENSITY.normal;
-      const reach = distance * multiplier;
-      floatY = loopKeyframes([0, -reach, 0, reach * 0.45, 0], duration, now);
-      floatScale = loopKeyframes([1, 1 + 0.01 * multiplier, 1, 1 - 0.005 * multiplier, 1], duration, now);
-    }
-    const cx = this.W / 2;
-    const cy = this.H / 2;
-    for (const shown of this.shown) {
-      const opacity = shown.container.get('opacity', now, 1);
-      if (opacity <= 0.002) continue;
-      const scale = shown.container.get('scale', now, 1);
-      const blur = blurOf(shown.container.get('filter', now, 'none'));
-      const bx = shown.box.x + shown.box.w / 2;
-      const by = shown.box.y + shown.box.h / 2;
-      g.setTransform(this.px, 0, 0, this.px, 0, 0);
-      g.translate(cx, cy + floatY);
-      g.scale(floatScale, floatScale);
-      g.translate(bx - cx, by - cy);
-      g.scale(scale, scale);
-      g.translate(-shown.box.w / 2, -shown.box.h / 2);
-      const k = this.px * floatScale * scale;
-      const state = { alpha: opacity, sigma: blur * k };
-      for (const w of shown.words) w.sprite.draw(g, w.x, w.y, now, state);
-    }
-    // (a line that has left is let go)
-    this.shown = this.shown.filter(
-      (s) => !s.leaving || s.container.moving(now) || s.container.get('opacity', now, 1) > 0.002,
-    );
-    g.setTransform(1, 0, 0, 1, 0, 0);
-  }
-
-  async prepare(f: FoliaEngineFrame, signal: AbortSignal) {
-    if (this.destroyed || !this.hasLyrics) return;
-    if (!this.fontReady) {
-      // (the theme's font, waited for a moment so the first line is laid out in it)
-      const load = document.fonts.load(`${this.fontWeight} 48px ${this.fontStack}`).catch(() => []);
-      await Promise.race([load, new Promise((r) => setTimeout(r, 400))]);
-      this.fontReady = true;
-      if (signal.aborted || this.destroyed) return;
-    }
-    this.resize(f);
-    this.draw(f);
-  }
-
-  render(f: FoliaEngineFrame): WorldLayer | null {
-    if (this.destroyed || !this.hasLyrics) return null;
-    this.resize(f);
-    this.draw(f);
-    if (f.alpha < 1) {
-      this.g.globalCompositeOperation = 'destination-in';
-      this.g.globalAlpha = f.alpha;
-      this.g.fillRect(0, 0, this.canvas.width, this.canvas.height);
-      this.g.globalCompositeOperation = 'source-over';
-      this.g.globalAlpha = 1;
-    }
-    return { source: this.canvas, width: this.canvas.width, height: this.canvas.height };
-  }
-
-  setTuning(tuning: Record<string, unknown>) {
-    this.tuning = classicTuningOf(tuning);
-  }
-
-  destroy() {
-    if (this.destroyed) return;
-    this.destroyed = true;
-    this.shown = [];
-    this.canvas.width = 0;
-    this.canvas.height = 0;
   }
 }

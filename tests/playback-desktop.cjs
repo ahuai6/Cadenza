@@ -293,6 +293,7 @@ async function run(route, crash = false) {
         'machi',
         'diorama',
         'classic',
+        'partita',
         'story',
       ]) {
         api.chooseSongPreset({ kind: 'pairing', id });

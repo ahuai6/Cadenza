@@ -51,6 +51,7 @@ describe('themes', () => {
       machi: 'f-latent',
       diorama: 'f-latent',
       classic: 'f-latent',
+      partita: 'f-latent',
     });
   });
   // (4.0.0: a theme chosen is locked as a look's preset is — it was an unsaved custom copy, and edits went into it

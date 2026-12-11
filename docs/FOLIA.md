@@ -65,6 +65,8 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `framer-motion`（DOM 风格的动画） | `src/folia/motion.ts`：用 framer-motion 自己的生成器（`motion-dom` 13.4.2 的 spring、keyframes、默认过渡、颜色与滤镜插值）按引擎给的时钟取值，屏幕上是界面时间，导出是歌曲时间 |
 | `classic/Visualizer.tsx` | `src/folia/engines/classic.ts`（重写：整句的随机排版、词距与防重叠、flex 换行、行的进出（旧行在原处离场）、整片歌词区的呼吸浮动逐步照搬；字幕和等待文字是 Cadenza 的） |
 | `utils/lyrics/cjkSemanticLayout.ts`（显示用的词组） | 原样 |
+| `partita/partitaLayout.ts`、`partitaOverlap.ts`（云阶的分段、错位与防重叠间距） | 原样（三处没用到的声明按 `noUnusedLocals` 修补） |
+| `partita/VisualizerPartita.tsx`、`PartitaChunk.tsx` | `src/folia/engines/partita.ts`（重写：一列的 flex 排版、每段自己的滑入与引导线、长句缩小与防重叠的缩放逐步照搬；防重叠给出的 `calc()`、`max()` 长度由 `src/folia/cssLength.ts` 算成像素）；歌词区、浮动和行的进出与流光共用 `src/folia/engines/domLine.ts` |
 | `utils/lyrics/parserCore.ts`（歌词解析） | `src/folia/shim/parserCore.ts`（只留认出间奏行的函数：Cadenza 自己解析歌词） |
 | `three`（three.js） | 真正的 three.js，与上游同为 0.185（空间界面一起从 0.160 升上来） |
 | `services/lucideIconResolver.ts`（动态载入 lucide-react） | `src/folia/shim/lucideIconResolver.ts`（从内置的 Lucide SVG 解析，只给有内置的图标） |
@@ -108,7 +110,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 
 ## 还没搬的
 
-按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama），以及 DOM 加 framer-motion 的流光（classic，画布重画）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 still、tilt、partita、claddagh、cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
+按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama），以及 DOM 加 framer-motion 的流光（classic）、云阶（partita）（画布重画）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 still、tilt、claddagh、cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
 
 ## 授权与注意
 

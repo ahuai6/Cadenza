@@ -92,7 +92,10 @@
     "src/components/visualizer/glowWordTiming.ts",
     "src/components/visualizer/glowWordVariants.ts",
     "src/components/visualizer/glowWordOverlap.ts",
-    "src/components/visualizer/wordGlow.ts"
+    "src/components/visualizer/wordGlow.ts",
+    "src/components/visualizer/partita/partitaLayout.ts",
+    "src/components/visualizer/partita/partitaOverlap.ts",
+    "src/components/visualizer/runtime.ts"
   ],
   "extract": [
     {
@@ -415,6 +418,24 @@
       "why": "Cadenza type-checks with noImplicitOverride: the Pass methods these passes override say so.",
       "find": "    dispose() {\n        this.targets.forEach(target => target.dispose());",
       "replace": "    override dispose() {\n        this.targets.forEach(target => target.dispose());"
+    },
+    {
+      "file": "src/components/visualizer/partita/partitaLayout.ts",
+      "why": "Unused upstream (noUnusedLocals): exported so the module compiles unchanged otherwise.",
+      "find": "const isCJK = (text: string) =>",
+      "replace": "export const isCJK = (text: string) =>"
+    },
+    {
+      "file": "src/components/visualizer/partita/partitaLayout.ts",
+      "why": "Unused upstream (noUnusedLocals): exported so the module compiles unchanged otherwise.",
+      "find": "const getTargetColumnCount = (",
+      "replace": "export const getTargetColumnCount = ("
+    },
+    {
+      "file": "src/components/visualizer/partita/partitaOverlap.ts",
+      "why": "Unused upstream (noUnusedLocals): the direction is read by nothing.",
+      "find": "        const direction = row.rtl ? 'rtl' : 'ltr';\n",
+      "replace": ""
     }
   ],
   "assets": [
