@@ -143,6 +143,7 @@ async function main() {
     'diorama',
     'classic',
     'partita',
+    'still',
   ].includes(steady.swap?.motion);
   assert.ok(
     folia ? !!steady.swap : steady.swap?.atPassage,

@@ -1,6 +1,22 @@
 // The themes (theme/style.ts PAIRINGS): each pairs a style and a look that exist, Folia's on a backdrop that exists, and
 // a style taken whole from a theme reads as that theme until it is changed.
-import { describe, it, expect } from 'vitest';
+import { vi, describe, it, expect } from 'vitest';
+// (the render modules make their scratch canvases as they load: a canvas that draws nothing is enough here)
+vi.hoisted(() => {
+  const inert: object = new Proxy(() => inert, {
+    get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : inert),
+    apply: () => inert,
+  });
+  (globalThis as Record<string, unknown>).OffscreenCanvas ??= class {
+    constructor(
+      public width = 0,
+      public height = 0,
+    ) {}
+    getContext() {
+      return inert;
+    }
+  };
+});
 import {
   PAIRINGS,
   MOTIONS,
@@ -16,6 +32,8 @@ import {
 } from '../../src/theme/style';
 import { effects } from '../../src/render/effects/registry';
 import '../../src/render/effects/foliaBackdrops';
+// (4.5.0 after: Folia's Still pairs with Cadenza's plain ground, which is one of Cadenza's own backdrops)
+import '../../src/render/effects/backdrops';
 
 describe('themes', () => {
   it('pair styles and looks that exist, each style once', () => {
@@ -52,6 +70,7 @@ describe('themes', () => {
       diorama: 'f-latent',
       classic: 'f-latent',
       partita: 'f-latent',
+      still: 'solid',
     });
   });
   // (4.0.0: a theme chosen is locked as a look's preset is — it was an unsaved custom copy, and edits went into it

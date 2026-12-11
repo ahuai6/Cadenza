@@ -6,7 +6,6 @@
 // snow and the dew, the frame's uniforms. Upstream's own animation frames, its resize observer and its React shell are
 // Cadenza's (frames asked for by the engine, the frame's size, its captions).
 import type { WorldLayer } from '../../core/layer';
-import type { Theme } from '../vendor/types';
 import { resolveThemeFontStack, resolveThemeFontWeight } from '../vendor/utils/fontStacks';
 import { resolveLucideIconNames } from '../shim/lucideIconResolver';
 import { buildNebbiaLines, NEBBIA_DEFAULT_DOODLES } from '../vendor/components/visualizer/nebbia/nebbiaChars';
@@ -50,6 +49,7 @@ import {
 } from '../vendor/services/beatFx/beatFxLive';
 import { liveBands } from '../live';
 import { nextTask } from '../../core/frames';
+import { isDaylight } from './daylight';
 import type { EngineParam, FoliaEngine, FoliaEngineFrame, FoliaEngineSpec } from './types';
 
 const AQUA_BEAT = BEAT_EFFECT_IDS.nebbiaAquaBeat;
@@ -138,13 +138,6 @@ function tuningOf(t: Record<string, unknown> | undefined): NebbiaTuning {
   return out;
 }
 
-/** A theme is the daytime one when its ground is light (upstream reads the app's day or night). */
-function daylight(theme: Theme) {
-  const hex = theme.backgroundColor.replace('#', '');
-  const c = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.5;
-}
-
 export interface NebbiaOptions extends FoliaEngineSpec {
   tuning?: Record<string, unknown>;
 }
@@ -206,7 +199,7 @@ export class NebbiaEngine implements FoliaEngine {
         this.snow = new NebbiaSnow();
         this.gl.setFlakeAtlas(...this.snow.atlas());
       }
-      this.gl.mistTint = daylight(spec.theme) ? [0.86, 0.89, 0.92] : [0.07, 0.08, 0.1];
+      this.gl.mistTint = isDaylight(spec.theme) ? [0.86, 0.89, 0.92] : [0.07, 0.08, 0.1];
       this.applyTheme();
     } catch (error) {
       // (a shader that does not build: no picture, as upstream's shell then shows only the line)

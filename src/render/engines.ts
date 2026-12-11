@@ -14,6 +14,7 @@ import { FumeEngine, FUME_PARAMS } from '../folia/engines/fume';
 import { NebbiaEngine, NEBBIA_PARAMS } from '../folia/engines/nebbia';
 import { ClassicEngine, CLASSIC_PARAMS } from '../folia/engines/classic';
 import { PartitaEngine, PARTITA_PARAMS } from '../folia/engines/partita';
+import { StillEngine } from '../folia/engines/still';
 import { MetaphorEngine, METAPHOR_PARAMS } from '../folia/engines/metaphor';
 import { MachiEngine, MACHI_PARAMS } from '../folia/engines/machi';
 import { DioramaEngine, DIORAMA_PARAMS } from '../folia/engines/diorama';
@@ -97,6 +98,7 @@ const worlds = {
   lumiere: { create: (input) => new LumiereEngine(input), params: LUMIERE_PARAMS, usesCover: false },
   classic: { create: (input) => new ClassicEngine(input), params: CLASSIC_PARAMS, usesCover: false },
   partita: { create: (input) => new PartitaEngine(input), params: PARTITA_PARAMS, usesCover: false },
+  still: { create: (input) => new StillEngine(input), params: [], usesCover: false },
   fume: { create: (input) => new FumeEngine(input), params: FUME_PARAMS, usesCover: false },
   diorama: { create: (input) => new DioramaEngine(input), params: DIORAMA_PARAMS, usesCover: false },
   machi: {
