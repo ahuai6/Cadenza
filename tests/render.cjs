@@ -911,8 +911,64 @@ const CHECKS = {
           g.drawImage(sr2.cv, 0, 0);
         }),
       );
+      // the blur (GPU compositor, step 3): a sharp picture blurred by σ = 2 and σ = 12 (the second halved twice first),
+      // its result scaled up onto a canvas as the frame does it, against the canvas filter blur() of the same picture
+      const blurOf = (sigma, edge) => {
+        const BW = 256,
+          BH = 128,
+          src = document.createElement('canvas');
+        src.width = BW;
+        src.height = BH;
+        const sg = src.getContext('2d');
+        sg.fillStyle = '#e05030';
+        sg.fillRect(40, 30, 90, 60);
+        sg.fillStyle = 'rgba(40, 90, 220, 0.8)';
+        sg.beginPath();
+        sg.arc(170, 64, 36, 0, Math.PI * 2);
+        sg.fill();
+        const px = (cv) => cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, BW, BH).data;
+        const ref = document.createElement('canvas');
+        ref.width = BW;
+        ref.height = BH;
+        const rg = ref.getContext('2d', { willReadFrequently: true });
+        rg.filter = `blur(${sigma}px)`;
+        rg.drawImage(src, 0, 0);
+        const { surface, scale } = c.blur(src, BW, BH, sigma, edge);
+        const shown = c.present(surface, true),
+          out = document.createElement('canvas');
+        out.width = BW;
+        out.height = BH;
+        const og = out.getContext('2d', { willReadFrequently: true });
+        og.imageSmoothingEnabled = true;
+        og.imageSmoothingQuality = 'medium';
+        og.drawImage(shown, 0, 0, surface.w, surface.h, 0, 0, BW, BH);
+        const A = px(ref),
+          B = px(out);
+        let worst = 0,
+          sum = 0,
+          at = null;
+        // (premultiplied, as the frame adds them; the outer 3σ is left out: the canvas filter's own edge treatment)
+        const m = Math.ceil(sigma * 3);
+        let n = 0;
+        for (let y = 0; y < BH; y++)
+          for (let x = 0; x < BW; x++) {
+            if (edge === 'extend' && (x < m || y < m || x >= BW - m || y >= BH - m)) continue;
+            const i = (y * BW + x) * 4;
+            for (let j = 0; j < 4; j++) {
+              const d = Math.abs(
+                j < 3 ? (A[i + j] * A[i + 3]) / 255 - (B[i + j] * B[i + 3]) / 255 : A[i + 3] - B[i + 3],
+              );
+              if (d > worst) at = [x, y, j, A[i + 3], B[i + 3]];
+              worst = Math.max(worst, d);
+              sum += d;
+              n++;
+            }
+          }
+        return { worst: +worst.toFixed(1), mean: +(sum / n).toFixed(2), scale, at };
+      };
+      const blur = { small: blurOf(2, 'clear'), large: blurOf(12, 'clear') };
       c.dispose();
-      return { modes, group, groups, placed, again, colour, filtered };
+      return { modes, group, groups, placed, again, colour, filtered, blur };
     });
     if (r.none) return ok('compose: a WebGL2 device', false);
     for (const [mode, d] of Object.entries(r.modes))
@@ -930,6 +986,15 @@ const CHECKS = {
     ok('compose: a surface of the device drawn the right way up', r.again.worst <= 2, JSON.stringify(r.again));
     ok('compose: a colour layer as the canvas fills one', r.colour.worst <= 2, JSON.stringify(r.colour));
     ok('compose: saturate() and brightness() as the canvas filters', r.filtered.worst <= 3, JSON.stringify(r.filtered));
+    ok(
+      'compose: blur() on the GPU as the canvas filter blurs, halved first for a wide one',
+      r.blur.small.mean < 1 &&
+        r.blur.large.mean < 1.5 &&
+        r.blur.small.worst <= 12 &&
+        r.blur.large.worst <= 16 &&
+        r.blur.large.scale === 4,
+      JSON.stringify(r.blur),
+    );
   },
   async layers(p) {
     const r = await p.evaluate(async () => {

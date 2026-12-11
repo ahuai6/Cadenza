@@ -144,7 +144,56 @@ void main() {
   color = compositeOver(texelFetch(backdrop, ivec2(gl_FragCoord.xy), 0), s, mode);
 }`;
 
-function compile(gl: WebGL2RenderingContext) {
+/* The blur (CSS blur(): a Gaussian of standard deviation σ, Filter Effects Level 1 §13.1). The picture is first halved
+   until σ is at most BLUR_SIGMA_MAX of its pixels (each halving a 2×2 average, one bilinear tap: nothing aliases), then
+   blurred by two one-dimensional Gaussians (across, then down) at that size: at a few hundred pixels whatever σ was.
+   The result stays small; it is scaled up where it is drawn (bilinear), as the canvas paths did with their working
+   pictures. Outside the picture is either its own edge carried on (a frame: the borders blur like the middle) or
+   nothing (a picture with room around it: CSS's transparent black). */
+const BLUR_SIGMA_MAX = 3;
+/** taps either side of the middle at the most (3σ at BLUR_SIGMA_MAX) */
+const BLUR_TAPS = 9;
+const BLUR_VERTEX = /* glsl */ `#version 300 es
+layout(location = 0) in vec2 corner;
+void main() { gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0); }`;
+const BLUR_FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+uniform sampler2D source;
+// the texture's size, the part of it read (its first rows and columns, as kept), the target's size (px); the step
+// between taps in the part's px (zero: no blur, a plain resample), σ in the part's px
+uniform vec2 texSize;
+uniform vec2 readSize;
+uniform vec2 targetSize;
+uniform vec2 dir;
+uniform float sigma;
+// 1: an uploaded picture, its top row first (read upside down, so every surface keeps the top at the top row);
+// 1: nothing outside the part (else its edge carried on)
+uniform int flip;
+uniform int clear;
+out vec4 color;
+vec4 tap(vec2 px) {
+  if (clear == 1 && (px.x < 0.0 || px.y < 0.0 || px.x > readSize.x || px.y > readSize.y)) return vec4(0.0);
+  px = clamp(px, vec2(0.5), readSize - 0.5);
+  if (flip == 1) px.y = readSize.y - px.y;
+  return texture(source, px / texSize);
+}
+void main() {
+  // (where this pixel's middle falls in the part read)
+  vec2 at = gl_FragCoord.xy / targetSize * readSize;
+  if (sigma <= 0.0) { color = tap(at); return; }
+  vec4 sum = tap(at);
+  float total = 1.0;
+  for (int i = 1; i <= ${BLUR_TAPS}; i++) {
+    float x = float(i);
+    if (x > 3.0 * sigma + 0.5) break;
+    float k = exp(-0.5 * x * x / (sigma * sigma));
+    sum += (tap(at + dir * x) + tap(at - dir * x)) * k;
+    total += 2.0 * k;
+  }
+  color = sum / total;
+}`;
+
+function compile(gl: WebGL2RenderingContext, vertex = VERTEX, fragment = FRAGMENT) {
   const shader = (type: number, src: string) => {
     const s = gl.createShader(type)!;
     gl.shaderSource(s, src);
@@ -153,8 +202,8 @@ function compile(gl: WebGL2RenderingContext) {
     return s;
   };
   const p = gl.createProgram()!;
-  gl.attachShader(p, shader(gl.VERTEX_SHADER, VERTEX));
-  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, FRAGMENT));
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vertex));
+  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fragment));
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'program');
   return p;
@@ -181,6 +230,11 @@ export class Compositor {
     | 'targetSize',
     WebGLUniformLocation
   >;
+  private blurProg: WebGLProgram | null = null;
+  private blurU: Record<
+    'texSize' | 'readSize' | 'targetSize' | 'dir' | 'sigma' | 'flip' | 'clear',
+    WebGLUniformLocation
+  > | null = null;
   private readonly images = new Map<Image, { tex: WebGLTexture; used: number }>();
   private spare: Surface[] = [];
   private held: Surface[] = [];
@@ -280,16 +334,118 @@ export class Compositor {
   }
   private lastOut: Surface | null = null;
 
-  /** Set a composition into the device's canvas, its top left w × h, for one copy onto the page (drawImage). */
-  present(s: Surface) {
+  /** Set a composition into the device's canvas, its top left w × h, for one copy onto the page (drawImage). With
+   *  `guard`, its last row and column are repeated once beyond it: a copy scaled up samples a texel past the part it
+   *  reads, which is otherwise whatever the shared canvas last held there (a sliver of another layer at the edge). */
+  present(s: Surface, guard = false) {
     const gl = this.gl;
-    const y = fitWebglSurface(this.canvas, s.w, s.h);
+    const g = guard ? 1 : 0;
+    const y = fitWebglSurface(this.canvas, s.w + g, s.h + g) + g;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, s.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
     // (a surface keeps its top row at the bottom, as a framebuffer does; the canvas shows its top at the top)
     gl.blitFramebuffer(0, 0, s.w, s.h, 0, y, s.w, y + s.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    if (guard) {
+      // (the bottom row below it, the right column beside it, and the corner: the surface's own edge carried on)
+      gl.blitFramebuffer(0, 0, s.w, 1, 0, y - 1, s.w, y, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.blitFramebuffer(s.w - 1, 0, s.w, s.h, s.w, y, s.w + 1, y + s.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.blitFramebuffer(s.w - 1, 0, s.w, 1, s.w, y - 1, s.w + 1, y, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return this.canvas;
+  }
+
+  /** `source` blurred by σ = `sigma` of its pixels, as CSS blur() does — its top left `sw` × `sh` px (an image or a
+   *  surface may be larger than the part wanted). The result is a surface `scale` times smaller than that part (a power
+   *  of two, to be scaled up where it is drawn), valid until the next composition or blur. `edge`: 'extend' carries the
+   *  picture's own edge on beyond it, 'clear' leaves nothing there (CSS). */
+  blur(
+    source: Image | Surface,
+    sw: number,
+    sh: number,
+    sigma: number,
+    edge: 'extend' | 'clear' = 'clear',
+  ): { surface: Surface; scale: number } {
+    const gl = this.gl;
+    this.frame++;
+    this.stats = { draws: 0, copies: 0, uploads: 0, groups: 0 };
+    // (the composition or blur before this one is no longer anyone's to read)
+    const before = this.lastOut;
+    this.lastOut = null;
+    if (before) this.spare.push(before);
+    if (!this.blurProg) {
+      const p = (this.blurProg = compile(gl, BLUR_VERTEX, BLUR_FRAGMENT));
+      const at = (n: string) => gl.getUniformLocation(p, n)!;
+      this.blurU = {
+        texSize: at('texSize'),
+        readSize: at('readSize'),
+        targetSize: at('targetSize'),
+        dir: at('dir'),
+        sigma: at('sigma'),
+        flip: at('flip'),
+        clear: at('clear'),
+      };
+      gl.useProgram(p);
+      gl.uniform1i(at('source'), 0);
+    }
+    const u = this.blurU!;
+    gl.useProgram(this.blurProg);
+    gl.bindVertexArray(this.vao);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u.clear, edge === 'clear' ? 1 : 0);
+    const uploaded = !isSurface(source);
+    // what is read: a texture, its size, the part of it wanted, and whether its top row is first (an uploaded picture)
+    let tex = isSurface(source) ? source.tex : this.upload(source),
+      [tw, th] = isSurface(source) ? [source.w, source.h] : sizeOf(source),
+      w = sw,
+      h = sh,
+      flip = uploaded ? 1 : 0;
+    const pass = (into: Surface, dir: [number, number], s: number) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, into.fbo);
+      gl.viewport(0, 0, into.w, into.h);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform2f(u.texSize, tw, th);
+      gl.uniform2f(u.readSize, w, h);
+      gl.uniform2f(u.targetSize, into.w, into.h);
+      gl.uniform2f(u.dir, dir[0], dir[1]);
+      gl.uniform1f(u.sigma, s);
+      gl.uniform1i(u.flip, flip);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      this.stats.draws++;
+      // (what is read next: this surface, all of it, kept as a framebuffer keeps it)
+      tex = into.tex;
+      tw = w = into.w;
+      th = h = into.h;
+      flip = 0;
+    };
+    let scale = 1;
+    const used: Surface[] = [];
+    // the halvings, until σ is at most BLUR_SIGMA_MAX of the working picture's pixels
+    while (sigma / scale > BLUR_SIGMA_MAX && w > 8 && h > 8) {
+      const into = this.take(Math.max(2, Math.ceil(w / 2)), Math.max(2, Math.ceil(h / 2)));
+      pass(into, [0, 0], 0);
+      used.push(into);
+      scale *= 2;
+    }
+    const s = sigma / scale,
+      across = this.take(w, h),
+      down = this.take(w, h);
+    pass(across, [1, 0], s);
+    pass(down, [0, 1], s);
+    used.push(across);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindVertexArray(null);
+    for (const x of used) this.give(x);
+    this.trim();
+    // (the result stays out of the spare surfaces until the next composition or blur)
+    this.lastOut = down;
+    return { surface: down, scale };
   }
 
   dispose() {
@@ -305,6 +461,7 @@ export class Compositor {
     this.spare = this.held = [];
     this.lastOut = null;
     gl.deleteProgram(this.prog);
+    if (this.blurProg) gl.deleteProgram(this.blurProg);
     gl.deleteVertexArray(this.vao);
   }
 
