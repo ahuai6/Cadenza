@@ -55,7 +55,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `types.ts` | 由同步脚本抽出需要的声明到 `src/folia/vendor/types.ts` |
 | `utils/lyrics/graphemeTiming.ts`、`renderHints.ts`、`wordSegmentation.ts`、`utils/fontStacks.ts`、`colorMix.ts` | 原样 |
 | `pixi.js` | 真正的 Pixi 8，经 `src/folia/host.ts` 的渲染器绘制；上游的 `pixiWebGLContext.ts`、`pixiProgramLinks.ts` 原样搬来，用于提前建上下文和在页面之外链接着色器 |
-| `components/visualizer/backgrounds/*`（通用、隐现、空、莫奈、漫游；React 图层） | `src/folia/backgrounds.ts` 逐格画在 Cadenza 的画布上（`src/render/effects/foliaBackdrops.ts` 登记成背景）；纯计算的部分（隐现的速度与配色、空的着色器、莫奈的上色与漂移、漫游的放大量、通用的封面柔焦）由同步脚本抽出原样使用 |
+| `components/visualizer/backgrounds/*`（通用、隐现、空、莫奈、漫游；React 图层） | `src/folia/backgrounds.ts` 逐格画在 Cadenza 的画布上（`src/render/effects/foliaBackdrops.ts` 登记成背景）。上游的每个图层（底色、封面、Paper 着色器、几何图形、粒子、渐变、遮罩）一一对应合成器的图层（`core/compositor.ts`），在共享的 WebGL2 设备上叠好后一次画进画面；Paper 着色器用它自己的顶点程序与片元程序跑在同一个设备上（`src/folia/paper.ts`），不再各开一个上下文。纯计算的部分（隐现的速度与配色、空的着色器、莫奈的上色与漂移、漫游的放大量、通用的封面柔焦）由同步脚本抽出原样使用 |
 | `@paper-design/shaders-react` | `src/folia/paper.ts`：用同一个套件的 `ShaderMount` 与片段着色器，依歌曲时间画一格 |
 | 背景配色 | 只用 Cadenza 外观的颜色（背景、文字、强调、闪光色）与封面取色；不接 Folia 的主题色生成 |
 

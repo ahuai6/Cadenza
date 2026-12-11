@@ -780,8 +780,8 @@ const CHECKS = {
     );
   },
   // the world layers (docs/records/WORLD-LAYERS.md): what Pixi's renderers keep between frames, and the liquid field's shader
-  // the frame compositor (render/compositor.ts): every CSS blend mode, an isolated group and a transform, drawn on the
-  // GPU and read back, against the W3C formulas computed on the CPU (render/blend.ts)
+  // the frame compositor (core/compositor.ts): every CSS blend mode, an isolated group and a transform, drawn on the
+  // GPU and read back, against the W3C formulas computed on the CPU (core/blend.ts)
   async compose(p) {
     const r = await p.evaluate(() => {
       const { Compositor, BLEND_MODES, composite } = H.compositor;
@@ -878,8 +878,41 @@ const CHECKS = {
         composite('normal', [0, 0, 0, 0], sr.px(x, y)),
       );
       c.release(kept);
+      // a colour layer and a filtered image (4.5.0 after: what Folia's backgrounds use), against the 2D canvas drawing
+      // the same — fillRect at an alpha, drawImage under ctx.filter — read back the same way
+      const canvasRef = (draw) => {
+        const out = document.createElement('canvas');
+        out.width = W;
+        out.height = Hh;
+        const g = out.getContext('2d', { willReadFrequently: true });
+        g.drawImage(bd.cv, 0, 0);
+        draw(g);
+        const d = g.getImageData(0, 0, W, Hh).data;
+        return (x, y) => {
+          const i = (y * W + x) * 4,
+            a = d[i + 3] / 255;
+          return [(d[i] / 255) * a, (d[i + 1] / 255) * a, (d[i + 2] / 255) * a, a];
+        };
+      };
+      const colour = diff(
+        read(c.compose(W, Hh, [{ source: bd.cv }, { color: [0.2, 0.6, 0.4, 1], opacity: 0.35 }])),
+        canvasRef((g) => {
+          g.globalAlpha = 0.35;
+          g.fillStyle = 'rgb(51, 153, 102)';
+          g.fillRect(0, 0, W, Hh);
+        }),
+      );
+      const filtered = diff(
+        read(
+          c.compose(W, Hh, [{ source: bd.cv }, { source: sr2.cv, filter: [{ saturate: 1.3 }, { brightness: 0.9 }] }]),
+        ),
+        canvasRef((g) => {
+          g.filter = 'saturate(1.3) brightness(0.9)';
+          g.drawImage(sr2.cv, 0, 0);
+        }),
+      );
       c.dispose();
-      return { modes, group, groups, placed, again };
+      return { modes, group, groups, placed, again, colour, filtered };
     });
     if (r.none) return ok('compose: a WebGL2 device', false);
     for (const [mode, d] of Object.entries(r.modes))
@@ -895,6 +928,8 @@ const CHECKS = {
       JSON.stringify(r.placed),
     );
     ok('compose: a surface of the device drawn the right way up', r.again.worst <= 2, JSON.stringify(r.again));
+    ok('compose: a colour layer as the canvas fills one', r.colour.worst <= 2, JSON.stringify(r.colour));
+    ok('compose: saturate() and brightness() as the canvas filters', r.filtered.worst <= 3, JSON.stringify(r.filtered));
   },
   async layers(p) {
     const r = await p.evaluate(async () => {

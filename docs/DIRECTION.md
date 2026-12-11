@@ -71,7 +71,8 @@ Cadenza 是以本地音乐为核心的播放器和视觉创作平台。日常状
   - 手机竖屏：歌曲列表一直延伸到屏幕底部，不再在播放条上方截成圆角；底栏和播放条换成顶栏那样的磨砂背景。特效歌词按钮改成醒目的实心圆钮。
   - 切换风格时恢复遮罩：遮罩在渲染层级上盖住旧画面（磨砂），封面卡片只在还没有画面时出现；不再用删掉遮罩的办法避开手机上封面盖住画面的问题。
   - 「关于」页：版本、版权、所有基本功能免费、联网服务的政策由各服务决定、赞赏自愿；鸣谢上游；赞赏码与可展开的赞助者名单（目前为空，`src/app/sponsors.ts`）。赞赏码图片放进 `src/app/assets/support/` 即显示。
-  - GPU 合成正式开工（用户要求，真机实测尚未做）：第一步「合成层与 CSS 图层原件」完成——`render/blend.ts` 照 W3C Compositing and Blending Level 1 实现 16 种混合模式和预乘 source-over（另加 Level 2 的 plus-lighter），`render/compositor.ts` 在共享的 WebGL2 设备上按图层（来源、混合模式、不透明度、变换、隔离组）合成；`npm run test:render compose` 在 Chromium 里逐种模式与参考公式比对。还没有接进实时画面，下一步是 Folia 背景的胶水按上游图层清单改用它。
+  - GPU 合成正式开工（用户要求，真机实测尚未做）：第一步「合成层与 CSS 图层原件」完成——`core/blend.ts`（原 `render/blend.ts`）照 W3C Compositing and Blending Level 1 实现 16 种混合模式和预乘 source-over（另加 Level 2 的 plus-lighter），`core/compositor.ts`（原 `render/compositor.ts`）在共享的 WebGL2 设备上按图层（来源、混合模式、不透明度、变换、隔离组）合成；`npm run test:render compose` 在 Chromium 里逐种模式与参考公式比对。还没有接进实时画面，下一步是 Folia 背景的胶水按上游图层清单改用它。
+  - 第二步（2026-12-11）：合成器与混合模式移到 `core/`（Folia 也要用，它在 render 之下）；合成器加上颜色层、CSS 的 saturate() 与 brightness() 滤镜、不变的图片只上传一次、组的遮罩（mask-image）。Folia 的五种背景按上游图层清单改由合成器叠好、一次画进画面，Paper 着色器改在共享设备上运行（每种着色器不再各开一个 WebGL 上下文和隐藏元素），通用背景的几何图形与粒子改成画一次的小图按变换摆放，不再每帧画路径。与改动前逐格对照（`tests/folia-bg-ab.cjs`，两种主题、静止与动态）：平均色差 0.37% 以内，线框图形边缘少数像素差到 11 级。没有 WebGL2 时通用与莫奈退回画布绘制。下一步是导演与 Cadenza 自己的背景和特效。
 - 2026-12-08（用户的一批要求，提交 24f323b 之后）：
   - 特效歌词提前准备下一首画面的机制关闭（`visual.ts` 的 `MAKE_AHEAD`，代码保留）：它让上一首的结尾卡顿。换歌由遮罩盖住，画面准备好一秒后遮罩才淡出。
   - 手机上歌曲单击就播放，根本不区分单击和双击（`form.ts` 的 `tapStarts`）；电脑上仍是单击选中、双击播放。点正在播放的那首会从头重播（用户改定）。

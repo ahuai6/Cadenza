@@ -28,8 +28,8 @@ import * as beat from '../folia/vendor/services/beatFx/beatFxLive';
 import { engineFor } from '../render/engines';
 import { setLiquidGpu } from '../render/liquidGl';
 import * as pixi from 'pixi.js';
-import { Compositor } from '../render/compositor';
-import { BLEND_MODES, composite } from '../render/blend';
+import { Compositor } from '../core/compositor';
+import { BLEND_MODES, composite } from '../core/blend';
 import { HostHandle } from '../folia/host';
 
 const canvas = document.createElement('canvas');

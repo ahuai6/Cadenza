@@ -12,9 +12,13 @@
    mode the frame so far is first copied (a blit), and the layer's fragments read that copy as their backdrop and write
    the whole result — CSS's formula, not an approximation by blend factors.
 
-   This is the first part of the frame compositor (docs/DIRECTION.md, 合成层): what the director's and Folia's layers
-   are to be put together with. */
-import { webglDevice, observeWebgl, fitWebglSurface } from '../core/webgl';
+   A layer may also be a plain colour over its box (a CSS background-color), and an image may carry the colour filters
+   CSS writes as saturate() and brightness() (Filter Effects Level 1, §13: an feColorMatrix and an feComponentTransfer
+   each, applied in turn and clamped between, in sRGB as Chromium applies the filter shorthands).
+
+   This is the frame compositor (docs/DIRECTION.md, 合成层): what the director's and Folia's layers are put together
+   with. Passes that draw onto the device themselves (Folia's Paper shaders) draw into its surfaces (`compositor()`). */
+import { webglDevice, observeWebgl, fitWebglSurface } from './webgl';
 import { BLEND_GLSL, blendIndex, type BlendMode, type RGBA } from './blend';
 
 /** a 2D transform as CSS and the canvas write it: [a, b, c, d, e, f], x' = a·x + c·y + e, y' = b·x + d·y + f (px) */
@@ -37,6 +41,21 @@ export interface ImageLayer {
   /** the size it is drawn at before the transform (px; its own size if left out) */
   width?: number;
   height?: number;
+  /** colour filters, in order (CSS filter) */
+  filter?: Filter[];
+  /** the picture does not change between compositions (a sprite, a baked gradient): uploaded once, not every time */
+  steady?: boolean;
+}
+/** A colour filter as CSS writes one: saturate(s) or brightness(b). */
+export type Filter = { saturate: number } | { brightness: number };
+/** A plain colour (straight alpha, 0..1) over a box: the whole target, or `width` × `height` placed by `transform`. */
+export interface ColorLayer {
+  color: RGBA;
+  blend?: BlendMode;
+  opacity?: number;
+  transform?: Matrix;
+  width?: number;
+  height?: number;
 }
 export interface GroupLayer {
   layers: Layer[];
@@ -45,9 +64,31 @@ export interface GroupLayer {
   /** composited apart first, then as one (CSS isolation). Opacity below 1 or a blend mode other than normal isolate
    *  the group whatever this says, as in CSS. */
   isolate?: boolean;
+  /** CSS mask-image (alpha): a picture over the whole target whose alpha the group is multiplied by; it isolates the
+   *  group. Taken as steady (uploaded once). */
+  mask?: Image;
 }
-export type Layer = ImageLayer | GroupLayer;
+export type Layer = ImageLayer | ColorLayer | GroupLayer;
 const isGroup = (l: Layer): l is GroupLayer => 'layers' in l;
+const isColor = (l: Layer): l is ColorLayer => 'color' in l;
+/** the most filters one layer takes */
+const MAX_FILTERS = 4;
+/** A filter's matrix (column-major mat3, as WebGL takes it): Filter Effects Level 1 §13.2 (saturate) and §13.2's
+ *  brightness, a linear transfer with slope b. */
+export function filterMatrix(f: Filter): number[] {
+  if ('brightness' in f) {
+    const b = Math.max(0, f.brightness);
+    return [b, 0, 0, 0, b, 0, 0, 0, b];
+  }
+  const s = Math.max(0, f.saturate);
+  // (rows as the spec writes them, R' = r0·R + r1·G + r2·B …, stored column by column)
+  const rows = [
+    [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s],
+    [0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s],
+    [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s],
+  ];
+  return [0, 1, 2].flatMap((c) => rows.map((r) => r[c]));
+}
 const isSurface = (s: Image | Surface): s is Surface => 'fbo' in s;
 
 /** how many compositions an uploaded image's texture is kept without being used again */
@@ -74,11 +115,30 @@ uniform sampler2D source;
 uniform sampler2D backdrop;
 uniform float opacity;
 uniform int mode;
+uniform int solid;
+uniform vec4 fill;
+uniform mat3 filters[${MAX_FILTERS}];
+uniform int filterCount;
+uniform int masked;
+uniform sampler2D maskImage;
+uniform vec2 targetSize;
 in vec2 uv;
 out vec4 color;
 ${BLEND_GLSL}
 void main() {
-  vec4 s = texture(source, uv) * opacity;
+  vec4 s = solid == 1 ? vec4(fill.rgb * fill.a, fill.a) : texture(source, uv);
+  if (filterCount > 0 && s.a > 0.0) {
+    // (filters work on the colour itself: unpremultiplied, each step clamped)
+    vec3 c = s.rgb / s.a;
+    for (int i = 0; i < ${MAX_FILTERS}; i++) {
+      if (i >= filterCount) break;
+      c = clamp(filters[i] * c, 0.0, 1.0);
+    }
+    s = vec4(c * s.a, s.a);
+  }
+  // (a mask covers the whole target, its top row first)
+  if (masked == 1) s *= texture(maskImage, vec2(gl_FragCoord.x / targetSize.x, 1.0 - gl_FragCoord.y / targetSize.y)).a;
+  s *= opacity;
   // (normal: the fixed-function blend does source-over; the others write the whole result over a copy of the frame)
   if (mode == 0) { color = s; return; }
   color = compositeOver(texelFetch(backdrop, ivec2(gl_FragCoord.xy), 0), s, mode);
@@ -106,7 +166,21 @@ export class Compositor {
   private readonly generation: number;
   private readonly prog: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
-  private readonly u: Record<'matrix' | 'size' | 'target' | 'flipSource' | 'opacity' | 'mode', WebGLUniformLocation>;
+  private readonly u: Record<
+    | 'matrix'
+    | 'size'
+    | 'target'
+    | 'flipSource'
+    | 'opacity'
+    | 'mode'
+    | 'solid'
+    | 'fill'
+    | 'filters'
+    | 'filterCount'
+    | 'masked'
+    | 'targetSize',
+    WebGLUniformLocation
+  >;
   private readonly images = new Map<Image, { tex: WebGLTexture; used: number }>();
   private spare: Surface[] = [];
   private held: Surface[] = [];
@@ -129,10 +203,17 @@ export class Compositor {
       flipSource: at('flipSource'),
       opacity: at('opacity'),
       mode: at('mode'),
+      solid: at('solid'),
+      fill: at('fill'),
+      filters: at('filters'),
+      filterCount: at('filterCount'),
+      masked: at('masked'),
+      targetSize: at('targetSize'),
     };
     gl.useProgram(this.prog);
     gl.uniform1i(at('source'), 0);
     gl.uniform1i(at('backdrop'), 1);
+    gl.uniform1i(at('maskImage'), 2);
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -157,6 +238,10 @@ export class Compositor {
   }
   alive() {
     return !this.lost && !this.gl.isContextLost();
+  }
+  /** the device this compositor draws on (for passes that draw into its surfaces themselves) */
+  get device(): WebGL2RenderingContext {
+    return this.gl;
   }
 
   /** A surface of its own for a pass to draw into (kept until `release`). */
@@ -238,7 +323,7 @@ export class Compositor {
   /** A group that need not be apart (normal, opaque, not asked to be isolated) is its layers in its parent's place. */
   private *unwrap(layers: Layer[]): Generator<Layer> {
     for (const l of layers) {
-      if (isGroup(l) && !l.isolate && (l.opacity ?? 1) >= 1 && (l.blend ?? 'normal') === 'normal')
+      if (isGroup(l) && !l.isolate && !l.mask && (l.opacity ?? 1) >= 1 && (l.blend ?? 'normal') === 'normal')
         yield* this.unwrap(l.layers);
       else yield l;
     }
@@ -249,15 +334,25 @@ export class Compositor {
     const opacity = Math.max(0, Math.min(1, layer.opacity ?? 1));
     const mode = blendIndex(layer.blend ?? 'normal');
     if (opacity <= 0) return target;
-    let source: Surface | Image,
+    let source: Surface | Image | null = null,
       own: Surface | null = null,
       width: number,
       height: number,
-      transform: Matrix | undefined;
-    if (isGroup(layer)) {
+      transform: Matrix | undefined,
+      filters: Filter[] = [],
+      fill: RGBA | null = null,
+      mask: Image | undefined,
+      steady = false;
+    if (isColor(layer)) {
+      fill = layer.color;
+      width = layer.width ?? target.w;
+      height = layer.height ?? target.h;
+      transform = layer.transform;
+    } else if (isGroup(layer)) {
       this.stats.groups++;
       own = this.flatten(target.w, target.h, layer.layers, [0, 0, 0, 0]);
       source = own;
+      mask = layer.mask;
       width = target.w;
       height = target.h;
     } else {
@@ -266,6 +361,8 @@ export class Compositor {
       width = layer.width ?? sw;
       height = layer.height ?? sh;
       transform = layer.transform;
+      filters = (layer.filter ?? []).slice(0, MAX_FILTERS);
+      steady = layer.steady === true;
     }
     let backdrop: Surface | null = null;
     if (mode !== 0) {
@@ -283,7 +380,12 @@ export class Compositor {
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
     gl.viewport(0, 0, target.w, target.h);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, isSurface(source) ? source.tex : this.upload(source));
+    gl.bindTexture(
+      gl.TEXTURE_2D,
+      source === null ? null : isSurface(source) ? source.tex : this.upload(source, steady),
+    );
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, mask ? this.upload(mask, true) : null);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, backdrop ? backdrop.tex : null);
     const m = transform ?? [1, 0, 0, 1, 0, 0];
@@ -291,7 +393,13 @@ export class Compositor {
     gl.uniform2f(this.u.size, width, height);
     gl.uniform2f(this.u.target, target.w, target.h);
     // (a surface keeps its top row at the bottom: read upside down; an uploaded image keeps its top row first)
-    gl.uniform1f(this.u.flipSource, isSurface(source) ? 1 : 0);
+    gl.uniform1f(this.u.flipSource, source !== null && isSurface(source) ? 1 : 0);
+    gl.uniform1i(this.u.solid, fill ? 1 : 0);
+    if (fill) gl.uniform4f(this.u.fill, ...fill);
+    gl.uniform1i(this.u.filterCount, filters.length);
+    gl.uniform1i(this.u.masked, mask ? 1 : 0);
+    gl.uniform2f(this.u.targetSize, target.w, target.h);
+    if (filters.length) gl.uniformMatrix3fv(this.u.filters, false, filters.flatMap(filterMatrix));
     gl.uniform1f(this.u.opacity, opacity);
     gl.uniform1i(this.u.mode, mode);
     if (mode === 0) {
@@ -301,15 +409,19 @@ export class Compositor {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     this.stats.draws++;
     gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
     if (backdrop) this.give(backdrop);
     if (own) this.give(own);
     return target;
   }
-  private upload(image: Image) {
+  private upload(image: Image, steady = false) {
     const gl = this.gl;
     let entry = this.images.get(image);
+    let fresh = false;
     if (!entry) {
+      fresh = true;
       entry = { tex: gl.createTexture()!, used: 0 };
       gl.bindTexture(gl.TEXTURE_2D, entry.tex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -318,13 +430,14 @@ export class Compositor {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.images.set(image, entry);
     }
-    // (an image is taken as it is now, each composition: a canvas is drawn again between frames)
-    if (entry.used !== this.frame) {
+    // (an image is taken as it is now, each composition — a canvas is drawn again between frames — unless it is
+    // steady: then once)
+    if (fresh || (!steady && entry.used !== this.frame)) {
       gl.bindTexture(gl.TEXTURE_2D, entry.tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
       this.stats.uploads++;
-      entry.used = this.frame;
     }
+    entry.used = this.frame;
     return entry.tex;
   }
   private take(w: number, h: number): Surface {
@@ -369,4 +482,13 @@ function sizeOf(image: Image): [number, number] {
   if (typeof HTMLVideoElement !== 'undefined' && image instanceof HTMLVideoElement)
     return [image.videoWidth, image.videoHeight];
   return [image.width, image.height];
+}
+
+/** The window's compositor on its one device (made again when the device is lost and restored); null without WebGL2. */
+let shared: Compositor | null = null;
+export function compositor(): Compositor | null {
+  if (shared && !shared.alive()) {
+    shared = null;
+  }
+  return (shared ??= Compositor.create());
 }

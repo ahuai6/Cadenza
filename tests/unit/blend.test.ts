@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLEND_MODES, BLEND_GLSL, blendColor, composite, type RGBA } from '../../src/render/blend';
+import { BLEND_MODES, BLEND_GLSL, blendColor, composite, type RGBA } from '../../src/core/blend';
 
 // (values worked out by hand from W3C Compositing and Blending Level 1, §9 and §10)
 const close = (a: number[], b: number[], eps = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) <= eps);

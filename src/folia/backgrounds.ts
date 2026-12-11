@@ -19,6 +19,7 @@ import {
   HalftoneDotsTypes,
 } from '@paper-design/shaders';
 import { PaperLayer, sizing, color, imageOf, noiseTexture } from './paper';
+import { compositor, type Layer, type Surface, type Filter } from '../core/compositor';
 import {
   resolveLatentBroadbandEnergy,
   resolveLatentOnsetPulse,
@@ -111,24 +112,32 @@ function scratch(slot: { c?: HTMLCanvasElement }, w: number, h: number) {
   }
   return c;
 }
-/** Draws `pic` over the area, scaled by `s` about its middle (CSS `transform: scale(s)` on a full-size layer). */
-function layer(
-  g: Ctx,
-  f: BgFrame,
-  pic: Pic,
-  s = 1,
-  alpha = 1,
-  op: GlobalCompositeOperation = 'source-over',
-  filter = '',
-) {
-  g.save();
-  g.globalAlpha = alpha;
-  g.globalCompositeOperation = op;
-  if (filter) g.filter = filter;
-  const w = f.w * s,
-    h = f.h * s;
-  g.drawImage(pic, f.x + (f.w - w) / 2, f.y + (f.h - h) / 2, w, h);
-  g.restore();
+/** '#rrggbb' as a straight RGBA colour, 0..1 */
+const rgba = (hex: string, a = 1): [number, number, number, number] => [
+  parseInt(hex.slice(1, 3), 16) / 255,
+  parseInt(hex.slice(3, 5), 16) / 255,
+  parseInt(hex.slice(5, 7), 16) / 255,
+  a,
+];
+/** A full-area layer (upstream: an absolutely positioned box over the whole background) scaled by `s` about its middle
+ *  (CSS `transform: scale(s)`), in a target `w` × `h`. */
+const box = (source: Surface, w: number, h: number, s = 1, more: Partial<Layer> = {}): Layer => ({
+  source,
+  width: w * s,
+  height: h * s,
+  transform: [1, 0, 0, 1, (w - w * s) / 2, (h - h * s) / 2],
+  ...more,
+});
+/** The background's layers put together on the GPU (core/compositor.ts), bottom first as upstream stacks them, and set
+ *  into the frame in one copy. False without a GPU compositor. */
+function composite(g: Ctx, f: BgFrame, layers: (w: number, h: number) => Layer[]): boolean {
+  const c = compositor();
+  if (!c) return false;
+  const w = Math.max(1, Math.round(f.w * f.px)),
+    h = Math.max(1, Math.round(f.h * f.px));
+  const canvas = c.present(c.compose(w, h, layers(w, h)));
+  g.drawImage(canvas, 0, 0, w, h, f.x, f.y, f.w, f.h);
+  return true;
 }
 const fill = (g: Ctx, f: BgFrame, c: string, alpha = 1) => {
   g.save();
@@ -228,9 +237,9 @@ const CLIP = {
 };
 export function drawCommon(g: Ctx, f: BgFrame, p: P) {
   const useCover = bool(p.cover, false) && !!f.cover;
+  let coverPic: HTMLCanvasElement | null = null;
   if (useCover) {
     // FluidBackground: the theme ground at 0.8, the blurred cover (its overlay gradient baked in) over it
-    fill(g, f, f.theme.backgroundColor, 0.8);
     const C = common.cover;
     const cw = COVER_CANVAS_WIDTH,
       ch = Math.max(1, Math.round((cw * f.h) / f.w));
@@ -240,31 +249,34 @@ export function drawCommon(g: Ctx, f: BgFrame, p: P) {
       C.baked = bakeBlurredCover(f.cover as unknown as ImageBitmap, cw, ch, f.w);
       C.colours = '';
     }
-    const out = scratch(C.out, cw, ch);
     const colours = `${ck}|${f.theme.primaryColor}|${f.theme.secondaryColor}`;
+    // (a new canvas for new colours: the compositor takes the picture as steady, uploaded once)
+    if (C.colours !== colours) C.out = {};
+    const out = scratch(C.out, cw, ch);
     if (C.colours !== colours) {
       C.colours = colours;
       drawCover(out, C.baked, f.theme.primaryColor, f.theme.secondaryColor);
     }
-    g.save();
-    g.imageSmoothingEnabled = true;
-    (g as CanvasRenderingContext2D).imageSmoothingQuality = 'high';
-    g.drawImage(out, f.x, f.y, f.w, f.h);
-    g.restore();
+    coverPic = out;
   }
-  fill(g, f, f.theme.backgroundColor, useCover ? clamp(num(p.opacity, 0.75), 0, 1) : 1);
-  if (f.still) return vignette(g, f, p);
   if (common.seed !== f.seed || !common.geo) {
     common.seed = f.seed;
     common.geo = geometry(f.seed);
   }
+  if (commonOnGpu(g, f, p, coverPic)) return;
+  if (coverPic) {
+    fill(g, f, f.theme.backgroundColor, 0.8);
+    g.save();
+    g.imageSmoothingEnabled = true;
+    (g as CanvasRenderingContext2D).imageSmoothingQuality = 'high';
+    g.drawImage(coverPic, f.x, f.y, f.w, f.h);
+    g.restore();
+  }
+  fill(g, f, f.theme.backgroundColor, coverPic ? clamp(num(p.opacity, 0.75), 0, 1) : 1);
+  if (f.still) return vignette(g, f, p);
   const t = f.t;
   if (bool(p.shapes, true)) {
-    const band = (k: string) =>
-      k === 'default' ? f.bands.power : (f.bands as Record<string, number>)[k === 'lowMid' ? 'lowMid' : k];
-    const scales: Record<string, number> = {};
-    for (const k of ['bass', 'lowMid', 'mid', 'treble', 'default'])
-      scales[k] = bandScale(spring(k, f.playing ? band(k) : 0, f.dt));
+    const scales = shapeScales(f);
     // (sizes are CSS px on Folia's page; Cadenza's frame is 720 units tall, a 1080p page's 2/3)
     const unit = f.h / 1080;
     for (const s of common.geo.shapes) {
@@ -321,6 +333,142 @@ export function drawCommon(g: Ctx, f: BgFrame, p: P) {
   }
   vignette(g, f, p);
 }
+/** The band scales the shapes are drawn at, from the springs (GeometricBackground's useSpring per band). */
+function shapeScales(f: BgFrame) {
+  const band = (k: string) =>
+    k === 'default' ? f.bands.power : (f.bands as Record<string, number>)[k === 'lowMid' ? 'lowMid' : k];
+  const scales: Record<string, number> = {};
+  for (const k of ['bass', 'lowMid', 'mid', 'treble', 'default'])
+    scales[k] = bandScale(spring(k, f.playing ? band(k) : 0, f.dt));
+  return scales;
+}
+
+/* The common background on the GPU: GeometricBackground's stack as layers — the ground, the cover, the shapes and the
+   particles (each a small picture drawn once and placed by a CSS-like transform every frame, as the browser moves a
+   laid-out element), the vignette (a picture per size). Nothing is rasterised again per frame. */
+/** the band scale's steps a shape's picture is made at (it is drawn at its exact size from the next step up) */
+const SCALE_STEP = 0.05;
+const sprites = new Map<string, HTMLCanvasElement>();
+/** the pictures kept at most (shapes × scale steps of a song or two) */
+const SPRITES_KEEP = 400;
+function sprite(key: string, w: number, h: number, draw: (q: CanvasRenderingContext2D) => void) {
+  let c = sprites.get(key);
+  if (c) {
+    // (kept in use order: the least recent go first)
+    sprites.delete(key);
+    sprites.set(key, c);
+    return c;
+  }
+  c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w));
+  c.height = Math.max(1, Math.ceil(h));
+  draw(c.getContext('2d')!);
+  sprites.set(key, c);
+  while (sprites.size > SPRITES_KEEP) sprites.delete(sprites.keys().next().value as string);
+  return c;
+}
+/** a picture of `side` px placed with its middle at (x, y), turned by `rot` and scaled by `k` */
+const placed = (side: number, x: number, y: number, rot: number, k: number) => {
+  const a = k * Math.cos(rot),
+    b = k * Math.sin(rot),
+    h = side / 2;
+  return [a, b, -b, a, x - h * a + h * b, y - h * b - h * a] as [number, number, number, number, number, number];
+};
+function commonOnGpu(g: Ctx, f: BgFrame, p: P, coverPic: HTMLCanvasElement | null): boolean {
+  if (!compositor() || typeof document === 'undefined') return false;
+  const px = f.px,
+    th = f.theme;
+  return composite(g, f, (w, h) => {
+    const layers: Layer[] = [];
+    if (coverPic) {
+      layers.push({ color: rgba(th.backgroundColor), opacity: 0.8 });
+      layers.push({ source: coverPic, width: w, height: h, steady: true });
+    }
+    layers.push({ color: rgba(th.backgroundColor), opacity: coverPic ? clamp(num(p.opacity, 0.75), 0, 1) : 1 });
+    if (!f.still && bool(p.shapes, true) && common.geo) {
+      const scales = shapeScales(f);
+      const unit = f.h / 1080,
+        t = f.t;
+      for (const s of common.geo.shapes) {
+        const u = loop(t, s.duration, s.delay),
+          dir = s.reverse ? -1 : 1,
+          tri = u < 0.5 ? u * 2 : 2 - u * 2;
+        const dx = (-15 + 30 * tri) * dir * unit,
+          dy = (30 - 60 * tri) * dir * unit,
+          rot = ((s.initialRotation + 360 * u) * Math.PI) / 180;
+        const scale = scales[getShapeScaleKey(s)];
+        const step = 0.95 + Math.ceil((scale - 0.95) / SCALE_STEP - 1e-6) * SCALE_STEP;
+        // (the picture at the next scale step up, with room for the outline; drawn down to the exact size)
+        const base = s.size * unit * px * step,
+          side = Math.ceil(base + 4 * px);
+        const outline = (s.type === 'circle' || s.type === 'square') && !s.filled;
+        const pic = sprite(
+          `s|${s.type}|${outline}|${th.secondaryColor}|${side}|${base.toFixed(2)}|${px}`,
+          side,
+          side,
+          (q) => {
+            q.translate(side / 2, side / 2);
+            const half = base / 2;
+            q.beginPath();
+            if (s.type === 'circle') q.arc(0, 0, half, 0, Math.PI * 2);
+            else if (s.type === 'square') q.rect(-half, -half, base, base);
+            else
+              CLIP[s.type].forEach(([cx, cy], i) =>
+                i ? q.lineTo(-half + cx * base, -half + cy * base) : q.moveTo(-half + cx * base, -half + cy * base),
+              );
+            q.closePath();
+            if (outline) {
+              q.strokeStyle = th.secondaryColor;
+              q.lineWidth = px;
+              q.stroke();
+            } else {
+              q.fillStyle = th.secondaryColor;
+              q.fill();
+            }
+          },
+        );
+        const cx = (s.initialX / 100) * f.w + (s.size * unit) / 2 + dx,
+          cy = (s.initialY / 100) * f.h + (s.size * unit) / 2 + dy;
+        layers.push({
+          source: pic,
+          steady: true,
+          opacity: s.opacity,
+          transform: placed(pic.width, cx * px, cy * px, rot, scale / step),
+        });
+      }
+      for (const q of common.geo.particles) {
+        const u = loop(t, q.duration, q.delay),
+          a = q.opacity * (u < 0.5 ? u * 2 : 2 - u * 2);
+        if (a <= 0.002) continue;
+        const r = (q.size * unit * px) / 2,
+          side = Math.ceil(2 * r + 2);
+        const dot = sprite(`p|${th.accentColor}|${side}|${r.toFixed(2)}`, side, side, (c) => {
+          c.fillStyle = th.accentColor;
+          c.beginPath();
+          c.arc(side / 2, side / 2, r, 0, Math.PI * 2);
+          c.fill();
+        });
+        const x = (q.left / 100) * f.w + (q.size * unit) / 2,
+          y = (q.top / 100) * f.h + (q.size * unit) / 2 - 100 * unit * u;
+        layers.push({ source: dot, steady: true, opacity: a, transform: placed(side, x * px, y * px, 0, 1) });
+      }
+    }
+    if (bool(p.vignette, true)) {
+      // radial-gradient(circle, transparent 40%, rgba(0,0,0,.6) 100%): a circle to the farthest corner
+      const v = sprite(`v|${w}x${h}`, w, h, (c) => {
+        const r = Math.hypot(w, h) / 2,
+          gr = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, r);
+        gr.addColorStop(0.4, 'rgba(0,0,0,0)');
+        gr.addColorStop(1, 'rgba(0,0,0,0.6)');
+        c.fillStyle = gr;
+        c.fillRect(0, 0, w, h);
+      });
+      layers.push({ source: v, steady: true });
+    }
+    return layers;
+  });
+}
+
 function vignette(g: Ctx, f: BgFrame, p: P) {
   if (!bool(p.vignette, true)) return;
   // radial-gradient(circle, transparent 40%, rgba(0,0,0,.6) 100%): a circle to the farthest corner
@@ -371,7 +519,6 @@ export function drawLatent(g: Ctx, f: BgFrame, p: P) {
     L = latent,
     dt = f.dt;
   const cols = resolveLatentShaderColors(f.coverColors, f.theme as Theme, tu.colorSource);
-  fill(g, f, f.theme.backgroundColor);
   const paused = !f.playing;
   // LatentBackground's frame loop, step for step
   L.playing = ease(L.playing, paused ? 0 : 1, 1 - Math.exp(-(dt * 1000) / 300), 1 / 60);
@@ -395,8 +542,10 @@ export function drawLatent(g: Ctx, f: BgFrame, p: P) {
   const showMesh = tu.displayMode !== 'dithering',
     showDither = tu.displayMode !== 'mesh';
   const size = { w: Math.round(f.w), h: Math.round(f.h), maxPixels: MAX_SHADER_PIXELS };
+  let mesh: Surface | null = null,
+    dither: Surface | null = null;
   if (showMesh) {
-    const pic = L.mesh.draw(
+    mesh = L.mesh.draw(
       meshGradientFragmentShader,
       {
         u_colors: cols.mesh.map(color),
@@ -409,20 +558,9 @@ export function drawLatent(g: Ctx, f: BgFrame, p: P) {
       },
       { ...size, frameMs: L.meshFrame },
     );
-    if (pic)
-      layer(
-        g,
-        f,
-        pic,
-        1.025 + L.power * 0.018,
-        1,
-        'source-over',
-        // (held still, Folia's loop never runs, so the layer keeps no filter)
-        f.still ? '' : `saturate(${1.04 + L.midv * 0.34}) brightness(${0.94 + L.power * 0.16})`,
-      );
   }
   if (showDither) {
-    const pic = L.dither.draw(
+    dither = L.dither.draw(
       ditheringFragmentShader,
       {
         u_colorBack: color(cols.ditheringBack),
@@ -434,78 +572,88 @@ export function drawLatent(g: Ctx, f: BgFrame, p: P) {
       },
       { ...size, frameMs: L.ditherFrame },
     );
-    if (pic)
-      layer(
-        g,
-        f,
-        pic,
-        1.015 + L.bass * 0.025,
-        showMesh ? Math.min(1, tu.ditheringOpacity + L.bass * 0.25) : 1,
-        showMesh ? 'soft-light' : 'source-over',
-      );
   }
-  if (tu.overlayEnabled && tu.overlayOpacity > 0) fill(g, f, f.theme.backgroundColor, tu.overlayOpacity);
+  // LatentBackground's stack: the ground, the mesh (its motion filter), the dithering (soft light over the mesh), the
+  // overlay
+  const drawn = composite(g, f, (w, h) => {
+    const layers: Layer[] = [{ color: rgba(f.theme.backgroundColor) }];
+    // (held still, Folia's loop never runs, so the layer keeps no filter)
+    const filter: Filter[] = f.still ? [] : [{ saturate: 1.04 + L.midv * 0.34 }, { brightness: 0.94 + L.power * 0.16 }];
+    if (mesh) layers.push(box(mesh, w, h, 1.025 + L.power * 0.018, { filter }));
+    if (dither)
+      layers.push(
+        box(dither, w, h, 1.015 + L.bass * 0.025, {
+          opacity: showMesh ? Math.min(1, tu.ditheringOpacity + L.bass * 0.25) : 1,
+          blend: showMesh ? 'soft-light' : 'normal',
+        }),
+      );
+    if (tu.overlayEnabled && tu.overlayOpacity > 0)
+      layers.push({ color: rgba(f.theme.backgroundColor), opacity: tu.overlayOpacity });
+    return layers;
+  });
+  if (!drawn) fill(g, f, f.theme.backgroundColor);
 }
 
 /* ---------------- 空 (sora): sparse drifting stars on black (or white in a light look) ---------------- */
 const sora = {
-  gl: null as WebGLRenderingContext | null,
-  canvas: null as HTMLCanvasElement | null,
+  /** the compositor the program below was made on (a new one is a new device: made again) */
+  on: null as unknown,
   prog: null as WebGLProgram | null,
+  vao: null as WebGLVertexArrayObject | null,
+  out: null as Surface | null,
   time: 0,
   failed: false,
 };
-function soraGl() {
-  // (a context the driver took away — a reset, a sleep — draws nothing ever after: it is made anew, as engine/ssaa.ts does)
-  if (sora.gl?.isContextLost()) sora.gl = sora.canvas = sora.prog = null;
-  if (sora.gl || sora.failed) return sora.gl;
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl', { alpha: false, depth: false, antialias: false, preserveDrawingBuffer: true });
-    if (!gl) throw new Error('no WebGL');
-    const sh = (type: number, src: string) => {
-      const s = gl.createShader(type)!;
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
-      return s;
-    };
-    const prog = gl.createProgram()!;
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERTEX_SHADER));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
-    gl.linkProgram(prog);
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array(Array.from({ length: PARTICLE_COUNT }, (_, i) => i)),
-      gl.STATIC_DRAW,
-    );
-    const loc = gl.getAttribLocation(prog, 'a_index');
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, 0, 0);
-    Object.assign(sora, { gl, canvas: c, prog });
-  } catch (e) {
-    console.warn('[sora] no starfield', e);
-    sora.failed = true;
-  }
-  return sora.gl;
+/** The starfield's program on the shared device (upstream's own WebGL1 shaders, which WebGL2 runs as they are). */
+function soraProgram(gl: WebGL2RenderingContext) {
+  const sh = (type: number, src: string) => {
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) || 'shader');
+    return s;
+  };
+  const prog = gl.createProgram()!;
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERTEX_SHADER));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || 'program');
+  const vao = gl.createVertexArray()!;
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Array.from({ length: PARTICLE_COUNT }, (_, i) => i)), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, 'a_index');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 1, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+  return { prog, vao };
 }
 const rgb01 = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 export function drawSora(g: Ctx, f: BgFrame, p: P) {
   fill(g, f, f.daylight ? '#ffffff' : '#000000');
-  if (bool(p.blank, false)) return;
-  const gl = soraGl();
-  if (!gl) return;
+  if (bool(p.blank, false) || sora.failed) return;
+  const c = compositor();
+  if (!c) return;
+  const gl = c.device;
   if (f.playing && !f.still) sora.time += f.dt;
-  const c = sora.canvas!,
-    w = Math.max(1, Math.round(f.w * f.px)),
+  const w = Math.max(1, Math.round(f.w * f.px)),
     h = Math.max(1, Math.round(f.h * f.px));
-  if (c.width !== w || c.height !== h) {
-    c.width = w;
-    c.height = h;
+  try {
+    if (sora.on !== c) {
+      Object.assign(sora, { on: c, out: null }, soraProgram(gl));
+    }
+    if (!sora.out || sora.out.w !== w || sora.out.h !== h) {
+      if (sora.out) c.release(sora.out);
+      sora.out = c.surface(w, h);
+    }
+  } catch (e) {
+    console.warn('[sora] no starfield', e);
+    sora.failed = true;
+    return;
   }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sora.out.fbo);
   gl.viewport(0, 0, w, h);
+  gl.disable(gl.SCISSOR_TEST);
   const bg = f.daylight ? 1 : 0;
   gl.clearColor(bg, bg, bg, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
@@ -517,8 +665,13 @@ export function drawSora(g: Ctx, f: BgFrame, p: P) {
   gl.uniform1f(u('u_time'), sora.time);
   gl.uniform3fv(u('u_particle_color'), rgb01(f.theme.primaryColor));
   gl.uniform3fv(u('u_particle_accent_color'), rgb01(f.theme.accentColor));
+  gl.bindVertexArray(sora.vao);
   gl.drawArrays(gl.POINTS, 0, PARTICLE_COUNT);
-  layer(g, f, c);
+  gl.bindVertexArray(null);
+  gl.disable(gl.BLEND);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const out = sora.out;
+  composite(g, f, (cw, ch) => [box(out, cw, ch)]);
 }
 
 /* ---------------- 莫奈 (monet): the cover made a poster (blurred, washed in the look's colours), drifting slowly ---------------- */
@@ -619,6 +772,7 @@ export function drawMonet(g: Ctx, f: BgFrame, p: P) {
     tu.backgroundDriftEnabled && !f.still && tu.backgroundDriftStrength > 0
       ? driftAt(clamp(tu.backgroundDriftStrength, 0, 1), f.t)
       : null;
+  if (monetOnGpu(g, f, tu, pic, drift)) return;
   const inDrift = (x: number, y: number, w: number, h: number, draw: () => void) => {
     g.save();
     if (drift) {
@@ -725,6 +879,139 @@ export function drawMonet(g: Ctx, f: BgFrame, p: P) {
   g.restore();
 }
 const scratchPane: { c?: HTMLCanvasElement } = {};
+
+/* Monet on the GPU: MonetBackground's stack as layers — the painted poster (a picture made once per cover and look)
+   moved by the drift as a transform, in the half layout a pane masked toward its right edge (CSS mask-image), and the
+   gradients over and under it (pictures made once per size and look). */
+function monetOnGpu(
+  g: Ctx,
+  f: BgFrame,
+  tu: MonetBackgroundTuning,
+  pic: Pic | null,
+  drift: [number, number, number] | null,
+): boolean {
+  if (!compositor() || typeof document === 'undefined') return false;
+  const th = f.theme,
+    bg = th.backgroundColor;
+  return composite(g, f, (w, h) => {
+    const looks = `${w}x${h}|${bg}|${th.accentColor}|${th.primaryColor}`;
+    const linear = (
+      c: CanvasRenderingContext2D,
+      stops: [number, string][],
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+    ) => {
+      const gr = c.createLinearGradient(x0, y0, x1, y1);
+      for (const [o, col] of stops) gr.addColorStop(o, col);
+      c.fillStyle = gr;
+      c.fillRect(0, 0, w, h);
+    };
+    const readability = (c: CanvasRenderingContext2D) =>
+      linear(
+        c,
+        [
+          [0, colorWithAlpha(bg, 0.18)],
+          [0.34, colorWithAlpha(bg, 0.32)],
+          [0.7, colorWithAlpha(bg, 0.66)],
+          [1, colorWithAlpha(bg, 0.82)],
+        ],
+        0,
+        0,
+        w,
+        0,
+      );
+    // linear-gradient(135deg, accent .22, bg .96 50%, primary .18) over the ground
+    const fallback = sprite(`m-under|${looks}`, w, h, (c) => {
+      c.fillStyle = bg;
+      c.fillRect(0, 0, w, h);
+      const d = (w + h) / Math.SQRT2 / 2 / Math.SQRT2;
+      linear(
+        c,
+        [
+          [0, colorWithAlpha(th.accentColor, 0.22)],
+          [0.5, colorWithAlpha(bg, 0.96)],
+          [1, colorWithAlpha(th.primaryColor, 0.18)],
+        ],
+        w / 2 - d,
+        h / 2 - d,
+        w / 2 + d,
+        h / 2 + d,
+      );
+    });
+    /** the poster cover-fitted to a box (CSS background-size: cover at (posX, 50%)), moved by the drift about the box's
+     *  middle (translate3d in % of the box, then scale) */
+    const poster = (p: Pic, bw: number, bh: number, posX: number): Layer => {
+      const k = Math.max(bw / p.width, bh / p.height),
+        dw = p.width * k,
+        dh = p.height * k,
+        ox = (bw - dw) * posX,
+        oy = (bh - dh) / 2;
+      const [mx, my, z] = drift ?? [0, 0, 1];
+      const cx = bw / 2,
+        cy = bh / 2;
+      const ex = cx + (mx / 100) * bw - z * cx,
+        ey = cy + (my / 100) * bh - z * cy;
+      // (the poster is a bitmap or a canvas, painted once per cover and look)
+      const source = p as unknown as ImageBitmap;
+      return { source, steady: true, width: dw, height: dh, transform: [z, 0, 0, z, z * ox + ex, z * oy + ey] };
+    };
+    if (tu.backgroundLayout === 'full-overlay') {
+      const over = sprite(`m-read|${looks}`, w, h, readability);
+      return [
+        { color: rgba(bg) },
+        pic ? poster(pic, w, h, 0.5) : { source: fallback, steady: true },
+        { source: over, steady: true },
+      ];
+    }
+    const layers: Layer[] = [{ source: fallback, steady: true }];
+    if (pic) {
+      const pw = Math.max(1, Math.round(w * 0.6));
+      // (the pane's CSS mask: opaque at its left, clear at its right edge and beyond)
+      const mask = sprite(`m-mask|${w}x${h}|${pw}`, w, h, (c) => {
+        const m = c.createLinearGradient(0, 0, pw, 0);
+        m.addColorStop(0, 'rgba(0,0,0,1)');
+        m.addColorStop(0.48, 'rgba(0,0,0,0.94)');
+        m.addColorStop(0.74, 'rgba(0,0,0,0.46)');
+        m.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = m;
+        c.fillRect(0, 0, pw, h);
+      });
+      layers.push({
+        layers: [poster(pic, pw, h, clamp(50 + tu.backgroundHalfPaneOffsetX, 10, 90) / 100)],
+        opacity: (f.daylight ? 0.7 : 0.3) + clamp(tu.backgroundOverlayOpacity, 0, 1) * 0.16,
+        mask,
+      });
+    }
+    const over = sprite(`m-over|${looks}`, w, h, (c) => {
+      linear(
+        c,
+        [
+          [0, colorWithAlpha(bg, 0.14)],
+          [0.28, colorWithAlpha(bg, 0.28)],
+          [0.64, colorWithAlpha(bg, 0.62)],
+          [1, colorWithAlpha(bg, 0.86)],
+        ],
+        0,
+        0,
+        w,
+        0,
+      );
+      const r = Math.hypot(w, h) * 0.36,
+        bx = w * 0.18,
+        by = h * 0.34,
+        bl = c.createRadialGradient(bx, by, 0, bx, by, r);
+      bl.addColorStop(0, colorWithAlpha(th.accentColor, 0.18));
+      bl.addColorStop(1, colorWithAlpha(th.accentColor, 0));
+      c.fillStyle = bl;
+      c.fillRect(0, 0, w, h);
+      readability(c);
+    });
+    layers.push({ source: over, steady: true });
+    return layers;
+  });
+}
 
 /* ---------------- 漫遊 (nomand): the cover through one of Paper's image shaders ---------------- */
 export function nomandTuning(p: P): NomandBackgroundTuning {
@@ -867,6 +1154,12 @@ export function drawNomand(g: Ctx, f: BgFrame, p: P) {
       };
   }
   const pic = nomandLayer.draw(frag, u, { w: Math.round(f.w), h: Math.round(f.h), frameMs: 0, mipmaps: mip });
-  if (pic) layer(g, f, pic);
-  if (tu.overlayEnabled && tu.overlayOpacity > 0) fill(g, f, th.backgroundColor, tu.overlayOpacity);
+  if (!pic) return;
+  composite(g, f, (w, h) => [
+    { color: rgba(th.backgroundColor) },
+    box(pic, w, h),
+    ...(tu.overlayEnabled && tu.overlayOpacity > 0
+      ? [{ color: rgba(th.backgroundColor), opacity: tu.overlayOpacity }]
+      : []),
+  ]);
 }

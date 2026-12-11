@@ -98,6 +98,7 @@
 | `ui-probe` | 经典界面在本机 GPU 上动得顺不顺：静止、滚动、切换分类、展开收起、播放页、设置、海报墙、工坊（见下文「界面探针」） | `node tests/ui-probe.cjs [选项]` |
 | `folia-compare` | Folia 风格与 Folia 自己逐格对照（见下文「Folia 对照」） | `node tests/folia-compare.cjs <checkout> <输出> …` |
 | `folia-bg-compare` | Folia 背景与 Folia 自己对照 | `node tests/folia-bg-compare.cjs <checkout> <输出>` |
+| `folia-bg-ab` | 改写背景的绘制方式前后对照：两份测试页（改动前的提交与工作区各 `npx vite build --mode harness`）逐格画同样的画面，静止、动态（几何图形、漂移、随设定频段呼吸的隐现）、两种主题 | `node tests/folia-bg-ab.cjs <改动前的 dist-harness> <改动后的 dist-harness> <输出>` |
 | `g7-render` | 渲染器探针：上下文恢复（`--verify`）、大画布（`--extended`）、资源压力（`--pressure`） | `node tests/g7-render.cjs <测试页目录> <输出> [选项]` |
 | `g8-library-bench` | 有授权的只读曲库上的分析吞吐 | `node tests/g8-library-bench.cjs <音频目录> <报告> [dsp\|auto]`（量 WebGPU 核心时用 `CADENZA_NATIVE_MODELS` 指向空目录） |
 
