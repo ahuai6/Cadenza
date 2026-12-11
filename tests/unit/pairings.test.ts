@@ -73,6 +73,7 @@ describe('themes', () => {
       still: 'solid',
       tilt: 'f-latent',
       claddagh: 'f-latent',
+      cadenze: 'f-latent',
     });
   });
   // (4.0.0: a theme chosen is locked as a look's preset is — it was an unsaved custom copy, and edits went into it

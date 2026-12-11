@@ -146,7 +146,7 @@
 ```
 node tests/folia-compare.cjs <checkout> <输出> sonnet,tempera,hanabi,lumiere 0.5     # 全曲逐格（静止）
 REOPEN_EVERY=1000 node tests/folia-compare.cjs <checkout> <输出> fume,nebbia,metaphor,machi 4   # 浮名、雾笺、隐喻、町景：镜头、玻璃逐帧推进，两边按 1/30 秒推进到每一格
-REOPEN_EVERY=1000 node tests/folia-compare.cjs <checkout> <输出> classic,partita,still,tilt,claddagh 1.5   # DOM 风格：参考页挂上游的 React 组件（Tailwind 4 生成样式、framer-motion 关掉 WAAPI 跑在虚拟时钟上），两边按 1/60 秒推进
+REOPEN_EVERY=1000 node tests/folia-compare.cjs <checkout> <输出> classic,partita,still,tilt,claddagh,cadenze 1.5   # DOM 风格：参考页挂上游的 React 组件（Tailwind 4 生成样式、framer-motion 关掉 WAAPI 跑在虚拟时钟上），两边按 1/60 秒推进
 node tests/folia-compare.cjs <checkout> <输出> sonnet-beat,hanabi-beat 2.1            # 播放中、拍点特效打开（任一风格加 -beat）
 node tests/folia-bg-compare.cjs <checkout> <输出>                                   # 五种背景（静止）＋动态（几何图形、莫奈漂移）
 ```
@@ -173,6 +173,7 @@ node tests/folia-bg-compare.cjs <checkout> <输出>                             
 | 隐喻，按顺序每四秒一格（2026-12-11，three.js 0.185） | | | 100%（9 格全部相同，平均色差 0.00%） |
 | 町景，按顺序每八秒一格（2026-12-11） | | | 三格 100%（平均色差 0.06%；唯一差别是参考页的招牌图标截图时还没加载完，画成了占位圆圈）；镜台没有参考页，只在测试页里逐格看过 |
 | 流光，按顺序每 1.5 秒一格（2026-12-11） | | | 92.9%（中位 96.6%，平均色差 0.29%）；排版、颜色和淡入淡出一致，差在正在弹簧放大的那个词的瞬时大小与光晕 |
+| 心象，按顺序每 1.5 秒一格（2026-12-11） | | | 74.1%（粗看 75.8%，平均色差 1.11%）；差在每个词缓动的进度：参考页里上游的帧循环每步只走了它的最小步长 1/240 秒（逐字导出的状态显示它的缓动大约只有 Cadenza 的四分之一），实际应用里一帧走 1/60 秒，Cadenza 按后者。临时把 Cadenza 的步长也改成 1/240 秒再跑，得 91.5%（粗看 92.3%，中位 95.4%，平均色差 0.33%），排版、模糊、光晕和副歌波纹都对得上 |
 | 回环，按顺序每 1.5 秒一格（2026-12-11） | | | 86.1%（粗看 87.1%，中位 97.3%，平均色差 0.30%）；其余九格都在 93.7% 以上，只有 0.25 秒那格是 0：参考页的第一帧还没把字写进去，画面全空 |
 | 倾诉，按顺序每 1.5 秒一格（2026-12-11） | | | 72.7%（粗看 84.5%，中位 93.5%，平均色差 0.25%）；分行、斜体错落和配色一致，细笔画（斜体 300）对一像素的偏差很敏感，另有上游字形鼓起时 60 毫秒的 CSS 过渡（参考页上它按真实时间走） |
 | 静止，每三秒一格（2026-12-11） | | | 94.1%（粗看 99.2%，平均色差 0.25%）；只差字形边缘的抗锯齿和一像素的基线 |

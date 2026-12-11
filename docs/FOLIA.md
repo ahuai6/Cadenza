@@ -66,6 +66,8 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `classic/Visualizer.tsx` | `src/folia/engines/classic.ts`（重写：整句的随机排版、词距与防重叠、flex 换行、行的进出（旧行在原处离场）、整片歌词区的呼吸浮动逐步照搬；字幕和等待文字是 Cadenza 的） |
 | `utils/lyrics/cjkSemanticLayout.ts`（显示用的词组） | 原样 |
 | `partita/partitaLayout.ts`、`partitaOverlap.ts`（云阶的分段、错位与防重叠间距） | 原样（三处没用到的声明按 `noUnusedLocals` 修补） |
+| `cadenza/cadenzaEnvelopes.ts`、`cadenzaFragments.ts`、`cadenzaPlacements.ts`、`cadenzaPreparedState.ts`、`cadenzaTypes.ts` | 原样（每句的预排版、词的落点与包络） |
+| `cadenza/VisualizerCadenza.tsx` | `src/folia/engines/cadenze.ts`（重写，改名「cadenze」以免和应用同名：每个词的缓动状态、带模糊的正文、逐字光晕、副歌波纹、整句的淡入淡出与缩放；词按出现顺序叠放，同上游的 DOM 节点） |
 | `claddagh/claddaghTimeline.ts`、`claddaghLayout.ts` | 原样（逐字时间轴、整行偏移角、实测字距） |
 | `claddagh/VisualizerCladdagh.tsx`、`CladdaghRingLine.tsx` | `src/folia/engines/claddagh.ts`（重写：逐帧算每个字在倾斜椭圆上的位置、深度、焦点、淡出、缩放、倾斜、模糊、唱到的颜色与闪光和光晕、副歌错落、沿圆环的翻译、中间轴线、整台的进场；换句时圆环按弹簧转半圈） |
 | `tilt/VisualizerTilt.tsx` 里的排版与时序函数（分行、斜体行、逐字时间、鼓起曲线） | 用 `extract` 原样抽出（同步脚本这次支持抽出的声明保留原来的值导入、先打补丁再抽）；补丁把窗口宽度换成引擎设的画面宽度 |
@@ -116,7 +118,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 
 ## 还没搬的
 
-按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama），以及 DOM 加 framer-motion 的流光（classic）、云阶（partita）、静止（still）、倾诉（tilt）、回环（claddagh）（画布重画）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
+按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama），以及 DOM 加 framer-motion 的流光（classic）、云阶（partita）、静止（still）、倾诉（tilt）、回环（claddagh）、心象（cadenze，上游的 cadenza 改名）（画布重画）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
 
 ## 授权与注意
 

@@ -447,6 +447,8 @@ const GLYPHS: Record<string, string> = {
   // (a firework opening above its trail, a smaller one beside it)
   // (a beam falling from a lamp onto a line of type)
   // (a page of type, one line being printed with a cursor)
+  // (words scattered at different sizes and tilts, the middle one largest)
+  cadenze: 'M8 12l8-2M14 22h18M30 30l7 2M10 32l6-3M30 12h6',
   // (a tilted ring with a glyph mark at its front and a short axis through it)
   claddagh: 'M8 22c4-10 20-16 28-10s-4 14-16 14S4 30 8 22zM22 10v14',
   // (two plain rows and a slanted one between them, its letters stepping up and down)

@@ -2,7 +2,14 @@
   "repo": "https://github.com/chthollyphile/folia-major",
   "commit": "a82d000d",
   "vendor": "src/folia/vendor",
-  "packages": ["@chenglou/pretext", "@paper-design/shaders", "@react-three/fiber", "pixi.js", "react", "three"],
+  "packages": [
+    "@chenglou/pretext",
+    "@paper-design/shaders",
+    "@react-three/fiber",
+    "pixi.js",
+    "react",
+    "three"
+  ],
   "copy": [
     "src/components/visualizer/sonnet/*.ts",
     "!src/components/visualizer/sonnet/createSonnetPixiRuntime.ts",
@@ -98,7 +105,12 @@
     "src/components/visualizer/runtime.ts",
     "src/utils/lyrics/sentenceLayout.ts",
     "src/components/visualizer/claddagh/claddaghTimeline.ts",
-    "src/components/visualizer/claddagh/claddaghLayout.ts"
+    "src/components/visualizer/claddagh/claddaghLayout.ts",
+    "src/components/visualizer/cadenza/cadenzaEnvelopes.ts",
+    "src/components/visualizer/cadenza/cadenzaFragments.ts",
+    "src/components/visualizer/cadenza/cadenzaPlacements.ts",
+    "src/components/visualizer/cadenza/cadenzaPreparedState.ts",
+    "src/components/visualizer/cadenza/cadenzaTypes.ts"
   ],
   "extract": [
     {
@@ -161,11 +173,16 @@
     },
     {
       "file": "src/services/analysis/beatAccents.ts",
-      "names": ["BeatAccents"]
+      "names": [
+        "BeatAccents"
+      ]
     },
     {
       "file": "src/services/beatFx/beatEffects.ts",
-      "names": ["BEAT_EFFECT_IDS", "beatEffectPartId"]
+      "names": [
+        "BEAT_EFFECT_IDS",
+        "beatEffectPartId"
+      ]
     },
     {
       "file": "src/components/visualizer/backgrounds/latent/LatentBackground.tsx",
@@ -183,27 +200,46 @@
     },
     {
       "file": "src/components/visualizer/backgrounds/sora/SoraBackground.tsx",
-      "names": ["PARTICLE_COUNT", "VERTEX_SHADER", "FRAGMENT_SHADER"]
+      "names": [
+        "PARTICLE_COUNT",
+        "VERTEX_SHADER",
+        "FRAGMENT_SHADER"
+      ]
     },
     {
       "file": "src/components/visualizer/backgrounds/common/FluidBackground.tsx",
-      "names": ["COVER_CANVAS_WIDTH", "COVER_SOURCE_MAX", "bakeBlurredCover", "drawCover"]
+      "names": [
+        "COVER_CANVAS_WIDTH",
+        "COVER_SOURCE_MAX",
+        "bakeBlurredCover",
+        "drawCover"
+      ]
     },
     {
       "file": "src/components/visualizer/backgrounds/common/GeometricBackground.tsx",
-      "names": ["getShapeScaleKey", "BackgroundShape", "BackgroundParticle"]
+      "names": [
+        "getShapeScaleKey",
+        "BackgroundShape",
+        "BackgroundParticle"
+      ]
     },
     {
       "file": "src/components/visualizer/tuningDefinition.ts",
-      "names": ["numberWithin"]
+      "names": [
+        "numberWithin"
+      ]
     },
     {
       "file": "src/components/visualizer/machi/createMachiRuntime.ts",
-      "names": ["MachiSongContext"]
+      "names": [
+        "MachiSongContext"
+      ]
     },
     {
       "file": "src/components/visualizer/panelRows.tsx",
-      "names": ["times"]
+      "names": [
+        "times"
+      ]
     },
     {
       "file": "src/components/visualizer/tilt/VisualizerTilt.tsx",
