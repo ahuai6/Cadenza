@@ -12,7 +12,7 @@ import { frameLoop, nextTask, type FrameLoop } from '../core/frames';
 import { cameraAt, settleAt, worldFrame, type CamFrame } from '../director/evaluate';
 import { pathDiag, basePose } from '../director/camera';
 import { drawFrame, PROFILE } from '../render/renderer';
-import { ENGINE_WAIT, drawsSame, prepareWorld, releaseWorld, retainWorld } from '../render/engines';
+import { ENGINE_WAIT, drawsSame, prepareWorld, releaseWorld, retainWorld, worldLoaded } from '../render/engines';
 import { hostsReady } from '../folia/host';
 import { layoutOf, worldOf } from '../render/worlds';
 import { observeWebgl } from '../core/webgl';
@@ -106,6 +106,10 @@ const RM = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-mot
 
 /** the player bar's ground (setDocked): its share of the pixels, and its frames a second */
 const DOCKED_SCALE = 0.5;
+/** the song time drawn, past this far from the time heard (s), is put back on it at once (a seek, a stall) */
+const PACE_JUMP_S = 0.06;
+/** how much of the difference from the time heard the song time drawn takes up each frame (a few dozen ms to settle) */
+const PACE_PULL = 0.12;
 const DOCKED_FPS = 30;
 /** how far ahead the look-ahead draws, in turn (s) */
 const AHEAD = [0.5, 1, 1.5];
@@ -156,8 +160,8 @@ export class Engine extends Emitter<EngineEvents> {
    *  frame stays on the canvas, under the cover */
   private covered = 0;
   /** Whether the picture is covered for a change of style (restyle): the canvas still holds the style before's last
-   *  frame, so what covers it is a veil over that frame — not the song's cover, which stands in for a canvas with no
-   *  picture at all (the effect lyrics' Waiting). */
+   *  frame, so what covers it is a veil over that frame, the song's cover on it — not the cover's blurred ground, which
+   *  stands in for a canvas with no picture at all (the effect lyrics' Waiting). */
   get restyling() {
     return this.covered > 0;
   }
@@ -708,6 +712,8 @@ export class Engine extends Emitter<EngineEvents> {
     return true;
   }
 
+  /** how long a change of style waits, at most, for a Folia world's own loading before the picture comes back (ms) */
+  private static readonly RESTYLE_LOAD = 10000;
   /** Change the shown song's style (a theme, a look, a motion) as one change: while the effect lyrics show, the picture
    *  is covered at once (the page's veil over the last frame: `restyling`) and nothing more is drawn, the change is
    *  made, the song is planned again, and what the new style draws with — a Folia world's runtime, the renderers of its
@@ -735,6 +741,11 @@ export class Engine extends Emitter<EngineEvents> {
       // (the renderers the probe frame asked for, and the type it set)
       await Promise.race([hostsReady(), new Promise((r) => setTimeout(r, 4000))]);
       await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 1500))]);
+      // (and a Folia world's own loading — its models, textures, type —: the picture came back half in, its loading
+      // seen, with the newer styles; the listener, 2026-12-11)
+      const until = performance.now() + Engine.RESTYLE_LOAD;
+      while (worldLoaded(s.plan) === false && performance.now() < until && this.session === s && my === this.restyles)
+        await new Promise((r) => setTimeout(r, 80));
       return true;
     } finally {
       this.covered--;
@@ -963,15 +974,36 @@ export class Engine extends Emitter<EngineEvents> {
       wordAlpha: opts.offline ? undefined : (i: number, k: number) => this.handoff.wordAlpha(i, k),
     } as RenderFrame;
   }
+  /** The song time a frame is drawn at, paced by the frames' own timestamps — the moments the display shows them —
+   *  and drawn towards the time heard a little each frame. The time heard is read part way through a frame (0.5-3.4 ms
+   *  in, varying) off an output clock renewed in steps, so frame to frame it stepped 0.3-8 ms where the frames were
+   *  4.2 ms apart (measured 2026-12-12, 240 Hz): whatever the camera moved trembled with it — the listener's drift and
+   *  jitter of the effect lyrics in a camera move. A difference past PACE_JUMP_S (a seek, a stall, a new song) is taken
+   *  at once; paused, or not yet paced, the time heard is the time. */
+  private paced(heard: number, now: number, playing: boolean, s: Session | null): number {
+    const p = this.pace;
+    const was = p.s === s && p.playing && playing && now > p.at;
+    const pred = this.t + (now - p.at) / 1000;
+    let t = heard;
+    if (was) {
+      const err = heard - pred;
+      if (Math.abs(err) <= PACE_JUMP_S) t = Math.max(this.t, pred + err * PACE_PULL);
+    }
+    Object.assign(p, { s, at: now, playing });
+    return t;
+  }
+  private readonly pace: { s: Session | null; at: number; playing: boolean } = { s: null, at: 0, playing: false };
   private frame(now: number) {
     const t0 = performance.now(),
       s = this.session;
     if (this.transport) {
       const outro = s && this.outroAt !== null ? Math.max(0, (now - this.outroAt) / 1000) : 0;
-      const t = Math.max(0, Math.min(s?.dur ?? Infinity, this.fileTime() + outro));
-      if (t !== this.t || this.playing !== this.transport.playing()) this.dirty = true;
+      const heard = Math.max(0, Math.min(s?.dur ?? Infinity, this.fileTime() + outro));
+      const playing = this.transport.playing();
+      const t = this.paced(heard, now, playing, s);
+      if (t !== this.t || this.playing !== playing) this.dirty = true;
       this.t = t;
-      this.playing = this.transport.playing();
+      this.playing = playing;
     }
     if (this.prevRaf) {
       this.ivs.push(now - this.prevRaf);

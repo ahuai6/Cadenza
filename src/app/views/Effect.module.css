@@ -378,14 +378,15 @@
   inset: 0;
   background: radial-gradient(ellipse at 50% 45%, transparent 30%, rgba(0, 0, 0, 0.42) 100%);
 }
-/* (a change of style being made ready: the last frame stays on the canvas under a frosted veil, the song's cover not
-   laid over it — Effect.tsx Waiting) */
+/* (a change of style being made ready: the last frame stays on the canvas under a frosted veil, the song's cover and
+   name over it — its blurred ground left out, the veil is the ground; Effect.tsx Waiting. The cover was left out from
+   4.1.0, and the veil read as empty: the listener, 2026-12-11) */
 .waiting[data-veil] {
   background: color-mix(in srgb, var(--spread-bg) 38%, transparent);
   -webkit-backdrop-filter: blur(28px) saturate(1.2);
   backdrop-filter: blur(28px) saturate(1.2);
 }
-.waiting[data-veil] :is(.waitingGround, .waitingSong) {
+.waiting[data-veil] .waitingGround {
   display: none;
 }
 :global(html[data-gfx='lite']) .waiting[data-veil] {
