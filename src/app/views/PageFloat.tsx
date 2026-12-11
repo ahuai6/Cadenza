@@ -25,6 +25,8 @@ export function PageFloat({ scroller }: { scroller: React.RefObject<HTMLElement 
       settle = 0;
     const read = () => {
       frame = 0;
+      // (nothing to offer while the page is covered — the playing page, the poster wall —: read again when it is not)
+      if (ui.get().layer !== 'none' || ui.get().page === 'wall') return;
       setUp(sc.scrollTop > sc.clientHeight * AWAY);
       setToSong(playingPlace() === 'away');
     };
@@ -41,12 +43,26 @@ export function PageFloat({ scroller }: { scroller: React.RefObject<HTMLElement 
     sc.addEventListener('scroll', later, { passive: true });
     const offs = [
       ui.subscribe((a, b) => {
-        if (a.page !== b.page || a.section !== b.section || a.detail !== b.detail || a.search !== b.search) soon();
+        if (
+          a.page !== b.page ||
+          a.section !== b.section ||
+          a.detail !== b.detail ||
+          a.search !== b.search ||
+          a.layer !== b.layer
+        )
+          soon();
       }),
       player.subscribe((a, b) => {
         if (a.id !== b.id) soon();
       }),
-      lib.subscribe(soon),
+      // (the library's own changes only once they settle: the rhythm read in the background changes it several times a
+      // second, and each read here lays the page out)
+      lib.subscribe((a, b) => {
+        if (a.tracks !== b.tracks || a.favorites !== b.favorites || a.playlists !== b.playlists) {
+          clearTimeout(settle);
+          settle = window.setTimeout(later, 450);
+        }
+      }),
     ];
     return () => {
       cancelAnimationFrame(frame);

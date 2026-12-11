@@ -441,6 +441,7 @@ function Home() {
   return (
     <ShelfBase>
       <ShelfHead
+        first
         kicker={tx('s.online')}
         title={tx('s.ol.home')}
         actions={tracks.length > 0 ? <PlayButtons ids={playableIds(tracks)} /> : undefined}

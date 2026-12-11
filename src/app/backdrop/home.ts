@@ -53,6 +53,10 @@ const REST_DIM = 0.65;
 const REST_SCALE = 0.9;
 /** how quickly the lights dim or come back (seconds to most of the way, an exponential ease) */
 const DIM_TAU_S = 0.2;
+/** Between two songs (the next one loading, or the last one just ended) the lights hold as they are — a change of song
+ *  is not a pause, and they shrank and grew again with each (the listener, 2026-12-11) —; still between after this
+ *  long, they rest as for a pause (ms). */
+const BETWEEN_HOLD_MS = 1500;
 /** one turn of the lights round the centre, in beats (the player bar's colours turned as slowly, 4.0.0) */
 const TURN_BEATS = 32;
 /** the most of a turn taken between two ticks: two beats (more is a jump in the song, not music played) */
@@ -69,11 +73,20 @@ const WALL_FADE_MS = 600;
 const TILT_PITCH = 0.36,
   TILT_YAW = 0.16,
   TILT_DIST = 1.25;
+/** The tilt's own motion: a critically damped spring after the wall's state (rad/s), so it starts slowly, settles
+ *  softly and turns back from wherever it is if the wall is left halfway — the glass's even progress made it read as
+ *  linear (the listener, 2026-12-11). About 0.9 s to settle. */
+const TILT_OMEGA = 6.2;
+/** the wall's stars over the ground (the listener, 2026-12-11): how far they move with the view, as a far layer */
+const STAR_PARALLAX = 0.12;
 /** how much more than the window the tilted view sees of the covers, each side, at the full tilt (a share of it) */
 const TILT_REACH = 0.45;
 /** how long after a scroll, a transition or an animation in the page the backdrop follows its blocks every frame (ms):
  *  their frost is drawn here and has to keep to them as they move or fade */
 const FOLLOW_MS = 450;
+/** how long the blocks found on the page are kept while nothing in it moves (ms): each finding reads every block's box
+ *  and its own and its parents' opacity, and the lights redraw thirty times a second while a song plays */
+const BLOCKS_KEEP_MS = 500;
 /** at most this many frames a second (the covers move slowly, and are blurred) */
 const FPS = 30;
 /** covers decoded at once */
@@ -151,6 +164,8 @@ export interface HomeState {
   /** a song is chosen; it is playing (not paused, stopped or loading) */
   song: boolean;
   playing: boolean;
+  /** between two songs: the next one loading, or the last one just ended (the lights hold) */
+  between: boolean;
   /** the song's cover's colours (0..255 RGB), the lights' */
   palette: readonly (readonly number[])[];
   /** the pointer follows: the covers and the lights lean with it (a desktop's mouse) */
@@ -182,6 +197,7 @@ export class HomeBackdrop {
     shown: true,
     song: false,
     playing: false,
+    between: false,
     palette: [],
     parallax: false,
   };
@@ -193,6 +209,14 @@ export class HomeBackdrop {
   /** the lights' strength and size now (eased to the song playing or not), their turn, the beat's pulse, the music's
    *  level */
   private dim = REST_DIM;
+  /** since when the song has been between two (ms; 0: it is not) */
+  private betweenSince = 0;
+  /** the tilt's spring: where it is (0..1 of the full tilt) and how fast it moves */
+  private tiltK = 0;
+  /** the lights' inner flow's own clock (s): quicker with the music while it plays, slow while it rests, still with no
+   *  motion allowed */
+  private flowT = 0;
+  private tiltV = 0;
   private turn = 0;
   private lastBeats: number | null = null;
   private pulse = 0;
@@ -233,6 +257,8 @@ export class HomeBackdrop {
   private gone = false;
   /** until when the page's blocks are followed every frame (something in the page moves or fades) */
   private followUntil = 0;
+  /** the blocks last found, when, and for which glass */
+  private blocksKept: { at: number; open: number; list: HomeFrame['blocks'] } = { at: -Infinity, open: -1, list: [] };
   private readonly follow = () => {
     this.followUntil = performance.now() + FOLLOW_MS;
     this.wake();
@@ -267,7 +293,11 @@ export class HomeBackdrop {
       v.portraitPhone !== this.view.portraitPhone;
     this.view = v;
     this.r.resize(v.w, v.h, Math.min(1.5, window.devicePixelRatio || 1));
-    if (sized) this.relayout();
+    if (sized) {
+      this.relayout();
+      // (the page's blocks moved with the window)
+      this.followUntil = performance.now() + FOLLOW_MS;
+    }
     this.wake();
   }
   setState(s: HomeState) {
@@ -276,6 +306,8 @@ export class HomeBackdrop {
     if (s.songColor !== prev.songColor || s.theme !== prev.theme) this.haloTo(s.songColor, s.theme !== prev.theme);
     if (!s.song) this.engaged = false;
     else if (s.playing) this.engaged = true;
+    if (!s.between) this.betweenSince = 0;
+    else if (!prev.between) this.betweenSince = performance.now();
     if (s.palette !== prev.palette && s.palette.length) {
       const now = performance.now();
       this.lights = { from: this.lightsNow(now), to: s.palette.map((c) => lightColor(c)), t0: now };
@@ -283,8 +315,25 @@ export class HomeBackdrop {
     if (!s.parallax) this.aim = { x: 0, y: 0 };
     // (seen again — the playing page going back, the window shown: already leaning where the pointer is, not turning
     // there only then)
-    if (s.shown && !prev.shown) this.lean = { ...this.aim };
+    if (s.shown && !prev.shown) {
+      this.lean = { ...this.aim };
+      this.settle();
+    }
     this.wake();
+  }
+  /** Seen again after being unseen: what moves towards a state over time is already there. Nothing is drawn while it is
+   *  unseen, so the melt stood where the playing page covered it — often before it began, the song chosen and the page
+   *  opened at once — and played out after the page went back: the covers sharp for a moment, then melting (the
+   *  listener saw a cover flash in the background as the page closed, 2026-12-11). */
+  private settle() {
+    this.melt = this.meltTarget();
+    if (!this.state.between) this.dim = this.state.playing ? 1 : REST_DIM;
+    this.lastStep = 0;
+  }
+  /** where the melt goes: forward once a song has played, back with none and for the poster wall (until its glass is
+   *  half back) */
+  private meltTarget() {
+    return this.engaged && !this.wall.on && this.wall.k <= WALL_MELT_AT ? MELT_S + PART_S : 0;
   }
   /** The song's beat and level, as the engine ticks while it plays (the beats played so far; the pulse on each event,
    *  0..1; the music's level, 0..1). */
@@ -413,7 +462,7 @@ export class HomeBackdrop {
     const cx = w / 2,
       cy = h / 2,
       // (the tilted view sees further than the window: the far side's covers drawn too)
-      reach = TILT_REACH * smooth(this.wall.k),
+      reach = TILT_REACH * Math.max(0, Math.min(1, this.tiltK)),
       mw = w * reach,
       mh = h * reach,
       lx = -this.lean.x * PARALLAX_COVERS,
@@ -596,15 +645,16 @@ export class HomeBackdrop {
     // the melt goes forward once a song has played, back with none — and back, faster, for the poster wall, which shows
     // the covers themselves; it goes forward again only once the wall's glass is half back. The lights dim while the
     // song does not play.
-    const meltTo = this.engaged && !this.wall.on && this.wall.k <= WALL_MELT_AT ? MELT_S + PART_S : 0,
+    const meltTo = this.meltTarget(),
       melting = this.melt !== meltTo;
     if (melting)
       this.melt =
         meltTo > this.melt
           ? Math.min(meltTo, this.melt + (dt || 1 / 60))
           : Math.max(meltTo, this.melt - (dt || 1 / 60) * (this.wall.on ? WALL_GATHER_RATE : 1));
-    const dimTo = this.state.playing ? 1 : REST_DIM,
-      dimming = Math.abs(this.dim - dimTo) > 0.002;
+    const holding = this.state.between && this.betweenSince && now - this.betweenSince < BETWEEN_HOLD_MS,
+      dimTo = this.state.playing ? 1 : holding ? this.dim : REST_DIM,
+      dimming = Math.abs(this.dim - dimTo) > 0.002 || !!holding;
     this.dim = dimming ? dimTo + (this.dim - dimTo) * Math.exp(-dt / DIM_TAU_S) : dimTo;
     const leaning = Math.abs(this.lean.x - this.aim.x) + Math.abs(this.lean.y - this.aim.y) > 0.002;
     if (leaning) {
@@ -619,8 +669,24 @@ export class HomeBackdrop {
       const d = (dt || 1 / 60) / (WALL_FADE_MS / 1000);
       this.wall.k = wallTo > this.wall.k ? Math.min(1, this.wall.k + d) : Math.max(0, this.wall.k - d);
     }
+    // (the tilt: towards full once the glass has begun to go, back as soon as the wall is left)
+    const tiltTo = this.wall.on && this.wall.k > 0 ? 1 : 0,
+      tilting = Math.abs(this.tiltK - tiltTo) > 0.0005 || Math.abs(this.tiltV) > 0.0005;
+    if (tilting) {
+      const h = dt || 1 / 60,
+        a = -TILT_OMEGA * TILT_OMEGA * (this.tiltK - tiltTo) - 2 * TILT_OMEGA * this.tiltV;
+      this.tiltV += a * h;
+      this.tiltK = Math.max(-0.05, Math.min(1.05, this.tiltK + this.tiltV * h));
+    } else {
+      this.tiltK = tiltTo;
+      this.tiltV = 0;
+    }
+    // (the wall's stars twinkle while it is seen)
+    const twinkling = this.wall.k > 0 && this.state.moving;
     // (the lights move with the music while it plays; once they have the covers' place the covers need not travel —
     // on the poster wall they always do, unless a hand holds them)
+    if (this.state.moving && this.melt > MELT_S)
+      this.flowT += dt * (this.state.playing ? 0.7 + 1.2 * this.level : 0.25);
     const lit = this.melt >= MELT_S + PART_S && !this.wall.on,
       alive = this.melt > MELT_S && this.state.playing && this.state.moving && !this.wall.on;
     const travelling = this.mode === 'drift' && this.state.moving && !lit && !this.wall.held;
@@ -631,7 +697,17 @@ export class HomeBackdrop {
     }
     // (the page's blocks moving or fading: drawn every frame, the frost under them keeping to them)
     const following = now < this.followUntil;
-    const moving = travelling || melting || dimming || leaning || alive || walling || following || this.fading(now);
+    const moving =
+      travelling ||
+      melting ||
+      dimming ||
+      leaning ||
+      alive ||
+      walling ||
+      tilting ||
+      twinkling ||
+      following ||
+      this.fading(now);
     if ((moving && (following || now - this.lastDraw >= 1000 / FPS - 2)) || this.dirty) {
       this.dirty = false;
       this.lastDraw = now;
@@ -654,6 +730,11 @@ export class HomeBackdrop {
     this.missed = 0;
     let tiles = this.tilesNow(now);
     if (this.settledListeners.size && tiles.length && !this.missed && (this.mode !== 'drift' || this.planeShown)) {
+      // (the first screen comes out of the startup mask whole: its covers are not faded in again one by one after it,
+      // which made them come later than the rest of the interface — the listener, 2026-12-11)
+      for (const s of this.slots.values()) if (s.ready) s.at = now - TILE_FADE_MS;
+      if (this.planeShown) this.planeShown = now - TILE_FADE_MS;
+      tiles = this.tilesNow(now);
       const told = [...this.settledListeners];
       this.settledListeners.clear();
       for (const f of told) f();
@@ -690,12 +771,19 @@ export class HomeBackdrop {
       grain: theme.grain * open,
       tiles,
       tilt: this.tilt(),
-      blocks: open > 0 ? blocksNow(open) : [],
+      blocks: open > 0 ? this.blocks(now, open) : [],
       blur: GLASS_BLUR * open,
       deep: melt,
       blobs: part > 0 ? this.blobsNow(now, part) : [],
       blobMix: part,
       vignette: 0.35 * open,
+      time: (now / 1000) % 3600,
+      stars: smooth(this.wall.k),
+      starShift: {
+        x: this.cam.x * STAR_PARALLAX - this.pan.x * STAR_PARALLAX,
+        y: this.cam.y * STAR_PARALLAX - this.pan.y * STAR_PARALLAX,
+      },
+      flowTime: this.flowT,
       halo:
         h && h.alpha > 0.001 && mark && open > 0
           ? { color: h.color, alpha: h.alpha * open, x: mark.x, y: mark.y, rx: aw * 1.25, ry: this.view.h * 1.35 }
@@ -703,9 +791,17 @@ export class HomeBackdrop {
     };
   }
 
+  /** The page's blocks: found again while something in the page moves, as the glass changes, or once they are a little
+   *  old (a list drawn again without a transition); otherwise the ones found last. */
+  private blocks(now: number, open: number): HomeFrame['blocks'] {
+    const k = this.blocksKept;
+    if (now < this.followUntil || open !== k.open || now - k.at > BLOCKS_KEEP_MS)
+      this.blocksKept = { at: now, open, list: blocksNow(open) };
+    return this.blocksKept.list;
+  }
   /** the view's tilt now: as far as the poster wall has opened */
   private tilt(): Tilt {
-    const k = smooth(this.wall.k);
+    const k = this.tiltK;
     return { pitch: TILT_PITCH * k, yaw: TILT_YAW * k, dist: Math.max(this.view.w, this.view.h) * TILT_DIST };
   }
   /** The lights: each colour a soft, uneven shape of its own, set out from the covers' centre as the melted covers part
@@ -716,7 +812,8 @@ export class HomeBackdrop {
     const cols = this.lightsNow(now);
     if (!cols.length) return [];
     const { aw, ah, anchor } = this.area(),
-      n = Math.min(MAX_BLOBS, Math.max(3, cols.length)),
+      // (always as many: a song of fewer colours repeats them — the lights do not come and go with the palette)
+      n = MAX_BLOBS,
       size = Math.min(aw, ah),
       lx = -this.lean.x * PARALLAX_LIGHTS,
       ly = -this.lean.y * PARALLAX_LIGHTS,

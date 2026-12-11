@@ -7,7 +7,7 @@
 /** the latest the mask stands, whatever the interface says (ms from the script's start) */
 const LIFT_AT_LATEST_MS = 6000;
 /** how long its clearing takes (index.html: the frost's transition), before it is taken away */
-const CLEAR_MS = 800;
+const CLEAR_MS = 1300;
 const KEY = 'cadenza.boot';
 
 let lifted = false;

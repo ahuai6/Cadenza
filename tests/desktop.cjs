@@ -2283,8 +2283,9 @@ const ok = (name, pass, detail) => {
       look.tone === null &&
         !look.choices.includes('紙色') &&
         !look.choices.includes('中性') &&
-        // (the build may write the colour as hex; 0.66 until 2026-12-11, then 0.5 — the listener: clearer blocks)
-        /(0\.5\)|80)$/.test(look.block) &&
+        // (the build may write the colour as hex. 0.66 until 2026-12-11, then 0.5 — the listener: clearer blocks —, and
+        // 0.66 again the same day with a gloss over it — the listener: on light, denser, whiter and more solid)
+        /(0\.66\)|a8)$/.test(look.block) &&
         look.backdrop,
       JSON.stringify(look),
     );

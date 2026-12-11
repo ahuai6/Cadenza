@@ -369,14 +369,24 @@ export function ShelfHead({
   title,
   actions,
   alone = false,
+  first = false,
 }: {
   kicker: string;
   title: string;
   actions?: React.ReactNode;
+  /** a head with no base under it (an online playlist): a block of its own */
   alone?: boolean;
+  /** the first thing in its base, no pills above it (the online home): set in its block evenly, as an alone one */
+  first?: boolean;
 }) {
   return (
-    <header className={s.head} data-alone={alone || undefined} data-acrylic={alone ? '' : undefined} data-shelf-head="">
+    <header
+      className={s.head}
+      data-alone={alone || undefined}
+      data-first={first || undefined}
+      data-acrylic={alone ? '' : undefined}
+      data-shelf-head=""
+    >
       <div className={s.headText}>
         <h1 className="display">{title}</h1>
         <p className={s.headFacts}>{kicker}</p>

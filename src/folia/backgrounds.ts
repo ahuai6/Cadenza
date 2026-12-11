@@ -133,11 +133,69 @@ const box = (source: Surface, w: number, h: number, s = 1, more: Partial<Layer> 
 function composite(g: Ctx, f: BgFrame, layers: (w: number, h: number) => Layer[]): boolean {
   const c = compositor();
   if (!c) return false;
-  const w = Math.max(1, Math.round(f.w * f.px)),
-    h = Math.max(1, Math.round(f.h * f.px));
-  const canvas = c.present(c.compose(w, h, layers(w, h)));
-  g.drawImage(canvas, 0, 0, w, h, f.x, f.y, f.w, f.h);
+  const W = Math.max(1, Math.round(f.w * f.px)),
+    H = Math.max(1, Math.round(f.h * f.px));
+  const all = layers(W, H);
+  // Only the part that shows on the canvas is put together: the frame's area carries a bleed for the backdrop camera's
+  // widest turn and pull-back over the whole song, and most frames see its middle — a phone's playing page composed
+  // 1413 × 1728 units to show 405 × 720 of them (measured 2026-12-11). The layers keep the whole area's geometry,
+  // moved by the part's corner. (Not where a group's mask covers the whole area: a mask is not moved.)
+  const part = shownPart(g, f, W, H);
+  if (part && !all.some(masked)) {
+    const [x0, y0, w, h] = part,
+      canvas = c.present(
+        c.compose(
+          w,
+          h,
+          all.map((l) => moved(l, -x0, -y0)),
+        ),
+      );
+    g.drawImage(canvas, 0, 0, w, h, f.x + x0 / f.px, f.y + y0 / f.px, w / f.px, h / f.px);
+    return true;
+  }
+  const canvas = c.present(c.compose(W, H, all));
+  g.drawImage(canvas, 0, 0, W, H, f.x, f.y, f.w, f.h);
   return true;
+}
+/** The part of the frame's area (`W` × `H` device pixels) the canvas shows through the context's transform, as
+ *  [x, y, w, h] device pixels with a two-pixel margin for the edge's filtering; null when it is most of the area. */
+function shownPart(g: Ctx, f: BgFrame, W: number, H: number): [number, number, number, number] | null {
+  const cv = g.canvas;
+  if (!cv) return null;
+  const inv = g.getTransform().inverse();
+  let ux0 = Infinity,
+    uy0 = Infinity,
+    ux1 = -Infinity,
+    uy1 = -Infinity;
+  for (const [x, y] of [
+    [0, 0],
+    [cv.width, 0],
+    [0, cv.height],
+    [cv.width, cv.height],
+  ]) {
+    const p = inv.transformPoint({ x, y });
+    ux0 = Math.min(ux0, p.x);
+    uy0 = Math.min(uy0, p.y);
+    ux1 = Math.max(ux1, p.x);
+    uy1 = Math.max(uy1, p.y);
+  }
+  if (![ux0, uy0, ux1, uy1].every(Number.isFinite)) return null;
+  const x0 = Math.max(0, Math.floor((ux0 - f.x) * f.px) - 2),
+    y0 = Math.max(0, Math.floor((uy0 - f.y) * f.px) - 2),
+    x1 = Math.min(W, Math.ceil((ux1 - f.x) * f.px) + 2),
+    y1 = Math.min(H, Math.ceil((uy1 - f.y) * f.px) + 2);
+  if (x1 <= x0 || y1 <= y0) return null;
+  // (hardly smaller: the whole, as it always was)
+  return (x1 - x0) * (y1 - y0) < W * H * 0.85 ? [x0, y0, x1 - x0, y1 - y0] : null;
+}
+const masked = (l: Layer): boolean => 'layers' in l && (!!l.mask || l.layers.some(masked));
+/** A layer moved by (dx, dy) device pixels: a placed one's transform shifted; a plain colour over the whole target
+ *  stays over the whole (part of the) target. */
+function moved(l: Layer, dx: number, dy: number): Layer {
+  if ('layers' in l) return { ...l, layers: l.layers.map((x) => moved(x, dx, dy)) };
+  if ('color' in l && l.width === undefined && l.height === undefined && !l.transform) return l;
+  const t = l.transform ?? [1, 0, 0, 1, 0, 0];
+  return { ...l, transform: [t[0], t[1], t[2], t[3], t[4] + dx, t[5] + dy] };
 }
 const fill = (g: Ctx, f: BgFrame, c: string, alpha = 1) => {
   g.save();

@@ -20,7 +20,17 @@ function songSeed(f: RenderFrame) {
   }
   return h;
 }
-function frameOf(f: RenderFrame, a: DrawArgs): BgFrame {
+/** How many device pixels a frame unit takes where the background is drawn: the canvas's own density times the
+ *  backdrop camera's zoom (its transform). Drawn at the frame's full density instead, a background seen zoomed out — as
+ *  the playing page opens, its camera pulled back and the bleed round it grown to match — was put together at several
+ *  times the pixels that show: 3591 × 4392 for a phone's 1030 × 1830 canvas, half a second of the graphics card a frame
+ *  (measured 2026-12-11). Never more than the frame's own density. */
+function densityOf(g: Ctx, f: RenderFrame) {
+  const m = g.getTransform(),
+    k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+  return Number.isFinite(k) && k > 0 ? Math.min(f.px, k) : f.px;
+}
+function frameOf(g: Ctx, f: RenderFrame, a: DrawArgs): BgFrame {
   const E = a.bd.E;
   const dt = Number.isFinite(f.dt) && f.dt > 0 ? Math.min(f.dt, 0.1) : 1 / 60;
   const playing = f.offline || f.playing !== false;
@@ -31,7 +41,7 @@ function frameOf(f: RenderFrame, a: DrawArgs): BgFrame {
     y: -E,
     w: f.W + 2 * E,
     h: f.H + 2 * E,
-    px: f.px,
+    px: densityOf(g, f),
     playing,
     still: f.motion < 0.5,
     theme: {
@@ -82,7 +92,7 @@ const backdrop = (id: string, params: Param[], draw: (g: Ctx, f: BgFrame, p: Dra
     params,
     draw(g, f, a) {
       g.save();
-      draw(g, frameOf(f, a), a.params);
+      draw(g, frameOf(g, f, a), a.params);
       g.restore();
       a.under?.();
     },

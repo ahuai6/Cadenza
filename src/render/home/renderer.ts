@@ -66,6 +66,13 @@ export interface HomeFrame {
   blobMix: number;
   /** the dark rim round the covers, 0..1 */
   vignette: number;
+  /** seconds, for what moves on its own: the stars' twinkle */
+  time: number;
+  /** the poster wall's stars over the ground, 0..1, and how far they are moved (CSS px: a far layer's parallax) */
+  stars: number;
+  starShift: { x: number; y: number };
+  /** the lights' inner flow: how far along it is (its own clock, s — faster with the music) */
+  flowTime: number;
   /** the glass: the colour it leans to and how far, and the brightness its result is held between (relative luminance,
    *  linear 0..1) */
   tint: Rgb;
@@ -188,8 +195,30 @@ uniform vec3 tint;
 uniform float tintAmount;
 uniform vec2 luminance;
 uniform float grain;
+uniform float time;
+uniform float stars;
+uniform vec2 starShift;
+uniform float flowTime;
 in vec2 uv;
 out vec4 o;
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    s += a * vnoise(p);
+    p = p * 2.03 + vec2(1.7, 9.2);
+    a *= 0.5;
+  }
+  return s;
+}
 vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main() {
@@ -201,6 +230,25 @@ void main() {
     float d = length((px - haloAt.xy) / haloAt.zw);
     float h = d < 0.3 ? mix(1.0, 0.62, d / 0.3) : d < 0.62 ? mix(0.62, 0.28, (d - 0.3) / 0.32) : mix(0.28, 0.0, clamp((d - 0.62) / 0.38, 0.0, 1.0));
     c = mix(c, halo.rgb, halo.a * h);
+  }
+  // the poster wall's stars, on the ground under the covers: one at most in each cell of a sparse grid, each its own size
+  // and pace of twinkle, the brightest with a faint cross of light; pale ink on a light ground, warm white on a dark one
+  if (stars > 0.0) {
+    const float CELL = 26.0;
+    vec2 sp = px + starShift;
+    vec2 cell = floor(sp / CELL);
+    float h = hash21(cell);
+    if (h > 0.9) {
+      vec2 at = (cell + 0.2 + 0.6 * vec2(hash21(cell + 3.1), hash21(cell + 7.7))) * CELL;
+      float r = mix(0.55, 1.4, hash21(cell + 11.3));
+      float tw = 0.5 + 0.5 * sin(time * (0.7 + 2.0 * hash21(cell + 5.0)) + h * 40.0);
+      vec2 dd = sp - at;
+      float core = exp(-dot(dd, dd) / (r * r));
+      float glint = h > 0.985 ? exp(-abs(dd.x) * 0.9 - abs(dd.y) * 0.16) + exp(-abs(dd.y) * 0.9 - abs(dd.x) * 0.16) : 0.0;
+      float lumG = dot(ground, vec3(0.2126, 0.7152, 0.0722));
+      vec3 starCol = lumG > 0.5 ? vec3(0.42, 0.47, 0.58) : vec3(1.0, 0.97, 0.92);
+      c = mix(c, starCol, clamp((core + 0.3 * glint) * (0.35 + 0.65 * tw) * stars, 0.0, 1.0));
+    }
   }
   float rim = 1.0 - vignette * smoothstep(0.3, 0.95, length((uv - 0.5) * vec2(1.0, view.y / view.x)) * 1.3);
   vec3 under = c;
@@ -242,14 +290,31 @@ void main() {
       w += k;
     }
     vec3 lit = w > 0.0 ? mix(c, sum / w, clamp(w, 0.0, 1.0)) : c;
+    // the light inside them: a slowly flowing, folded field (noise warped by noise), its ridges brighter streaks — as
+    // light moving through liquid — and its body a gentle swell of the colour (the listener, 2026-12-11)
+    if (w > 0.0) {
+      float inside = clamp(w, 0.0, 1.0);
+      vec2 q = px / max(view.x, view.y) * 2.6;
+      float t = flowTime * 0.06;
+      vec2 warp = vec2(fbm(q + vec2(t, -0.7 * t)), fbm(q + vec2(5.2 - 0.6 * t, 1.3 + t)));
+      float f = fbm(q * 1.5 + 2.4 * warp + vec2(-0.9 * t, 0.4 * t));
+      float ridge = pow(1.0 - abs(f * 2.0 - 1.0), 7.0);
+      lit = mix(lit, lit * (0.84 + 0.36 * f) + ridge * 0.3 * mix(vec3(1.0), lit, 0.35), inside);
+    }
     c = mix(under, lit * mix(1.0, rim, 0.5), blobMix);
   } else c = under;
   // the glass: leaning to the theme's colour, then its brightness held where the interface's text reads on it
   c = mix(c, tint, tintAmount);
   vec3 l = toLinear(clamp(c, 0.0, 1.0));
   float y = dot(l, vec3(0.2126, 0.7152, 0.0722));
+  // (above, a soft shoulder rather than a hard ceiling: what is brighter still reads brighter, so the lights keep their
+  // glow and their streaks on the dark glass instead of flattening at the bound)
+  float knee = luminance.y * 0.6;
   if (y < luminance.x) l = mix(l, vec3(1.0), (luminance.x - y) / max(1e-4, 1.0 - y));
-  else if (y > luminance.y) l *= luminance.y / y;
+  else if (y > knee && luminance.y < 1.0) {
+    float span = luminance.y - knee;
+    l *= (knee + span * (1.0 - exp(-(y - knee) / span))) / y;
+  }
   c = toSrgb(l);
   // a still grain: the same at a pixel every frame, so it reads as the material, not as noise
   float n = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
@@ -496,6 +561,10 @@ export class HomeRenderer {
     gl.uniform1f(gl.getUniformLocation(p, 'tintAmount'), f.tintAmount);
     gl.uniform2f(gl.getUniformLocation(p, 'luminance'), f.luminance[0], f.luminance[1]);
     gl.uniform1f(gl.getUniformLocation(p, 'grain'), f.grain);
+    gl.uniform1f(gl.getUniformLocation(p, 'time'), f.time);
+    gl.uniform1f(gl.getUniformLocation(p, 'stars'), f.stars);
+    gl.uniform2f(gl.getUniformLocation(p, 'starShift'), f.starShift.x, f.starShift.y);
+    gl.uniform1f(gl.getUniformLocation(p, 'flowTime'), f.flowTime);
     gl.bindVertexArray(this.fullVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);

@@ -62,7 +62,8 @@ export function HomeBackdrop({ className }: { className?: string }) {
   const ambient = useStore(player, (x) => x.session?.ambient ?? (x.face?.id === x.id ? x.face.ambient : null));
   const songColor = ambient ? ambient.cols[0] || ambient.base : null;
   const hasSong = useStore(player, (x) => !!x.id),
-    playing = useStore(player, (x) => x.playing);
+    playing = useStore(player, (x) => x.playing),
+    phase = useStore(player, (x) => x.phase);
   const palette = useRef<readonly (readonly number[])[]>([]);
   const layer = useStore(ui, (x) => x.layer);
   const ref = useRef<Backdrop | null>(null);
@@ -99,11 +100,14 @@ export function HomeBackdrop({ className }: { className?: string }) {
       document.documentElement.dataset.bootBy = 'covers';
       bootShown();
     });
+    // (asked again only as the library is first read or its songs change: not at each of its other changes)
     const bare = () => {
       if (!b.debug().ok || (lib.get().loaded && !coverItems('all').length)) bootShown();
     };
     bare();
-    const offBare = lib.subscribe(bare);
+    const offBare = lib.subscribe((x, y) => {
+      if (x.loaded !== y.loaded || x.tracks !== y.tracks) bare();
+    });
     const ro = new ResizeObserver(view);
     ro.observe(document.body);
     const offLib = lib.subscribe((x, y) => {
@@ -169,6 +173,7 @@ export function HomeBackdrop({ className }: { className?: string }) {
         shown: document.visibilityState === 'visible' && layer === 'none',
         song: hasSong,
         playing,
+        between: phase === 'preparing' || phase === 'buffering' || phase === 'ended',
         palette: palette.current,
         parallax: !form.get().phone && root.dataset.gfx !== 'lite' && !reducedMotion(),
       });
@@ -180,7 +185,7 @@ export function HomeBackdrop({ className }: { className?: string }) {
       mo.disconnect();
       document.removeEventListener('visibilitychange', apply);
     };
-  }, [ambient, songColor, hasSong, playing, layer]);
+  }, [ambient, songColor, hasSong, playing, phase, layer]);
 
   return <canvas ref={canvas} className={className} aria-hidden="true" />;
 }

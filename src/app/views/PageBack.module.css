@@ -10,24 +10,24 @@
   /* (only the capsule takes the pointer: the slot is as wide as the column) */
   pointer-events: none;
 }
-/* what stays beside the way back (the online page's sources): on the page as it is, and on the capsule's glass once the
-   page runs under them */
+/* what stays beside the way back (the online page's sources): an acrylic capsule as the way back is (the listener,
+   2026-12-11: the floating buttons of the same material as the rest) */
 .aside {
   border-radius: var(--r-pill);
   pointer-events: auto;
+  background: var(--acrylic);
+  -webkit-backdrop-filter: var(--acrylic-blur);
+  backdrop-filter: var(--acrylic-blur);
+  box-shadow: var(--block-edge);
   /* (its sink follows the scroll as it is, never eased: see PageBack) */
   translate: 0 var(--sink, 0px);
-  transition:
-    background var(--t-fast) var(--ease),
-    box-shadow var(--t-med) var(--ease);
+  transition: box-shadow var(--t-med) var(--ease);
 }
 .aside[data-under] {
-  background: color-mix(in srgb, var(--float) 82%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  backdrop-filter: blur(22px) saturate(1.6);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--block-edge), var(--shadow-2);
 }
-/* the capsule: the title bar's frosted glass, as the playing page's own buttons are glass over its picture */
+/* the capsule: acrylic, as the blocks on the glass are — its own frost, since it floats over the page rather than lying
+   on the glass (4.2, the listener: it was a grey of its own) */
 .back {
   display: inline-flex;
   align-items: center;
@@ -39,14 +39,13 @@
   color: var(--fg);
   font-size: 13.5px;
   font-weight: 600;
-  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  backdrop-filter: blur(22px) saturate(1.6);
-  box-shadow: 0 0 0 transparent;
+  background: var(--acrylic);
+  -webkit-backdrop-filter: var(--acrylic-blur);
+  backdrop-filter: var(--acrylic-blur);
+  box-shadow: var(--block-edge);
   /* (the sink as the scroll is, never eased; only the press eases: scale) */
   translate: 0 var(--sink, 0px);
   transition:
-    background var(--t-fast) var(--ease),
     scale var(--t-fast) var(--ease),
     box-shadow var(--t-med) var(--ease);
 }
@@ -54,8 +53,11 @@
   color: var(--fg-2);
   transition: color var(--t-fast) var(--ease);
 }
+/* (hovered, the element grey laid over its acrylic, inside its edge) */
 .back:hover {
-  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+  box-shadow:
+    var(--block-edge),
+    inset 0 0 0 100vmax var(--hover);
 }
 .back:hover svg {
   color: var(--fg);
@@ -63,14 +65,19 @@
 .back:active {
   scale: 0.97;
 }
+/* the page running under it: it sinks a little and lifts off the page with a soft shadow */
+.back[data-under] {
+  box-shadow: var(--block-edge), var(--shadow-2);
+}
+.back[data-under]:hover {
+  box-shadow:
+    var(--block-edge),
+    inset 0 0 0 100vmax var(--hover),
+    var(--shadow-2);
+}
 .back:focus-visible {
   outline: none;
   box-shadow: var(--focus);
-}
-/* the page running under it: it sinks a little and lifts off the page with a soft shadow */
-.back[data-under] {
-  background: color-mix(in srgb, var(--float) 82%, transparent);
-  box-shadow: var(--shadow-2);
 }
 @media (prefers-reduced-motion: reduce) {
   .back,

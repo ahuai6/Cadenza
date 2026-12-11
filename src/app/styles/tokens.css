@@ -164,11 +164,16 @@
      sheen round it, brighter along its top as light from above, and a soft shade under it — the pane has a thickness
      and lies a little above the glass. The title bar's seal takes the same hair and shade (Shell.module.css). */
   --seal-hair: rgb(255 255 255 / 0.12);
-  --seal-sheen: rgb(255 255 255 / 0.1);
+  --seal-sheen: rgb(255 255 255 / 0.16);
   --seal-shade: rgb(0 0 0 / 0.16);
   --seal-drop: rgb(0 0 0 / 0.34);
-  --block-edge: inset 0 0 0 1px var(--seal-hair), inset 0 1px 0 var(--seal-sheen), 0 1px 1px var(--seal-shade),
-    0 12px 26px -14px var(--seal-drop);
+  /* (the pane's foot, a little darker inside its lower edge: with the sheen along its top, it reads as a thickness) */
+  --seal-foot: rgb(0 0 0 / 0.22);
+  --block-edge: inset 0 0 0 1px var(--seal-hair), inset 0 1px 0 var(--seal-sheen), inset 0 -1px 0 var(--seal-foot),
+    0 1px 1px var(--seal-shade), 0 12px 26px -14px var(--seal-drop);
+  /* the acrylic's gloss (the listener, 2026-12-11: on dark not darker but with more lustre and body): light from above
+     on the pane, brightest along its top and gone by its middle */
+  --acrylic-gloss: linear-gradient(rgb(255 255 255 / 0.065), rgb(255 255 255 / 0.018) 38%, transparent 72%);
   --bg-side: var(--block);
   --surface: #171717;
   --surface-2: rgb(255 255 255 / 0.08);
@@ -213,7 +218,7 @@
   --brand: linear-gradient(90deg, var(--fg), var(--fg-2));
   /* the acrylic's grain: a faint, still noise over the block's veil */
   --acrylic-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  --acrylic: var(--acrylic-grain), linear-gradient(var(--block), var(--block));
+  --acrylic: var(--acrylic-grain), var(--acrylic-gloss), linear-gradient(var(--block), var(--block));
   /* (and a frost of their own over the glass's: what is under a block — the covers — is blurred further, so the block
      reads as a thicker pane than the window's glass; the listener, 2026-12-10) */
   --acrylic-blur: blur(24px) saturate(1.25);
@@ -273,12 +278,15 @@
 :root[data-theme='light'] {
   --dock-lift: 0 1px 2px rgba(0, 0, 0, 0.06), 0 -6px 24px -12px rgba(0, 0, 0, 0.24);
   --bg: #ffffff;
-  /* (a white veil on the glass, its outline held by a faint line inside it) */
-  --block: rgb(255 255 255 / 0.5);
+  /* (a white veil on the glass, its outline held by a faint line inside it; denser and whiter than it was — 0.5 until
+     2026-12-11, the listener: more solid, still a pane the covers show through) */
+  --block: rgb(255 255 255 / 0.66);
   --seal-hair: rgb(0 0 0 / 0.07);
-  --seal-sheen: rgb(255 255 255 / 0.75);
-  --seal-shade: rgb(0 0 0 / 0.05);
-  --seal-drop: rgb(0 0 0 / 0.14);
+  --seal-sheen: rgb(255 255 255 / 0.9);
+  --seal-foot: rgb(0 0 0 / 0.045);
+  --seal-shade: rgb(0 0 0 / 0.06);
+  --seal-drop: rgb(0 0 0 / 0.16);
+  --acrylic-gloss: linear-gradient(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.12) 40%, transparent 75%);
   --dock-ground: #efefef;
   --surface: #ffffff;
   --surface-2: rgb(0 0 0 / 0.055);

@@ -515,7 +515,7 @@
    and, faded in over the first of the way (its child), the sheet's deeper shadow along its leading edge */
 .npShade {
   z-index: calc(var(--z-np) - 1);
-  border-radius: var(--r-3);
+  border-radius: var(--r-dock, var(--r-3));
   box-shadow: var(--dock-shadow);
   transform-origin: 0 0;
   pointer-events: none;
@@ -708,6 +708,9 @@
   --foot-h: calc(64px + var(--sa-b));
   /* (the player bar's block above the places: Player.module.css) */
   --dock-phone: 72px;
+  /* (the block's corner: under the phone's --r-3 — at 20 the 72-high block read nearly as a pill; the listener,
+     2026-12-11. The sheet's shadow box below and layers.ts, which reads the block's corner, follow it) */
+  --r-dock: 16px;
 }
 /* Upright the sheet spreads up from the bar's block, the cover with it (layers.ts): its shadow is cast up from its top
    edge onto the library it is covering — a soft band over the edge, the box under the sheet casting none itself (the

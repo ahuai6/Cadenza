@@ -74,16 +74,18 @@
           transform: scale(1);
         }
       }
-      /* clearing: the ground goes first, the frost after it, so the interface comes out of the glass */
+      /* clearing: the ground goes first, the frost after it, so the interface — the covers behind it with the rest —
+         comes out of the glass; longer and eased at both ends (the listener, 2026-12-11: the covers came after the
+         rest, and the clearing began and ended abruptly) */
       #boot[data-lift] {
         pointer-events: none;
         background-color: transparent;
         -webkit-backdrop-filter: blur(0px);
         backdrop-filter: blur(0px);
         transition:
-          background-color 0.42s cubic-bezier(0.2, 0, 0, 1),
-          -webkit-backdrop-filter 0.75s cubic-bezier(0.2, 0, 0, 1),
-          backdrop-filter 0.75s cubic-bezier(0.2, 0, 0, 1);
+          background-color 0.8s cubic-bezier(0.45, 0, 0.25, 1),
+          -webkit-backdrop-filter 1.25s cubic-bezier(0.4, 0, 0.2, 1),
+          backdrop-filter 1.25s cubic-bezier(0.4, 0, 0.2, 1);
       }
       #boot[data-lift] > div {
         opacity: 0;

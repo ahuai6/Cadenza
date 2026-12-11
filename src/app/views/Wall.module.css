@@ -15,8 +15,8 @@
   touch-action: none;
   cursor: grab;
   /* (the pictures shown as the backdrop's glass goes, in its second half — the covers under them already clear — and
-     gone as it comes back: written each frame from the backdrop's own progress, Wall.tsx) */
-  opacity: var(--sharp, 0);
+     gone as it comes back: its opacity written each frame from the backdrop's own progress, Wall.tsx) */
+  opacity: 0;
 }
 /* (leaving, its tools fade as the glass comes back) */
 .wall[data-leaving] .tools {
@@ -51,40 +51,47 @@
   border-radius: var(--r-1);
   background: none;
   cursor: inherit;
-  opacity: var(--a, 1);
   will-change: transform;
-  /* (the lift on hover, as a scale of its own: the position is the transform the frame writes) */
-  --lift: 1;
 }
-.poster > img {
+/* the picture and its caption as one face, lifted together on hover (one scale about the cover's middle: the caption's
+   shade covers the picture's foot to its edge, at any tilt) */
+.face {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  /* (the lift on hover, as a scale of its own: the poster's position is the transform the frame writes) */
+  box-shadow: 0 0 0 transparent;
+  transition:
+    transform var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+.face > img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: inherit;
   opacity: 0;
-  transform: scale(var(--lift));
-  box-shadow: 0 0 0 transparent;
-  transition:
-    opacity var(--t-slow) var(--ease),
-    transform var(--t-fast) var(--ease),
-    box-shadow var(--t-fast) var(--ease);
+  transition: opacity var(--t-slow) var(--ease);
 }
-.poster[data-ready] > img {
+.poster[data-ready] .face > img {
   opacity: 1;
 }
 .poster[data-album]:hover,
 .poster[data-album]:focus-visible {
   z-index: 1;
-  --lift: 1.035;
 }
-.poster[data-album]:hover > img,
-.poster[data-album]:focus-visible > img {
+.poster[data-album]:hover .face,
+.poster[data-album]:focus-visible .face {
+  transform: scale(1.035);
+}
+.poster[data-album]:hover .face,
+.poster[data-album]:focus-visible .face {
   box-shadow: var(--shadow-3);
 }
-.field[data-dragging] .poster {
-  --lift: 1 !important;
+.field[data-dragging] .poster .face {
+  transform: none;
 }
 .poster:focus-visible {
   outline: 2px solid var(--fg);
@@ -93,18 +100,17 @@
 /* the album's name and artist, along the cover's foot on hover */
 .cap {
   position: absolute;
-  inset: auto 0 0;
+  /* (a pixel past the face's edges, which clip it: no seam of picture left along them) */
+  inset: auto -1px -1px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding: 28px 14px 12px;
-  border-radius: 0 0 var(--r-1) var(--r-1);
   background: linear-gradient(transparent, rgb(0 0 0 / 0.62));
   color: #fff;
   text-align: left;
   opacity: 0;
-  transform: scale(var(--lift)) translateY(4px);
-  transform-origin: 50% 0;
+  transform: translateY(4px);
   transition:
     opacity var(--t-fast) var(--ease),
     transform var(--t-fast) var(--ease);
@@ -128,7 +134,7 @@
 .poster[data-album]:hover .cap,
 .poster[data-album]:focus-visible .cap {
   opacity: 1;
-  transform: scale(var(--lift)) translateY(0);
+  transform: none;
 }
 .field[data-dragging] .cap {
   opacity: 0 !important;

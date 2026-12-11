@@ -390,8 +390,14 @@ export async function keepVersions(v: Versions) {
 let home: OnlineHome | null = null;
 /** what the home page showed last (shown at once when it opens again, then asked anew) */
 export const homeNow = () => home;
+/** the home page being asked for, shared by whoever asks meanwhile */
+let homeAsked: Promise<OnlineHome> | null = null;
 /** The home page asked anew: each source's playlists, the songs liked on them, the groups among those (not kept). */
-export async function loadHome(): Promise<OnlineHome> {
+export function loadHome(): Promise<OnlineHome> {
+  homeAsked ??= askHome().finally(() => (homeAsked = null));
+  return homeAsked;
+}
+async function askHome(): Promise<OnlineHome> {
   const r = await answer(Online!.home());
   home = r;
   const next = new Map<string, Versions>();
@@ -548,4 +554,25 @@ export function bindOnline(): () => void {
     }),
   ];
   return () => offs.forEach((f) => f());
+}
+
+/** how long after the sources are known the home page is asked for ahead of its opening (ms): after the app's start has
+ *  had its turn */
+const HOME_AHEAD_MS = 2500;
+// The online home asked for ahead, as soon as a source is signed in and again when the set of them changes, so the page
+// opens with its playlists already there (the listener, 2026-12-11) rather than waiting for them then.
+{
+  let signedIn = '',
+    timer = 0;
+  online.subscribe((a) => {
+    const now = sourcesOn(a.sources)
+      .filter((x) => x.status === 'connected')
+      .map((x) => x.id)
+      .join(',');
+    if (now === signedIn) return;
+    signedIn = now;
+    clearTimeout(timer);
+    if (!now || !Online) return;
+    timer = window.setTimeout(() => void loadHome().catch(() => {}), HOME_AHEAD_MS);
+  });
 }

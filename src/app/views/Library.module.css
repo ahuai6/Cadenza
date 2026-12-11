@@ -39,13 +39,17 @@
   padding: var(--s-3) var(--base-pad) var(--base-pad);
   margin-inline: calc(-1 * var(--s-2));
 }
-/* a head with no pills above it (an online playlist): a base of its own */
-.head[data-alone] {
-  /* (the words a little lower than the even padding: the small line under the title carries its line's room under
-     its letters, and the title's letters stand under the top of theirs — set evenly, the title and its line read high
-     in the block, off the buttons at its foot; the listener, 2026-12-11) */
+/* a head with no pills above it: set in its block evenly — the words a little lower than an even padding, as the small
+   line under the title carries its line's room under its letters and the title's letters stand under the top of
+   theirs; set evenly, the title and its line read high in the block, off the buttons at its foot (the listener,
+   2026-12-11). Under pills (a library shelf) it sits close under them instead. */
+.head[data-alone],
+.head[data-first] {
   padding-top: calc(var(--base-pad) + 4px);
   padding-bottom: calc(var(--base-pad) - 4px);
+}
+/* a head with no base under it (an online playlist): a block of its own */
+.head[data-alone] {
   border-radius: var(--r-5);
   background: var(--acrylic);
   /* (its frost is the backdrop's, drawn under it with the glass: data-acrylic, backdrop/home.ts) */
