@@ -2,8 +2,8 @@
 // the app gives their room as two lengths on the root (--sa-t above, the status bar's, which the title bar takes;
 // --sa-b below while upright, the navigation bar's, which the row of places takes), and hides or shows them as the
 // page asks — hidden over the playing page and the effect lyrics, their icons dark on light paper, the screen's own
-// margins (a phone on its side) in the page's ground colour. Hidden in the space too: its bar then lies against the
-// screen's top edge. A phone that keeps a black band where the bars were when they are hidden keeps them shown instead
+// margins (a phone on its side) in the page's ground colour. Hidden in the space and on every page of a phone on its
+// side too: the bar then lies against the screen's top edge. A phone that keeps a black band where the bars were when they are hidden keeps them shown instead
 // (`kept`): the root is marked data-bars="kept", and --sa-over-t / --sa-over-b give the room they keep over a page that
 // asked them hidden (0 elsewhere).
 //
@@ -53,7 +53,8 @@ export function bindSystemBars(): () => void {
   const tell = () => {
     const bars = {
       op: 'bars',
-      shown: ui.get().layer === 'none' && shell.get().now !== 'space',
+      // (on its side the status bar is hidden on every page: its room is a sixth of the height there)
+      shown: ui.get().layer === 'none' && shell.get().now !== 'space' && root.dataset.form !== 'landscape',
       light: root.dataset.theme !== 'dark',
       ground: getComputedStyle(probe).color,
     };
@@ -66,7 +67,7 @@ export function bindSystemBars(): () => void {
     offShell = shell.subscribe(tell);
   // (the paper changes with the theme: the root's attribute)
   const paper = new MutationObserver(tell);
-  paper.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  paper.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-form'] });
   send({ op: 'hello' });
   tell();
   return () => {

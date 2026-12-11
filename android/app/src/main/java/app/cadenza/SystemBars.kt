@@ -27,8 +27,9 @@ import org.json.JSONObject
  * Some phones keep a strip of the screen out of the app's window while its bars are hidden, whatever the window asks
  * (a maker's own setting for the camera's cut-out, per app): hiding them there leaves a black band along the edge and
  * moves the whole page into the smaller window. Seen once — the window no longer at the screen's corner while the bars
- * are hidden —, the bars stay shown on that phone from then on (`kept`, remembered for this version of the app, so a
- * change of the setting is looked at again after an update), and the page keeps their room where it would have used it.
+ * are hidden —, the bars stay shown until the app is next started (`kept`, for this launch only: the setting is looked
+ * at again at every start, so one changed in the phone's settings takes effect at once — 2026-12-11, the listener's
+ * choice over once per version), and the page keeps their room where it would have used it.
  */
 object SystemBars {
     private const val TAG = "CadenzaBars"
@@ -46,9 +47,8 @@ object SystemBars {
     private var shown = true
     private var light = true
     private var ground = Color.BLACK
-    /** the bars stay shown: this phone keeps their strip out of the window while they are hidden */
+    /** the bars stay shown: this phone keeps their strip out of the window while they are hidden (this launch) */
     private var kept = false
-    private var keptKey = ""
     private val corner = IntArray(2)
 
     /** A screen comes: the page draws under its bars from now on. */
@@ -63,10 +63,11 @@ object SystemBars {
         window.navigationBarColor = Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
         window.isStatusBarContrastEnforced = false
-        keptKey = "kept-" + runCatching { screen.packageManager.getPackageInfo(screen.packageName, 0).longVersionCode }
-            .getOrDefault(0L)
         val prefs = screen.getSharedPreferences(PREFS, Activity.MODE_PRIVATE)
-        kept = prefs.getBoolean(keptKey, false)
+        // (what earlier versions remembered per version of the app: no longer read)
+        prefs.all.keys.filter { it.startsWith("kept-") }.takeIf { it.isNotEmpty() }?.let { old ->
+            prefs.edit().apply { old.forEach(::remove) }.apply()
+        }
         // (the page's ground and its bars' tone as it last had them, from the first frame: not a black screen while the
         // page starts — the page's own startup mask then shows the same ground, index.html)
         ground = prefs.getInt(GROUND, groundOf(screen))
@@ -101,7 +102,6 @@ object SystemBars {
         if (corner[0] <= 0 && corner[1] <= 0) return
         Log.i(TAG, "the window is kept from the screen's edge while the bars are hidden: they stay shown")
         kept = true
-        screen.getSharedPreferences(PREFS, Activity.MODE_PRIVATE).edit().putBoolean(keptKey, true).apply()
         apply()
         tellRoom()
     }

@@ -64,7 +64,7 @@ export interface Style {
   /** how a transition looks (render/transitions.ts); the frosted blur by default */
   transFx?: string;
   /** the lyric type (director/lyrictypes.ts): how the lyrics are presented and come in; 'flow' by default */ ltype?: string;
-  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera', 'hanabi', 'lumiere', 'fume', 'nebbia', 'metaphor', 'machi', 'diorama', 'classic', 'partita', 'still', 'tilt', 'claddagh', 'cadenze', 'cappella') that lays out, moves and
+  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera', 'hanabi', 'lumiere', 'fume', 'nebbia', 'metaphor', 'machi', 'diorama', 'classic', 'partita', 'still', 'tilt', 'claddagh', 'cadenze', 'cappella', 'pendolo') that lays out, moves and
    *  draws the lyrics itself over Cadenza's backdrop (render/engines.ts) */
   engine?: string;
   /** each lyric engine's own settings, by engine id (missing values take the engine's defaults) */
@@ -423,6 +423,8 @@ export const MOTIONS: Record<string, MotionRecipe> = {
   cadenze: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'cadenze' },
   /** 群唱 (Folia's Cappella): the song as a group chat, each line a bubble typed out as it is sung */
   cappella: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'cappella' },
+  /** 擒纵 (Folia's Pendolo): a gear train at the left, the lyrics along its dial's arc, the wheel ticking one line on */
+  pendolo: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'pendolo' },
 };
 export const DEFAULT_MOTION = 'story';
 /* ---- themes (主題, 4.0.0 phase 6): a look and a style chosen together, as each was made to go — the director's styles
@@ -461,6 +463,7 @@ export const PAIRINGS: Pairing[] = [
   { id: 'claddagh', motion: 'claddagh', look: 'cover', bg: 'f-latent' },
   { id: 'cadenze', motion: 'cadenze', look: 'cover', bg: 'f-latent' },
   { id: 'cappella', motion: 'cappella', look: 'cover', bg: 'f-latent' },
+  { id: 'pendolo', motion: 'pendolo', look: 'cover', bg: 'f-latent' },
 ];
 /** Whether a style is the theme `p` as it comes: one chosen as that theme, or a look's own preset with that style (a
  *  new song's — the cover with 敘事 is the first theme). A custom theme is never a built-in one, whatever it holds. */

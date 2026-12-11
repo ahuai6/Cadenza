@@ -78,37 +78,60 @@ export function SpaceShell() {
       foot.append(seek);
     } else if (now.contains(title)) song.append(title, sub, seek);
   }, [phone, lang, gen, night]);
-  // on its side the play button is the bar's middle (space.css #pp), the player's tools coming in from its right end:
-  // where the bar is narrower — a phone that keeps its status bar and its cut-out's room —, the headphones ran under
-  // the button. It moves left of the middle as far as it must to clear them, and no further (the listener,
-  // 2026-12-11); upright it has a row of its own.
+  // The play button is the bar's middle (space.css #pp), placed by hand, the player's other parts laid out around it.
+  // On its side they come in from the bar's right end: where the bar is narrower — a phone that keeps its status bar
+  // and its cut-out's room —, the headphones ran under the button; it moves left of the middle as far as it must to
+  // clear them, and no further (the listener, 2026-12-11). Upright it has a row of its own, the headphones and the
+  // first tool at its left, the rest at its right: on a narrow screen (360 px) or with a longer label, either side ran
+  // under it — it keeps the middle where it can, else the middle of the room between the two sides.
   useLayoutEffect(() => {
     const bar = root.current?.querySelector<HTMLElement>('.top'),
       pp = root.current?.querySelector<HTMLElement>('#pp'),
       player = root.current?.querySelector<HTMLElement>('.player');
-    if (!phone || upright || !bar || !pp || !player) {
+    if (!phone || !bar || !pp || !player) {
       pp?.style.removeProperty('--pp-left');
       return;
     }
     const place = () => {
       const b = bar.getBoundingClientRect(),
-        // (the first of the player's own parts after the button: the headphones, then its tools)
-        first = [...player.children]
-          .filter((el) => el !== pp && (el as HTMLElement).offsetWidth > 0)
-          .map((el) => el.getBoundingClientRect().left)
-          .reduce((a, x) => Math.min(a, x), Infinity),
         half = pp.offsetWidth / 2,
         mid = b.width / 2,
+        // (the player's own parts, those inside its tools' box too — upright that box lays them out in the row itself)
+        parts = [...player.querySelectorAll<HTMLElement>(':scope > *, :scope > .extras > *')]
+          .filter((el) => el !== pp && el.offsetWidth > 0 && getComputedStyle(el).display !== 'contents')
+          .map((el) => el.getBoundingClientRect());
+      let at = mid;
+      if (!upright) {
         // (its centre at most this far right: its edge a gap clear of the first part)
-        most = first - b.left - PP_CLEAR - half;
-      if (most < mid) pp.style.setProperty('--pp-left', `${Math.max(half, most).toFixed(1)}px`);
+        const first = parts.reduce((a, r) => Math.min(a, r.left), Infinity);
+        at = Math.min(mid, Math.max(half, first - b.left - PP_CLEAR - half));
+      } else {
+        const left = parts.filter((r) => r.left + r.width / 2 - b.left < mid),
+          right = parts.filter((r) => r.left + r.width / 2 - b.left >= mid),
+          lo = left.reduce((a, r) => Math.max(a, r.right - b.left + PP_CLEAR + half), half),
+          hi = right.reduce((a, r) => Math.min(a, r.left - b.left - PP_CLEAR - half), b.width - half);
+        at = lo <= hi ? Math.min(hi, Math.max(lo, mid)) : (lo + hi) / 2;
+      }
+      if (Math.abs(at - mid) > 0.5) pp.style.setProperty('--pp-left', `${at.toFixed(1)}px`);
       else pp.style.removeProperty('--pp-left');
     };
-    place();
     const ro = new ResizeObserver(place);
-    ro.observe(bar);
-    ro.observe(player);
-    return () => ro.disconnect();
+    // (a part's own width changes with its label — the headphones' as they are taken off and put on —, and the tools
+    // come into their box after this has run, from PlayerExtras' portal)
+    const watch = () => {
+      ro.disconnect();
+      ro.observe(bar);
+      ro.observe(player);
+      for (const el of player.querySelectorAll<HTMLElement>(':scope > *, :scope > .extras > *')) ro.observe(el);
+      place();
+    };
+    const mo = new MutationObserver(watch);
+    mo.observe(player, { childList: true, subtree: true });
+    watch();
+    return () => {
+      mo.disconnect();
+      ro.disconnect();
+    };
   }, [phone, upright, lang, gen, night]);
   const cfgPresence = usePresence(cfg.open);
   const lastDetail = useRef(detail);

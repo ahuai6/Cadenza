@@ -75,6 +75,7 @@ describe('themes', () => {
       claddagh: 'f-latent',
       cadenze: 'f-latent',
       cappella: 'f-latent',
+      pendolo: 'f-latent',
     });
   });
   // (4.0.0: a theme chosen is locked as a look's preset is — it was an unsaved custom copy, and edits went into it

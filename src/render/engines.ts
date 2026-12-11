@@ -19,6 +19,7 @@ import { TiltEngine, TILT_PARAMS } from '../folia/engines/tilt';
 import { CladdaghEngine, CLADDAGH_PARAMS } from '../folia/engines/claddagh';
 import { CadenzeEngine } from '../folia/engines/cadenze';
 import { CappellaEngine, CAPPELLA_PARAMS } from '../folia/engines/cappella';
+import { PendoloEngine, PENDOLO_PARAMS } from '../folia/engines/pendolo';
 import { MetaphorEngine, METAPHOR_PARAMS } from '../folia/engines/metaphor';
 import { MachiEngine, MACHI_PARAMS } from '../folia/engines/machi';
 import { DioramaEngine, DIORAMA_PARAMS } from '../folia/engines/diorama';
@@ -107,6 +108,15 @@ const worlds = {
   claddagh: { create: (input) => new CladdaghEngine(input), params: CLADDAGH_PARAMS, usesCover: false },
   cadenze: { create: (input) => new CadenzeEngine(input), params: [], usesCover: false },
   cappella: { create: (input) => new CappellaEngine(input), params: CAPPELLA_PARAMS, usesCover: false },
+  pendolo: {
+    create: (input) => new PendoloEngine(input),
+    params: PENDOLO_PARAMS,
+    // (the cover on the watch face, when it is asked for)
+    usesCover: true,
+    beatEffects: (tuning) => ({ 'pendolo.drumhead': Number(tuning.drumhead ?? 1) }),
+    // (仿真鼓面: struck on the drum hits)
+    drums: (tuning) => Number(tuning.drumhead ?? 1) > 0,
+  },
   fume: { create: (input) => new FumeEngine(input), params: FUME_PARAMS, usesCover: false },
   diorama: { create: (input) => new DioramaEngine(input), params: DIORAMA_PARAMS, usesCover: false },
   machi: {

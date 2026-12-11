@@ -447,6 +447,8 @@ const GLYPHS: Record<string, string> = {
   // (a firework opening above its trail, a smaller one beside it)
   // (a beam falling from a lamp onto a line of type)
   // (a page of type, one line being printed with a cursor)
+  // (a wheel with its hub at the left, two lines of type along its arc)
+  pendolo: 'M4 22a10 10 0 1 0 20 0a10 10 0 1 0-20 0M14 22h.01M28 14h12M30 22h10M28 30h8',
   // (two chat bubbles, one from each side, each with its avatar dot)
   cappella: 'M6 34a3 3 0 1 0 0-.1M12 26h14a4 4 0 0 1 0 8H12zM38 18a3 3 0 1 0 0-.1M32 10H18a4 4 0 0 0 0 8h14z',
   // (words scattered at different sizes and tilts, the middle one largest)

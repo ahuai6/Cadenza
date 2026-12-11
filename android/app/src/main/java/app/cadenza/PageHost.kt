@@ -98,6 +98,11 @@ object PageHost {
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
         view.settings.mediaPlaybackRequiresUserGesture = false
+        // (the page runs the queue and answers the media controls with no screen: its renderer keeps the app's own
+        // standing — a playing app's foreground service — out of sight too. By default it drops to a cached process as
+        // soon as the page is not shown, and the system froze it, or took its memory and the page started again blank:
+        // the controls did nothing and the app came back black, 2026-12-11)
+        view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         view.webViewClient = client
         connect(view)
         view.loadUrl(PAGE)

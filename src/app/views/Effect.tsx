@@ -4,6 +4,7 @@ import { LyricSourcesEditor } from '../ui/LyricSources';
 // the pointer moves and sinks after a still moment; the pointer itself hides with it and comes back on any movement.
 // The song's own settings slide in from the right edge.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { createStore } from '../../core/emitter';
 import { useOutsideClose } from '../ui/outside';
 import { tx } from '../../i18n';
@@ -171,7 +172,12 @@ export function EffectView() {
           <NpLyrics lines={session.doc.lines} live compact song={session.showing} />
         </div>
       )}
-      {on && session && <SongPanel open={panel} onClose={() => fxParts.set({ panel: false })} />}
+      {/* (over the bars, as the queue opens: on a phone on its side it takes the screen's whole height, and under the
+          player bar a finger scrolling its foot pressed the progress line — the song moved, and the press outside it
+          folded it away; the listener, 2026-12-11) */}
+      {on &&
+        session &&
+        createPortal(<SongPanel open={panel} onClose={() => fxParts.set({ panel: false })} />, document.body)}
     </div>
   );
 }
@@ -466,7 +472,7 @@ function SongPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <aside
       data-test="song-panel"
-      className={s.panel + ' glass'}
+      className={s.panel + ' glass on-picture'}
       ref={el}
       data-open={open}
       style={tone}

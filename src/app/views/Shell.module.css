@@ -49,8 +49,8 @@
   inset: 0 0 auto;
   z-index: var(--z-chrome);
   height: var(--tb-h);
-  /* (a phone's status bar lies over its top: its buttons keep below it, tokens.css --sa-t) */
-  padding-top: var(--sa-t);
+  /* (a phone's status bar lies over its top: its buttons keep below it, tokens.css --sa-tb) */
+  padding-top: var(--sa-tb);
   padding-inline: var(--gutter) 12px;
   display: flex;
   align-items: center;
@@ -592,9 +592,11 @@
   position: absolute;
   z-index: 49;
   inset: 0 0 auto;
-  height: var(--tb-h);
-  /* (as the title bar's: below a phone's status bar, there or hidden) */
-  padding-top: var(--sa-t);
+  /* (over the playing page and the effect lyrics the status bar is hidden: the bar's row lies against the screen's top
+     edge, but on a phone that keeps the bar shown — what is below keeps to the title bar's height, so nothing moves as
+     the page opens; 2026-12-11, an empty band above the buttons) */
+  height: calc(var(--tb-h) - var(--sa-tb) + var(--sa-over-t));
+  padding-top: var(--sa-over-t);
   padding-inline: var(--gutter) 12px;
   display: flex;
   align-items: center;

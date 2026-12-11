@@ -120,7 +120,24 @@
     "src/components/visualizer/cappella/cappellaReveal.ts",
     "src/components/visualizer/cappella/cappellaBubbleMetrics.ts",
     "src/components/visualizer/cappella/emoImages.ts",
-    "src/components/visualizer/cappella/avatarImages.ts"
+    "src/components/visualizer/cappella/avatarImages.ts",
+    "src/components/visualizer/pendolo/pendoloBeatFx.ts",
+    "src/components/visualizer/pendolo/pendoloBeatFxDraw.ts",
+    "src/components/visualizer/pendolo/pendoloClockworkDraw2d.ts",
+    "src/components/visualizer/pendolo/pendoloClockworkMeshes.ts",
+    "src/components/visualizer/pendolo/pendoloClockworkMotion.ts",
+    "src/components/visualizer/pendolo/pendoloClockworkScene.ts",
+    "src/components/visualizer/pendolo/pendoloClockworkWebGL.ts",
+    "src/components/visualizer/pendolo/pendoloColorRuns.ts",
+    "src/components/visualizer/pendolo/pendoloDialProjection.ts",
+    "src/components/visualizer/pendolo/pendoloGeometry.ts",
+    "src/components/visualizer/pendolo/pendoloMotionProfile.ts",
+    "src/components/visualizer/pendolo/pendoloParallax.ts",
+    "src/components/visualizer/pendolo/pendoloSubtitleTracks.ts",
+    "src/components/visualizer/pendolo/pendoloTextLayout.ts",
+    "src/components/visualizer/pendolo/pendoloTimeline.ts",
+    "src/utils/lyrics/alternateText.ts",
+    "src/utils/lyrics/subtitleTrackStyle.ts"
   ],
   "extract": [
     {
@@ -183,7 +200,11 @@
         "DEFAULT_CAPPELLA_TUNING",
         "CappellaEmojiImage",
         "CappellaAvatarSource",
-        "CappellaEmojiPackSource"
+        "CappellaEmojiPackSource",
+        "PendoloTuning",
+        "DEFAULT_PENDOLO_TUNING",
+        "SubtitleContentMode",
+        "LyricAlternateText"
       ]
     },
     {
@@ -271,6 +292,13 @@
         "GRAPHEME_SEGMENTER",
         "REM_PX",
         "tiltViewport"
+      ]
+    },
+    {
+      "file": "src/components/visualizer/monet/monetLyricsModel.ts",
+      "values": true,
+      "names": [
+        "measureMonetGraphemeOffsets"
       ]
     }
   ],

@@ -242,13 +242,15 @@
   /* (the room the bars keep over a page that asked them hidden: none, but on a phone that keeps them shown) */
   --sa-over-t: 0px;
   --sa-over-b: 0px;
+  /* (the status bar's room the title bar takes: all of it upright, where the bar is shown over the pages) */
+  --sa-tb: var(--sa-t);
 }
 :root[data-bars='kept'] {
   --sa-over-t: var(--sa-t);
   --sa-over-b: var(--sa-b);
 }
 :root[data-form] {
-  --tb-h: calc(64px + var(--sa-t));
+  --tb-h: calc(64px + var(--sa-tb));
   /* (the phone's grid, docs/design/phone.md: every block — the shelf's base, the list, the player bar's block, the
      places — stands this far from the screen's edges, and what is in a block or beside one starts --phone-edge
      further in) */
@@ -267,12 +269,15 @@
    buttons and a smaller margin, the list one row taller) */
 @media (max-height: 780px) {
   :root[data-form='portrait'] {
-    --tb-h: calc(56px + var(--sa-t));
+    --tb-h: calc(56px + var(--sa-tb));
   }
 }
-/* a phone on its side (form.ts) has some 360 px of height: the title bar keeps to its buttons' height and a margin */
+/* a phone on its side (form.ts) has some 360 px of height: the title bar keeps to its buttons' height and a margin,
+   and the status bar is hidden on every page (system-bars.ts) — the bar against the screen's top edge, but on a phone
+   that keeps its bars shown (2026-12-11: its room was an empty band above the bar) */
 :root[data-form='landscape'] {
-  --tb-h: calc(56px + var(--sa-t));
+  --sa-tb: var(--sa-over-t);
+  --tb-h: calc(56px + var(--sa-tb));
 }
 /* Light, neutral (the default tone, white) */
 :root[data-theme='light'] {

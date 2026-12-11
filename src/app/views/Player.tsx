@@ -151,7 +151,7 @@ export function Transport({ big }: { big?: boolean }) {
         n={iconOf('player.prev', PLAYER)}
         label={label('player.prev', PLAYER)}
         size={big ? 'lg' : undefined}
-        iconSize={big ? 22 : 18}
+        iconSize={big ? 26 : 18}
         onClick={() => run('player.prev', PLAYER)}
       />
       <IconButton
@@ -168,7 +168,7 @@ export function Transport({ big }: { big?: boolean }) {
         n={iconOf('player.next', PLAYER)}
         label={label('player.next', PLAYER)}
         size={big ? 'lg' : undefined}
-        iconSize={big ? 22 : 18}
+        iconSize={big ? 26 : 18}
         onClick={() => run('player.next', PLAYER)}
       />
     </div>
@@ -529,6 +529,13 @@ function QueueBody({ box, closing }: { box: React.MutableRefObject<HTMLElement |
   // Anchor to the current trigger and size the scrollable panel to the space on that side.
   useLayoutEffect(() => {
     const place = () => {
+      // (a phone on its side has some 360 px of height: by the bar's button the queue had room for one song — it takes
+      // the screen's whole height at its right instead, over the player bar, as the effect lyrics' panel does; the
+      // listener, 2026-12-11)
+      if (document.documentElement.dataset.form === 'landscape') {
+        setPos({ right: 'max(var(--phone-edge), env(safe-area-inset-right))', top: 8, bottom: 8, maxHeight: 'none' });
+        return;
+      }
       const a = queueAnchor?.isConnected ? queueAnchor.getBoundingClientRect() : null;
       const top = Math.max(12, (refs.titlebar?.getBoundingClientRect().bottom ?? 0) + 12);
       if (!a) {

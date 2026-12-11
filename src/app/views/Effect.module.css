@@ -71,7 +71,9 @@
 /* the song's settings: between the top bar and the player bar (both stay in reach — it covers neither), against the
    right edge; a drawer's motion: it moves in a little and fades in, and leaves faster than it came */
 .panel {
-  position: absolute;
+  /* (on the page itself, over the bars: Effect.tsx) */
+  position: fixed;
+  z-index: var(--z-panel);
   top: var(--tb-h);
   right: var(--s-4);
   bottom: calc(var(--card-h) + var(--s-2));
@@ -450,11 +452,10 @@
      started a third of the way down, and the little left of it had to be scrolled; the listener, 2026-12-10) — and
      at the screen's right, inside the camera's cut-out where it is, in the right thumb's reach, the picture left of
      it seen */
-  top: max(var(--s-2), var(--sa-t));
+  top: max(var(--s-2), var(--sa-over-t));
   bottom: max(var(--s-2), var(--sa-b));
   right: max(var(--phone-edge), env(safe-area-inset-right));
   width: min(460px, 52vw);
-  z-index: 2;
 }
 /* (its parts made shorter on a screen this low: the head one line of title and its note, the rail's tabs a finger's
    height, the rail's cover left out — it is the song the picture behind shows) */

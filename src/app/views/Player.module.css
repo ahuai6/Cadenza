@@ -93,8 +93,13 @@
   gap: 4px;
 }
 .trans[data-big] {
-  gap: 10px;
+  /* (the songs before and after a step from the play button, larger, in the foreground's own colour: in the muted one
+     they read as unavailable over the effect lyrics' bright picture — the listener, 2026-12-11) */
+  gap: 18px;
   justify-content: center;
+}
+.trans[data-big] > :not(.playb) {
+  color: var(--fg);
 }
 .playb[data-loading='true'] svg {
   animation: breathe 1s var(--ease) infinite alternate;
@@ -747,6 +752,21 @@
   font-size: 17px;
 }
 :global(html[data-form='portrait']) :is(.compactExpand, .dockMeta > button) {
+  display: none;
+}
+/* (a phone on its side: the queue the screen's height at its right — Player.tsx QueueBody —, its head and the ways it
+   plays kept to their least, the way's words left to its buttons' names) */
+:global(html[data-form='landscape']) .queue {
+  --queue-width: min(460px, 52vw);
+}
+:global(html[data-form='landscape']) .qhead {
+  padding: 10px 14px 8px;
+}
+:global(html[data-form='landscape']) .qmodes {
+  margin-bottom: 6px;
+  padding: 5px 6px;
+}
+:global(html[data-form='landscape']) .qmode {
   display: none;
 }
 /* (the queue's mode and the queue itself are on the playing page; the previous song too) */

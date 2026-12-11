@@ -390,6 +390,11 @@ export class Engine extends Emitter<EngineEvents> {
       console.warn(e);
     }
   }
+  /** Measure the host again now (the screen back from the background: a size taken while it was out of sight, or one
+   *  the window had for a moment as it came back, is not kept). */
+  refit() {
+    this.fit();
+  }
   setAspectBox(a: AspectBox, letterbox = '#000') {
     const same = JSON.stringify(a) === JSON.stringify(this.aspectBox);
     this.aspectBox = a;

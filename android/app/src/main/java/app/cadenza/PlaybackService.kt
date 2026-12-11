@@ -80,21 +80,21 @@ private class PageCommands(player: Player) : ForwardingSimpleBasePlayer(player) 
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-        NativePlayer.ask(if (playWhenReady) "play" else "pause")
+        NativePlayer.control(if (playWhenReady) "play" else "pause")
         return Futures.immediateVoidFuture()
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         when (seekCommand) {
-            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> NativePlayer.ask("next")
-            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> NativePlayer.ask("prev")
-            else -> NativePlayer.ask("seek", positionMs / 1000.0)
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> NativePlayer.control("next")
+            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> NativePlayer.control("prev")
+            else -> NativePlayer.control("seek", positionMs / 1000.0)
         }
         return Futures.immediateVoidFuture()
     }
 
     override fun handleStop(): ListenableFuture<*> {
-        NativePlayer.ask("pause")
+        NativePlayer.control("pause")
         return Futures.immediateVoidFuture()
     }
 }

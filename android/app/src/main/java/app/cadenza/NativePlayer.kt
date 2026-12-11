@@ -33,6 +33,7 @@ import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.roundToInt
 
@@ -66,6 +67,10 @@ object NativePlayer {
     private const val STUCK_MS = 500L
     /** how long the player ignores "becoming noisy" after the app takes or gives back a DAC */
     private const val NOISY_HOLD_MS = 2000L
+    /** how long the page has to carry out a media control before the player does what it can itself */
+    private const val CONTROL_GRACE_MS = 350L
+    /** how far from the asked place the song may stand before a seek the page did not carry out is made here (s) */
+    private const val SEEK_SLACK_S = 1.0
 
     /** One song the page opened: its sequence number (the page's), its volume balance, the seconds it fades out over
      *  at its end (0: none, it runs on into the next of its album). */
@@ -157,7 +162,9 @@ object NativePlayer {
         val o = runCatching { JSONObject(data) }.getOrNull() ?: return
         val seq = o.optInt("seq", -1)
         try {
-            when (o.optString("op")) {
+            val op = o.optString("op")
+            if (op != "play" && op != "gain") tookPlayAt = null
+            when (op) {
                 // a page that has just started knows of nothing playing: nothing plays on that it cannot stop
                 "hello" -> {
                     clear()
@@ -248,7 +255,11 @@ object NativePlayer {
     private fun play(o: JSONObject, seq: Int) {
         if (seq != current()) return
         epoch = o.optInt("epoch", epoch)
-        if (o.has("at")) exo.seekTo((o.getDouble("at") * 1000).toLong())
+        val took = tookPlayAt
+        tookPlayAt = null
+        val at = if (o.has("at")) o.getDouble("at") else null
+        val stale = at != null && took != null && exo.isPlaying && abs(at - took) <= SEEK_SLACK_S
+        if (at != null && !stale) exo.seekTo((at * 1000).toLong())
         exo.play()
         report()
     }
@@ -355,7 +366,45 @@ object NativePlayer {
         runCatching { to.postMessage(o.toString()) }
     }
 
-    /** A command from the system's media controls (notification, lock screen, headphones), for the page to carry out. */
+    /** A command from the system's media controls (notification, lock screen, headphones). The page carries it out —
+     *  its queue and its state are the ones that are true — and if it has not within a moment, its renderer frozen or
+     *  gone while the app was out of sight, the player does what it can on its own: play, pause, a place in the song
+     *  (the next and previous songs are the page's queue's). The page asked first, it finds the player as it left it
+     *  when it wakes and follows from there; the player acting first, the page's own play on waking would set the song
+     *  back to where the page last saw it. (2026-12-11: after a while away the controls did nothing, a listener's phone) */
+    fun control(op: String, at: Double? = null) {
+        ask(op, at)
+        if (op == "next" || op == "prev") return
+        main.postDelayed({ unanswered(op, at) }, CONTROL_GRACE_MS)
+    }
+
+    /** where the song stood when the player took up a play the page had not answered (s; null: it has not): the page,
+     *  woken, carries the command out late, sending the place it last saw — the song set back by as long as it was
+     *  frozen. That one place is not taken. */
+    private var tookPlayAt: Double? = null
+
+    private fun unanswered(op: String, at: Double?) {
+        if (!::exo.isInitialized || current() < 0) return
+        val done = when (op) {
+            "play" -> exo.playWhenReady
+            "pause" -> !exo.playWhenReady
+            "seek" -> at == null || abs(exo.currentPosition / 1000.0 - at) <= SEEK_SLACK_S
+            else -> true
+        }
+        if (done) return
+        Log.w(TAG, "the page did not carry out '$op' from the media controls: done by the player")
+        when (op) {
+            "play" -> {
+                tookPlayAt = exo.currentPosition / 1000.0
+                exo.play()
+            }
+            "pause" -> exo.pause()
+            "seek" -> exo.seekTo((at!! * 1000).toLong())
+        }
+        report()
+    }
+
+    /** A command for the page to carry out (the player's own changes it follows: focus, headphones). */
     fun ask(op: String, at: Double? = null) {
         val o = JSONObject().put("e", "cmd").put("op", op)
         if (at != null) o.put("at", at)

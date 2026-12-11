@@ -11,6 +11,7 @@ import * as mvApi from '../playback/mv';
 import * as visualApi from '../playback/visual';
 import * as lyricEdit from '../playback/lyric-edit';
 import { seekBy, resumeLast } from '../playback/player';
+import { engine } from '../playback/stage';
 import { PLAYER, commandForKey, run } from '../commands';
 import { startAnalysis, pauseAnalysis } from '../playback/analysis';
 import { applyEngineConfig } from '../engineConfig';
@@ -146,7 +147,15 @@ export function systemBack(): boolean {
 export function redrawShown() {
   const root = document.documentElement;
   root.style.opacity = '0.999';
-  requestAnimationFrame(() => requestAnimationFrame(() => (root.style.opacity = '')));
+  // (and measured anew, once it is laid out again: the picture's canvas — the effect lyrics' captions sit at its foot —
+  // and what follows the window's shape kept a size from out of sight, the captions below the screen's edge; 2026-12-11)
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      root.style.opacity = '';
+      engine.refit();
+      dispatchEvent(new Event('resize'));
+    }),
+  );
 }
 /** What the phone's app asks of the page, whichever interface is up (AndroidHost's MainActivity and PageHost): the
  *  system's back before it leaves, and a picture drawn anew when the screen comes back. Bound at the start, not by an
