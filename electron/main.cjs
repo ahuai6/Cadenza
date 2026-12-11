@@ -98,7 +98,7 @@ const core = createHostCore({
   },
   onSet: (patch) => {
     if (win) win.setBackgroundColor(bgColor());
-    if (hifi && ['audioOut', 'audioDevice'].some((k) => k in patch)) hifi.apply();
+    if (hifi && ['audioOut', 'audioDevice', 'dsdDop'].some((k) => k in patch)) hifi.apply();
   },
 });
 const { library, settings, saveSettings } = core;

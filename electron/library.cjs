@@ -32,7 +32,24 @@ const { promisify } = require('node:util');
 const gzip = promisify(zlib.gzip),
   gunzip = promisify(zlib.gunzip);
 
-const PLAYABLE = new Set(['.mp3', '.m4a', '.aac', '.mp4', '.flac', '.ogg', '.oga', '.opus', '.wav', '.webm']);
+// (AIFF and DSD — DSF, DSDIFF — are read by the native player; the page's own decoders take none of them)
+const PLAYABLE = new Set([
+  '.mp3',
+  '.m4a',
+  '.aac',
+  '.mp4',
+  '.flac',
+  '.ogg',
+  '.oga',
+  '.opus',
+  '.wav',
+  '.webm',
+  '.aif',
+  '.aiff',
+  '.aifc',
+  '.dsf',
+  '.dff',
+]);
 // files a streaming service delivered encrypted for its own player: listed so the user knows why they do not play, and
 // never decrypted (the app respects the platforms' licences and DRM)
 const PROTECTED = new Set([
@@ -2505,6 +2522,11 @@ const MIME = {
   '.oga': 'audio/ogg',
   '.opus': 'audio/ogg',
   '.wav': 'audio/wav',
+  '.aif': 'audio/aiff',
+  '.aiff': 'audio/aiff',
+  '.aifc': 'audio/aiff',
+  '.dsf': 'audio/x-dsf',
+  '.dff': 'audio/x-dff',
   '.webm': 'video/webm',
   '.mkv': 'video/x-matroska',
   '.mov': 'video/quicktime',

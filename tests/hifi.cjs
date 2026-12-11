@@ -63,6 +63,50 @@ if (!fs.existsSync(F.mp3))
     '256k',
     F.mp3,
   );
+
+/** A stereo DSF file (DSD64): two tones as second-order delta-sigma bits; returns the bytes per channel, first bit high. */
+function makeDsf(file, seconds, hz = [1000, 3000], amp = [0.5, 0.25]) {
+  const rate = 2822400,
+    n = Math.floor((rate * seconds) / 8 / 4096) * 4096 * 8;
+  const chans = hz.map((f, c) => {
+    const out = Buffer.alloc(n / 8);
+    let i1 = 0,
+      i2 = 0,
+      y = 0;
+    for (let k = 0; k < n; k++) {
+      const x = amp[c] * Math.sin((2 * Math.PI * f * k) / rate);
+      i1 += x - y;
+      i2 += i1 - y;
+      y = i2 >= 0 ? 1 : -1;
+      if (y > 0) out[k >> 3] |= 0x80 >> (k & 7);
+    }
+    return out;
+  });
+  const rev = (b) => {
+    let r = 0;
+    for (let i = 0; i < 8; i++) r |= ((b >> i) & 1) << (7 - i);
+    return r;
+  };
+  const block = 4096,
+    bytes = n / 8,
+    data = Buffer.alloc(bytes * 2);
+  for (let c = 0; c < 2; c++)
+    for (let i = 0; i < bytes; i++) data[(Math.floor(i / block) * 2 + c) * block + (i % block)] = rev(chans[c][i]);
+  const head = Buffer.alloc(28 + 52 + 12);
+  head.write('DSD ', 0);
+  head.writeBigUInt64LE(28n, 4);
+  head.writeBigUInt64LE(BigInt(head.length + data.length), 12);
+  head.write('fmt ', 28);
+  head.writeBigUInt64LE(52n, 32);
+  [1, 0, 2, 2, rate, 1].forEach((v, i) => head.writeUInt32LE(v, 40 + i * 4));
+  head.writeBigUInt64LE(BigInt(n), 64);
+  head.writeUInt32LE(block, 72);
+  head.write('data', 80);
+  head.writeBigUInt64LE(BigInt(12 + data.length), 84);
+  fs.writeFileSync(file, Buffer.concat([head, data]));
+  return chans;
+}
+
 const ref = (file) => {
   const b = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-f', 's32le', '-ac', '2', '-'], {
     maxBuffer: 1 << 28,
@@ -421,6 +465,142 @@ function maxStep(a, full, from = 0, to = a.length) {
       ok(closed.ok, 'closing a file acknowledges decoder release');
     } finally {
       await A.done();
+    }
+  }
+  /* 8. DSD (4.5.0): as DoP where the listener allows it and the DAC takes 24 bits at its DoP rate, else as PCM */
+  console.log('DSD');
+  {
+    const dsf = path.join(C, 'tones-dsd64.dsf');
+    const bits = makeDsf(dsf, 1.5);
+    // DoP: the device at 176.4 kHz, every frame's marker in turn, the bits in order, the idle pattern as silence
+    const A = start('rates=88200,176400;fmts=i24in32', 'dop');
+    A.send({ cmd: 'config', mode: 'exclusive', dop: true });
+    A.send({ cmd: 'load', id: 'd', path: dsf, seq: 1 });
+    const r = await A.wait((e) => e.ev === 'ready');
+    ok(
+      r.out.dop && r.out.rate === 176400 && r.out.bitperfect && r.src.dsd === 2822400,
+      `DoP chosen: ${JSON.stringify(r.out)}`,
+    );
+    A.send({ cmd: 'play', pos: 0 });
+    await A.wait((e) => e.ev === 'ended', 8000);
+    await A.done();
+    const files = A.dumps();
+    ok(files.length === 1 && /-176400-i24in32-ex/.test(files[0]), `DoP stream: ${files.join(', ')}`);
+    const w = i32(files[0]);
+    let markers = true;
+    for (let f = 0; f < w.length / 2; f++) {
+      const m = (w[f * 2] >>> 24) & 0xff;
+      if (m !== (f % 2 ? 0xfa : 0x05) || ((w[f * 2 + 1] >>> 24) & 0xff) !== m || (w[f * 2] & 0xff) !== 0) {
+        markers = false;
+        break;
+      }
+    }
+    ok(markers, 'every frame carries the next DoP marker (0x05, 0xFA), both channels alike');
+    const data = (x) => [(x >>> 16) & 0xff, (x >>> 8) & 0xff];
+    ok(
+      data(w[0]).every((b) => b === 0x69),
+      'the silence before the music is the DSD idle pattern',
+    );
+    let first = 0;
+    while (first < w.length / 2 && data(w[first * 2]).every((b) => b === 0x69)) first++;
+    let same = 0;
+    const frames = bits[0].length / 2;
+    for (let f = 0; f < frames && first + f < w.length / 2; f++) {
+      const [a, b] = data(w[(first + f) * 2]),
+        [c, d] = data(w[(first + f) * 2 + 1]);
+      if (a === bits[0][2 * f] && b === bits[0][2 * f + 1] && c === bits[1][2 * f] && d === bits[1][2 * f + 1]) same++;
+    }
+    ok(same === frames, `the DSD bits reach the DAC untouched (${same}/${frames} frames)`);
+    // DoP not allowed: PCM at 88.2 kHz, the tones at their level
+    const B = start('rates=88200,176400;fmts=i24in32', 'dsdpcm');
+    B.send({ cmd: 'config', mode: 'exclusive' });
+    B.send({ cmd: 'load', id: 'd', path: dsf, seq: 1 });
+    const rb = await B.wait((e) => e.ev === 'ready');
+    ok(!rb.out.dop && rb.out.rate === 88200 && rb.src.rate === 88200, `DoP not allowed: PCM at ${rb.out.rate}`);
+    B.send({ cmd: 'play', pos: 0 });
+    await B.wait((e) => e.ev === 'ended', 8000);
+    await B.done();
+    const p = i32(B.dumps()[0]);
+    let sq = 0,
+      cnt = 0;
+    for (let f = 44100; f < p.length / 2 - 22050; f++) {
+      sq += (p[f * 2] / 2 ** 31) ** 2;
+      cnt++;
+    }
+    const rms = Math.sqrt(sq / cnt);
+    ok(Math.abs(rms - 0.5 / Math.SQRT2) < 0.01, `the 1 kHz tone at its level as PCM (rms ${rms.toFixed(4)})`);
+    // a 16-bit DAC cannot carry DoP: PCM, whatever the setting
+    const D = start('rates=88200,176400;fmts=i16', 'dop16');
+    D.send({ cmd: 'config', mode: 'exclusive', dop: true });
+    D.send({ cmd: 'load', id: 'd', path: dsf, seq: 1 });
+    const rd = await D.wait((e) => e.ev === 'ready');
+    ok(!rd.out.dop && rd.out.rate === 88200, `a 16-bit DAC: PCM (${rd.out.rate} Hz)`);
+    await D.done();
+    // the standard output's and the analysis' readings of the same file
+    const std = execFileSync(BIN, ['--play-pcm', dsf, '0'], { maxBuffer: 1 << 28 });
+    ok(std.subarray(0, 4).toString() === 'CPL2' && std.readUInt32LE(4) === 88200, 'standard output: PCM at 88.2 kHz');
+    const an = execFileSync(BIN, ['--analysis-pcm', dsf], { maxBuffer: 1 << 28 });
+    ok(an.subarray(0, 4).toString() === 'CDP1' && an.readUInt32LE(4) === 88200, 'analysis: PCM at 88.2 kHz');
+    const id = JSON.parse(execFileSync(BIN, ['--audio-identity', dsf]).toString());
+    ok(id.container === 'dsf' && /^[0-9a-f]{64}$/.test(id.digest), `an audio identity (${id.container})`);
+  }
+  /* 9. PCM in WAV and AIFF (4.5.0): every common sample format read, at its level; 24-bit ones bit-perfect in Hi-Fi */
+  console.log('WAV and AIFF');
+  {
+    const kinds = [
+      ['wav', 'pcm_u8', 8],
+      ['wav', 'pcm_s16le', 16],
+      ['wav', 'pcm_s24le', 24],
+      ['wav', 'pcm_s32le', 32],
+      ['wav', 'pcm_f32le', 0],
+      ['wav', 'pcm_f64le', 0],
+      ['aiff', 'pcm_s16be', 16],
+      ['aiff', 'pcm_s24be', 24],
+    ];
+    for (const [ext, codec, bits] of kinds) {
+      const file = path.join(C, `tone-${codec}.${ext}`);
+      if (!fs.existsSync(file))
+        ff('-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=96000:duration=1', '-ac', '2', '-c:a', codec, file);
+      const out = execFileSync(BIN, ['--play-pcm', file, '0'], { maxBuffer: 1 << 28 });
+      const rate = out.readUInt32LE(4),
+        srcBits = out.readUInt32LE(16);
+      let sq = 0,
+        n = 0;
+      for (let at = 36; at + 4 <= out.length; ) {
+        const len = out.readUInt32LE(at);
+        at += 4;
+        for (let i = 0; i + 8 <= len; i += 8) {
+          sq += out.readFloatLE(at + i) ** 2;
+          n++;
+        }
+        at += len;
+      }
+      const rms = Math.sqrt(sq / n);
+      ok(
+        rate === 96000 && (bits === 0 || srcBits === bits) && Math.abs(rms - AMP / Math.SQRT2) < 0.002,
+        `${ext} ${codec}: ${rate} Hz, ${srcBits || 'float'} bits, rms ${rms.toFixed(4)}`,
+      );
+    }
+    for (const [ext, codec] of [
+      ['wav', 'pcm_s24le'],
+      ['aiff', 'pcm_s24be'],
+    ]) {
+      const file = path.join(C, `tone-${codec}.${ext}`);
+      const A = start('rates=96000;fmts=i24in32', 'pcm' + ext);
+      A.send({ cmd: 'config', mode: 'exclusive' });
+      A.send({ cmd: 'load', id: 'w', path: file, seq: 1 });
+      const r = await A.wait((e) => e.ev === 'ready');
+      A.send({ cmd: 'play', pos: 0 });
+      await A.wait((e) => e.ev === 'ended', 6000);
+      await A.done();
+      const o = i32(A.dumps()[0]),
+        src = ref(file),
+        o0 = firstNonZero(o),
+        s0 = firstNonZero(src),
+        n = 96000;
+      let same = 0;
+      for (let i = 0; i < n; i++) if (o[o0 + i] === src[s0 + i]) same++;
+      ok(r.out.bitperfect && same === n, `${ext} 24-bit in Hi-Fi: bit-perfect (${same}/${n})`);
     }
   }
   console.log(fails ? `${fails} failed` : 'all passed');

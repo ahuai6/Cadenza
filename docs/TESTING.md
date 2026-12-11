@@ -51,7 +51,7 @@
 | `native-source` | 原生读取器读正在下载的文件：完整与写到一半的区间表、读到未下载处等待并留下等待位置、区间表移除后按完整文件读、失败即报错（`cargo test`） | Rust 工具链 |
 | `hifi-clock` | 原生时钟单位、采样率变化后的恢复、解码下溢、设备重开、独占失败转共享、单次 EOF；`CADENZA_HIFI_SOAK_SECONDS=45` 另做长播 | 原生程序 |
 | `audio-identity` | 音频指纹：标签变化、MP4 编辑时间、重新编码；旧索引迁移 | 原生程序 |
-| `hifi` | Hi-Fi 输出对模拟 DAC：逐位一致、暂停与跳转、运行代次、设备释放 | 原生程序 |
+| `hifi` | Hi-Fi 输出对模拟 DAC：逐位一致、暂停与跳转、运行代次、设备释放；音量平衡在无缝接续处按听到的边界生效；DSD 以 DoP 送出（标记轮替、DSD 位逐帧一致、空闲码静音）或读成 PCM，16 位设备不送 DoP；WAV（8/16/24/32 位整数、32/64 位浮点）与 AIFF 的读取电平，24 位 WAV 与 AIFF 逐位一致 | 原生程序 |
 
 原生程序由 `tests/native-bin.cjs` 统一取得：`CADENZA_NATIVE_TEST_BIN`，否则取 `npm run build:native`（打包用的 GNU 目标）和普通 `cargo build --release` 两份里较新的一份，与开发版应用自己的选择相同；都没有时用打包的那条命令构建。
 

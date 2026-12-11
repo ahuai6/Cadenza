@@ -28,6 +28,7 @@
   "audioOut": "standard",
   "audioDevice": "",
   "volBalance": true,
+  "dsdDop": false,
   "mvDark": 0.34,
   "mvBlur": 0.12,
   "mvDesat": 0,

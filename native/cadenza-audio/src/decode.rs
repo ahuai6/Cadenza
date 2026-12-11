@@ -19,6 +19,7 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 
+use crate::dsd::{self, Dsd};
 use crate::mp4gapless;
 
 #[derive(Clone, Debug)]
@@ -29,6 +30,8 @@ pub struct SrcInfo {
     pub frames: Option<u64>,
     pub codec: String,
     pub lossless: bool,
+    /// a DSD source: its bit rate per channel (it is read as PCM at `rate`, or as DoP when the plan says so)
+    pub dsd: Option<u32>,
 }
 
 // what the decoder produces for the output
@@ -36,6 +39,8 @@ pub struct SrcInfo {
 pub struct Plan {
     pub rate: u32,
     pub ch: usize,
+    /// a DSD source sent as DoP words at `rate` (the player stamps their markers and touches nothing else)
+    pub dop: bool,
 }
 
 pub struct Q {
@@ -110,17 +115,45 @@ pub fn spawn(path: String, plan_for: Box<dyn FnOnce(&SrcInfo) -> Plan + Send>) -
 }
 
 struct Reader {
-    fmt: Box<dyn FormatReader>,
-    dec: Box<dyn AudioDecoder>,
-    tid: u32,
-    tb: Option<TimeBase>,
-    start: Timestamp,
+    src: Src,
     channel_mask: u32,
     /** an MP4 track's priming and length (Symphonia leaves its edit list unapplied) */
     gapless: Option<mp4gapless::Gapless>,
 }
 
+/// What a song is read with: Symphonia's demuxers and decoders, or the DSD reader (dsd.rs).
+enum Src {
+    Sym(Sym),
+    Dsd(Box<Dsd>),
+}
+
+struct Sym {
+    fmt: Box<dyn FormatReader>,
+    dec: Box<dyn AudioDecoder>,
+    tid: u32,
+    tb: Option<TimeBase>,
+    start: Timestamp,
+}
+
 impl Reader {
+    /// Go to source frame `first`: the frames still to drop after landing (a packet boundary before it).
+    fn seek_pcm(&mut self, first: u64, rate: u32) -> Result<u64, String> {
+        match &mut self.src {
+            Src::Sym(sym) => sym.seek_pcm(first, rate),
+            Src::Dsd(d) => d.seek(first).map(|_| 0),
+        }
+    }
+    fn reset(&mut self) {
+        if let Src::Sym(sym) = &mut self.src {
+            sym.dec.reset();
+        }
+    }
+    fn is_mp4(&self) -> bool {
+        matches!(&self.src, Src::Sym(sym) if sym.fmt.format_info().short_name == "isomp4")
+    }
+}
+
+impl Sym {
     fn seek_pcm(&mut self, first: u64, rate: u32) -> Result<u64, String> {
         let mp4 = self.fmt.format_info().short_name == "isomp4";
         let origin = if mp4 { ts_frames(self.start, self.tb, rate) } else { 0 };
@@ -139,6 +172,11 @@ impl Reader {
 fn open(path: &str) -> Result<(Reader, SrcInfo), String> {
     // (a song still arriving is read as it arrives: source.rs)
     let file = crate::source::open(path).map_err(|e| format!("open: {e}"))?;
+    if dsd::is_dsd(path) {
+        let d = Dsd::open(file)?;
+        let info = SrcInfo { rate: d.rate(), ch: d.file.ch, bits: None, frames: Some(d.frames()), codec: d.file.name().to_lowercase(), lossless: true, dsd: Some(d.file.rate) };
+        return Ok((Reader { src: Src::Dsd(Box::new(d)), channel_mask: 0, gapless: None }, info));
+    }
     let mss = MediaSourceStream::new(file, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) {
@@ -162,7 +200,7 @@ fn open(path: &str) -> Result<(Reader, SrcInfo), String> {
     } else { None };
     let gapless = if fmt.format_info().short_name == "isomp4" { mp4gapless::read(path, rate) } else { None };
     let frames = gapless.and_then(|g| g.length).or(track.num_frames);
-    let info = SrcInfo { rate, ch, bits, frames, codec, lossless };
+    let info = SrcInfo { rate, ch, bits, frames, codec, lossless, dsd: None };
     let tid = track.id;
     let tb = track.time_base;
     let start = track.start_ts;
@@ -170,14 +208,16 @@ fn open(path: &str) -> Result<(Reader, SrcInfo), String> {
         Some(Channels::Positioned(pos)) => u32::try_from(pos.bits()).unwrap_or(0),
         _ => 0,
     };
-    Ok((Reader { fmt, dec, tid, tb, start, channel_mask, gapless }, info))
+    Ok((Reader { src: Src::Sym(Sym { fmt, dec, tid, tb, start }), channel_mask, gapless }, info))
 }
 
 // The desktop serves this integer PCM as a virtual WAVE. Each request can seek independently,
 // and blocking writes to the pipe bound decoding to what the consumer has requested.
 pub fn alac_command(path: &str, range: Option<(u64, u64)>) -> Result<(), String> {
-    let (mut rd, info) = open(path)?;
+    let (rd, info) = open(path)?;
     if info.codec != "alac" { return Err("not an ALAC track".into()); }
+    let channel_mask = rd.channel_mask;
+    let Src::Sym(mut rd) = rd.src else { return Err("not an ALAC track".into()) };
     let frames = info.frames.filter(|n| *n > 0).ok_or("unknown ALAC frame count")?;
     let bits = info.bits.filter(|bits| matches!(bits, 16 | 20 | 24 | 32)).ok_or("unsupported ALAC bit depth")?;
     let width = bits.div_ceil(8) as usize;
@@ -185,7 +225,7 @@ pub fn alac_command(path: &str, range: Option<(u64, u64)>) -> Result<(), String>
     let mut out = std::io::BufWriter::with_capacity(64 * 1024, stdout.lock());
     let Some((first, mut count)) = range else {
         writeln!(out, "{}", serde_json::json!({
-            "frames": frames, "rate": info.rate, "channels": info.ch, "bits": bits, "mask": rd.channel_mask
+            "frames": frames, "rate": info.rate, "channels": info.ch, "bits": bits, "mask": channel_mask
         })).map_err(|e| e.to_string())?;
         return out.flush().map_err(|e| e.to_string());
     };
@@ -223,7 +263,7 @@ pub fn alac_command(path: &str, range: Option<(u64, u64)>) -> Result<(), String>
 // One read of the media at its native sample rate, independent from the playback instance.
 // A zero-sized block commits EOF. A broken pipe or a decode error never emits that marker.
 pub fn analysis_pcm(path: &str) -> Result<(), String> {
-    let (mut rd, info) = open(path)?;
+    let (rd, info) = open(path)?;
     if info.rate < 8_000 || info.rate > 384_000 || info.ch > 32 {
         return Err("unsupported analysis PCM format".into());
     }
@@ -238,6 +278,26 @@ pub fn analysis_pcm(path: &str) -> Result<(), String> {
     // an MP4 track's priming is dropped and its padding left out, as playback does (media time, not stream time)
     let mut skip = rd.gapless.map_or(0, |g| g.delay) as usize;
     let mut left = rd.gapless.and_then(|g| g.length).map_or(usize::MAX, |n| n as usize);
+    let rd = match rd.src {
+        Src::Sym(sym) => sym,
+        Src::Dsd(mut d) => {
+            // (DSD: its PCM reading, block by block)
+            let mut block = Vec::new();
+            while d.read(&mut block)? > 0 {
+                output.clear();
+                for frame in block.chunks_exact(info.ch) {
+                    for &sample in &frame[..channels] {
+                        output.extend_from_slice(&(sample as f32 * (1.0 / 2_147_483_648.0)).to_le_bytes());
+                    }
+                }
+                out.write_all(&(output.len() as u32).to_le_bytes()).map_err(write_error)?;
+                out.write_all(&output).map_err(write_error)?;
+            }
+            out.write_all(&0u32.to_le_bytes()).map_err(write_error)?;
+            return out.flush().map_err(write_error);
+        }
+    };
+    let mut rd = rd;
     while let Some(packet) = rd.fmt.next_packet().map_err(|e| format!("analysis read: {e}"))? {
         if packet.track_id != rd.tid { continue; }
         if left == 0 { break; }
@@ -281,7 +341,7 @@ pub fn play_pcm(path: &str, start: f64) -> Result<(), String> {
     if !start.is_finite() || start < 0.0 {
         return Err("invalid playback position".into());
     }
-    let sh = spawn(path.to_owned(), Box::new(|info: &SrcInfo| Plan { rate: info.rate, ch: 2 }));
+    let sh = spawn(path.to_owned(), Box::new(|info: &SrcInfo| Plan { rate: info.rate, ch: 2, dop: false }));
     let finish = |result: Result<(), String>| {
         sh.quit();
         result
@@ -380,6 +440,14 @@ pub fn play_pcm(path: &str, start: f64) -> Result<(), String> {
 fn run(path: &str, plan_for: Box<dyn FnOnce(&SrcInfo) -> Plan + Send>, sh: &Shared) -> Result<(), String> {
     let (mut rd, info) = open(path)?;
     let plan = plan_for(&info);
+    if plan.dop {
+        // DoP: the DSD bits at their own rate, stereo, through nothing that would change a word
+        let Src::Dsd(d) = &mut rd.src else { return Err("DoP for a source that is not DSD".into()) };
+        if d.file.ch != 2 || plan.ch != 2 || plan.rate != d.file.dop_rate() {
+            return Err("DoP needs a stereo DSD source at its own rate".into());
+        }
+        d.set_dop(true)?;
+    }
     {
         let mut q = sh.q.lock().unwrap();
         q.info = Some(info.clone());
@@ -387,7 +455,8 @@ fn run(path: &str, plan_for: Box<dyn FnOnce(&SrcInfo) -> Plan + Send>, sh: &Shar
     }
     let per_second = plan.rate as usize * plan.ch;
     let cap = ((AHEAD_SEC * per_second as f64) as usize).min(4 * 1024 * 1024).max(per_second / 2);
-    let mut conv = Convert::new(&info, plan);
+    // (DoP words are at the plan's rate already: nothing to resample)
+    let mut conv = Convert::new(&SrcInfo { rate: if plan.dop { plan.rate } else { info.rate }, ..info.clone() }, plan);
     let mut sbuf: Vec<i32> = Vec::new();
     let mut gen = 0u64;
     // source frames still to drop: the encoder's priming, or the rest of a packet after a seek (seeks land on a packet
@@ -431,7 +500,7 @@ fn run(path: &str, plan_for: Box<dyn FnOnce(&SrcInfo) -> Plan + Send>, sh: &Shar
             let target = (to as f64 * info.rate as f64 / plan.rate as f64).round() as u64;
             // Symphonia 0.6.1 can seek its MP4 sample index after EOF, but its atom reader has
             // no pending atom left to service the first packet. Reopen only the exhausted reader.
-            if done && rd.fmt.format_info().short_name == "isomp4" {
+            if done && rd.is_mp4() {
                 (rd, _) = open(path)?;
             }
             at = target;
@@ -441,10 +510,13 @@ fn run(path: &str, plan_for: Box<dyn FnOnce(&SrcInfo) -> Plan + Send>, sh: &Shar
                     // a reader that cannot seek: start over and drop frames up to the target
                     let (r2, _) = open(path)?;
                     rd = r2;
+                    if plan.dop {
+                        if let Src::Dsd(d) = &mut rd.src { d.set_dop(true)?; }
+                    }
                     skip = target + delay;
                 }
             }
-            rd.dec.reset();
+            rd.reset();
             conv.reset();
             done = false;
             continue;
@@ -460,37 +532,50 @@ fn run(path: &str, plan_for: Box<dyn FnOnce(&SrcInfo) -> Plan + Send>, sh: &Shar
                 continue;
             }
         }
-        let pkt = match rd.fmt.next_packet() {
-            Ok(Some(p)) => p,
-            Ok(None) | Err(SymErr::ResetRequired) => {
-                // the end of the file: flush the resampler's tail
-                let tail = conv.flush();
-                push(sh, gen, tail, true);
-                done = true;
-                continue;
+        let sch = match &mut rd.src {
+            Src::Dsd(d) => {
+                if d.read(&mut sbuf)? == 0 {
+                    push(sh, gen, conv.flush(), true);
+                    done = true;
+                    continue;
+                }
+                d.file.ch
             }
-            Err(SymErr::IoError(ref error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
-                push(sh, gen, conv.flush(), true);
-                done = true;
-                continue;
+            Src::Sym(rd) => {
+                let pkt = match rd.fmt.next_packet() {
+                    Ok(Some(p)) => p,
+                    Ok(None) | Err(SymErr::ResetRequired) => {
+                        // the end of the file: flush the resampler's tail
+                        let tail = conv.flush();
+                        push(sh, gen, tail, true);
+                        done = true;
+                        continue;
+                    }
+                    Err(SymErr::IoError(ref error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                        push(sh, gen, conv.flush(), true);
+                        done = true;
+                        continue;
+                    }
+                    Err(e) => return Err(format!("read: {e}")),
+                };
+                if pkt.track_id != rd.tid {
+                    continue;
+                }
+                let decoded = match rd.dec.decode(&pkt) {
+                    Ok(b) => b,
+                    Err(SymErr::DecodeError(_)) => continue, // a damaged packet: skip it, as players do
+                    Err(e) => return Err(format!("decode: {e}")),
+                };
+                let n = decoded.frames();
+                if n == 0 {
+                    continue;
+                }
+                sbuf.resize(decoded.samples_interleaved(), 0);
+                decoded.copy_to_slice_interleaved(&mut sbuf);
+                decoded.spec().channels().count().max(1)
             }
-            Err(e) => return Err(format!("read: {e}")),
         };
-        if pkt.track_id != rd.tid {
-            continue;
-        }
-        let decoded = match rd.dec.decode(&pkt) {
-            Ok(b) => b,
-            Err(SymErr::DecodeError(_)) => continue, // a damaged packet: skip it, as players do
-            Err(e) => return Err(format!("decode: {e}")),
-        };
-        let n = decoded.frames();
-        if n == 0 {
-            continue;
-        }
-        let sch = decoded.spec().channels().count().max(1);
-        sbuf.resize(decoded.samples_interleaved(), 0);
-        decoded.copy_to_slice_interleaved(&mut sbuf);
+        let n = sbuf.len() / sch;
         let mut s = &sbuf[..];
         if skip > 0 {
             let drop = (skip as usize).min(n);

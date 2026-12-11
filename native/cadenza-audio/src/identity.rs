@@ -22,6 +22,9 @@ pub fn write(file: &str) -> Result<(), String> {
         let _ = unsafe { SetPriorityClass(GetCurrentProcess(), PROCESS_MODE_BACKGROUND_BEGIN) };
     }
     let source = crate::source::open(file).map_err(|err| err.to_string())?;
+    if crate::dsd::is_dsd(file) {
+        return write_dsd(source);
+    }
     let mut hint = Hint::new();
     if let Some(ext) = Path::new(file).extension().and_then(|ext| ext.to_str()) {
         hint.with_extension(ext);
@@ -93,5 +96,23 @@ pub fn write(file: &str) -> Result<(), String> {
         reader.format_info().short_name,
         hash.finalize()
     );
+    Ok(())
+}
+
+/// DSD: its format and its bits, first bit high and channel by channel as DoP carries them (so the same music has the
+/// same identity in DSF and DSDIFF).
+fn write_dsd(source: Box<dyn symphonia::core::io::MediaSource>) -> Result<(), String> {
+    let mut d = crate::dsd::Dsd::open(source)?;
+    d.set_dop(true)?;
+    let mut hash = Sha256::new();
+    hash.update(b"cadenza/audio/dsd/v1\0");
+    field(&mut hash, format!("{}|{}|{}", d.file.rate, d.file.ch, d.file.samples).as_bytes());
+    let mut words = Vec::new();
+    while d.read(&mut words)? > 0 {
+        for w in &words {
+            hash.update(&w.to_be_bytes()[1..3]);
+        }
+    }
+    println!("{{\"container\":\"{}\",\"digest\":\"{:x}\"}}", d.file.container(), hash.finalize());
     Ok(())
 }

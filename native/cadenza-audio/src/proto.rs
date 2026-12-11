@@ -12,6 +12,9 @@ pub enum Cmd {
         mode: Option<String>, // "exclusive" | "shared"
         release_after: Option<f64>,
         ticket: Option<u64>,
+        // DSD may be sent as DoP (the listener says the DAC takes it)
+        #[serde(default)]
+        dop: Option<bool>,
     },
     Load {
         id: String,

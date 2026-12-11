@@ -3,6 +3,7 @@
 // The app talks to it over stdin/stdout (see proto.rs); when the app goes away, stdin closes and it stops cleanly.
 mod clock;
 mod decode;
+mod dsd;
 mod identity;
 mod media_controls;
 mod mp4gapless;

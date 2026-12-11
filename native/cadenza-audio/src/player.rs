@@ -135,6 +135,12 @@ pub struct Player {
     chain: Option<(u64, u64, u64)>,
     /// the chained song's balance in the hardware volume (Cmd::Chain), carried to its Join
     chain_hw: Option<f64>,
+    /// DSD may go to the device as DoP (the listener's setting: Cmd::Config)
+    dop_ok: bool,
+    /// the open stream carries DoP: silence is the DSD idle pattern, every word gets its marker, nothing is scaled
+    dop: bool,
+    /// DoP words written since the stream opened (their markers alternate)
+    dop_words: u64,
     /// a balance due in the hardware volume now: its song's boundary was just heard (report)
     hw_due: Option<f64>,
     joins: VecDeque<Join>,
@@ -243,6 +249,9 @@ pub fn run(rx: Receiver<Cmd>) {
         next: None,
         chain: None,
         chain_hw: None,
+        dop_ok: false,
+        dop: false,
+        dop_words: 0,
         hw_due: None,
         joins: VecDeque::new(),
         closing: Vec::new(),
@@ -335,7 +344,19 @@ fn pick_rate(src: u32, rates: &[u32]) -> u32 {
     let below_f = rates.iter().copied().filter(|&r| r < src && family(r) == fam).max();
     above_f.or(above).or(below_f).or(rates.iter().copied().max()).unwrap_or(src)
 }
-fn choose(caps: &Caps, excl: bool, info: &SrcInfo) -> Format {
+/// The device format for a song, and whether it goes as DoP: a stereo DSD song, with DoP allowed (the listener says the
+/// DAC takes it: nothing on the wire tells), in exclusive mode at its DoP rate in a 24- or 32-bit integer container.
+fn choose(caps: &Caps, excl: bool, info: &SrcInfo, dop: bool) -> (Format, bool) {
+    if let (true, true, 2, Some(bits)) = (excl, dop, info.ch, info.dsd) {
+        let r = bits / 16;
+        let f = SFmt::PREF.iter().copied().find(|f| *f != SFmt::F32 && f.valid() >= 24 && caps.exclusive.contains(&(r, *f)));
+        if let Some(f) = f {
+            return (Format { rate: r, ch: 2, fmt: f, exclusive: true }, true);
+        }
+    }
+    (choose_pcm(caps, excl, info), false)
+}
+fn choose_pcm(caps: &Caps, excl: bool, info: &SrcInfo) -> Format {
     if excl && !caps.exclusive.is_empty() {
         let mut rates: Vec<u32> = caps.exclusive.iter().map(|x| x.0).collect();
         rates.dedup();
@@ -352,11 +373,12 @@ fn choose(caps: &Caps, excl: bool, info: &SrcInfo) -> Format {
 fn can_be_exact(info: &SrcInfo, f: &Format) -> bool {
     f.exclusive && f.rate == info.rate && f.fmt != SFmt::F32 && info.ch == f.ch && info.bits.is_some_and(|bits| bits <= f.fmt.valid())
 }
-fn describe(info: &SrcInfo, f: &Format) -> serde_json::Value {
-    let bitperfect = can_be_exact(info, f);
+fn describe(info: &SrcInfo, f: &Format, dop: bool) -> serde_json::Value {
+    // (DoP carries the DSD bits themselves: untouched, nothing resampled)
+    let bitperfect = dop || can_be_exact(info, f);
     json!({
-        "src": { "rate": info.rate, "bits": info.bits, "ch": info.ch, "codec": info.codec, "lossy": !info.lossless },
-        "out": { "rate": f.rate, "bits": f.fmt.valid(), "containerBits": f.fmt.bytes() * 8, "fmt": f.fmt.name(), "ch": f.ch, "exclusive": f.exclusive, "resample": f.rate != info.rate, "bitperfect": bitperfect }
+        "src": { "rate": info.rate, "bits": info.bits, "ch": info.ch, "codec": info.codec, "lossy": !info.lossless, "dsd": info.dsd },
+        "out": { "rate": f.rate, "bits": f.fmt.valid(), "containerBits": f.fmt.bytes() * 8, "fmt": f.fmt.name(), "ch": f.ch, "exclusive": f.exclusive, "resample": !dop && f.rate != info.rate, "bitperfect": bitperfect, "dop": dop }
     })
 }
 
@@ -415,9 +437,10 @@ impl Player {
         if !self.decoder_slot() { return None; }
         let caps = self.ensure_caps()?;
         let excl = self.excl_now();
+        let dop = self.dop_ok;
         let plan = Box::new(move |info: &SrcInfo| {
-            let f = choose(&caps, excl, info);
-            Plan { rate: f.rate, ch: f.ch }
+            let (f, dop) = choose(&caps, excl, info, dop);
+            Plan { rate: f.rate, ch: f.ch, dop }
         });
         Some(Track { id: Arc::from(id), path: path.to_string(), sh: decode::spawn(path.to_string(), plan), seq, ready: false, failed: false })
     }
@@ -453,11 +476,12 @@ impl Player {
     fn handle(&mut self, c: Cmd) -> bool {
         match c {
             Cmd::Devices => emit(json!({ "ev": "devices", "list": self.be.devices() })),
-            Cmd::Config { device, mode, release_after, ticket } => {
+            Cmd::Config { device, mode, release_after, ticket, dop } => {
                 let dev = device.filter(|d| !d.is_empty());
                 let excl = mode.as_deref() != Some("shared");
+                let dop = dop.unwrap_or(self.dop_ok);
                 if let Some(r) = release_after { self.release_after = r.max(1.0); }
-                if self.dev == dev && self.excl == excl && self.caps.is_some() {
+                if self.dev == dev && self.excl == excl && self.dop_ok == dop && self.caps.is_some() {
                     if let Some(ticket) = ticket { emit(json!({ "ev": "configured", "ticket": ticket, "ok": true })); }
                     return true;
                 }
@@ -465,6 +489,7 @@ impl Player {
                 self.close();
                 self.dev = dev;
                 self.excl = excl;
+                self.dop_ok = dop;
                 self.force_shared = false;
                 self.caps = None;
                 self.queued_load = None;
@@ -736,8 +761,8 @@ impl Player {
                 t.ready = true;
                 // (a preloaded song is described as a loaded one is: a joined one is taken over without a load)
                 if let Some(caps) = self.caps.clone() {
-                    let f = choose(&caps, self.excl && !self.force_shared, &info);
-                    let mut d = describe(&info, &f);
+                    let (f, dop) = choose(&caps, self.excl && !self.force_shared, &info, self.dop_ok);
+                    let mut d = describe(&info, &f, dop);
                     d["ev"] = json!(if which == 1 { "preloaded" } else { "ready" });
                     d["id"] = json!(&*t.id);
                     d["seq"] = json!(t.seq);
@@ -799,15 +824,16 @@ impl Player {
             };
             let Some(info) = info else { return };
             let Some(caps) = self.ensure_caps() else { return };
-            let f = choose(&caps, self.excl_now(), &info);
-            if plan.rate != f.rate || plan.ch != f.ch {
+            let (f, dop) = choose(&caps, self.excl_now(), &info, self.dop_ok);
+            if plan.rate != f.rate || plan.ch != f.ch || plan.dop != dop {
                 self.replan(plan.rate);
                 return;
             }
-            if self.ofmt != Some(f) {
+            if self.ofmt != Some(f) || self.dop != dop {
                 if !self.open(f) {
                     return;
                 }
+                self.dop = dop;
             }
             if enough {
                 self.st = St::Playing;
@@ -832,6 +858,8 @@ impl Player {
 
     fn open(&mut self, f: Format) -> bool {
         self.close();
+        self.dop = false;
+        self.dop_words = 0;
         match self.be.open(self.endpoint.as_deref(), &f) {
             Ok(s) => {
                 self.scheduling = Some(Scheduling::begin());
@@ -958,7 +986,8 @@ impl Player {
         let ch = self.ofmt.map(|f| f.ch).unwrap_or(2);
         let dev = self.dev_written + self.frames.len() as u64 / ch as u64 - len as u64;
         // Read the staged samples without touching the PCM, dither, endpoint or clock.
-        if run && pos >= 0 && len != 0 {
+        // (DoP words are no PCM to measure)
+        if run && pos >= 0 && len != 0 && !self.dop {
             let samples = &self.frames[self.frames.len() - len * ch..];
             if self.meters.len() == 256 {
                 self.meters.pop_front();
@@ -999,22 +1028,24 @@ impl Player {
         }
         let ch = f.ch;
         let rate = f.rate as f64;
-        let fstep = 1.0 / (FADE_S * rate);
-        let gstep = 1.0 / (GLIDE_S * rate);
+        // (DoP: a word scaled is no longer DSD — fades and glides are steps to the idle pattern, which is its silence)
+        let fstep = if self.dop { 1.0 } else { 1.0 / (FADE_S * rate) };
+        let gstep = if self.dop { 1.0 } else { 1.0 / (GLIDE_S * rate) };
+        let silence = if self.dop { DOP_IDLE } else { 0 };
         self.frames.clear();
         let mut n = 0usize;
         while n < space {
             let left = space - n;
             if self.preroll > 0 {
                 let k = self.preroll.min(left);
-                self.frames.resize(self.frames.len() + k * ch, 0);
+                self.frames.resize(self.frames.len() + k * ch, silence);
                 self.mark(k, self.head, false, false);
                 self.preroll -= k;
                 n += k;
                 continue;
             }
             if self.st != St::Playing {
-                self.frames.resize(self.frames.len() + left * ch, 0);
+                self.frames.resize(self.frames.len() + left * ch, silence);
                 self.mark(left, self.head, false, false);
                 n += left;
                 break;
@@ -1030,7 +1061,7 @@ impl Player {
             }
             if self.head < 0 {
                 let k = left.min((-self.head) as usize);
-                self.frames.resize(self.frames.len() + k * ch, 0);
+                self.frames.resize(self.frames.len() + k * ch, silence);
                 self.mark(k, self.head, true, false);
                 self.head += k as i64;
                 n += k;
@@ -1054,7 +1085,7 @@ impl Player {
             if lim == 0 || (q.eof && avail == 0) {
                 // Mark the first silent frame. Report EOF only after the device consumes the preceding audio.
                 drop(q);
-                self.frames.resize(self.frames.len() + left * ch, 0);
+                self.frames.resize(self.frames.len() + left * ch, silence);
                 self.ended = true;
                 self.mark(left, self.head, false, false);
                 n += left;
@@ -1072,7 +1103,7 @@ impl Player {
             }
             let k = left.min(avail).min(lim);
             let exact = self.env == 1.0 && self.env_to == 1.0 && self.gain == 1.0 && self.gain_to == 1.0
-                && q.info.as_ref().is_some_and(|info| can_be_exact(info, &f));
+                && (self.dop || q.info.as_ref().is_some_and(|info| can_be_exact(info, &f)));
             let mut taken = 0usize;
             let mut stop = false;
             // Most buffers have unity gain. Bulk copy in two slices without one deque pop per sample.
@@ -1088,7 +1119,13 @@ impl Player {
                 let g = self.env * self.gain;
                 for _ in 0..ch {
                     let s = q.buf.pop_front().unwrap_or(0);
-                    self.frames.push(if g == 1.0 { s } else { ((s as f64) * g).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32 });
+                    self.frames.push(if g == 1.0 {
+                        s
+                    } else if self.dop {
+                        silence
+                    } else {
+                        ((s as f64) * g).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32
+                    });
                 }
                 taken += 1;
                 if self.env != self.env_to {
@@ -1115,6 +1152,10 @@ impl Player {
                     self.apply(p);
                 }
             }
+        }
+        if self.dop {
+            stamp_dop(&mut self.frames, ch, self.dop_words);
+            self.dop_words += n as u64;
         }
         // to the device's sample format
         let mut bytes = std::mem::take(&mut self.bytes);
@@ -1146,7 +1187,7 @@ impl Player {
         }
         {
             let q = next.sh.q.lock().unwrap();
-            if q.plan != Some(Plan { rate: f.rate, ch: f.ch }) || q.base != 0 {
+            if q.plan != Some(Plan { rate: f.rate, ch: f.ch, dop: self.dop }) || q.base != 0 {
                 return false;
             }
         }
@@ -1289,6 +1330,20 @@ impl Player {
 }
 
 // left-justified i32 samples into the device's format
+/// DoP silence: the DSD idle pattern in both data bytes (its marker added as it is written).
+const DOP_IDLE: i32 = (0x69 << 16) | (0x69 << 8);
+
+/// Each frame's DoP marker over its words (0x05 and 0xFA in turn, frame by frame, the same for every channel), counting
+/// on from `from` frames already written; the 16 DSD bits below are kept and the low byte cleared.
+fn stamp_dop(frames: &mut [i32], ch: usize, from: u64) {
+    for (i, frame) in frames.chunks_exact_mut(ch).enumerate() {
+        let marker: u32 = if (from + i as u64) % 2 == 0 { 0x05 } else { 0xFA };
+        for w in frame {
+            *w = ((marker << 24) | (*w as u32 & 0x00FF_FF00)) as i32;
+        }
+    }
+}
+
 fn to_bytes(s: &[i32], f: SFmt, rng: &mut u64, out: &mut Vec<u8>) {
     match f {
         SFmt::I32 => {

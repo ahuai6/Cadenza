@@ -52,7 +52,10 @@ function start(ipcMain, getWin, settings, library) {
     // (always exclusive: where the device refuses it, the player falls back to shared by itself and says so — 4.0.0
     // phase 7 took the choice away)
     const mode = 'exclusive';
-    const key = JSON.stringify([device, mode]);
+    // (DSD as DoP only where the listener says the DAC takes it: nothing on the wire tells, and a DAC without DoP
+    // plays the words as loud noise)
+    const dop = settings.dsdDop === true;
+    const key = JSON.stringify([device, mode, dop]);
     if (configuration?.key === key) return;
     configuration?.settle(false);
     const ticket = ++configSerial;
@@ -74,6 +77,7 @@ function start(ipcMain, getWin, settings, library) {
         mode,
         release_after: 20,
         ticket,
+        dop,
       })
     )
       settle(false);

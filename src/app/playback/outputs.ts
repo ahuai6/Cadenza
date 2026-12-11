@@ -127,7 +127,8 @@ export async function prepareOutput(
   }
   signal.throwIfAborted();
   if (!track) throw new Error('track unavailable');
-  if (appPlays()) {
+  // (DSD: the app's player reads none of it — straight to the page's, which the native reader feeds)
+  if (appPlays() && !/^(dsf|dff)$/i.test(track.ext || '')) {
     try {
       return await openNative(track, at, album, signal);
     } catch (error) {

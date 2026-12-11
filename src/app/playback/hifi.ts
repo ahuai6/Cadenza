@@ -390,11 +390,15 @@ export function describe(h: HifiState) {
     d = h.device;
   if (!t) return null;
   const khz = (r: number) => (r / 1000).toFixed(r % 1000 ? 1 : 0);
-  const src = `${(t.src.codec || '').toUpperCase()} ${t.src.bits ? `${t.src.bits}/` : ''}${khz(t.src.rate)}`;
+  // (DSD: its name says its rate — "DSD64"; sent as DoP its bits go at a sixteenth of it, nothing resampled)
+  const src = t.src.dsd
+    ? (t.src.codec || 'dsd').toUpperCase()
+    : `${(t.src.codec || '').toUpperCase()} ${t.src.bits ? `${t.src.bits}/` : ''}${khz(t.src.rate)}`;
+  const dop = !!t.out?.dop;
   const out = d || t.out,
     exclusive = !!out.exclusive,
-    resample = out.rate !== t.src.rate;
+    resample = !dop && out.rate !== t.src.rate;
   const bitperfect = !!d && exclusive && h.exact;
   const resolution = out.fmt === 'f32' ? 'float32' : `${out.bits} bit`;
-  return { src, out: `${khz(out.rate)} kHz / ${resolution}`, exclusive, resample, bitperfect };
+  return { src, out: `${dop ? 'DoP · ' : ''}${khz(out.rate)} kHz / ${resolution}`, exclusive, resample, bitperfect };
 }

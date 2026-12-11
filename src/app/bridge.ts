@@ -386,6 +386,8 @@ export interface HifiFormat {
   fmt: string;
   ch: number;
   exclusive: boolean;
+  /** a DSD song sent as DoP (only on a song's own format, not on the device's) */
+  dop?: boolean;
 }
 export interface HifiSource {
   rate: number;
@@ -393,6 +395,8 @@ export interface HifiSource {
   ch: number;
   codec: string;
   lossy: boolean;
+  /** a DSD song: its bit rate per channel (`rate` is the PCM it is read as) */
+  dsd?: number | null;
 }
 export interface HifiDevice extends HifiFormat {
   open: true;

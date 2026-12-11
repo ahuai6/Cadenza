@@ -396,6 +396,8 @@ function AudioGroup({ st }: { st: Settings }) {
           </Note>
           {/* (a phone whose audio system offers no untouched path: what Hi-Fi does there instead) */}
           {h.caps?.why === 'no-bit-perfect' && <Note>{tx('s.set.noBitPerfect')}</Note>}
+          {/* (DoP: the desktop's own player only — a phone's Hi-Fi goes through the system) */}
+          {!phone && <SettingField k="dsdDop" />}
         </>
       )}
       <SettingField k="volBalance" />
