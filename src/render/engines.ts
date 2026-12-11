@@ -9,6 +9,8 @@ import type { ScenePlan } from '../director/types';
 import { SonnetEngine, SONNET_PARAMS } from '../folia/engines/sonnet';
 import { TemperaEngine, TEMPERA_PARAMS } from '../folia/engines/tempera';
 import { HanabiEngine, HANABI_PARAMS } from '../folia/engines/hanabi';
+import { LumiereEngine, LUMIERE_PARAMS } from '../folia/engines/lumiere';
+import { FumeEngine, FUME_PARAMS } from '../folia/engines/fume';
 import type { EngineParam, FoliaEngine } from '../folia/engines/types';
 import { foliaLines, foliaTheme, rgbHex } from '../folia/adapt';
 import { FoliaFrameMusic, sonnetLineLift } from '../folia/live';
@@ -83,6 +85,8 @@ const worlds = {
       'hanabi.beatPulse': Number(tuning.beatPulse ?? 1),
     }),
   },
+  lumiere: { create: (input) => new LumiereEngine(input), params: LUMIERE_PARAMS, usesCover: false },
+  fume: { create: (input) => new FumeEngine(input), params: FUME_PARAMS, usesCover: false },
 } satisfies Record<string, World>;
 export type EngineId = keyof typeof worlds;
 export const ENGINES = Object.keys(worlds) as EngineId[];

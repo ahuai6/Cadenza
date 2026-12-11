@@ -22,6 +22,8 @@ import { setGfx, gfx, setGpuLyrics } from '../render/gfx';
 import { SonnetEngine } from '../folia/engines/sonnet';
 import { TemperaEngine } from '../folia/engines/tempera';
 import { HanabiEngine } from '../folia/engines/hanabi';
+import { LumiereEngine } from '../folia/engines/lumiere';
+import { FumeEngine } from '../folia/engines/fume';
 import { foliaLines, foliaTheme } from '../folia/adapt';
 import * as backgrounds from '../folia/backgrounds';
 import * as beat from '../folia/vendor/services/beatFx/beatFxLive';
@@ -103,6 +105,8 @@ async function open(spec: Partial<SessionSpec> & { theme?: string; cut?: string;
     SonnetEngine,
     TemperaEngine,
     HanabiEngine,
+    LumiereEngine,
+    FumeEngine,
     foliaLines,
     foliaTheme,
     backgrounds,

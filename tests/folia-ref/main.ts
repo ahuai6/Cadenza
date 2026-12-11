@@ -9,8 +9,107 @@ import { compileTemperaProgram } from '../src/components/visualizer/tempera/temp
 import { HanabiPixiRuntime } from '../src/components/visualizer/hanabi/createHanabiPixiRuntime';
 import { compileHanabiProgram } from '../src/components/visualizer/hanabi/hanabiProgram';
 import { DEFAULT_HANABI_TUNING } from '../src/components/visualizer/hanabi/types';
+import { LumierePixiRuntime } from '../src/components/visualizer/lumiere/createLumierePixiRuntime';
+import { compileLumiereProgram } from '../src/components/visualizer/lumiere/lumiereProgram';
+import { DEFAULT_LUMIERE_TUNING } from '../src/types';
 import { DEFAULT_SONNET_TUNING, DEFAULT_TEMPERA_TUNING } from '../src/types';
 import * as beatFxLive from '../src/services/beatFx/beatFxLive';
+import { createElement, useMemo, useRef } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { useFumeCanvasStage } from '../src/components/visualizer/fume/useFumeCanvasStage';
+import { buildArticleLayout, runLayoutInSlices } from '../src/components/visualizer/fume/fumeArticleLayout';
+import { buildFumeBackgroundScene } from '../src/components/visualizer/fume/FumeBackground';
+import { resolveArticleOverviewCamera } from '../src/components/visualizer/fume/fumeCamera';
+import { createFumeCameraState } from '../src/components/visualizer/fume/fumeCameraStep';
+import { resolveFumePassedFadeDuration } from '../src/components/visualizer/fume/fumeTextStyle';
+// (utils/appPlaybackHelpers.ts findLatestActiveLineIndex, copied: that module brings in the app's i18n)
+const findLatestActiveLineIndex = (lines: any[], t: number) => {
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index];
+    if (!line || t < line.startTime) continue;
+    if (t <= (line.renderHints?.renderEndTime ?? line.endTime)) return index;
+  }
+  return -1;
+};
+import { getLineRenderEndTime } from '../src/utils/lyrics/renderHints';
+import { DEFAULT_FUME_TUNING } from '../src/types';
+
+// Fume's stage runs on its own animation frames and the wall clock (its camera is a spring): here both are the page's
+// own, stepped by REF.frame — performance.now() is song time, and the frames queued run when a frame is asked for — so
+// a frame is the same frame each time, as Cadenza's export draws it (song time as its clock).
+let virtualNow = 0;
+let queued: FrameRequestCallback[] = [];
+let fumeMode = false;
+const realNow = performance.now.bind(performance);
+performance.now = () => (fumeMode ? virtualNow : realNow());
+const realRaf = window.requestAnimationFrame.bind(window);
+window.requestAnimationFrame = (cb) => {
+  if (!fumeMode) return realRaf(cb);
+  queued.push(cb);
+  return queued.length;
+};
+window.cancelAnimationFrame = () => {};
+let fumeRoot: Root | null = null;
+let lastFumeT = 0;
+
+/** VisualizerFume's stage as its component runs it: the article laid out, the background scene, the overview shot, the
+ *  stage hook drawing it (upstream's own code; its subtitle overlay and loading card are left out on both sides). */
+function FumeStage(o: any) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const viewport = { width: 1280, height: 720 };
+  const cameraState = useRef(createFumeCameraState());
+  const tuning = DEFAULT_FUME_TUNING;
+  const scene = useMemo(() => {
+    const article = o.article;
+    let last: any = null;
+    for (let i = o.lines.length - 1; i >= 0 && !last; i--) if (o.lines[i]?.fullText.trim().length) last = o.lines[i];
+    return {
+      article,
+      lines: o.lines,
+      theme: o.theme,
+      viewport,
+      backgroundScene: buildFumeBackgroundScene({
+        viewport,
+        world: { width: article.width, height: article.height },
+        paperBounds: article.paperBounds,
+        seed: `${o.seed ?? 'fume'}:${o.theme.name}`,
+      }),
+      overviewCamera: resolveArticleOverviewCamera(article, viewport),
+      overviewStartTime: last
+        ? last.startTime + Math.max(getLineRenderEndTime(last) - last.startTime, 0) * 0.5
+        : Number.POSITIVE_INFINITY,
+      passedFadeDuration: resolveFumePassedFadeDuration(o.lines, tuning.textHoldRatio),
+      cameraSpeed: tuning.cameraSpeed,
+      cameraTrackingMode: tuning.cameraTrackingMode,
+      glowIntensity: tuning.glowIntensity,
+      backgroundObjectOpacity: tuning.backgroundObjectOpacity,
+      showPrintStamp: !tuning.hidePrintSymbols,
+      textHoldRatio: tuning.textHoldRatio,
+      showText: true,
+      staticMode: false,
+    };
+  }, [o.article]);
+  const zero = motionValue(0);
+  const driver = useMemo(
+    () => ({
+      currentTime: time,
+      audioPower: zero,
+      audioBands: { bass: zero, lowMid: zero, mid: zero, vocal: zero, treble: zero },
+      cameraState: cameraState.current,
+      getLineIndex: () => findLatestActiveLineIndex(o.lines, time.get()),
+      onPrintedContent: () => {},
+    }),
+    [],
+  );
+  useFumeCanvasStage(canvasRef, scene as any, driver as any, false, 1);
+  // (the stage's ease-in as the first line prints, as VisualizerFume's motion.div: here as Cadenza draws it, by song
+  // time, so the two sides differ only in their drawing)
+  return createElement(
+    'div',
+    { style: { position: 'absolute', inset: '0' } },
+    createElement('canvas', { ref: canvasRef, style: { position: 'absolute', inset: '0' } }),
+  );
+}
 
 // Folia's beat clock, for the beat comparison (tests/folia-compare.cjs: the same beats stepped on both sides)
 (window as any).BEAT = beatFxLive;
@@ -58,7 +157,61 @@ const time = motionValue(0);
       songArtist: o.artist,
       songAlbum: o.album,
     };
-    if (o.mode === 'hanabi') {
+    if (o.mode === 'fume') {
+      fumeMode = true;
+      virtualNow = 0;
+      lastFumeT = 0;
+      queued = [];
+      const article = await new Promise((done) =>
+        runLayoutInSlices(
+          buildArticleLayout(o.lines, { width: 1280, height: 720 }, o.theme, 1, { ...DEFAULT_FUME_TUNING }),
+          done,
+        ),
+      );
+      fumeRoot?.unmount();
+      const el = document.createElement('div');
+      Object.assign(el.style, { position: 'absolute', inset: '0' });
+      host.appendChild(el);
+      fumeRoot = createRoot(el);
+      (window as any).__fumeFirst = (article as any)?.firstRenderableStartTime;
+      fumeRoot.render(createElement(FumeStage, { ...o, article }));
+      await new Promise((r) => setTimeout(r, 50));
+      rt = {
+        renderOnce() {
+          const run = queued;
+          queued = [];
+          for (const cb of run) cb(virtualNow);
+        },
+        destroy() {
+          fumeRoot?.unmount();
+          fumeRoot = null;
+          fumeMode = false;
+        },
+      };
+    } else if (o.mode === 'lumiere') {
+      const tuning = { ...DEFAULT_LUMIERE_TUNING, ...(o.tuning || {}) };
+      const program = compileLumiereProgram(
+        o.lines,
+        o.seed,
+        {},
+        { duration: o.dur, seamless: tuning.seamlessTransitions },
+      );
+      const zero = motionValue(0);
+      rt = await LumierePixiRuntime.create({
+        host,
+        song: { seed: o.seed, program, theme: o.theme },
+        tuning,
+        currentTime: time,
+        audioPower: zero,
+        audioBands: { bass: zero, lowMid: zero, mid: zero, vocal: zero, treble: zero },
+        staticMode: false,
+        showText: true,
+        paused: !o.beat,
+        metadata: { title: o.title, artist: o.artist, album: o.album },
+        renderScale: 1,
+        antialias: false,
+      } as any);
+    } else if (o.mode === 'hanabi') {
       rt = await HanabiPixiRuntime.create({
         host,
         song: { seed: o.seed, program: compileHanabiProgram(o.lines, o.seed), theme: o.theme },
@@ -91,10 +244,29 @@ const time = motionValue(0);
     return true;
   },
   async frame(t: number) {
+    if (fumeMode) {
+      // (its camera, a spring, stepped there at 30 frames a second from the frame before)
+      for (let u = lastFumeT + 1 / 30; u < t - 1e-6; u += 1 / 30) {
+        time.set(u);
+        virtualNow = u * 1000;
+        rt!.renderOnce();
+      }
+      lastFumeT = t;
+    }
     time.set(t);
+    virtualNow = t * 1000;
+    if (fumeMode) {
+      // (VisualizerFume's ease-in as the first line prints, by song time as Cadenza draws it)
+      const first = (window as any).__fumeFirst ?? Infinity;
+      const p = (t - first) / 0.45;
+      const s = p <= 0 ? 0.985 : 1 - 0.015 * Math.pow(1 - Math.min(1, p), 3);
+      const c = host.querySelector('canvas');
+      if (c) c.style.transform = `scale(${s})`;
+    }
     // a few renders, so pre-rolled neighbour scenes are built as they would be by then
     for (let i = 0; i < 3; i += 1) rt!.renderOnce();
-    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    // (the page's own frame, not the queue fume's stage is stepped by)
+    await new Promise((r) => realRaf(() => r(null)));
     return true;
   },
 };

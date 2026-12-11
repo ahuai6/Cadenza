@@ -445,6 +445,10 @@ const GLYPHS: Record<string, string> = {
   // (colour blocks, one cut through, hatched)
   tempera: 'M4 3h16v12H4zM24 6h16v9H24zM8 7l4 4M12 7l4 4M30 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   // (a firework opening above its trail, a smaller one beside it)
+  // (a beam falling from a lamp onto a line of type)
+  // (a page of type, one line being printed with a cursor)
+  fume: 'M6 3h32v13H6zM10 7h14M10 10h20M10 13h9M30 7h4M21 13v-2',
+  lumiere: 'M20 2h4M22 2L12 15M22 2l10 13M14 15h16M18 11h.01M26 9h.01',
   hanabi:
     'M22 17V9M22 5V2M22 5l-3-2.5M22 5l3-2.5M22 5l-3.5 1.5M22 5l3.5 1.5M33 8v-2M33 8l-2 1M33 8l2 1M33 8v2M12 10h.01M8 6h.01',
 };

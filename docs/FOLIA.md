@@ -45,6 +45,11 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `components/visualizer/hanabi/**`（编排、镜头、烟花、拼贴、贴纸、夜空、画框、全屏光晕、片尾） | `src/folia/vendor/components/visualizer/hanabi/`（原样） |
 | `hanabi/createHanabiPixiRuntime.ts` | `src/folia/engines/hanabi.ts`（重写：场景缓存与每帧至多一项重活的顺序、随拍绽放、随拍推镜、全屏光晕、片尾照搬；换歌、尺寸防抖和时钟交给 Cadenza） |
 | `hanabi/VisualizerHanabi.tsx`、`HanabiSettingsPanel.tsx`、`entry.tsx`、`tuning.ts` | Cadenza 的风格页（不搬）；画质跟随 Cadenza 自己的画面设置 |
+| `components/visualizer/lumiere/**`（编排、光位、光场着色器、烟雾、浮尘、线稿、歌词窗口、转场、片尾）与 `utils/lumiereTuning.ts` | `src/folia/vendor/components/visualizer/lumiere/`（原样） |
+| `lumiere/createLumierePixiRuntime.ts` | `src/folia/engines/lumiere.ts`（重写：暗场、场景缓存与每帧至多一项重活的顺序、画质档、片尾照搬；音乐响应读 Cadenza 的实时频段，导出时按歌曲时间平滑；换歌、尺寸防抖和时钟交给 Cadenza） |
+| `lumiere/VisualizerLumiere.tsx`、`LumiereSettingsPanel.tsx`、`entry.tsx`、`tuning.ts` | Cadenza 的风格页（不搬）；画质跟随 Cadenza 自己的画面设置 |
+| `components/visualizer/fume/*.ts`（排版、镜头、印字、纸面装饰）与 `utils/glowBlurQuantize.ts` | `src/folia/vendor/components/visualizer/fume/`（原样，一处修补见清单） |
+| `fume/useFumeCanvasStage.ts` 与 `VisualizerFume.tsx` 里跑舞台的部分 | `src/folia/engines/fume.ts`（重写：整页排版分片做在 prepare 里，每帧的绘制照搬；镜头弹簧与纸面漂浮在导出时按歌曲时间走；首句印出时的缩放按歌曲时间算；字幕层与排版中的等待卡由 Cadenza 自己的字幕与准备代替） |
 | `services/lucideIconResolver.ts`（动态载入 lucide-react） | `src/folia/shim/lucideIconResolver.ts`（从内置的 Lucide SVG 解析，只给有内置的图标） |
 | `@chenglou/pretext` | `src/folia/shim/pretext.ts`（转出原套件，`prepare` 的字号取到同一网格） |
 | `services/analysis/drumHits.ts`（浏览器内分离鼓轨） | `src/folia/shim/drumHits.ts`（鼓点来自 Cadenza 节奏分析的 htdemucs 鼓轨） |
@@ -86,7 +91,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 
 ## 还没搬的
 
-按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火已接入，绘光（lumiere）其次；自己画 canvas／WebGL 的 fume、nebbia、pendolo 再次；three.js 的 diorama、machi、metaphor 要先由用户决定依赖与 GPU 上下文；DOM 加 framer-motion 的 classic、still、tilt、partita、claddagh、cappella 要先由用户决定改写到画布、跳过还是用不可导出的 DOM 图层。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
+按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）已接入；自己画 WebGL 的 nebbia 其次；歌词是 DOM 的 pendolo 归入 DOM 一批；three.js 的 diorama、machi、metaphor 与 DOM 加 framer-motion 的 classic、still、tilt、partita、claddagh、cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
 
 ## 授权与注意
 

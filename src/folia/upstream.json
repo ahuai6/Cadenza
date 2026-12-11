@@ -44,7 +44,20 @@
     "src/components/visualizer/lucidePath2d.ts",
     "src/components/visualizer/paragraphStructure.ts",
     "src/utils/lyricRenderQuality.ts",
-    "src/components/visualizer/pixi/pixiTextureBudget.ts"
+    "src/components/visualizer/pixi/pixiTextureBudget.ts",
+    "src/components/visualizer/lumiere/*.ts",
+    "!src/components/visualizer/lumiere/createLumierePixiRuntime.ts",
+    "!src/components/visualizer/lumiere/tuning.ts",
+    "src/components/visualizer/lumiere/light/*.ts",
+    "src/components/visualizer/lumiere/lineart/*.ts",
+    "src/components/visualizer/lumiere/rigs/*.ts",
+    "src/components/visualizer/lumiere/text/*.ts",
+    "src/utils/lumiereTuning.ts",
+    "src/components/visualizer/fume/*.ts",
+    "!src/components/visualizer/fume/useFumeCanvasStage.ts",
+    "!src/components/visualizer/fume/tuning.ts",
+    "!src/components/visualizer/fume/backgroundConfig.ts",
+    "src/utils/glowBlurQuantize.ts"
   ],
   "extract": [
     {
@@ -69,7 +82,12 @@
         "DEFAULT_LATENT_BACKGROUND_TUNING",
         "DEFAULT_SORA_BACKGROUND_TUNING",
         "LyricRenderQuality",
-        "LyricRenderOverride"
+        "LyricRenderOverride",
+        "LumiereTuning",
+        "DEFAULT_LUMIERE_TUNING",
+        "LumiereRenderQuality",
+        "FumeTuning",
+        "DEFAULT_FUME_TUNING"
       ]
     },
     {
@@ -257,6 +275,12 @@
       "why": "Cadenza 4.0.0: the paper-white or ink-dark type pushed along its own lightness to read on a block of about its own lightness turned a dull grey (white has no hue to keep): the words not sung yet read as dimmed on Hanabi's pale blocks (the listener). A neutral ink that falls short takes the other neutral ink instead; a keyword's colour is still pushed as upstream pushes it.",
       "find": "    const ink = ensureContrast(base, under, MIN_SUNG_CONTRAST);",
       "replace": "    const neutral = base === DARK_INK || base === LIGHT_INK;\n    const other = base === DARK_INK ? LIGHT_INK : DARK_INK;\n    const ink = neutral && contrastRatio(base, under) < MIN_SUNG_CONTRAST && contrastRatio(other, under) > contrastRatio(base, under)\n        ? other\n        : ensureContrast(base, under, MIN_SUNG_CONTRAST);"
+    },
+    {
+      "file": "src/components/visualizer/fume/fumeArticleLayout.ts",
+      "why": "unused name (noUnusedLocals): upstream keeps the old font sizing beside the measured one",
+      "find": "const chooseFontPx = (",
+      "replace": "export const chooseFontPx = ("
     }
   ]
 }
