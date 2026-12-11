@@ -222,6 +222,30 @@ float fbm(vec2 p) {
   }
   return s;
 }
+const float SLOPE_PX = 2.0;
+// a point in a light's own frame, in its radii: turned to its long axis, that axis scaled, and the whole gently warped
+// by waves of the position (their phase the light's own, slowly moving) — an uneven rim that changes, smooth
+// everywhere. (The rim was a function of the angle round the centre, which creased the light into petals there; lit,
+// they read as a flower opening out of the middle — the listener, 2026-12-12)
+vec2 lightFrame(vec2 p, vec4 b, vec3 sh) {
+  vec2 v = p - b.xy;
+  vec2 q = vec2(cos(sh.x) * v.x + sin(sh.x) * v.y, -sin(sh.x) * v.x + cos(sh.x) * v.y) / b.z;
+  q.x /= sh.y;
+  q += vec2(sin(q.y * 2.1 + sh.z), cos(q.x * 1.7 - 0.8 * sh.z)) * 0.16
+     + vec2(sin(q.y * 3.7 - 1.3 * sh.z), sin(q.x * 3.1 + 0.6 * sh.z)) * 0.06;
+  return q;
+}
+// the lights' summed fall-off at a point (CSS px): the height of the surface they make together
+float lightField(vec2 p) {
+  float w = 0.0;
+  for (int i = 0; i < ${MAX_BLOBS}; i++) {
+    vec4 b = blobs[i];
+    if (b.w <= 0.0) continue;
+    vec2 q = lightFrame(p, b, blobShapes[i]);
+    w += exp(-dot(q, q) * 1.6) * b.w;
+  }
+  return w;
+}
 vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main() {
@@ -273,6 +297,9 @@ void main() {
     if (dk > 0.0) cv = mix(cv, texture(coversDeep, uv), dk);
     under = c * (1.0 - cv.a) + cv.rgb * rim;
   }
+  // (the lights' sheen, and its colour: some of it laid again over the dark glass's bound, below)
+  float sheenOut = 0.0;
+  vec3 sheenCol = vec3(1.0);
   // the song's lights: soft discs of its colours, each weighed by its own fall-off, over the ground
   if (blobMix > 0.0) {
     vec3 sum = vec3(0.0);
@@ -286,34 +313,47 @@ void main() {
       if (b.w <= 0.0) continue;
       // (not a disc: a long, turned shape with an uneven rim that slowly changes)
       vec3 sh = blobShapes[i];
-      vec2 v = px - b.xy;
-      vec2 q = vec2(cos(sh.x) * v.x + sin(sh.x) * v.y, -sin(sh.x) * v.x + cos(sh.x) * v.y);
-      q.x /= sh.y;
-      float ang = atan(q.y, q.x);
-      float rim = 1.0 + 0.22 * sin(3.0 * ang + sh.z) + 0.12 * sin(5.0 * ang - 1.7 * sh.z) + 0.07 * sin(2.0 * ang + 0.6 * sh.z);
-      float d = length(q) / (b.z * rim);
-      float k = exp(-d * d * 1.6) * b.w;
+      vec2 q = lightFrame(px, b, sh);
+      float k = exp(-dot(q, q) * 1.6) * b.w;
       sum += blobColors[i] * k;
       w += k;
-      local += (q / b.z + vec2(sh.z * 0.37, float(i) * 1.7)) * k;
+      local += (q + vec2(sh.z * 0.37, float(i) * 1.7)) * k;
     }
     vec3 lit = w > 0.0 ? mix(c, sum / w, clamp(w, 0.0, 1.0)) : c;
-    // the light inside them: a slowly flowing, folded field (noise warped by noise), its ridges brighter streaks — as
-    // light moving through liquid — and its body a gentle swell of the colour (the listener, 2026-12-11)
+    // the light on them: their body a gentle swell of the colour, and a light shining on the surface they make
     if (w > 0.0) {
       float inside = clamp(w, 0.0, 1.0);
-      vec2 q = local / w * 1.35;
+      vec2 q = local / w;
       float t = flowTime * 0.06;
-      vec2 warp = vec2(fbm(q + vec2(t, -0.7 * t)), fbm(q + vec2(5.2 - 0.6 * t, 1.3 + t)));
-      float f = fbm(q * 1.5 + 2.4 * warp + vec2(-0.9 * t, 0.4 * t));
-      float ridge = pow(1.0 - abs(f * 2.0 - 1.0), 7.0);
-      // (the streaks the light's own colour, brighter — light through tinted liquid —, strongest in the light's heart and
-      // gone at its rim, and flaring with the beat as the body swells)
-      vec3 glow = min(lit * 1.55 + 0.12, vec3(1.0));
-      float core = inside * inside;
-      lit = mix(lit, lit * (0.86 + (0.3 + 0.12 * beat) * f), inside);
-      lit += (glow - lit) * clamp(ridge * (0.34 + 0.4 * beat) * core, 0.0, 1.0);
-      lit *= 1.0 + 0.06 * beat * inside;
+      // (the body: a slow, broad swell of its colour)
+      float f = fbm(q * 1.2 + vec2(t, -0.7 * t));
+      lit *= 0.9 + (0.18 + 0.08 * beat) * f;
+      // (the lights as one liquid surface — their summed fall-off its height (lightField) — lit by a light shining on it:
+      // its sheen on the lights' shoulders and along where two of them run together, moving as they move. Patterns laid
+      // over them — warped noise, caustics, beams — read as bands and rings growing out of the middle, not as light;
+      // the listener, 2026-12-12. The slope taken from the height itself, a few pixels either side)
+      vec2 slope = vec2(lightField(px + vec2(SLOPE_PX, 0.0)) - lightField(px - vec2(SLOPE_PX, 0.0)),
+        lightField(px + vec2(0.0, SLOPE_PX)) - lightField(px - vec2(0.0, SLOPE_PX))) / (2.0 * SLOPE_PX);
+      // (the surface's normal: its slope over the lights' size, so a light's shoulder leans about as much at any size — at
+      // most some 35°, its sheen a broad band on the side facing the light, not a glint at one point)
+      vec3 n = normalize(vec3(-slope * min(view.x, view.y) * 0.16, 1.0));
+      // (the light it is lit by wanders slowly round, high over it; the eye straight above)
+      float la = flowTime * 0.045 + 0.8 * sin(flowTime * 0.017);
+      vec3 L = normalize(vec3(cos(la), sin(la) * 0.8 - 0.35, 0.95));
+      vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
+      float nh = max(dot(n, hv), 0.0);
+      // (a broad gloss and a fine, brighter core in it; a faint light at the rims where the surface turns away)
+      float sheen = pow(nh, 8.0) * 0.75 + pow(nh, 48.0) * 0.7;
+      float rimLight = pow(1.0 - n.z, 1.5) * 0.3;
+      vec3 glow = min(mix(lit * 1.85 + 0.1, vec3(1.0), 0.14), vec3(1.0));
+      float lift = smoothstep(0.08, 0.6, inside);
+      // (and the surface's own shading: the side turned from the light a little deeper, the side towards it a little
+      // brighter — the lights read as bodies the light falls on)
+      lit *= mix(1.0, 0.72 + 0.5 * max(dot(n, L), 0.0), lift);
+      float light = (sheen * (1.0 + 0.7 * beat) + rimLight) * lift;
+      lit = mix(lit, glow, clamp(light, 0.0, 0.85));
+      sheenOut = clamp(light, 0.0, 1.0) * blobMix;
+      sheenCol = glow;
     }
     c = mix(under, lit * mix(1.0, rim, 0.5), blobMix);
   } else c = under;
@@ -330,6 +370,9 @@ void main() {
     l *= (knee + span * (1.0 - exp(-(y - knee) / span))) / y;
   }
   c = toSrgb(l);
+  // (the dark glass holds the brightness low for the text over it, and the sheen went flat under it: a little of it laid
+  // back over the bound — at most a fifth, only where it shines)
+  if (luminance.y < 1.0) c = mix(c, sheenCol, clamp(sheenOut * 0.3, 0.0, 0.2));
   // a still grain: the same at a pixel every frame, so it reads as the material, not as noise
   float n = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   o = vec4(c + n * grain, 1.0);
