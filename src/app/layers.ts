@@ -62,6 +62,9 @@ type Grow = {
 let grow: Grow | null = null;
 /** The sheet's place now (its content's left edge): what a measurement of what is on it is relative to. */
 let lastX = 0;
+/** how far the sheet is moved down as last written (px): upright on a phone it lies under the player bar at rest moved
+ *  by the growth's y0 — what is measured on it is measured without it */
+let lastY = 0;
 const ramp = (p: number, a: number, b: number) => Math.max(0, Math.min(1, (p - a) / (b - a)));
 /** Opening, the block grows in two strokes: first, quickly, to the window's full height (its top and foot out to the
  *  window's edges), then, alone, across to the left — never up, down and left at once (4.0.0-alpha.23). The first
@@ -88,7 +91,11 @@ function measureGrow() {
     bound = false;
   if (dockCover && npCover) {
     const dc = dockCover.getBoundingClientRect(),
-      nc = npCover.getBoundingClientRect(),
+      // (the page's cover where it rests on the sheet: without the sheet's own move — at rest under the bar the sheet is
+      // moved down by the last y0, and a y0 measured with it in was nothing: the next opening flew the cover to the
+      // bar's height, where it stayed until it landed and jumped up — the listener, 2026-12-11)
+      ncr = npCover.getBoundingClientRect(),
+      nc = { left: ncr.left, top: ncr.top - lastY, width: ncr.width },
       restLeft = nc.left - lastX;
     if (form.get().phone && form.get().portrait) y0 = Math.max(0, Math.round(dc.top - nc.top));
     if (dc.width > 8 && Math.abs(dc.width - nc.width) <= 2 && Math.abs(dc.top - nc.top) <= 2) {
@@ -176,6 +183,7 @@ function applyNp(value: number) {
   // the visible sheet's edges in the window: the bar's block at 0, the whole window at 1
   const left = g ? g.l * (1 - wide) : x;
   lastX = x;
+  lastY = y;
   if (panel) {
     mark(panel, 'vis', on || held);
     mark(panel, 'rest', held);
@@ -253,9 +261,9 @@ function applyNp(value: number) {
 type Box = { left: number; top: number; width: number; height: number };
 /** a flight: the copy, its two ends, the corner each end draws (px on the screen) and where it is going (0 or 1) */
 let flight: { el: HTMLElement; from: Box; to: Box; rFrom: number; rTo: number; target: number } | null = null;
-const boxOf = (el: Element, dx = 0): Box => {
+const boxOf = (el: Element, dx = 0, dy = 0): Box => {
   const r = el.getBoundingClientRect();
-  return { left: r.left - dx, top: r.top, width: r.width, height: r.height };
+  return { left: r.left - dx, top: r.top - dy, width: r.width, height: r.height };
 };
 function takeOff(target: number) {
   const { npCover, dockCover, panel } = refs;
@@ -273,7 +281,8 @@ function takeOff(target: number) {
   )
     return;
   const from = boxOf(dockCover),
-    to = boxOf(npCover, lastX);
+    // (where it rests on the sheet: the sheet's own move taken out, both ways — see lastY)
+    to = boxOf(npCover, lastX, lastY);
   if (from.width < 8 || to.width < 8) return;
   const el = npCover.cloneNode(true) as HTMLElement;
   el.dataset.test = 'cover-flight';

@@ -1,4 +1,5 @@
-/* The interface's tour (Tour.tsx): the window dimmed round a light on one control, and a card beside it. */
+/* A guide over the interface (Guide.tsx: the tour of the classic pages, the space's on a phone): the window dimmed round a light
+   on one control, and a card beside it. */
 .tour {
   position: fixed;
   inset: 0;

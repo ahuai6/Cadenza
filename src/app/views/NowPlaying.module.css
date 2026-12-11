@@ -335,6 +335,11 @@
 :global(html[data-form='portrait']) .np[data-lyrics-up='true'] .info {
   width: 100%;
 }
+/* (the lyrics opened: before the first line is sung there is no line before it to show in the fade, and the room it
+   would have had stood empty under the song — the first line nearer the top; NpLyrics reads it) */
+:global(html[data-form='portrait']) .np[data-lyrics-up='true'] {
+  --lyr-anchor-first: 0.04;
+}
 :global(html[data-form='portrait']) .meta {
   margin-inline-end: 0;
 }

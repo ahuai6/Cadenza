@@ -33,7 +33,8 @@ import { PageFloat, toTop } from './PageFloat';
 import { Tour, tour } from './Tour';
 import { useEditing } from '../editing';
 import { songHsl } from '../ui/songColor';
-import { usePortraitPhone } from '../form';
+import { usePhone, usePortraitPhone } from '../form';
+import { canTurnScreen, turnScreen, turned } from '../system-bars';
 import { HomeBackdrop } from '../backdrop/HomeBackdrop';
 import s from './Shell.module.css';
 
@@ -322,6 +323,10 @@ function NpPanel({ children }: { children: React.ReactNode }) {
     groundPage = useRef<HTMLDivElement>(null),
     seal = useRef<HTMLDivElement>(null);
   const layer = useStore(ui, (x) => x.layer);
+  // (the layer last open: the bar keeps its words and its tool while it fades as that layer closes)
+  const lastOpen = useRef<'np' | 'fx'>('np');
+  if (layer === 'np' || layer === 'fx') lastOpen.current = layer;
+  const barLayer = lastOpen.current;
   useLayoutEffect(() => {
     refs.panel = panel.current;
     refs.scrim = scrim.current;
@@ -363,21 +368,45 @@ function NpPanel({ children }: { children: React.ReactNode }) {
             type="button"
             className={s.npBack}
             data-test="np-collapse"
-            aria-label={tx(layer === 'fx' ? 's.fxExit' : 's.collapse')}
+            aria-label={tx(barLayer === 'fx' ? 's.fxExit' : 's.collapse')}
             inert={layer === 'none'}
             onClick={back}
           >
-            <Icon n={layer === 'fx' ? 'chevronLeft' : 'chevronRight'} size={18} />
-            <span>{tx(layer === 'fx' ? 's.fxExit' : 's.collapse')}</span>
+            <Icon n={barLayer === 'fx' ? 'chevronLeft' : 'chevronRight'} size={18} />
+            <span>{tx(barLayer === 'fx' ? 's.fxExit' : 's.collapse')}</span>
           </button>
           <div className={s.npBarEnd}>
-            {layer === 'np' && <NpDisplay className={s.npBack} />}
-            {layer === 'fx' && <FxPanelButton className={s.npBack} />}
+            {/* (the tool of the layer last open stays as the page closes, and fades with the collapse button — taken away
+                at once, it was gone before the rest of the bar had begun to fade; the listener, 2026-12-11) */}
+            {barLayer === 'np' && <NpDisplay className={s.npBack} inert={layer === 'none'} />}
+            {barLayer === 'fx' && <FxPanelButton className={s.npBack} inert={layer === 'none'} />}
             <WindowButtons className={s.winbtns} />
           </div>
         </div>
       </div>
     </>
+  );
+}
+
+/** On a phone, the screen onto its side from the title bar — the system's rotation lock aside, so a listener who keeps
+ *  it locked upright need not turn it off for the playing page or the space (the listener, 2026-12-11) — and back. */
+function TurnButton() {
+  const phone = usePhone(),
+    side = useStore(turned, (x) => x.landscape);
+  if (!phone || !canTurnScreen()) return null;
+  const label = tx(side ? 's.turnUp' : 's.turnSide');
+  return (
+    <button
+      type="button"
+      className={s.round}
+      data-test="turn-screen"
+      aria-pressed={side}
+      title={label}
+      aria-label={label}
+      onClick={() => turnScreen(!side)}
+    >
+      <Icon n="rotate" size={18} />
+    </button>
   );
 }
 
@@ -519,6 +548,7 @@ function TitleBar({ sheet, buttonsOnBar }: { sheet: React.RefObject<HTMLElement 
           <BackgroundActivity className={s.busy} />
           {/* (where the way to the playing page was: it is on the player bar's head now — 4.0.0-alpha.23) */}
           <EditModeButton className={s.modeEntry} />
+          <TurnButton />
           <button
             ref={settingsButton}
             type="button"

@@ -24,6 +24,25 @@ class MainActivity : Activity(), HostServices.Picker {
     companion object {
         private const val PICK = 1
         private const val ASK_AUDIO = 2
+        private const val ASK_NOTIFY = 3
+        private const val PREFS = "asked"
+        private const val NOTIFY_ASKED = "notifications"
+        /** the screen in front, if any: the one that can ask the listener for a permission */
+        private var front: java.lang.ref.WeakReference<MainActivity>? = null
+
+        /** Asked once ever, as the first song plays (NativePlayer): the notifications the playing song's controls are
+         *  shown in. Not at the first launch, where nothing yet says what it is for; never again once answered. */
+        fun askNotificationsOnce() {
+            val screen = front?.get() ?: return
+            if (Build.VERSION.SDK_INT < 33) return
+            screen.runOnUiThread {
+                if (screen.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return@runOnUiThread
+                val prefs = screen.getSharedPreferences(PREFS, MODE_PRIVATE)
+                if (prefs.getBoolean(NOTIFY_ASKED, false)) return@runOnUiThread
+                prefs.edit().putBoolean(NOTIFY_ASKED, true).apply()
+                screen.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTIFY)
+            }
+        }
     }
 
     private lateinit var root: FrameLayout
@@ -63,6 +82,16 @@ class MainActivity : Activity(), HostServices.Picker {
     override fun onStop() {
         NativePlayer.visible = false
         super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        front = java.lang.ref.WeakReference(this)
+    }
+
+    override fun onPause() {
+        if (front?.get() === this) front = null
+        super.onPause()
     }
 
     // (the page is not ended with the screen: PageHost keeps it, playing on)

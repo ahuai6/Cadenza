@@ -11,6 +11,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- the playing song's controls in the notification shade: the system lets a media session's notification through
+         without it, but many phones' own systems turn a new app's notifications off and hide that one with them; asked
+         once, as the first song plays (MainActivity.askNotificationsOnce) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- the lyrics over other apps (DeskOverlay), when the listener allows it -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 

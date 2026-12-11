@@ -164,15 +164,19 @@ async function run(browser, theme) {
   await p.waitForSelector('[data-test="tour"]', { timeout: 15000 }).catch(() => {});
   await settle(p, 600);
   const seenSteps = [];
-  let cardsOn = true;
+  let cardsOn = true,
+    placesLight = null;
   for (let i = 0; i < 14; i++) {
     const at = await p.evaluate(() => {
       const t = document.querySelector('[data-test="tour"]');
-      const c = t?.querySelector('.glass')?.getBoundingClientRect();
-      return t && { step: t.dataset.step, c: c && { l: c.left, t: c.top, r: c.right, b: c.bottom } };
+      const c = t?.querySelector('.glass')?.getBoundingClientRect(),
+        l = t?.firstElementChild?.getBoundingClientRect();
+      return t && { step: t.dataset.step, c: c && { l: c.left, t: c.top, r: c.right, b: c.bottom }, lightTop: l?.top };
     });
     if (!at) break;
     seenSteps.push(at.step);
+    // (4.5.0 after: the places' step lit the title bar's space button — the title bar came first in the page)
+    if (at.step === 'places') placesLight = at.lightTop;
     if (!at.c || at.c.l < 0 || at.c.t < 0 || at.c.r > UPRIGHT.width || at.c.b > UPRIGHT.height) cardsOn = false;
     if (i === 2) await shot('library-tour');
     if (at.step === 'online') break;
@@ -181,6 +185,11 @@ async function run(browser, theme) {
   }
   ok(`${theme}: the tour goes through to the online sources`, seenSteps.at(-1) === 'online', seenSteps.join());
   ok(`${theme}: each step's card whole on the screen`, cardsOn, seenSteps.join());
+  ok(
+    `${theme}: the places' step lights the places along the foot`,
+    placesLight != null && placesLight > UPRIGHT.height / 2,
+    String(placesLight),
+  );
   const olBtn = await box(p, '[data-test="foot-places"] [data-page="online"]');
   ok(`${theme}: the online place shown at the foot for its step`, !!olBtn, JSON.stringify(olBtn));
   await shot('library-hint-ask');

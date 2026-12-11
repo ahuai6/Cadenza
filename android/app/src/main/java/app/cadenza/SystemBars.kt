@@ -1,6 +1,7 @@
 package app.cadenza
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.util.Log
@@ -20,7 +21,7 @@ import org.json.JSONObject
  * The page says when to hide them (over the playing page, the effect lyrics and the space), whether its paper is light
  * (the bars' icons dark), and its ground; over the `cadenzaScreen` object (androidx.webkit addWebMessageListener, main
  * thread):
- *   page → app  {op:'hello'} · {op:'bars', shown, light, ground}
+ *   page → app  {op:'hello'} · {op:'bars', shown, light, ground} · {op:'turn', to:'landscape'|'follow'}
  *   app → page  {e:'insets', t, b, kept}
  *
  * Some phones keep a strip of the screen out of the app's window while its bars are hidden, whatever the window asks
@@ -127,6 +128,11 @@ object SystemBars {
                     ?.putInt(GROUND, ground)?.putBoolean(LIGHT, light)?.apply()
                 apply()
             }
+            // (the page's own way onto its side, the system's rotation lock aside: on its side whichever way it is held,
+            // or back to following the system — upright again while the lock is on)
+            "turn" -> activity?.requestedOrientation =
+                if (o.optString("to") == "landscape") ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             else -> Log.w(TAG, "unknown message: ${data.take(80)}")
         }
     }

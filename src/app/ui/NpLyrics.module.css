@@ -58,6 +58,15 @@
 :global(html[data-gfx='lite']) .line {
   filter: none;
 }
+/* (a phone's playing page: larger, about five or six lines to a screen as a phone's lyrics read — the window's own
+   width made them the smallest size, 21 px; the listener, 2026-12-11) */
+:global(html[data-form='portrait']) .lyr:not(.compact, .dock) .line {
+  font-size: calc(clamp(28px, 8.2vw, 38px) * var(--np-fs, 1));
+  line-height: 1.24;
+}
+:global(html[data-form='portrait']) .lyr:not(.compact, .dock) .dots {
+  font-size: calc(clamp(30px, 8.6vw, 40px) * var(--np-fs, 1));
+}
 /* like Apple Music: the line being sung is sharp, the others softer the further they are; all sharp while the user
    scrolls through them, and the one under the pointer */
 .line[data-on='true'] {

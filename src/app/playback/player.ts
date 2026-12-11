@@ -4,6 +4,7 @@
 // `player` (projection.ts).
 import { tx } from '../../i18n';
 import { Lib } from '../bridge';
+import { createStore } from '../../core/emitter';
 import { lib, ui, settings, toast, trackOf, keep, NP_BACKDROP } from '../state';
 import { kept, setKept } from '../kept';
 import { insertNext, followList } from './queue';
@@ -322,10 +323,14 @@ onTrouble((kind) => {
    longer does. It stays in the page while the app is out of sight: a move back then would need the audio focus again,
    which Android (12 on) denies an app in the background — the app's player would be paused at once. */
 let inPageNow = false;
+/** Whether the song is in the page's own output for the space (Android, headphones off): what cannot follow it there
+ *  (the desktop lyrics, actions/room-sound.ts) waits it out. */
+export const songInPageNow = createStore({ on: false });
 /** Ask for the song in the page's own output (true) or let it go back (false); on the desktop it is always there. */
 export function songInPage(on: boolean) {
   if (!nativeOn() || on === inPageNow) return;
   inPageNow = on;
+  songInPageNow.set({ on });
   playInPage(on);
   clearPreload();
   if (transport.get().target) void transport.handoff();

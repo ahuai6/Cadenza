@@ -7,13 +7,25 @@
 // (`kept`): the root is marked data-bars="kept", and --sa-over-t / --sa-over-b give the room they keep over a page that
 // asked them hidden (0 elsewhere).
 //
-//   page → app  {op:'hello'} · {op:'bars', shown, light, ground}
+//   page → app  {op:'hello'} · {op:'bars', shown, light, ground} · {op:'turn', to:'landscape'|'follow'}
 //   app → page  {e:'insets', t, b, kept} (CSS px)
 import { ScreenLine as L } from './bridge';
+import { createStore } from '../core/emitter';
 import { ui } from './state';
 import { shell } from './actions/shell';
 
 type Report = { e: 'insets'; t: number; b: number; kept?: boolean };
+
+/** Whether the page has turned the screen onto its side itself (turnScreen), the system's rotation lock aside. */
+export const turned = createStore({ landscape: false });
+/** The screen turned onto its side, whichever way it is held — a phone locked upright too —, or back to following the
+ *  system (upright again while its lock is on). Only where the app has a screen line. */
+export function turnScreen(landscape: boolean) {
+  if (!L) return;
+  L.postMessage(JSON.stringify({ op: 'turn', to: landscape ? 'landscape' : 'follow' }));
+  turned.set({ landscape });
+}
+export const canTurnScreen = () => !!L;
 
 /** Follow the page's layer and paper for the bars; returns the function that stops. Only where the app has bars. */
 export function bindSystemBars(): () => void {

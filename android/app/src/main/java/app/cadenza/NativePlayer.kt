@@ -458,6 +458,8 @@ object NativePlayer {
     /** The service that keeps playing with the app out of sight and shows the controls (once, while the app is in front:
      *  a service cannot be started from the background). */
     private fun startService() {
+        // (the controls it shows are a notification: on many phones they are hidden until the app may post one)
+        MainActivity.askNotificationsOnce()
         if (serviceStarted) return
         serviceStarted = runCatching { app.startService(Intent(app, PlaybackService::class.java)) }
             .onFailure { Log.w(TAG, "the playback service did not start", it) }

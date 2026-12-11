@@ -776,6 +776,12 @@
   width: 44px;
   height: 44px;
 }
+/* (play and next stand on the progress line, their foot a little over its top — centred on the block, the play disc
+   lay across the line's end; the listener, 2026-12-11) */
+:global(html[data-form='portrait']) .dockTransport {
+  align-self: end;
+  margin-bottom: calc(3px + 4px);
+}
 
 /* ---------- the bar at the foot of the playing page and the effect lyrics, on a phone (docs/design/phone.md) ---------- */
 /* Held upright: three rows on the page's margins (the gutter, as the title bar's buttons and the song's words above):

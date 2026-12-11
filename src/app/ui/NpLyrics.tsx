@@ -106,6 +106,9 @@ const FLING_MS = 220;
 const FLING_FRESH_MS = 90;
 /** how long the lines stay where the wheel left them once it rests, before they come back to the line sung (ms) */
 const LOOK_HOLD_MS = 3000;
+/** where the page's sung line stands, a share of the lyrics' height: the first whole line at the top, the line before
+ *  it a little into the fade over it (tokens.css --reading-fade, a tenth of the height) */
+const PAGE_ANCHOR = 0.12;
 export function NpLyrics({
   lines,
   live,
@@ -157,6 +160,8 @@ export function NpLyrics({
      *  component's own place. `anchorPx` moves it further (px, --lyr-anchor-offset) */
     anchorK: NaN,
     anchorPx: 0,
+    /** where the first line stands before it is sung (--lyr-anchor-first, a share of the height); NaN: as any line */
+    anchorFirst: NaN,
     ls: [] as (LS | null)[],
     cur: -2,
     manual: 0,
@@ -166,6 +171,10 @@ export function NpLyrics({
     wait: -1,
     /** the room the dots take while a line is waited for (px): the lines from it on make way for them */
     gap: 0,
+    /** the wait the lines have made that room for (-1: none). It follows the wait only while the listener is not
+     *  looking around the lines: the room opening or closing moved the lines under a reader who had scrolled them
+     *  (the listener, 2026-12-11) — a wait that begins meanwhile gets its room once the look is over */
+    roomFor: -1,
     /** where the dots were put as they came in (they stay there): for which wait, and the list's scroll then */
     dotsAt: null as null | { wait: number; y: number; manual: number },
     /** the scroll as the dots follow it: on the same spring as the lines, so a wheel carries them along softly with the
@@ -202,6 +211,38 @@ export function NpLyrics({
     }
     return r;
   };
+  /** The line waited for at time t with line i current: a gap of WAIT_MIN or more between the singing and the next line
+   *  (the intro, a break), from a moment after the singing is over until the next line comes in; -1: none. */
+  const waitAt = (t: number, i: number) => {
+    const N = lines[i + 1],
+      // (from when the singing is over — not when the line stops being current, a few bars later)
+      sungEnd = i < 0 ? 0 : lines[i].sung,
+      from = i < 0 ? 0 : sungEnd + WAIT_AFTER,
+      to = N ? starts[i + 1] : 0;
+    return N && to - sungEnd >= WAIT_MIN && to - from >= 2 && t >= from && t < to ? i + 1 : -1;
+  };
+  /** The dots' size and light at time t, the wait's (S.wait) — all from the dots' own middle, never toward a side, and
+   *  only in size and light: they open out of nothing as the wait begins (and the lines make room for them), light one
+   *  by one through it, each breathing with the beat as the effect lyrics' dots do, and over the last half beat before
+   *  the voice shrink and fade away. */
+  const paintDots = (t: number, pulse: number) => {
+    const S = st.current,
+      el = dotsEl.current,
+      w = S.wait;
+    if (!el || w < 0) return;
+    const sungEnd = w - 1 < 0 ? 0 : lines[w - 1].sung,
+      from = w - 1 < 0 ? 0 : sungEnd + WAIT_AFTER,
+      to = starts[w],
+      bl = Math.max(0.25, engine.session?.map?.beatLen(to) ?? 0.5),
+      outAt = to - bl * 0.5,
+      span = Math.max(0.5, outAt - from),
+      inK = easeOut(Math.min(1, Math.max(0, (t - from - DOTS_ROOM) / Math.min(DOTS_IN, span * 0.4)))),
+      e = easeIn(Math.min(1, Math.max(0, (t - outAt) / (bl * 0.5))));
+    put(el, '--wait', Math.min(1, (t - from) / span).toFixed(3));
+    put(el, '--pulse', pulse.toFixed(3));
+    put(el, '--s', ((0.6 + 0.4 * inK) * (1 - 0.4 * e)).toFixed(4));
+    put(el, '--a', (inK * (1 - e)).toFixed(3));
+  };
   // the wait's dots: one row of their own, in the room the waited-for line and those after it make. Their place is
   // fixed when they come in — where that line will rest once it has made way — and kept until they are gone: riding the
   // line as it moved, they went down with it as it made way and then quickly up with the list as the line came round.
@@ -210,7 +251,7 @@ export function NpLyrics({
     const S = st.current,
       el = dotsEl.current;
     if (!el) return;
-    const w = S.wait >= 0 ? S.ls[S.wait] : null;
+    const w = S.wait >= 0 && S.roomFor === S.wait ? S.ls[S.wait] : null;
     if (!w) {
       // (the wait over: the dots stay where they are and shrink away there)
       if (el.dataset.on === 'true') {
@@ -310,16 +351,23 @@ export function NpLyrics({
     const S = st.current,
       H = S.h,
       // (on the bar the sung line stays near the top of the lines, however tall they are: the lines to come below it)
+      // (the page's lists: the sung line is the first whole line at the top, the one before it showing a little in the
+      // fade above it — the listener, 2026-12-11; before the first line there is none to show, and the page's layout
+      // may set the first line's own place, --lyr-anchor-first)
+      first = idx <= 0 && Number.isFinite(S.anchorFirst),
       anchor = dock
         ? Math.min(H * 0.23, 52)
-        : H * (Number.isFinite(S.anchorK) ? S.anchorK : compact ? 0.38 : 0.34) + S.anchorPx,
+        : first
+          ? H * S.anchorFirst + S.anchorPx
+          : H * (Number.isFinite(S.anchorK) ? S.anchorK : compact ? 0.38 : PAGE_ANCHOR) + S.anchorPx,
       a = S.tops[Math.max(0, idx)] || 0,
       now = performance.now();
+    if (!S.manual) S.roomFor = S.wait;
     S.ls.forEach((w, i) => {
       if (!w) return;
       // (while a line is waited for, its dots come in as a line of their own: that line and the ones after it make way)
       const d = i - idx,
-        ty = anchor - a + S.manual + (S.wait >= 0 && i >= S.wait ? S.gap : 0);
+        ty = anchor - a + S.manual + (S.roomFor >= 0 && i >= S.roomFor ? S.gap : 0);
       w.next = ty;
       w.at = now + (wave ? Math.max(0, Math.min(d + 1, 9)) * 52 : 0);
       if (jump) {
@@ -403,6 +451,7 @@ export function NpLyrics({
     const own = box.current ? getComputedStyle(box.current) : null;
     S.anchorK = own ? parseFloat(own.getPropertyValue('--lyr-anchor')) : NaN;
     S.anchorPx = (own && parseFloat(own.getPropertyValue('--lyr-anchor-offset'))) || 0;
+    S.anchorFirst = own ? parseFloat(own.getPropertyValue('--lyr-anchor-first')) : NaN;
     const fs = lineEls.current.find(Boolean);
     S.gap = fs ? Math.round(parseFloat(getComputedStyle(fs).fontSize) * 0.9) : 0;
     if (box.current) box.current.style.setProperty('--gap', S.gap + 'px');
@@ -435,19 +484,32 @@ export function NpLyrics({
       });
     const i = findLine(engine.time);
     S.cur = i;
+    // (a wait already on as the lines are laid out — the page opening in one — has its room from the first frame: found
+    // only on the next tick, the lines after it made way then, all of them moving once as the page opened — the
+    // listener, 2026-12-11)
+    S.wait = waitAt(engine.time, i);
     mark(i);
     aim(i, false, !same);
+    paintDots(engine.time, 0);
+    let wide = box.current?.clientWidth ?? 0;
     const ro = new ResizeObserver(() => {
-      const keep = S.ls;
+      const keep = S.ls,
+        was = wide;
       measure();
+      wide = box.current?.clientWidth ?? 0;
       S.ls.forEach((w, i) => {
         const o = keep[i];
         if (w && o) {
           w.y = o.y;
           w.v = o.v;
+          w.shown = o.shown;
+          place(w);
         }
       });
-      aim(S.cur, false, true);
+      // (only the height changed — a phone's lyrics opening under the cover, the page's top bar —: the lines keep their
+      // rows, and go to their new places on their springs, from where they are; put there at once, the whole list
+      // jumped as the room opened — the listener, 2026-12-11. Wrapped anew they are put there at once.)
+      aim(S.cur, false, wide !== was);
     });
     if (box.current) ro.observe(box.current);
     return () => {
@@ -464,11 +526,14 @@ export function NpLyrics({
     // together, and a word-timed song's list (three thousand and more elements, each line's light inherited by all its
     // words and characters) was styled again whole in every frame of the page opening or closing, 4.0.0 — the listener.
     // The light eases again from the next line on.
-    if (i0 !== S.cur) {
+    const w0 = waitAt(engine.time, i0);
+    if (i0 !== S.cur || w0 !== S.wait) {
       if (box.current) box.current.dataset.now = '';
       S.cur = i0;
+      S.wait = w0;
       mark(i0);
       aim(i0, false, true);
+      paintDots(engine.time, 0);
     }
     return engine.on('tick', (p) => {
       const i = findLine(p.t);
@@ -486,32 +551,13 @@ export function NpLyrics({
       // the music, and they go as it comes in: the line only lights, it does not arrive. All of it read off the song's
       // time, so a paused song holds the dots still.
       {
-        const N = lines[i + 1],
-          // (from when the singing is over — not when the line stops being current, a few bars later)
-          sungEnd = i < 0 ? 0 : lines[i].sung,
-          from = i < 0 ? 0 : sungEnd + WAIT_AFTER,
-          to = N ? starts[i + 1] : 0,
-          w = N && to - sungEnd >= WAIT_MIN && to - from >= 2 && p.t >= from && p.t < to ? i + 1 : -1;
+        const w = waitAt(p.t, i);
         // (the list stays on the current line: the dots make their room below it, they are not a line come round)
         if (w !== S.wait) {
           S.wait = w;
           aim(S.cur, !S.manual, false);
         }
-        const el = dotsEl.current;
-        if (el && w >= 0) {
-          // all of it from the dots' own middle, never toward a side, and only in size and light: they open out of
-          // nothing as the wait begins (and the lines make room for them), light one by one through it, each breathing
-          // with the beat as the effect lyrics' dots do, and over the last half beat before the voice shrink and fade away
-          const bl = Math.max(0.25, engine.session?.map?.beatLen(to) ?? 0.5),
-            outAt = to - bl * 0.5,
-            span = Math.max(0.5, outAt - from),
-            inK = easeOut(Math.min(1, Math.max(0, (p.t - from - DOTS_ROOM) / Math.min(DOTS_IN, span * 0.4)))),
-            e = easeIn(Math.min(1, Math.max(0, (p.t - outAt) / (bl * 0.5))));
-          put(el, '--wait', Math.min(1, (p.t - from) / span).toFixed(3));
-          put(el, '--pulse', (p.rs ? p.rs.pulse : 0).toFixed(3));
-          put(el, '--s', ((0.6 + 0.4 * inK) * (1 - 0.4 * e)).toFixed(4));
-          put(el, '--a', (inK * (1 - e)).toFixed(3));
-        }
+        paintDots(p.t, p.rs ? p.rs.pulse : 0);
       }
       {
         const now = performance.now(),

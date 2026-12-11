@@ -658,7 +658,8 @@
 :root[data-form] .space-root #pp {
   position: absolute;
   top: calc(var(--space-top) + (var(--space-row) - var(--hit)) / 2);
-  left: 50%;
+  /* (left of the middle only where the player's tools would run under it: SpaceShell.tsx sets --pp-left then) */
+  left: var(--pp-left, 50%);
   translate: -50%;
 }
 /* (upright the player is the bar's second row, the play button in its middle: the headphones and the first of the

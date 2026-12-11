@@ -7,6 +7,8 @@ import { shell, shellShown, switchShell } from '../actions/shell';
 import { bindEditingKey } from '../editing';
 import { ensureFont } from '../../engine';
 import { createWorld } from './world';
+import '../actions/room-sound';
+import { SpaceGuide } from './SpaceGuide';
 import { createBind, isNight } from './bind';
 import { hudHtml } from './hud';
 import { SpaceSettings } from './SpaceSettings';
@@ -25,6 +27,8 @@ import './space.css';
 import s from './SpaceShell.module.css';
 
 // every face the scene's textures and the HUD draw with, loaded before the first texture is drawn
+/** the gap the play button keeps from the player's tools on the bar (CSS px) */
+const PP_CLEAR = 8;
 const FACES: [string, string][] = [
   ['serif', '聖堂中殿全部歌曲歌單設定播放中清晨的光'],
   ['notosans', '聖堂中殿全部歌曲'],
@@ -74,6 +78,38 @@ export function SpaceShell() {
       foot.append(seek);
     } else if (now.contains(title)) song.append(title, sub, seek);
   }, [phone, lang, gen, night]);
+  // on its side the play button is the bar's middle (space.css #pp), the player's tools coming in from its right end:
+  // where the bar is narrower — a phone that keeps its status bar and its cut-out's room —, the headphones ran under
+  // the button. It moves left of the middle as far as it must to clear them, and no further (the listener,
+  // 2026-12-11); upright it has a row of its own.
+  useLayoutEffect(() => {
+    const bar = root.current?.querySelector<HTMLElement>('.top'),
+      pp = root.current?.querySelector<HTMLElement>('#pp'),
+      player = root.current?.querySelector<HTMLElement>('.player');
+    if (!phone || upright || !bar || !pp || !player) {
+      pp?.style.removeProperty('--pp-left');
+      return;
+    }
+    const place = () => {
+      const b = bar.getBoundingClientRect(),
+        // (the first of the player's own parts after the button: the headphones, then its tools)
+        first = [...player.children]
+          .filter((el) => el !== pp && (el as HTMLElement).offsetWidth > 0)
+          .map((el) => el.getBoundingClientRect().left)
+          .reduce((a, x) => Math.min(a, x), Infinity),
+        half = pp.offsetWidth / 2,
+        mid = b.width / 2,
+        // (its centre at most this far right: its edge a gap clear of the first part)
+        most = first - b.left - PP_CLEAR - half;
+      if (most < mid) pp.style.setProperty('--pp-left', `${Math.max(half, most).toFixed(1)}px`);
+      else pp.style.removeProperty('--pp-left');
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(bar);
+    ro.observe(player);
+    return () => ro.disconnect();
+  }, [phone, upright, lang, gen, night]);
   const cfgPresence = usePresence(cfg.open);
   const lastDetail = useRef(detail);
   if (detail) lastDetail.current = detail;
@@ -222,6 +258,7 @@ export function SpaceShell() {
       <ContextMenu />
       <ModalHost />
       <Toast />
+      <SpaceGuide phone={phone} />
       <WinButtons acts={winHost.acts} host={winHost.win} />
       {mini && <MiniLyrics />}
       <SpacePanel

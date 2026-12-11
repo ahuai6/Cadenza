@@ -358,15 +358,20 @@ function NoLyrics() {
 
 /** The play page's 显示 control, on its top bar: how the page is shown (background, the lyrics' face and size…), in a
  *  small panel at hand — a way of looking, not an edit, so it needs no edit mode. */
-export function NpDisplay({ className }: { className?: string }) {
+export function NpDisplay({ className, inert }: { className?: string; inert?: boolean }) {
   const [open, setOpen] = useState(false),
     btn = useRef<HTMLButtonElement>(null);
+  // (the page going away closes its panel)
+  useEffect(() => {
+    if (inert) setOpen(false);
+  }, [inert]);
   return (
     <>
       <button
         type="button"
         ref={btn}
         className={className}
+        inert={inert}
         data-test="np-display"
         aria-expanded={open}
         aria-haspopup="dialog"

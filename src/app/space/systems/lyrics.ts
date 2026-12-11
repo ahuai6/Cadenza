@@ -91,6 +91,10 @@ export interface Flying {
   /** where the line keeps to, relative to the visitor and the way they look (x right, z ahead, y up: it turns with
    *  them), and how high it sits */
   off: THREE.Vector3;
+  /** where it is from the visitor, in the world (pos less the camera's place): kept, not found again from pos each
+   *  frame, so the visitor's own moves carry it at once — eased after them, a step pushed back by a wall or a pace
+   *  that changed shook it about (the listener, 2026-12-11); only a turn, and its own place changing, are eased */
+  rel: THREE.Vector3;
   /** when it was hurried away (too many falling at once): it fades fast instead of vanishing (ms; 0: not) */
   hurry: number;
   /** the tilt toward the visitor's eyes it had as it let go: eased back upright as it falls, never at once */
@@ -648,6 +652,7 @@ export class AirLyrics {
       nMain: glyphs.filter((x) => !x.harm).length,
       times: L.kar && L.times.length ? L.times : null,
       off: this.toView(pos.clone().sub(cam)),
+      rel: pos.clone().sub(cam),
       hurry: 0,
       pitch: 0,
       side,
@@ -735,14 +740,17 @@ export class AirLyrics {
     // where it is now, seen from the visitor's view; eased toward that place by its angle round them, its distance and
     // its height apart, so a turn carries it round on a circle (a doorway's wall crossed on the way is no matter: it is
     // drawn over the room)
-    const cur = this.toView(this._a.copy(l.pos).sub(cam)),
+    const cur = this.toView(this._a.copy(l.rel)),
       a0 = Math.atan2(cur.x, -cur.z),
       r0 = Math.hypot(cur.x, cur.z),
       a = a0 + wrap(a1 - a0) * kTurn,
       rr = r0 + (r1 - r0) * k;
     cur.set(Math.sin(a) * rr, cur.y + (l.off.y - cur.y) * k, -Math.cos(a) * rr);
-    this.fromView(cur).add(cam);
+    this.fromView(cur);
+    l.rel.copy(cur);
+    cur.add(cam);
     cur.y = Math.max(0.35 + l.height / 2, Math.min(6, cur.y));
+    l.rel.y = cur.y - cam.y;
     l.pos.copy(cur);
     const yaw = Math.atan2(cam.x - l.pos.x, cam.z - l.pos.z) + slantOf(l.side),
       pitch = -Math.atan2(cam.y - l.pos.y, Math.hypot(cam.x - l.pos.x, cam.z - l.pos.z));

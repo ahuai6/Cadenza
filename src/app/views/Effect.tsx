@@ -208,12 +208,13 @@ export function FxTools() {
   );
 }
 /** The song's settings panel, from the top bar the view shares with the playing page (where the page has 显示). */
-export function FxPanelButton({ className }: { className?: string }) {
+export function FxPanelButton({ className, inert }: { className?: string; inert?: boolean }) {
   const { panel } = useStore(fxParts);
   return (
     <button
       type="button"
       className={className}
+      inert={inert}
       data-fx-tool=""
       data-test="fx-settings"
       aria-expanded={panel}
@@ -472,6 +473,9 @@ function SongPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
       aria-hidden={!open}
       inert={!open}
       onPointerLeave={(e) => {
+        // (only a mouse leaves it: a finger "leaves" whatever it was on as it lifts, or as the browser takes it for a
+        // scroll — the panel folded away under a finger scrolling it, on a phone; the listener, 2026-12-11)
+        if (e.pointerType !== 'mouse') return;
         const r = el.current!.getBoundingClientRect();
         if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
         // (nor onto the window's right edge it is opened from: as it slides in, its edge passes under a pointer resting

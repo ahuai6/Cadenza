@@ -11,6 +11,7 @@ import { Button, Dropdown, splitNote } from '../ui/kit';
 import { FontPicker } from '../ui/fonts';
 import { SettingField } from '../ui/SettingField';
 import { AudioOutField } from '../ui/AudioOutField';
+import { startSpaceGuide } from './SpaceGuide';
 import type { SettingKey } from '../settings/schema';
 import { ts } from './i18n';
 import s from './SpaceSettings.module.css';
@@ -140,6 +141,21 @@ export function SpaceSettings({
               <li key={k}>{ts(k)}</li>
             ))}
           </ul>
+          {/* (on a phone, the space's own guide again: the headphones and what changes while they are off) */}
+          {touch && (
+            <div>
+              <Button
+                size="sm"
+                data-test="space-guide-again"
+                onClick={() => {
+                  onClose();
+                  startSpaceGuide();
+                }}
+              >
+                {tx('sp.guide.again')}
+              </Button>
+            </div>
+          )}
           {fields(
             ...(touch ? [] : (['spaceImmersive'] as const)),
             'spaceFollow',
