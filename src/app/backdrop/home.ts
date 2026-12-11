@@ -51,6 +51,11 @@ const WALL_MELT_AT = 0.5;
 /** the lights while the song does not play: their strength, and their size */
 const REST_DIM = 0.65;
 const REST_SCALE = 0.9;
+/** the music's level as the lights take it: seconds to most of a change */
+const LEVEL_EASE_S = 0.35;
+/** the beat's pulse on the lights: how quickly it comes (s) and goes */
+const BEAT_RISE_S = 0.03;
+const BEAT_FALL_S = 0.16;
 /** how quickly the lights dim or come back (seconds to most of the way, an exponential ease) */
 const DIM_TAU_S = 0.2;
 /** Between two songs (the next one loading, or the last one just ended) the lights hold as they are — a change of song
@@ -221,6 +226,10 @@ export class HomeBackdrop {
   private lastBeats: number | null = null;
   private pulse = 0;
   private level = 0;
+  /** the level and the beat as the lights show them: eased, and held between two songs (the engine's readings drop to
+   *  nothing while the next loads, and the lights dimmed and shrank a moment at each change of song) */
+  private levelNow = 0;
+  private beatNow = 0;
   private lights: { from: Rgb[]; to: Rgb[]; t0: number } = { from: [], to: [], t0: 0 };
   /** the pointer (-1..1 from the window's middle), and the lean that follows it */
   private aim = { x: 0, y: 0 };
@@ -310,7 +319,17 @@ export class HomeBackdrop {
     else if (!prev.between) this.betweenSince = performance.now();
     if (s.palette !== prev.palette && s.palette.length) {
       const now = performance.now();
-      this.lights = { from: this.lightsNow(now), to: s.palette.map((c) => lightColor(c)), t0: now };
+      // (both as many as the lights, each light's colour going from its own before to its own after: with palettes of
+      // different lengths, the light past the shorter one's end took another's colour the moment the change began — a
+      // flash at each change of song; the listener, 2026-12-11)
+      this.lights = {
+        from: spread(this.lightsNow(now), MAX_BLOBS),
+        to: spread(
+          s.palette.map((c) => lightColor(c)),
+          MAX_BLOBS,
+        ),
+        t0: now,
+      };
     }
     if (!s.parallax) this.aim = { x: 0, y: 0 };
     // (seen again — the playing page going back, the window shown: already leaning where the pointer is, not turning
@@ -642,6 +661,12 @@ export class HomeBackdrop {
     this.lastStep = now;
     // the view travels over the drifting plane
     const dt = step / 1000;
+    if (!this.state.between) {
+      const on = this.state.playing;
+      this.levelNow += ((on ? this.level : 0) - this.levelNow) * (1 - Math.exp(-dt / LEVEL_EASE_S));
+      const to = on ? this.pulse : 0;
+      this.beatNow += (to - this.beatNow) * (1 - Math.exp(-dt / (to > this.beatNow ? BEAT_RISE_S : BEAT_FALL_S)));
+    }
     // the melt goes forward once a song has played, back with none — and back, faster, for the poster wall, which shows
     // the covers themselves; it goes forward again only once the wall's glass is half back. The lights dim while the
     // song does not play.
@@ -686,7 +711,7 @@ export class HomeBackdrop {
     // (the lights move with the music while it plays; once they have the covers' place the covers need not travel —
     // on the poster wall they always do, unless a hand holds them)
     if (this.state.moving && this.melt > MELT_S)
-      this.flowT += dt * (this.state.playing ? 0.7 + 1.2 * this.level : 0.25);
+      this.flowT += dt * (this.state.playing ? 0.7 + 1.2 * this.levelNow + 2.2 * this.beatNow : 0.25);
     const lit = this.melt >= MELT_S + PART_S && !this.wall.on,
       alive = this.melt > MELT_S && this.state.playing && this.state.moving && !this.wall.on;
     const travelling = this.mode === 'drift' && this.state.moving && !lit && !this.wall.held;
@@ -784,6 +809,7 @@ export class HomeBackdrop {
         y: this.cam.y * STAR_PARALLAX - this.pan.y * STAR_PARALLAX,
       },
       flowTime: this.flowT,
+      beat: this.beatNow * part,
       halo:
         h && h.alpha > 0.001 && mark && open > 0
           ? { color: h.color, alpha: h.alpha * open, x: mark.x, y: mark.y, rx: aw * 1.25, ry: this.view.h * 1.35 }
@@ -817,8 +843,8 @@ export class HomeBackdrop {
       size = Math.min(aw, ah),
       lx = -this.lean.x * PARALLAX_LIGHTS,
       ly = -this.lean.y * PARALLAX_LIGHTS,
-      scale = (REST_SCALE + (1 - REST_SCALE) * ((this.dim - REST_DIM) / (1 - REST_DIM))) * (1 + 0.05 * this.pulse),
-      strength = this.dim * (0.82 + 0.3 * this.level) * part,
+      scale = (REST_SCALE + (1 - REST_SCALE) * ((this.dim - REST_DIM) / (1 - REST_DIM))) * (1 + 0.05 * this.beatNow),
+      strength = this.dim * (0.82 + 0.3 * this.levelNow) * part,
       turn = this.turn * Math.PI * 2;
     const out = [];
     for (let i = 0; i < n; i++) {
@@ -944,6 +970,10 @@ function lightColor(c: readonly number[]): Rgb {
   return [r / 255, g / 255, b / 255];
 }
 const ease = (k: number) => 1 - Math.pow(1 - k, 3);
+/** a list of colours repeated to `n` (the lights take theirs in turn) */
+function spread(cols: readonly Rgb[], n: number): Rgb[] {
+  return cols.length ? Array.from({ length: n }, (_, i) => cols[i % cols.length]) : [];
+}
 
 /** A cover read and cut to the texture's square (its middle), decoded off the page's thread. */
 async function decode(key: string): Promise<ImageBitmap> {

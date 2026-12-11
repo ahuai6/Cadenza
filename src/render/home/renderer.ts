@@ -71,8 +71,10 @@ export interface HomeFrame {
   /** the poster wall's stars over the ground, 0..1, and how far they are moved (CSS px: a far layer's parallax) */
   stars: number;
   starShift: { x: number; y: number };
-  /** the lights' inner flow: how far along it is (its own clock, s — faster with the music) */
+  /** the lights' inner flow: how far along it is (its own clock, s — faster with the music, surging on the beats) */
   flowTime: number;
+  /** the beat's pulse on the lights, 0..1 (eased): their bodies swell and their streaks flare with it */
+  beat: number;
   /** the glass: the colour it leans to and how far, and the brightness its result is held between (relative luminance,
    *  linear 0..1) */
   tint: Rgb;
@@ -199,6 +201,7 @@ uniform float time;
 uniform float stars;
 uniform vec2 starShift;
 uniform float flowTime;
+uniform float beat;
 in vec2 uv;
 out vec4 o;
 float hash21(vec2 p) {
@@ -274,6 +277,10 @@ void main() {
   if (blobMix > 0.0) {
     vec3 sum = vec3(0.0);
     float w = 0.0;
+    // (where a pixel lies in the lights' own frames, weighed by each light's fall-off: the flow inside them is laid in
+    // those, so it travels, turns and stretches with the light it is in — one body with it, not a pattern on the window
+    // the lights pass under; the listener, 2026-12-11)
+    vec2 local = vec2(0.0);
     for (int i = 0; i < ${MAX_BLOBS}; i++) {
       vec4 b = blobs[i];
       if (b.w <= 0.0) continue;
@@ -288,18 +295,25 @@ void main() {
       float k = exp(-d * d * 1.6) * b.w;
       sum += blobColors[i] * k;
       w += k;
+      local += (q / b.z + vec2(sh.z * 0.37, float(i) * 1.7)) * k;
     }
     vec3 lit = w > 0.0 ? mix(c, sum / w, clamp(w, 0.0, 1.0)) : c;
     // the light inside them: a slowly flowing, folded field (noise warped by noise), its ridges brighter streaks — as
     // light moving through liquid — and its body a gentle swell of the colour (the listener, 2026-12-11)
     if (w > 0.0) {
       float inside = clamp(w, 0.0, 1.0);
-      vec2 q = px / max(view.x, view.y) * 2.6;
+      vec2 q = local / w * 1.35;
       float t = flowTime * 0.06;
       vec2 warp = vec2(fbm(q + vec2(t, -0.7 * t)), fbm(q + vec2(5.2 - 0.6 * t, 1.3 + t)));
       float f = fbm(q * 1.5 + 2.4 * warp + vec2(-0.9 * t, 0.4 * t));
       float ridge = pow(1.0 - abs(f * 2.0 - 1.0), 7.0);
-      lit = mix(lit, lit * (0.84 + 0.36 * f) + ridge * 0.3 * mix(vec3(1.0), lit, 0.35), inside);
+      // (the streaks the light's own colour, brighter — light through tinted liquid —, strongest in the light's heart and
+      // gone at its rim, and flaring with the beat as the body swells)
+      vec3 glow = min(lit * 1.55 + 0.12, vec3(1.0));
+      float core = inside * inside;
+      lit = mix(lit, lit * (0.86 + (0.3 + 0.12 * beat) * f), inside);
+      lit += (glow - lit) * clamp(ridge * (0.34 + 0.4 * beat) * core, 0.0, 1.0);
+      lit *= 1.0 + 0.06 * beat * inside;
     }
     c = mix(under, lit * mix(1.0, rim, 0.5), blobMix);
   } else c = under;
@@ -565,6 +579,7 @@ export class HomeRenderer {
     gl.uniform1f(gl.getUniformLocation(p, 'stars'), f.stars);
     gl.uniform2f(gl.getUniformLocation(p, 'starShift'), f.starShift.x, f.starShift.y);
     gl.uniform1f(gl.getUniformLocation(p, 'flowTime'), f.flowTime);
+    gl.uniform1f(gl.getUniformLocation(p, 'beat'), f.beat);
     gl.bindVertexArray(this.fullVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
