@@ -110,7 +110,17 @@
     "src/components/visualizer/cadenza/cadenzaFragments.ts",
     "src/components/visualizer/cadenza/cadenzaPlacements.ts",
     "src/components/visualizer/cadenza/cadenzaPreparedState.ts",
-    "src/components/visualizer/cadenza/cadenzaTypes.ts"
+    "src/components/visualizer/cadenza/cadenzaTypes.ts",
+    "src/components/visualizer/cappella/cappellaTypes.ts",
+    "src/components/visualizer/cappella/cappellaConstants.ts",
+    "src/components/visualizer/cappella/cappellaIntensity.ts",
+    "src/components/visualizer/cappella/cappellaMessages.ts",
+    "src/components/visualizer/cappella/cappellaMessageSenders.ts",
+    "src/components/visualizer/cappella/cappellaMessageLayout.ts",
+    "src/components/visualizer/cappella/cappellaReveal.ts",
+    "src/components/visualizer/cappella/cappellaBubbleMetrics.ts",
+    "src/components/visualizer/cappella/emoImages.ts",
+    "src/components/visualizer/cappella/avatarImages.ts"
   ],
   "extract": [
     {
@@ -168,7 +178,12 @@
         "DEFAULT_CLADDAGH_TUNING",
         "TiltColorScheme",
         "TiltTuning",
-        "DEFAULT_TILT_TUNING"
+        "DEFAULT_TILT_TUNING",
+        "CappellaTuning",
+        "DEFAULT_CAPPELLA_TUNING",
+        "CappellaEmojiImage",
+        "CappellaAvatarSource",
+        "CappellaEmojiPackSource"
       ]
     },
     {
@@ -521,6 +536,32 @@
   ],
   "assets": [
     "src/components/visualizer/nebbia/nebbiaRaindrop.png",
-    "src/components/visualizer/nebbia/nebbiaRaindrop.LICENSE.txt"
+    "src/components/visualizer/nebbia/nebbiaRaindrop.LICENSE.txt",
+    "src/components/visualizer/cappella/avatar/README.md",
+    "src/components/visualizer/cappella/avatar/avatar10.png",
+    "src/components/visualizer/cappella/avatar/avatar11.png",
+    "src/components/visualizer/cappella/avatar/avatar12.png",
+    "src/components/visualizer/cappella/avatar/avatar13.png",
+    "src/components/visualizer/cappella/avatar/avatar14.png",
+    "src/components/visualizer/cappella/avatar/avatar15.png",
+    "src/components/visualizer/cappella/avatar/avatar16.png",
+    "src/components/visualizer/cappella/avatar/avatar17.png",
+    "src/components/visualizer/cappella/avatar/avatar2.png",
+    "src/components/visualizer/cappella/avatar/avatar3.png",
+    "src/components/visualizer/cappella/avatar/avatar4.png",
+    "src/components/visualizer/cappella/avatar/avatar5.png",
+    "src/components/visualizer/cappella/avatar/avatar6.png",
+    "src/components/visualizer/cappella/avatar/avatar8.png",
+    "src/components/visualizer/cappella/avatar/avatar9.png",
+    "src/components/visualizer/cappella/emo/README.md",
+    "src/components/visualizer/cappella/emo/happy1.png",
+    "src/components/visualizer/cappella/emo/love1.png",
+    "src/components/visualizer/cappella/emo/normal1.png",
+    "src/components/visualizer/cappella/emo/sleepy1.png",
+    "src/components/visualizer/cappella/emo/sleepy2.png",
+    "src/components/visualizer/cappella/emo/sleepy3.png",
+    "src/components/visualizer/cappella/emo/vibe1.png",
+    "src/components/visualizer/cappella/emo/vibe2.png",
+    "src/components/visualizer/cappella/emo/vibe3.png"
   ]
 }

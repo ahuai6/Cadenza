@@ -230,6 +230,7 @@ class Side {
         tilt: {},
         claddagh: {},
         cadenze: {},
+        cappella: {},
       }[base];
     const EVENTS = [];
     for (let i = 0, t = 1; t < song.dur; i++, t += 0.5)
@@ -323,13 +324,15 @@ class Side {
                                 ? new H.folia.CladdaghEngine(spec)
                                 : base === 'cadenze'
                                   ? new H.folia.CadenzeEngine(spec)
-                                  : base === 'nebbia'
-                                    ? new H.folia.NebbiaEngine(spec)
-                                    : base === 'metaphor'
-                                      ? new H.folia.MetaphorEngine(spec)
-                                      : base === 'machi'
-                                        ? new H.folia.MachiEngine(spec)
-                                        : new H.folia.SonnetEngine(spec);
+                                  : base === 'cappella'
+                                    ? new H.folia.CappellaEngine(spec)
+                                    : base === 'nebbia'
+                                      ? new H.folia.NebbiaEngine(spec)
+                                      : base === 'metaphor'
+                                        ? new H.folia.MetaphorEngine(spec)
+                                        : base === 'machi'
+                                          ? new H.folia.MachiEngine(spec)
+                                          : new H.folia.SonnetEngine(spec);
             // (fume lays its article out and nebbia builds its shaders before the first frame, as their components do
             // before they show)
             if (
@@ -344,6 +347,7 @@ class Side {
                 'tilt',
                 'claddagh',
                 'cadenze',
+                'cappella',
               ].includes(base)
             )
               await window.__eng.prepare(
@@ -376,10 +380,13 @@ class Side {
                 'tilt',
                 'claddagh',
                 'cadenze',
+                'cappella',
               ].includes(window.__eng.id)
             ) {
               // (the DOM styles' words change state as song time passes them: stepped as finely as the reference)
-              const dt = ['classic', 'partita', 'still', 'tilt', 'claddagh', 'cadenze'].includes(window.__eng.id)
+              const dt = ['classic', 'partita', 'still', 'tilt', 'claddagh', 'cadenze', 'cappella'].includes(
+                window.__eng.id,
+              )
                 ? 1 / 60
                 : 1 / 30;
               for (let u = (window.__lastT ?? 0) + dt; u < t - 1e-6; u += dt)

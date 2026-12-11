@@ -41,6 +41,8 @@ export interface FoliaEngineFrame {
   playing: boolean;
   /** the screen, or an offline render: each has a runtime of its own (render/engines.ts) */
   purpose: LayerPurpose;
+  /** the song's cover, decoded (null while there is none; left out where the caller has none to give) */
+  cover?: (CanvasImageSource & { width: number; height: number }) | null;
 }
 
 export interface FoliaEngine {

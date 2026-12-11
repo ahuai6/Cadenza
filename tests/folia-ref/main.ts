@@ -48,10 +48,11 @@ import StillVisualizer from '../src/components/visualizer/still/VisualizerStill'
 import TiltVisualizer from '../src/components/visualizer/tilt/VisualizerTilt';
 import CladdaghVisualizer from '../src/components/visualizer/claddagh/VisualizerCladdagh';
 import CadenzaVisualizer from '../src/components/visualizer/cadenza/VisualizerCadenza';
+import CappellaVisualizer from '../src/components/visualizer/cappella/VisualizerCappella';
 import { VisualizerBackdropContext } from '../src/components/visualizer/VisualizerBackdrop';
 
 /** The DOM styles (Folia's React and framer-motion visualizers) the reference mounts, by mode. */
-const DOM_STYLES: Record<string, { component: any; tuningProp: string }> = {
+const DOM_STYLES: Record<string, { component: any; tuningProp: string; props?: (o: any) => object }> = {
   classic: { component: ClassicVisualizer, tuningProp: 'classicTuning' },
   partita: { component: PartitaVisualizer, tuningProp: 'partitaTuning' },
   still: { component: StillVisualizer, tuningProp: 'stillTuning' },
@@ -59,6 +60,8 @@ const DOM_STYLES: Record<string, { component: any; tuningProp: string }> = {
   claddagh: { component: CladdaghVisualizer, tuningProp: 'claddaghTuning' },
   // (upstream's "cadenza", renamed in Cadenza)
   cadenze: { component: CadenzaVisualizer, tuningProp: 'cadenzaTuning' },
+  // (its first bubble is the song's title, which Cadenza hands its port too)
+  cappella: { component: CappellaVisualizer, tuningProp: 'cappellaTuning', props: (o) => ({ songTitle: o.title }) },
 };
 /** index.html's clock for them (framer-motion's frame loop was handed its requestAnimationFrame) */
 const vt = (window as any).__vt as {
@@ -201,7 +204,7 @@ const time = motionValue(0);
       // (a DOM style: its React tree on the page, its motion on index.html's clock stepped by frame(); framer-motion's
       // browser-run animations taken away, so every value is computed on that clock; subtitles and backdrop left out
       // on both sides — a backdrop context of its own makes the shell draw none)
-      const { component, tuningProp } = DOM_STYLES[o.mode]!;
+      const { component, tuningProp, props } = DOM_STYLES[o.mode]!;
       delete (Element.prototype as any).animate;
       vt.on = true;
       vt.now = 0;
@@ -230,6 +233,7 @@ const time = motionValue(0);
               subtitleOverlayOpacity: 0,
               seed: o.seed,
               [tuningProp]: o.tuning,
+              ...(props ? props(o) : {}),
             }),
           ),
         );

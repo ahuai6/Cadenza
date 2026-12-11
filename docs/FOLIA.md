@@ -66,6 +66,8 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `classic/Visualizer.tsx` | `src/folia/engines/classic.ts`（重写：整句的随机排版、词距与防重叠、flex 换行、行的进出（旧行在原处离场）、整片歌词区的呼吸浮动逐步照搬；字幕和等待文字是 Cadenza 的） |
 | `utils/lyrics/cjkSemanticLayout.ts`（显示用的词组） | 原样 |
 | `partita/partitaLayout.ts`、`partitaOverlap.ts`（云阶的分段、错位与防重叠间距） | 原样（三处没用到的声明按 `noUnusedLocals` 修补） |
+| `cappella/` 的消息、排序、逐字出现、量测与列表模块（`cappellaMessages.ts`、`cappellaMessageSenders.ts`、`cappellaMessageLayout.ts`、`cappellaReveal.ts`、`cappellaBubbleMetrics.ts`、`cappellaIntensity.ts`、`cappellaConstants.ts`、`cappellaTypes.ts`、`avatarImages.ts`、`emoImages.ts`）和 `avatar/`、`emo/` 的图片 | 原样；图片是上游用 AI 生成的 Folia 拟人形象，上游声明不受 AGPL 约束、任何人都可以自由使用、修改和分发（见同目录 README.md） |
+| `cappella/VisualizerCappella.tsx`、`CappellaMessageRow.tsx`、`CappellaBubbleParts.tsx` | `src/folia/engines/cappella.ts`（重写：按 Tailwind 的盒子画出整列、行的进出、列表变化时行的滑动（framer-motion 的 layout 动画）、说话人那组的弹簧、气泡的尺寸补间、阴影、描边、扫光和逐字打出的正文、头像、表情的摆动和时间戳；正文按 DOM 用的真实字体换行，不经过对齐 Pixi 网格的 shim）。头像「取自封面」用引擎帧带来的封面（`FoliaEngineFrame.cover`）；用户上传的头像和表情包没有接 |
 | `cadenza/cadenzaEnvelopes.ts`、`cadenzaFragments.ts`、`cadenzaPlacements.ts`、`cadenzaPreparedState.ts`、`cadenzaTypes.ts` | 原样（每句的预排版、词的落点与包络） |
 | `cadenza/VisualizerCadenza.tsx` | `src/folia/engines/cadenze.ts`（重写，改名「cadenze」以免和应用同名：每个词的缓动状态、带模糊的正文、逐字光晕、副歌波纹、整句的淡入淡出与缩放；词按出现顺序叠放，同上游的 DOM 节点） |
 | `claddagh/claddaghTimeline.ts`、`claddaghLayout.ts` | 原样（逐字时间轴、整行偏移角、实测字距） |
@@ -118,7 +120,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 
 ## 还没搬的
 
-按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama），以及 DOM 加 framer-motion 的流光（classic）、云阶（partita）、静止（still）、倾诉（tilt）、回环（claddagh）、心象（cadenze，上游的 cadenza 改名）（画布重画）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
+按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama），以及 DOM 加 framer-motion 的流光（classic）、云阶（partita）、静止（still）、倾诉（tilt）、回环（claddagh）、心象（cadenze，上游的 cadenza 改名）、群唱（cappella）（画布重画）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
 
 ## 授权与注意
 

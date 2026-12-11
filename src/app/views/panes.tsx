@@ -447,6 +447,8 @@ const GLYPHS: Record<string, string> = {
   // (a firework opening above its trail, a smaller one beside it)
   // (a beam falling from a lamp onto a line of type)
   // (a page of type, one line being printed with a cursor)
+  // (two chat bubbles, one from each side, each with its avatar dot)
+  cappella: 'M6 34a3 3 0 1 0 0-.1M12 26h14a4 4 0 0 1 0 8H12zM38 18a3 3 0 1 0 0-.1M32 10H18a4 4 0 0 0 0 8h14z',
   // (words scattered at different sizes and tilts, the middle one largest)
   cadenze: 'M8 12l8-2M14 22h18M30 30l7 2M10 32l6-3M30 12h6',
   // (a tilted ring with a glyph mark at its front and a short axis through it)

@@ -31,6 +31,7 @@ import { StillEngine } from '../folia/engines/still';
 import { TiltEngine } from '../folia/engines/tilt';
 import { CladdaghEngine } from '../folia/engines/claddagh';
 import { CadenzeEngine } from '../folia/engines/cadenze';
+import { CappellaEngine } from '../folia/engines/cappella';
 import { MetaphorEngine } from '../folia/engines/metaphor';
 import { MachiEngine } from '../folia/engines/machi';
 import { DioramaEngine } from '../folia/engines/diorama';
@@ -124,6 +125,7 @@ async function open(spec: Partial<SessionSpec> & { theme?: string; cut?: string;
     TiltEngine,
     CladdaghEngine,
     CadenzeEngine,
+    CappellaEngine,
     MetaphorEngine,
     MachiEngine,
     DioramaEngine,

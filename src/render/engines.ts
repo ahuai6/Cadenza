@@ -18,6 +18,7 @@ import { StillEngine } from '../folia/engines/still';
 import { TiltEngine, TILT_PARAMS } from '../folia/engines/tilt';
 import { CladdaghEngine, CLADDAGH_PARAMS } from '../folia/engines/claddagh';
 import { CadenzeEngine } from '../folia/engines/cadenze';
+import { CappellaEngine, CAPPELLA_PARAMS } from '../folia/engines/cappella';
 import { MetaphorEngine, METAPHOR_PARAMS } from '../folia/engines/metaphor';
 import { MachiEngine, MACHI_PARAMS } from '../folia/engines/machi';
 import { DioramaEngine, DIORAMA_PARAMS } from '../folia/engines/diorama';
@@ -105,6 +106,7 @@ const worlds = {
   tilt: { create: (input) => new TiltEngine(input), params: TILT_PARAMS, usesCover: false },
   claddagh: { create: (input) => new CladdaghEngine(input), params: CLADDAGH_PARAMS, usesCover: false },
   cadenze: { create: (input) => new CadenzeEngine(input), params: [], usesCover: false },
+  cappella: { create: (input) => new CappellaEngine(input), params: CAPPELLA_PARAMS, usesCover: false },
   fume: { create: (input) => new FumeEngine(input), params: FUME_PARAMS, usesCover: false },
   diorama: { create: (input) => new DioramaEngine(input), params: DIORAMA_PARAMS, usesCover: false },
   machi: {
@@ -401,6 +403,7 @@ export function engineLayer(f: RenderFrame, engine: FoliaEngine): WorldLayer | n
       playing,
       lineLift,
       purpose: purposeOf(f),
+      cover: f.media.cover,
     });
   });
   return layer;

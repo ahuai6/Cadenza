@@ -147,6 +147,7 @@ async function main() {
     'tilt',
     'claddagh',
     'cadenze',
+    'cappella',
   ].includes(steady.swap?.motion);
   assert.ok(
     folia ? !!steady.swap : steady.swap?.atPassage,
