@@ -1,0 +1,3 @@
+/* Folia's DOM styles are laid out with Tailwind: its utilities, generated from the visualizer components the
+   reference mounts (the same Tailwind 4 its own app builds with). */
+@import 'tailwindcss' source('../src/components/visualizer');

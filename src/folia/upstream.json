@@ -87,7 +87,12 @@
     "src/components/visualizer/diorama/DioramaScene.tsx",
     "src/components/visualizer/diorama/DioramaParticleField.tsx",
     "src/components/visualizer/diorama/DioramaActiveUnitPlanes.tsx",
-    "src/utils/lyrics/textDirection.ts"
+    "src/utils/lyrics/textDirection.ts",
+    "src/utils/lyrics/cjkSemanticLayout.ts",
+    "src/components/visualizer/glowWordTiming.ts",
+    "src/components/visualizer/glowWordVariants.ts",
+    "src/components/visualizer/glowWordOverlap.ts",
+    "src/components/visualizer/wordGlow.ts"
   ],
   "extract": [
     {
@@ -134,7 +139,18 @@
         "DIORAMA_PARTICLE_GLOW_INTENSITY_MIN",
         "DIORAMA_PARTICLE_GLOW_INTENSITY_MAX",
         "DIORAMA_MOTE_CIRCUMFERENCE_STEP",
-        "DIORAMA_MOTE_RADIAL_STEP"
+        "DIORAMA_MOTE_RADIAL_STEP",
+        "ClassicTuning",
+        "DEFAULT_CLASSIC_TUNING",
+        "PartitaTuning",
+        "DEFAULT_PARTITA_TUNING",
+        "CadenzaTuning",
+        "DEFAULT_CADENZA_TUNING",
+        "CladdaghTuning",
+        "DEFAULT_CLADDAGH_TUNING",
+        "TiltColorScheme",
+        "TiltTuning",
+        "DEFAULT_TILT_TUNING"
       ]
     },
     {

@@ -40,6 +40,23 @@ import { MetaphorRuntime } from '../src/components/visualizer/metaphor/createMet
 import { DEFAULT_METAPHOR_TUNING } from '../src/components/visualizer/metaphor/types';
 import { NebbiaRuntime } from '../src/components/visualizer/nebbia/createNebbiaRuntime';
 import { DEFAULT_NEBBIA_TUNING } from '../src/components/visualizer/nebbia/types';
+import { flushSync } from 'react-dom';
+import './dom.css';
+import ClassicVisualizer from '../src/components/visualizer/classic/Visualizer';
+import { VisualizerBackdropContext } from '../src/components/visualizer/VisualizerBackdrop';
+
+/** The DOM styles (Folia's React and framer-motion visualizers) the reference mounts, by mode. */
+const DOM_STYLES: Record<string, { component: any; tuningProp: string }> = {
+  classic: { component: ClassicVisualizer, tuningProp: 'classicTuning' },
+};
+/** index.html's clock for them (framer-motion's frame loop was handed its requestAnimationFrame) */
+const vt = (window as any).__vt as {
+  on: boolean;
+  now: number;
+  queued: FrameRequestCallback[];
+  realRaf: typeof requestAnimationFrame;
+};
+let dom: { root: Root; time: any; lines: any[]; index: number; render: (index: number) => void } | null = null;
 
 // Fume's stage runs on its own animation frames and the wall clock (its camera is a spring): here both are the page's
 // own, stepped by REF.frame — performance.now() is song time, and the frames queued run when a frame is asked for — so
@@ -166,7 +183,59 @@ const time = motionValue(0);
       songArtist: o.artist,
       songAlbum: o.album,
     };
-    if (o.mode === 'machi') {
+    dom?.root.unmount();
+    dom = null;
+    vt.on = false;
+    if (DOM_STYLES[o.mode]) {
+      // (a DOM style: its React tree on the page, its motion on index.html's clock stepped by frame(); framer-motion's
+      // browser-run animations taken away, so every value is computed on that clock; subtitles and backdrop left out
+      // on both sides — a backdrop context of its own makes the shell draw none)
+      const { component, tuningProp } = DOM_STYLES[o.mode]!;
+      delete (Element.prototype as any).animate;
+      vt.on = true;
+      vt.now = 0;
+      vt.queued = [];
+      lastVirtualT = 0;
+      const el = document.createElement('div');
+      Object.assign(el.style, { position: 'absolute', inset: '0' });
+      host.appendChild(el);
+      const zero = motionValue(0);
+      const domTime = motionValue(0);
+      const root = createRoot(el);
+      const render = (index: number) =>
+        root.render(
+          createElement(
+            VisualizerBackdropContext.Provider,
+            { value: { pointerArea: null } as any },
+            createElement(component, {
+              currentTime: domTime,
+              currentLineIndex: index,
+              lines: o.lines,
+              theme: o.theme,
+              audioPower: zero,
+              audioBands: { bass: zero, lowMid: zero, mid: zero, vocal: zero, treble: zero },
+              showText: true,
+              lyricsFontScale: 1,
+              subtitleOverlayOpacity: 0,
+              seed: o.seed,
+              [tuningProp]: o.tuning,
+            }),
+          ),
+        );
+      dom = { root, time: domTime, lines: o.lines, index: -1, render };
+      flushSync(() => render(-1));
+      rt = {
+        renderOnce() {
+          const run = vt.queued;
+          vt.queued = [];
+          for (const cb of run) cb(vt.now);
+        },
+        destroy() {
+          root.unmount();
+          vt.on = false;
+        },
+      };
+    } else if (o.mode === 'machi') {
       virtualMode = true;
       virtualNow = 0;
       lastVirtualT = 0;
@@ -403,6 +472,35 @@ const time = motionValue(0);
     return true;
   },
   async frame(t: number) {
+    if (dom) {
+      // (stepped at 60 frames a second from the frame before: song time, the line playing and its words' states as
+      // the player hands them over, then framer-motion's frame, then the tasks React schedules)
+      const d = dom;
+      const step = async (u: number) => {
+        vt.now = u * 1000;
+        flushSync(() => {
+          const index = findLatestActiveLineIndex(d.lines, u);
+          if (index !== d.index) {
+            d.index = index;
+            d.render(index);
+          }
+          d.time.set(u);
+        });
+        rt!.renderOnce();
+        await new Promise((r) => {
+          const c = new MessageChannel();
+          c.port1.onmessage = r;
+          c.port2.postMessage(0);
+        });
+      };
+      for (let u = lastVirtualT + 1 / 60; u < t - 1e-6; u += 1 / 60) await step(u);
+      await step(t);
+      rt!.renderOnce();
+      lastVirtualT = t;
+      await new Promise((r) => vt.realRaf(() => r(null)));
+      await new Promise((r) => vt.realRaf(() => r(null)));
+      return true;
+    }
     if (virtualMode) {
       // (its camera, a spring, stepped there at 30 frames a second from the frame before)
       for (let u = lastVirtualT + 1 / 30; u < t - 1e-6; u += 1 / 30) {

@@ -64,7 +64,7 @@ export interface Style {
   /** how a transition looks (render/transitions.ts); the frosted blur by default */
   transFx?: string;
   /** the lyric type (director/lyrictypes.ts): how the lyrics are presented and come in; 'flow' by default */ ltype?: string;
-  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera', 'hanabi', 'lumiere', 'fume', 'nebbia', 'metaphor', 'machi', 'diorama') that lays out, moves and
+  /** the lyric engine: unset for Cadenza's director, else a Folia style ('sonnet', 'tempera', 'hanabi', 'lumiere', 'fume', 'nebbia', 'metaphor', 'machi', 'diorama', 'classic') that lays out, moves and
    *  draws the lyrics itself over Cadenza's backdrop (render/engines.ts) */
   engine?: string;
   /** each lyric engine's own settings, by engine id (missing values take the engine's defaults) */
@@ -403,6 +403,9 @@ export const MOTIONS: Record<string, MotionRecipe> = {
   /** 镜台 (Folia's Diorama): a flythrough — the lines staged along a winding path, the camera travelling it with a shot
    *  per line, point clouds and dust around them */
   diorama: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'diorama' },
+  /** 流光 (Folia's Classic): the line playing spread loosely across the frame, each word lighting, growing and glowing
+   *  as it is sung, a ripple on chorus lines, sung words turning slowly away */
+  classic: { ...mo('cover', 'glide', 'flow', 'drift', 'none'), engine: 'classic' },
 };
 export const DEFAULT_MOTION = 'story';
 /* ---- themes (主題, 4.0.0 phase 6): a look and a style chosen together, as each was made to go — the director's styles
@@ -433,6 +436,7 @@ export const PAIRINGS: Pairing[] = [
   { id: 'metaphor', motion: 'metaphor', look: 'cover', bg: 'f-latent' },
   { id: 'machi', motion: 'machi', look: 'cover', bg: 'f-latent' },
   { id: 'diorama', motion: 'diorama', look: 'cover', bg: 'f-latent' },
+  { id: 'classic', motion: 'classic', look: 'cover', bg: 'f-latent' },
 ];
 /** Whether a style is the theme `p` as it comes: one chosen as that theme, or a look's own preset with that style (a
  *  new song's — the cover with 敘事 is the first theme). A custom theme is never a built-in one, whatever it holds. */

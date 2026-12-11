@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
+import tailwind from '@tailwindcss/postcss';
 // Data sources only, never drawing code: the drum hits come in the way they do in Cadenza's port (its shim), so the
 // two sides read the same hits instead of Folia's in-browser stem separation.
 const SHIM = process.env.CADENZA_FOLIA_SHIM;
@@ -14,7 +15,8 @@ const locales = {
 export default defineConfig({
   root: import.meta.dirname,
   plugins: [locales],
-  css: { postcss: {} },
+  // (Tailwind for the DOM styles' utilities, from the checkout's own @tailwindcss/postcss)
+  css: { postcss: { plugins: [tailwind()] } },
   resolve: {
     alias: [
       { find: /^.*services\/analysis\/drumHits$/, replacement: resolve(SHIM, 'drumHits.ts') },

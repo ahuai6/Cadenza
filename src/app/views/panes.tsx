@@ -447,6 +447,8 @@ const GLYPHS: Record<string, string> = {
   // (a firework opening above its trail, a smaller one beside it)
   // (a beam falling from a lamp onto a line of type)
   // (a page of type, one line being printed with a cursor)
+  // (scattered words of a line, one larger and lit with a halo)
+  classic: 'M4 12h6M13 6h12M28 13h8M19 6m-8 0a8 6 0 1 0 16 0a8 6 0 1 0-16 0',
   // (a winding path into the distance, a line of text standing on it)
   diorama: 'M4 16c8-2 10-6 16-6s8-4 16-6M10 9h8M22 6h6M30 3h4',
   // (a little shop front under an awning, a lit sign, rain falling)

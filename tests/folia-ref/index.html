@@ -16,6 +16,22 @@
         height: 720px;
       }
     </style>
+    <script>
+      // The DOM styles' clock (framer-motion's frame loop takes requestAnimationFrame when it loads, before main.ts
+      // runs): while window.__vt.on, performance.now() is __vt.now and the frames asked for wait in __vt.queued until
+      // the reference steps them (main.ts, its DOM branch).
+      (() => {
+        const realNow = performance.now.bind(performance);
+        const realRaf = window.requestAnimationFrame.bind(window);
+        const vt = (window.__vt = { on: false, now: 0, queued: [], realRaf });
+        performance.now = () => (vt.on ? vt.now : realNow());
+        window.requestAnimationFrame = (cb) => {
+          if (!vt.on) return realRaf(cb);
+          vt.queued.push(cb);
+          return vt.queued.length;
+        };
+      })();
+    </script>
   </head>
   <body>
     <div id="host"></div>

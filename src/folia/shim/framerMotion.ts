@@ -22,3 +22,8 @@ export function motionValue<T>(initial: T): MotionValue<T> {
     },
   };
 }
+
+// The variant tables Folia's DOM styles hand framer-motion: a label to a target, or to a function of the element's
+// `custom` value (typed by each variant itself, so any function of one value fits). Cadenza samples them with
+// src/folia/motion.ts.
+export type Variants = Record<string, Record<string, unknown> | ((custom: never) => Record<string, unknown>)>;

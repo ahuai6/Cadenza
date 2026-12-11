@@ -12,6 +12,7 @@ import { HanabiEngine, HANABI_PARAMS } from '../folia/engines/hanabi';
 import { LumiereEngine, LUMIERE_PARAMS } from '../folia/engines/lumiere';
 import { FumeEngine, FUME_PARAMS } from '../folia/engines/fume';
 import { NebbiaEngine, NEBBIA_PARAMS } from '../folia/engines/nebbia';
+import { ClassicEngine, CLASSIC_PARAMS } from '../folia/engines/classic';
 import { MetaphorEngine, METAPHOR_PARAMS } from '../folia/engines/metaphor';
 import { MachiEngine, MACHI_PARAMS } from '../folia/engines/machi';
 import { DioramaEngine, DIORAMA_PARAMS } from '../folia/engines/diorama';
@@ -93,6 +94,7 @@ const worlds = {
     }),
   },
   lumiere: { create: (input) => new LumiereEngine(input), params: LUMIERE_PARAMS, usesCover: false },
+  classic: { create: (input) => new ClassicEngine(input), params: CLASSIC_PARAMS, usesCover: false },
   fume: { create: (input) => new FumeEngine(input), params: FUME_PARAMS, usesCover: false },
   diorama: { create: (input) => new DioramaEngine(input), params: DIORAMA_PARAMS, usesCover: false },
   machi: {

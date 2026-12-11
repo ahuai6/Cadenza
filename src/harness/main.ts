@@ -25,6 +25,7 @@ import { HanabiEngine } from '../folia/engines/hanabi';
 import { LumiereEngine } from '../folia/engines/lumiere';
 import { FumeEngine } from '../folia/engines/fume';
 import { NebbiaEngine } from '../folia/engines/nebbia';
+import { ClassicEngine } from '../folia/engines/classic';
 import { MetaphorEngine } from '../folia/engines/metaphor';
 import { MachiEngine } from '../folia/engines/machi';
 import { DioramaEngine } from '../folia/engines/diorama';
@@ -112,6 +113,7 @@ async function open(spec: Partial<SessionSpec> & { theme?: string; cut?: string;
     LumiereEngine,
     FumeEngine,
     NebbiaEngine,
+    ClassicEngine,
     MetaphorEngine,
     MachiEngine,
     DioramaEngine,

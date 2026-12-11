@@ -61,6 +61,10 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 | `components/visualizer/diorama/*.ts` 与 `CameraRig.tsx`、`DioramaScene.tsx`、`DioramaParticleField.tsx`、`DioramaActiveUnitPlanes.tsx`（路径、镜头、点云、浮尘、立体歌词） | `src/folia/vendor/components/visualizer/diorama/`（原样，React Three Fiber 组件照搬） |
 | `diorama/VisualizerDiorama.tsx` | `src/folia/engines/diorama.tsx`（重写：用 R3F 自己的 `createRoot` 把场景挂到执行层自己的画布上，帧循环设为 `never`，每帧按歌曲时间 `advance` 一次；行号状态机、纯音乐的虚拟行、间奏停在上一句、单曲循环时飞回开头照搬；换歌由 Cadenza 自己过渡，字幕和等待文字是 Cadenza 的） |
 | `@react-three/fiber` | 真正的 React Three Fiber 9.8.1（与上游同版本） |
+| `components/visualizer/GlowWord.tsx`、`glowWordTiming.ts`、`glowWordVariants.ts`、`glowWordOverlap.ts`、`wordGlow.ts`（流光、云阶共用的逐词发光） | 时序、variants、重叠计算原样；`GlowWord.tsx` 重写为 `src/folia/engines/glowWord.ts`（画布上的三层：逐字光晕、正文、合唱涟漪；模糊都画成字形的阴影，元素自身和所在行的模糊按高斯叠加） |
+| `framer-motion`（DOM 风格的动画） | `src/folia/motion.ts`：用 framer-motion 自己的生成器（`motion-dom` 13.4.2 的 spring、keyframes、默认过渡、颜色与滤镜插值）按引擎给的时钟取值，屏幕上是界面时间，导出是歌曲时间 |
+| `classic/Visualizer.tsx` | `src/folia/engines/classic.ts`（重写：整句的随机排版、词距与防重叠、flex 换行、行的进出（旧行在原处离场）、整片歌词区的呼吸浮动逐步照搬；字幕和等待文字是 Cadenza 的） |
+| `utils/lyrics/cjkSemanticLayout.ts`（显示用的词组） | 原样 |
 | `utils/lyrics/parserCore.ts`（歌词解析） | `src/folia/shim/parserCore.ts`（只留认出间奏行的函数：Cadenza 自己解析歌词） |
 | `three`（three.js） | 真正的 three.js，与上游同为 0.185（空间界面一起从 0.160 升上来） |
 | `services/lucideIconResolver.ts`（动态载入 lucide-react） | `src/folia/shim/lucideIconResolver.ts`（从内置的 Lucide SVG 解析，只给有内置的图标） |
@@ -104,7 +108,7 @@ npx tsc --noEmit -p . && FOLIA_UPSTREAM=/tmp/folia npx vitest run tests/unit/fol
 
 ## 还没搬的
 
-按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 classic、still、tilt、partita、claddagh、cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
+按渲染方式分批搬（2026-12-06 用户决定提前）：Pixi 的花火、绘光与画布的浮名（fume）、自己画 WebGL 的雾笺（nebbia）、three.js 的隐喻（metaphor）、町景（machi）与 React Three Fiber 的镜台（diorama），以及 DOM 加 framer-motion 的流光（classic，画布重画）已接入；歌词是 DOM 的 pendolo 归入 DOM 一批；DOM 加 framer-motion 的 still、tilt、partita、claddagh、cappella，用户已同意接入（2026-12-11：「其他技术栈的接入进来也可以」）。上游另有一个名为 cadenza 的风格，搬时要改名。见 [项目方向](DIRECTION.md) 与 [3.6.0 对照基线](records/BASELINE-3.6.0.md)。
 
 ## 授权与注意
 
