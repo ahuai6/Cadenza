@@ -145,10 +145,13 @@ export function Tour() {
   useEffect(() => {
     if (on) next.current?.focus({ preventScroll: true });
   }, [on, step]);
-  // the keys: on and back with the arrows (or Enter), Escape skips
+  // the keys: on and back with the arrows (or Enter), Escape skips — unless a menu or panel is open over the page:
+  // then Escape is that one's to close (4.5.0 after: the tour comes on its own a moment after the first start, and an
+  // Escape meant for a panel opened just before skipped it for good)
   useEffect(() => {
     if (!on) return;
     const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && document.querySelector(':popover-open')) return;
       if (e.key === 'Escape') end();
       else if (e.key === 'ArrowRight') goTo(step + 1, 1);
       else if (e.key === 'ArrowLeft' && step > 0) goTo(step - 1, -1);
