@@ -94,10 +94,13 @@ extensions.getByType<ApplicationAndroidComponentsExtension>().onVariants { varia
 val appVersion: String =
     Regex("\"version\"\\s*:\\s*\"([^\"]+)\"").find(File(repo, "package.json").readText())!!.groupValues[1]
 // (and the number Android orders updates by, from it: 4.1.0 is 40100 — an update must have a larger one)
+// (-PcadenzaVersionCode, or ORG_GRADLE_PROJECT_cadenzaVersionCode, overrides it: a version published again under its
+// own number after later ones, which a phone must still take as an update)
 val appVersionCode: Int =
-    Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)!!.destructured.let { (a, b, c) ->
-        a.toInt() * 10000 + b.toInt() * 100 + c.toInt()
-    }
+    (findProperty("cadenzaVersionCode") as String?)?.toInt()
+        ?: Regex("""^(\d+)\.(\d+)\.(\d+)""").find(appVersion)!!.destructured.let { (a, b, c) ->
+            a.toInt() * 10000 + b.toInt() * 100 + c.toInt()
+        }
 
 // The release key, outside the repository (docs/MAINTENANCE.md, Android signing): a properties file with storeFile,
 // storePassword, keyAlias and keyPassword, made once by android/signing/new-key.ps1. -Pcadenza.signing=<file> points

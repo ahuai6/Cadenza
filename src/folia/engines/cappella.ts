@@ -51,6 +51,7 @@ import { MotionNode, MotionProp, loopKeyframes } from '../motion';
 import { REM_PX } from '../cssLength';
 import { lineIndexAt } from './lineIndex';
 import type { EngineParam, FoliaEngine, FoliaEngineFrame, FoliaEngineSpec } from './types';
+import { SubpixelText } from './subpixel';
 
 /** Cappella's settings on the style pages (upstream's panel, less the packs a user uploads there). */
 export const CAPPELLA_PARAMS: EngineParam[] = [
@@ -143,6 +144,7 @@ export class CappellaEngine implements FoliaEngine {
   readonly id = 'cappella';
   private readonly canvas = document.createElement('canvas');
   private readonly g = this.canvas.getContext('2d')!;
+  private readonly smooth = new SubpixelText();
   private readonly lines: Line[];
   private tuning: CappellaTuning;
   private config: CappellaIntensityConfig;
@@ -736,7 +738,10 @@ export class CappellaEngine implements FoliaEngine {
       fades = buildCharacterFadeDurationsMs(message.line, prepared.characters);
     }
     if (!text) return;
-    const contentW = Math.max(1, w - 2 * look.padX - 2 * BORDER);
+    // (wrapped at the width the bubble is going to, not the one it has on the way there: upstream's layout animation
+    // lays the text out at the box's end size. At the width on the way, a word just typed wrapped to the next line and
+    // jumped back up as the box caught up — the listener, 2026-12-11; the bubble's clip hides what is not in it yet)
+    const contentW = Math.max(1, look.size.width - 2 * look.padX - 2 * BORDER);
     const laid = layoutWithLines(
       prepareWithSegments(text, font, CAPPELLA_BUBBLE_TEXT_OPTIONS),
       contentW,
@@ -749,43 +754,54 @@ export class CappellaEngine implements FoliaEngine {
     const A = box.fontBoundingBoxAscent;
     const D = box.fontBoundingBoxDescent;
     const base = g.globalAlpha;
-    let index = 0;
-    laid.lines.forEach((line, i) => {
-      const baseline = y + BORDER + look.padY + i * look.lineHeight + (look.lineHeight - (A + D)) / 2 + A;
-      const left = x + BORDER + look.padX;
-      if (!typing) {
-        g.fillText(line.text, left, baseline);
-        return;
-      }
-      // (letters still fading drawn one by one; the rest of the line at once)
-      const chars = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(line.text)].map(
-        (s) => s.segment,
-      );
-      let solid = '';
-      let cursor = left;
-      for (const ch of chars) {
-        const at = reveals[index] ?? 0;
-        const fade = (fades[index] ?? 220) / 1000;
-        const p = fade > 0 ? Math.min(1, Math.max(0, (t - at) / fade)) : 1;
-        index += 1;
-        if (p >= 1) {
-          solid += ch;
-          continue;
+    // (set in at its sub-pixel place: the column slides up slowly as lines come — subpixel.ts; the bubble's clip on the
+    // frame still bounds it)
+    const area = {
+      x,
+      y,
+      w: Math.max(w, look.size.width),
+      h: laid.lines.length * look.lineHeight + 2 * look.padY + 2 * BORDER,
+    };
+    this.smooth.draw(g, area, look.lineHeight, (g) => {
+      let index = 0;
+      laid.lines.forEach((line, i) => {
+        const baseline = y + BORDER + look.padY + i * look.lineHeight + (look.lineHeight - (A + D)) / 2 + A;
+        const left = x + BORDER + look.padX;
+        if (!typing) {
+          g.fillText(line.text, left, baseline);
+          return;
+        }
+        // (letters still fading drawn one by one; the rest of the line at once)
+        const chars = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(line.text)].map(
+          (s) => s.segment,
+        );
+        let solid = '';
+        let cursor = left;
+        for (const ch of chars) {
+          const at = reveals[index] ?? 0;
+          const fade = (fades[index] ?? 220) / 1000;
+          const p = fade > 0 ? Math.min(1, Math.max(0, (t - at) / fade)) : 1;
+          index += 1;
+          if (p >= 1) {
+            solid += ch;
+            continue;
+          }
+          if (solid) {
+            g.globalAlpha = base;
+            g.fillText(solid, cursor, baseline);
+            cursor += g.measureText(solid).width;
+            solid = '';
+          }
+          g.globalAlpha = base * easeOut(p);
+          g.fillText(ch, cursor, baseline);
+          cursor += g.measureText(ch).width;
         }
         if (solid) {
           g.globalAlpha = base;
           g.fillText(solid, cursor, baseline);
-          cursor += g.measureText(solid).width;
-          solid = '';
         }
-        g.globalAlpha = base * easeOut(p);
-        g.fillText(ch, cursor, baseline);
-        cursor += g.measureText(ch).width;
-      }
-      if (solid) {
-        g.globalAlpha = base;
-        g.fillText(solid, cursor, baseline);
-      }
+      });
+      g.globalAlpha = base;
     });
     g.globalAlpha = base;
   }
@@ -838,6 +854,7 @@ export class CappellaEngine implements FoliaEngine {
     this.destroyed = true;
     this.rows = [];
     this.images.clear();
+    this.smooth.dispose();
     this.canvas.width = 0;
     this.canvas.height = 0;
   }

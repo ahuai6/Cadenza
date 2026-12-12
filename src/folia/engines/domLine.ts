@@ -13,6 +13,7 @@ import { blurOf, loopKeyframes, MotionNode, type Target } from '../motion';
 import { REM_PX } from '../cssLength';
 import type { GlowDrawState } from './glowWord';
 import { lineIndexAt } from './lineIndex';
+import { SubpixelText } from './subpixel';
 import type { FoliaEngine, FoliaEngineFrame, FoliaEngineSpec } from './types';
 
 /** The lyric area: 70vh tall with 2rem padding. */
@@ -32,6 +33,9 @@ const FLOAT_BY_INTENSITY = {
 /** A font size as upstream's clamp(min rem, vw, max rem) at a frame `width` px wide. */
 export const clampFont = (minRem: number, vw: number, maxRem: number, width: number) =>
   Math.max(minRem * REM_PX, Math.min((vw * width) / 100, maxRem * REM_PX));
+
+/** the room around a line's box its words may draw in (their turns, offsets and glow), in the box's heights */
+const LINE_PAD = 1.5;
 
 /** A line on screen: its box in the frame (CSS px), its container's motion, and how it updates and draws. */
 export interface ShownLine {
@@ -53,6 +57,8 @@ export abstract class DomLineEngine implements FoliaEngine {
   abstract readonly id: string;
   protected readonly canvas = document.createElement('canvas');
   protected readonly g = this.canvas.getContext('2d')!;
+  /** each line set in at its sub-pixel place (the breathing float and a leaving line move slowly: subpixel.ts) */
+  private readonly smooth = new SubpixelText();
   protected readonly lines: Line[];
   protected W = 0;
   protected H = 0;
@@ -169,7 +175,10 @@ export abstract class DomLineEngine implements FoliaEngine {
       g.translate(shown.box.x + shown.box.w / 2 - cx, shown.box.y + shown.box.h / 2 - cy);
       g.scale(scale, scale);
       g.translate(-shown.box.w / 2, -shown.box.h / 2);
-      shown.draw(g, now, { alpha: opacity, sigma: blur * this.px * floatScale * scale });
+      const state = { alpha: opacity, sigma: blur * this.px * floatScale * scale };
+      // (room around the line's box for its words' turns, offsets and glow)
+      const pad = shown.box.h * LINE_PAD + 120;
+      this.smooth.draw(g, { x: 0, y: 0, w: shown.box.w, h: shown.box.h }, pad, (h) => shown.draw(h, now, state));
     }
     // (a line that has left is let go)
     this.shown = this.shown.filter(
@@ -212,6 +221,7 @@ export abstract class DomLineEngine implements FoliaEngine {
     if (this.destroyed) return;
     this.destroyed = true;
     this.shown = [];
+    this.smooth.dispose();
     this.canvas.width = 0;
     this.canvas.height = 0;
   }
