@@ -23,7 +23,6 @@ import { MotionNode, type Target } from '../motion';
 import { REM_PX } from '../cssLength';
 import { measurer } from './glowWord';
 import { lineIndexAt } from './lineIndex';
-import { SubpixelText } from './subpixel';
 import type { EngineParam, FoliaEngine, FoliaEngineFrame, FoliaEngineSpec } from './types';
 
 const D = DEFAULT_TILT_TUNING;
@@ -173,15 +172,7 @@ class Row {
     this.node.animate('exit', now);
   }
 
-  draw(
-    g: CanvasRenderingContext2D,
-    smooth: SubpixelText,
-    cx: number,
-    top: number,
-    t: number,
-    now: number,
-    alpha: number,
-  ) {
+  draw(g: CanvasRenderingContext2D, cx: number, top: number, t: number, now: number, alpha: number) {
     const opacity = alpha * this.node.get('opacity', now, 0);
     if (opacity <= 0.002) return;
     const scale = this.node.get('scale', now, 1);
@@ -195,22 +186,19 @@ class Row {
     const baseline = (this.height - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
     g.fillStyle = this.color;
     const pulse = this.segment.isTilt ? PULSE_TILT : PULSE_NORMAL;
-    // (the row set in at its sub-pixel place: it slides slowly — subpixel.ts)
-    smooth.draw(g, { x: 0, y: 0, w: this.width, h: this.height }, this.height, (h) => {
-      for (const glyph of this.glyphs) {
-        if (glyph.space) continue;
-        const a = opacity * glyph.node.get('opacity', now, 0);
-        if (a <= 0.002) continue;
-        // (the glyph's swell while it is sung: upstream's charScale, about its box's centre)
-        const s = this.visible && glyph.timing ? 1 + getCharPulseIntensity(t, glyph.timing) * pulse : 1;
-        h.save();
-        h.translate(glyph.x + glyph.w / 2, this.height / 2 + glyph.node.get('y', now, 0));
-        h.scale(s, s);
-        h.globalAlpha = Math.min(1, a);
-        h.fillText(glyph.text, -glyph.w / 2, baseline - this.height / 2);
-        h.restore();
-      }
-    });
+    for (const glyph of this.glyphs) {
+      if (glyph.space) continue;
+      const a = opacity * glyph.node.get('opacity', now, 0);
+      if (a <= 0.002) continue;
+      // (the glyph's swell while it is sung: upstream's charScale, about its box's centre)
+      const s = this.visible && glyph.timing ? 1 + getCharPulseIntensity(t, glyph.timing) * pulse : 1;
+      g.save();
+      g.translate(glyph.x + glyph.w / 2, this.height / 2 + glyph.node.get('y', now, 0));
+      g.scale(s, s);
+      g.globalAlpha = Math.min(1, a);
+      g.fillText(glyph.text, -glyph.w / 2, baseline - this.height / 2);
+      g.restore();
+    }
     g.restore();
   }
 }
@@ -229,7 +217,6 @@ export class TiltEngine implements FoliaEngine {
   readonly id = 'tilt';
   private readonly canvas = document.createElement('canvas');
   private readonly g = this.canvas.getContext('2d')!;
-  private readonly smooth = new SubpixelText();
   private readonly lines: Line[];
   private tuning: TiltTuning;
   private shown: Shown[] = [];
@@ -369,7 +356,7 @@ export class TiltEngine implements FoliaEngine {
       const total = s.rows.reduce((h, r) => h + r.height, 0) + s.gap * Math.max(0, s.rows.length - 1);
       let top = (this.H - total) / 2;
       for (const row of s.rows) {
-        row.draw(g, this.smooth, this.W / 2, top, f.t, now, alpha);
+        row.draw(g, this.W / 2, top, f.t, now, alpha);
         top += row.height + s.gap;
       }
     }
@@ -416,7 +403,6 @@ export class TiltEngine implements FoliaEngine {
     if (this.destroyed) return;
     this.destroyed = true;
     this.shown = [];
-    this.smooth.dispose();
     this.canvas.width = 0;
     this.canvas.height = 0;
   }

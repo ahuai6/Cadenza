@@ -12,7 +12,7 @@ import { frameLoop, nextTask, type FrameLoop } from '../core/frames';
 import { cameraAt, settleAt, worldFrame, type CamFrame } from '../director/evaluate';
 import { pathDiag, basePose } from '../director/camera';
 import { drawFrame, PROFILE } from '../render/renderer';
-import { ENGINE_WAIT, drawsSame, prepareWorld, releaseWorld, retainWorld, worldLoaded } from '../render/engines';
+import { ENGINE_WAIT, drawsSame, prepareWorld, releaseWorld, retainWorld } from '../render/engines';
 import { hostsReady } from '../folia/host';
 import { layoutOf, worldOf } from '../render/worlds';
 import { observeWebgl } from '../core/webgl';
@@ -156,8 +156,8 @@ export class Engine extends Emitter<EngineEvents> {
    *  frame stays on the canvas, under the cover */
   private covered = 0;
   /** Whether the picture is covered for a change of style (restyle): the canvas still holds the style before's last
-   *  frame, so what covers it is a veil over that frame, the song's cover on it — not the cover's blurred ground, which
-   *  stands in for a canvas with no picture at all (the effect lyrics' Waiting). */
+   *  frame, so what covers it is a veil over that frame — not the song's cover, which stands in for a canvas with no
+   *  picture at all (the effect lyrics' Waiting). */
   get restyling() {
     return this.covered > 0;
   }
@@ -708,8 +708,6 @@ export class Engine extends Emitter<EngineEvents> {
     return true;
   }
 
-  /** how long a change of style waits, at most, for a Folia world's own loading before the picture comes back (ms) */
-  private static readonly RESTYLE_LOAD = 10000;
   /** Change the shown song's style (a theme, a look, a motion) as one change: while the effect lyrics show, the picture
    *  is covered at once (the page's veil over the last frame: `restyling`) and nothing more is drawn, the change is
    *  made, the song is planned again, and what the new style draws with — a Folia world's runtime, the renderers of its
@@ -737,11 +735,6 @@ export class Engine extends Emitter<EngineEvents> {
       // (the renderers the probe frame asked for, and the type it set)
       await Promise.race([hostsReady(), new Promise((r) => setTimeout(r, 4000))]);
       await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 1500))]);
-      // (and a Folia world's own loading — its models, textures, type —: the picture came back half in, its loading
-      // seen, with the newer styles; the listener, 2026-12-11)
-      const until = performance.now() + Engine.RESTYLE_LOAD;
-      while (worldLoaded(s.plan) === false && performance.now() < until && this.session === s && my === this.restyles)
-        await new Promise((r) => setTimeout(r, 80));
       return true;
     } finally {
       this.covered--;
@@ -975,13 +968,10 @@ export class Engine extends Emitter<EngineEvents> {
       s = this.session;
     if (this.transport) {
       const outro = s && this.outroAt !== null ? Math.max(0, (now - this.outroAt) / 1000) : 0;
-      const heard = Math.max(0, Math.min(s?.dur ?? Infinity, this.fileTime() + outro));
-      const playing = this.transport.playing();
-      // (5.0.1: the time heard, as before 5.0.0 — pacing it by the frames made the picture twitch on some outputs)
-      const t = heard;
-      if (t !== this.t || this.playing !== playing) this.dirty = true;
+      const t = Math.max(0, Math.min(s?.dur ?? Infinity, this.fileTime() + outro));
+      if (t !== this.t || this.playing !== this.transport.playing()) this.dirty = true;
       this.t = t;
-      this.playing = playing;
+      this.playing = this.transport.playing();
     }
     if (this.prevRaf) {
       this.ivs.push(now - this.prevRaf);

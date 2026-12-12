@@ -380,13 +380,6 @@ export async function prepareWorld(f: RenderFrame, signal?: AbortSignal) {
   });
 }
 
-/** Whether the runtime a plan draws with on the screen has all it loads in (its models, textures, type): null where the
- *  plan draws with none (the director's), or none is made for it yet. */
-export function worldLoaded(plan: ScenePlan): boolean | null {
-  const h = heldBy.screen.get(plan);
-  return h ? h.prepared && h.engine.ready : null;
-}
-
 /** An engine still loading its assets (the engine keeps drawing frames until it is in, even paused). */
 export const ENGINE_WAIT = { on: false };
 const musicByEngine = new WeakMap<FoliaEngine, FoliaFrameMusic>();
