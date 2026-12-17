@@ -62,6 +62,9 @@ export interface DrawOptions {
   /** the captions' translations / readings shown (both unless false) */ capSubs?: boolean;
   capReads?: boolean;
   /** the line's own words over its translation in the captions (unless false) */ capOrig?: boolean;
+  /** the part of the picture the screen shows, as shares of its height (a phone's picture covers the screen and is
+   *  cropped): the captions keep to it. The whole picture unless given. */
+  shown?: { top: number; bottom: number };
   overlay?: (g: Ctx, f: RenderFrame) => void;
   /** drawn on the backdrop, under the words */ under?: (g: Ctx, f: RenderFrame) => void;
   sig: Signals;
@@ -406,8 +409,11 @@ export function drawFrame(g: Ctx, f: RenderFrame, o: DrawOptions) {
   }
   g.setTransform(f.px, 0, 0, f.px, 0, 0);
   if (directorPasses) drawIdleDots(g, f);
+  // (in the part of the picture that is seen: cropped by a phone's screen, the plan's own 90% could lie under its
+  // foot — 5.0.3, the listener: the captions off the screen's bottom on its side)
+  const seen = o.shown ?? { top: 0, bottom: 1 };
   if (o.captions !== false)
-    drawCaptions(g, f, H * CAPTION_BOTTOM, {
+    drawCaptions(g, f, H * (seen.top + CAPTION_BOTTOM * (seen.bottom - seen.top)), {
       subs: o.capSubs !== false,
       reads: o.capReads !== false,
       orig: o.capOrig !== false,

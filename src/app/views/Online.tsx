@@ -278,7 +278,7 @@ function useColumns(ref: React.RefObject<HTMLElement | null>, shown: boolean) {
 function Hot({ hot, open }: { hot: NonNullable<OnlineDiscover['hot']>; open(id: string, name: string): void }) {
   const tracks = useTracks(hot.songs);
   const cur = useStore(player, (x) => x.id),
-    playing = useStore(player, (x) => x.playing);
+    playing = useStore(player, (x) => x.going);
   const play = (t: Track) => {
     if (!playable(t.id)) {
       toast(whyText(t.remote === 'gone' ? 'gone' : 'locked'), 4200);

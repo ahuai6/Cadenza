@@ -65,3 +65,37 @@
     transform: scale(1);
   }
 }
+
+/* A start that could not read the settings or the library (main.tsx): what happened, and a way to try again. Plain, on
+   the page's ground: nothing else of the interface has started. */
+.failed {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--fg);
+  text-align: center;
+}
+.failed b {
+  font-size: 18px;
+  font-weight: 650;
+}
+.failed p {
+  margin: 0;
+  max-width: 32em;
+  color: var(--fg-2);
+}
+.failed button {
+  margin-top: 8px;
+  padding: 8px 20px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 600;
+  cursor: pointer;
+}

@@ -195,11 +195,11 @@ object NativePlayer {
 
     /** The output for what follows: Hi-Fi to the setting's USB device (`id`; "" the first), or the standard (null);
      *  `direct`: Hi-Fi on the app's own driver ([UsbDirect]) where the device allows it. */
-    private fun useHifi(id: String?, direct: Boolean, seq: Int) {
+    private fun useHifi(id: String?, direct: Boolean, seq: Int): Boolean {
         val to = id?.let { UsbOutput.pick(it) }
         if (id != null && to == null) {
             tell(JSONObject().put("e", "error").put("seq", seq).put("msg", "no USB output"))
-            return
+            return false
         }
         if (to == null || !direct) UsbDirect.release()
         if (to?.id != UsbOutput.device?.id) {
@@ -217,6 +217,7 @@ object NativePlayer {
                 }
             }
         }
+        return true
     }
 
     /** The system's driver taken from or given back to a DAC looks to it like the device unplugged: the player does
@@ -233,7 +234,9 @@ object NativePlayer {
     /** A song in place of whatever was there, at `at` seconds, paused; `ready` follows once it can play. */
     private fun load(o: JSONObject, seq: Int) {
         clear()
-        useHifi(if (o.has("hifi") && !o.isNull("hifi")) o.getString("hifi") else null, o.optBoolean("direct"), seq)
+        // (no USB output to be had: the load ends with that error — the page decides what plays instead, nothing is
+        // prepared here meanwhile; audit D13)
+        if (!useHifi(if (o.has("hifi") && !o.isNull("hifi")) o.getString("hifi") else null, o.optBoolean("direct"), seq)) return
         songs[seq] = Song(seq, o.optDouble("balance", 1.0).toFloat(), o.optDouble("fade", 0.0))
         exo.setMediaItem(item(o, seq), (o.optDouble("at", 0.0) * 1000).toLong())
         exo.playWhenReady = false
@@ -467,7 +470,9 @@ object NativePlayer {
             val seq = current()
             if (state == Player.STATE_READY && seq >= 0 && told.add(seq))
                 tell(JSONObject().put("e", "ready").put("seq", seq).put("dur", durationOrZero()))
-            if (state == Player.STATE_ENDED && seq >= 0) tell(JSONObject().put("e", "ended").put("seq", seq))
+            // (each end and error carries the run it came from, read as it happens: one the page has since replaced —
+            // a seek, a play again — is not taken for the new run's; audit D04)
+            if (state == Player.STATE_ENDED && seq >= 0) tell(JSONObject().put("e", "ended").put("seq", seq).put("epoch", epoch))
             report()
         }
 
@@ -482,14 +487,14 @@ object NativePlayer {
             // over as it plays, and it must know that by then)
             told.add(seq)
             tell(JSONObject().put("e", "joined").put("seq", seq).put("dur", durationOrZero()))
-            if (before != null) tell(JSONObject().put("e", "ended").put("seq", before))
+            if (before != null) tell(JSONObject().put("e", "ended").put("seq", before).put("epoch", epoch))
             while (exo.currentMediaItemIndex > 0) dropAt(0)
             report()
         }
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "playback failed", error)
-            tell(JSONObject().put("e", "error").put("seq", current()).put("msg", error.errorCodeName))
+            tell(JSONObject().put("e", "error").put("seq", current()).put("epoch", epoch).put("msg", error.errorCodeName))
         }
 
         // Media3 paused or resumed by itself — audio focus lost or back, headphones unplugged: the page follows, so

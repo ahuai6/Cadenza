@@ -26,13 +26,19 @@ export function balanceOf(t: Track) {
   return 10 ** (balanceFor(t) / 20);
 }
 
+/** A seek in progress: where it goes, and the stream it opened once there is one. */
+interface Seeking {
+  at: number;
+  track: PcmTrack | null;
+}
+
 /** The standard output of one song: a PCM stream, replaced by a new one on a seek. The next song can be chained to it,
  *  and then begins on the sample after this one's last. */
 export class PcmOutput {
   readonly route = 'std' as const;
   private next: PcmOutput | null = null;
   /** a seek under way: the position asked for, until the stream read from there takes over */
-  private seeking: { at: number; token: object } | null = null;
+  private seeking: Seeking | null = null;
   private closed = false;
 
   private constructor(
@@ -51,15 +57,18 @@ export class PcmOutput {
     const source = sourceOf(t);
     const fade = album ? 0 : END_FADE_SECONDS;
     const track = await pcmPlayer().open(source, at, { gain: balanceOf(t), fade });
+    // (stopping the stream settles its metadata, so an abort ends this call at once: success, failure and
+    // cancellation each settle it exactly once — audit D03)
     const abort = () => track.stop();
     signal?.addEventListener('abort', abort, { once: true });
     try {
+      signal?.throwIfAborted();
       const meta = await track.meta;
       signal?.throwIfAborted();
       return new PcmOutput(t, source, track, meta.duration || t.duration || 0, fade);
     } catch (error) {
       track.stop();
-      throw error;
+      throw signal?.aborted ? signal.reason : error;
     } finally {
       signal?.removeEventListener('abort', abort);
     }
@@ -71,7 +80,7 @@ export class PcmOutput {
 
   start(at: number, notify: (event: OutputEvent) => void) {
     if (this.closed) return notify({ error: 'output closed' });
-    this.seeking = null;
+    this.letSeekGo();
     const track = this.track;
     const usable = track.status !== 'ended' && track.status !== 'stopped' && track.status !== 'failed';
     // chained: the processor began it right after the song before; the player now takes it over as it plays
@@ -90,18 +99,29 @@ export class PcmOutput {
   }
 
   private async seek(at: number, notify: (event: OutputEvent) => void) {
-    const token = {};
-    this.seeking = { at, token };
+    this.letSeekGo();
+    const seeking: Seeking = { at, track: null };
+    this.seeking = seeking;
     this.track.stop();
     let track: PcmTrack;
     try {
       track = await pcmPlayer().open(this.source, at, { gain: balanceOf(this.t), fade: this.fade });
+      // (the new stream is this seek's own until it is taken on or let go: a pause, a stop or another seek stops it)
+      if (this.seeking !== seeking || this.closed) {
+        track.stop();
+        return;
+      }
+      seeking.track = track;
       await track.meta;
     } catch (error) {
-      if (this.seeking?.token === token) notify({ error: String((error as Error)?.message || error) });
+      seeking.track?.stop();
+      if (this.seeking === seeking) {
+        this.seeking = null;
+        notify({ error: String((error as Error)?.message || error) });
+      }
       return;
     }
-    if (this.seeking?.token !== token || this.closed) {
+    if (this.seeking !== seeking || this.closed) {
       track.stop();
       return;
     }
@@ -114,15 +134,21 @@ export class PcmOutput {
   }
 
   pause() {
-    this.seeking = null;
+    this.letSeekGo();
     this.track.pause();
+  }
+
+  /** A seek still waiting for its stream gives it up. */
+  private letSeekGo() {
+    this.seeking?.track?.stop();
+    this.seeking = null;
   }
 
   running = () => this.track.chained && this.track.status === 'running';
 
   stop() {
     this.closed = true;
-    this.seeking = null;
+    this.letSeekGo();
     this.track.stop();
   }
 

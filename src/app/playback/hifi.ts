@@ -154,6 +154,7 @@ export function load(id: string, signal: AbortSignal): Promise<Ready> {
     return Promise.resolve(chained.info);
   }
   chained = null;
+  orphan = null;
   const s = ++seq;
   selected = s;
   hifi.set({ track: null, exact: false });
@@ -201,6 +202,17 @@ export function preload(id: string | null, hwDb?: number) {
       ? cmd({ cmd: 'chain', seq: next.after, next: next.seq, run: next.runId, hw_db: hwDb ?? null })
       : false,
   );
+}
+/** A chained song the core had already joined when it lost its place as the next song: it is written into the stream
+ *  behind the song still heard, so it is stopped as that song ends (before the coordinator loads what comes next). */
+let orphan: number | null = null;
+/** The next song is no longer `keep` (null: there is none): the chain the core holds is let go at once, not when the
+ *  next preload is due, so a song taken out of the queue can never follow the one playing. */
+export function revokeNext(keep: string | null) {
+  if (!chained || chained.id === keep) return;
+  if (chained.joined) orphan = chained.seq;
+  chained = null;
+  if (orphan === null) void cmd({ cmd: 'clearnext' });
 }
 /** Whether the native core joined this load's song to the one before it and is playing it now. */
 export const joined = (seq: number) => !!chained?.joined && chained.seq === seq;
@@ -297,6 +309,10 @@ if (A) {
       case 'ended':
         if (matches(e) && clock.accepts(e.epoch)) {
           hifi.set({ exact: false });
+          if (orphan !== null) {
+            void cmd({ cmd: 'stop', seq: orphan });
+            orphan = null;
+          }
           active?.notify('ended');
         }
         break;

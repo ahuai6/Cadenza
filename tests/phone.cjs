@@ -323,8 +323,24 @@ async function run(browser, theme) {
   ok(`${theme}: places in the title bar, sideways`, !!(await box(p, '[data-test="places"]'))?.shown);
   ok(`${theme}: the way into the space, sideways`, !!(await box(p, '[data-test="enter-space"]'))?.shown);
   // the shelf's block at the foot, no list there: no corner cut out of it (2026-12-07, the listener)
-  const cut = await p.evaluate(() => 'footCut' in document.querySelector('[data-test="sheet"]').dataset);
-  ok(`${theme}: no foot corners over the shelf's block`, !cut);
+  // (5.0.3: sideways the page now runs on under the player bar to the screen's foot, so a song list can reach the foot
+  // where it used to end above the bar — the listener, 2026-12-17; the rule checked is the one foot-cut.ts keeps: corners
+  // only while a list crosses the foot, never over the shelf's block alone)
+  const cut = await p.evaluate(() => {
+    const sheet = document.querySelector('[data-test="sheet"]'),
+      foot = sheet.getBoundingClientRect().bottom,
+      band = sheet.getBoundingClientRect().height * 0.01;
+    const crossing = [...sheet.querySelectorAll('[role="list"]')].some((l) => {
+      const r = l.getBoundingClientRect();
+      return r.bottom > foot - band && r.top < foot;
+    });
+    return { cut: 'footCut' in sheet.dataset, crossing };
+  });
+  ok(
+    `${theme}: foot corners only where a list crosses the foot, sideways`,
+    cut.cut === cut.crossing,
+    JSON.stringify(cut),
+  );
   await shot('library-sideways');
 
   // and upright again: the player bar comes back down into the block (turn.ts), and the song first in view stays first

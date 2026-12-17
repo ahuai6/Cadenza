@@ -7,6 +7,7 @@ import { Lib } from '../bridge';
 import { createStore } from '../../core/emitter';
 import { lib, ui, settings, toast, trackOf, keep, NP_BACKDROP } from '../state';
 import { kept, setKept } from '../kept';
+import { queueWindow } from './queue-window';
 import { insertNext, followList } from './queue';
 import { engine } from './stage';
 import {
@@ -21,7 +22,15 @@ import {
   hifi,
 } from './hifi';
 import { PlaybackCoordinator, weightedPick, type Mode, type PlaybackRequest } from './coordinator';
-import { prepareOutput, preload, keepPreload, clearPreload, playInPage, type PreparedOutput } from './outputs';
+import {
+  prepareOutput,
+  preload,
+  keepPreload,
+  revokePreload,
+  clearPreload,
+  playInPage,
+  type PreparedOutput,
+} from './outputs';
 import { NativeOutput, nativeOn, nativeStdMusic, onNativeCommand } from './native-out';
 import { MODES, NO_MV, player, projection } from './projection';
 import {
@@ -101,11 +110,6 @@ const transport = new PlaybackCoordinator<PreparedOutput>(
     },
     ready(request, output) {
       prepared = output;
-      const { queue, index } = transport.get();
-      const kept = queue.slice(0, 3000).map((e) => e.id);
-      setKept('queue', { q: kept, i: index });
-      // (the queue's online songs not fetched are kept in the catalogue, so the queue reads them again at start)
-      pinOnline(kept);
       applyBalance();
       outputReady(request, output);
       if (!request.handoff || !projection.get().session) scheduleVisual();
@@ -124,6 +128,34 @@ export function stopPlayback() {
   clearTimeout(preloadTimer);
   clearPreload();
 }
+/* The queue is kept as soon as it changes (a song added, moved, taken out; another song chosen), not when a song's
+   output is ready: a change made while nothing plays, or just before closing, is there at the next start (audit D06).
+   Writes are gathered over a moment and the last one is written as the page goes away. */
+const QUEUE_SAVE_MS = 400;
+let queueSave: ReturnType<typeof setTimeout> | undefined;
+let queueDue = false;
+function saveQueue() {
+  clearTimeout(queueSave);
+  if (!queueDue) return;
+  queueDue = false;
+  const { queue, index } = transport.get();
+  // (an empty queue — at start, before the kept one is read — is never written over the kept one)
+  if (!queue.length) return;
+  const kept = queueWindow(
+    queue.map((e) => e.id),
+    index,
+  );
+  setKept('queue', kept);
+  // (the queue's online songs not fetched are kept in the catalogue, so the queue reads them again at start)
+  pinOnline(kept.q);
+}
+transport.subscribe((s, previous) => {
+  if (s.queue === previous.queue && s.index === previous.index) return;
+  queueDue = true;
+  clearTimeout(queueSave);
+  queueSave = setTimeout(saveQueue, QUEUE_SAVE_MS);
+});
+addEventListener('pagehide', saveQueue);
 engine.followTransport({
   time: () => transport.time,
   playing: () => transport.get().phase === 'playing',
@@ -172,6 +204,7 @@ transport.subscribe((s, previous) => {
     phase: s.phase,
     loading: s.phase === 'preparing' || s.phase === 'buffering',
     playing: s.phase === 'playing',
+    going: s.phase === 'playing' || (s.intent && (s.phase === 'buffering' || s.phase === 'paused')),
     error: s.error,
   });
   if (
@@ -245,12 +278,18 @@ let lastPlayedGeneration = 0;
 function schedulePreload() {
   clearTimeout(preloadTimer);
   const { candidate, target, route, generation, phase, album } = transport.get();
-  if (!target || phase === 'error') return clearPreload();
+  if (!target || phase === 'error') {
+    revokePreload(null, route);
+    return clearPreload();
+  }
   let track = candidate ? trackOf(mediaOf(candidate.id)) : null;
   // (an online song not on this computer — not fetched yet, or let go from the cache — has nothing to read ahead; one
   // still arriving is read as it arrives)
   if (track?.remote || track?.origin?.gone) track = null;
   keepPreload(track, album);
+  // (letting the old next song go is immediate; only preparing the new one waits, so a change of song does not decode
+  // two at once — 25c26b9)
+  revokePreload(track, route);
   if (route === 'std' && phase !== 'playing') return;
   preloadTimer = setTimeout(() => {
     const s = transport.get();

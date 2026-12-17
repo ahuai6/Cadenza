@@ -31,6 +31,11 @@ export function keepPreload(track: Track | null, album: boolean) {
   keepNativeAhead(track, album);
   if (ahead && (!track || ahead.key !== keyOf(track) || ahead.album !== album)) clearPreload();
 }
+/** The next song changed: on the Hi-Fi route the one the native core holds is let go now (the new one is prepared
+ *  later, when the preload is due). The other routes let theirs go in `keepPreload`. */
+export function revokePreload(track: Track | null, route: PlaybackRequest['route']) {
+  if (route === 'hifi' && !appPlays()) native.revokeNext(track?.id ?? null);
+}
 export function preload(
   track: Track | null,
   route: PlaybackRequest['route'],

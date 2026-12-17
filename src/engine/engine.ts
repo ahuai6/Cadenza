@@ -405,6 +405,12 @@ export class Engine extends Emitter<EngineEvents> {
     this.letterbox = letterbox;
     if (!same) this.fit();
   }
+  /** The part of the picture's box the host shows, as shares of its height (cropped where the box covers the host). */
+  private shownPart() {
+    const { y, h } = this.box;
+    if (h <= 0 || (y >= 0 && y + h <= this.cssH)) return undefined;
+    return { top: Math.max(0, -y / h), bottom: Math.min(1, (this.cssH - y) / h) };
+  }
   /** The aspect of the picture's box (for sessions whose style fills the view). */
   viewAspect = () => this.box.w / Math.max(1, this.box.h);
   private baseDpr() {
@@ -1244,6 +1250,7 @@ export class Engine extends Emitter<EngineEvents> {
       capSubs: this.render.capSubs !== false,
       capReads: this.render.capReads !== false,
       capOrig: this.render.capOrig !== false,
+      shown: this.shownPart(),
       under: (gg, ff) => this.handoff.drawCover(gg, ff),
       overlay: (gg, ff) => this.handoff.draw(gg, ff),
     });

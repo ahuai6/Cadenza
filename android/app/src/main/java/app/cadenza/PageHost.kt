@@ -98,6 +98,10 @@ object PageHost {
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
         view.settings.mediaPlaybackRequiresUserGesture = false
+        // The page lays itself out in CSS px for the screen's width: the system's font size scaling only its text
+        // (the WebView's default) made lines and titles wider than the boxes laid out for them, and pages could be
+        // pushed sideways
+        view.settings.textZoom = 100
         // (the page runs the queue and answers the media controls with no screen: its renderer keeps the app's own
         // standing — a playing app's foreground service — out of sight too. By default it drops to a cached process as
         // soon as the page is not shown, and the system froze it, or took its memory and the page started again blank:

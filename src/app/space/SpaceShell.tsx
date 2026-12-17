@@ -161,14 +161,16 @@ export function SpaceShell() {
   }, []);
   useEffect(() => {
     if (!root.current) return;
-    let gone = false;
+    let gone = false,
+      bind: ReturnType<typeof createBind> | null = null;
     Promise.all(FACES.map(([k, t]) => ensureFont(k, t).catch(() => {}))).then(() => {
       if (gone) return;
       setExtra(document.getElementById('p-extra'));
       // the way back to the classic pages (the scene knows nothing of it)
       document.getElementById('leave')?.addEventListener('click', () => switchShell('classic'));
       setWinHost({ acts: document.getElementById('hud-acts'), win: document.getElementById('win-btns') });
-      world.current = createWorld(createBind(), {
+      bind = createBind();
+      world.current = createWorld(bind, {
         openSettings: (section) => {
           setPanel(null);
           setDetail(null);
@@ -213,6 +215,7 @@ export function SpaceShell() {
       gone = true;
       world.current?.dispose();
       world.current = null;
+      bind?.dispose();
     };
   }, [lang, gen, night]);
   // (a menu closed: the view held again, if it was let out for the menu)

@@ -17,13 +17,16 @@ body,
 #root {
   height: 100%;
   margin: 0;
+  /* (clip, not hidden: nothing past the window's edge — a page parked off to the side, a bleed — makes a box the
+     touch can pan sideways; hidden leaves a scroll box a phone's WebView can still be moved in) */
+  overflow: clip;
+  overscroll-behavior: none;
 }
 body {
   background: var(--bg);
   color: var(--fg);
   font: 450 14px/1.45 var(--font-ui);
   -webkit-font-smoothing: antialiased;
-  overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
   text-rendering: optimizeLegibility;

@@ -29,6 +29,12 @@ import { hsl, toHsl } from '../../core/color';
 
 /** the covers' scale about the view's centre: a little smaller than the window, as if further away */
 const DEPTH_SCALE = 0.94;
+/** The poster wall's zoom (5.0.3, the listener: the wheel on a computer, two fingers on a phone): how near the covers
+ *  can be brought and how far sent (1: as they are laid), and how quickly the view follows what is asked (s). Off the
+ *  wall the view eases back to 1. */
+const WALL_ZOOM_MIN = 0.55;
+const WALL_ZOOM_MAX = 2.4;
+const ZOOM_TAU_S = 0.12;
 /** a cover's fade as it first appears in the collage (ms) */
 const TILE_FADE_MS = 600;
 /** the cross-fade when the collage gives way to the drifting plane, or back (ms) */
@@ -249,6 +255,10 @@ export class HomeBackdrop {
    *  and who is told where the covers are drawn */
   private wall = { on: false, mode: 'auto' as WallMode, k: 0, held: false };
   private pan = { x: 0, y: 0 };
+  /** the poster wall's zoom now and as asked, and the point (window CSS px) that stays put as it changes */
+  private zoom = 1;
+  private zoomAim = 1;
+  private zoomAt = { x: 0, y: 0 };
   private tileItems: CoverItem[] = [];
   private tileIds: string[] = [];
   private tileListeners = new Set<(tiles: WallTile[], view: WallView) => void>();
@@ -378,8 +388,21 @@ export class HomeBackdrop {
     this.wall.held = on;
     this.wake();
   }
-  /** Moved by a hand on the poster wall (CSS px, the way the covers move). */
+  /** Moved by a hand on the poster wall (window CSS px, the way the covers move: they keep under the hand at any
+   *  zoom). */
   panBy(dx: number, dy: number) {
+    const k = DEPTH_SCALE * this.zoom;
+    this.shiftPlane(dx / k, dy / k);
+  }
+  /** Brought nearer (k above 1) or sent further (below 1) on the poster wall, about (x, y) in window CSS px. */
+  zoomBy(k: number, x: number, y: number) {
+    if (!Number.isFinite(k) || k <= 0) return;
+    this.zoomAim = Math.max(WALL_ZOOM_MIN, Math.min(WALL_ZOOM_MAX, this.zoomAim * k));
+    this.zoomAt = { x, y };
+    this.wake();
+  }
+  /** The covers' plane moved by (dx, dy) in its own units. */
+  private shiftPlane(dx: number, dy: number) {
     if (this.mode === 'drift') {
       this.cam.x -= dx;
       this.cam.y -= dy;
@@ -482,15 +505,17 @@ export class HomeBackdrop {
       cy = h / 2,
       // (the tilted view sees further than the window: the far side's covers drawn too)
       reach = TILT_REACH * Math.max(0, Math.min(1, this.tiltK)),
-      mw = w * reach,
-      mh = h * reach,
+      // (sent further on the poster wall, the view takes in more of the plane: its edges drawn too)
+      depth = DEPTH_SCALE * this.zoom,
+      mw = w * reach + Math.max(0, (w / depth - w) / 2),
+      mh = h * reach + Math.max(0, (h / depth - h) / 2),
       lx = -this.lean.x * PARALLAX_COVERS,
       ly = -this.lean.y * PARALLAX_COVERS,
       place = (x: number, y: number, side: number, c: CoverItem, alpha: number, id: string) => {
         const key = c.key;
-        const sx = cx + (x - cx) * DEPTH_SCALE + lx,
-          sy = cy + (y - cy) * DEPTH_SCALE + ly,
-          ss = side * DEPTH_SCALE;
+        const sx = cx + (x - cx) * depth + lx,
+          sy = cy + (y - cy) * depth + ly,
+          ss = side * depth;
         if (sx + ss < -mw || sy + ss < -mh || sx > w + mw || sy > h + mh) return;
         const slot = this.slots.get(key);
         if (!slot?.ready) {
@@ -687,6 +712,21 @@ export class HomeBackdrop {
       this.lean.x += (this.aim.x - this.lean.x) * k;
       this.lean.y += (this.aim.y - this.lean.y) * k;
     }
+    // the poster wall's zoom, eased to what was asked (to 1 off the wall), the point asked about held where it is
+    const zoomTo = this.wall.on ? this.zoomAim : 1,
+      zooming = this.zoom !== zoomTo;
+    if (zooming) {
+      const z0 = this.zoom,
+        z1 = zoomTo + (z0 - zoomTo) * Math.exp(-(dt || 1 / 60) / ZOOM_TAU_S);
+      this.zoom = Math.abs(z1 - zoomTo) < 0.0005 ? zoomTo : z1;
+      const { w, h } = this.view,
+        ax = this.wall.on ? this.zoomAt.x - w / 2 : 0,
+        ay = this.wall.on ? this.zoomAt.y - h / 2 : 0;
+      this.shiftPlane(
+        ax / (DEPTH_SCALE * this.zoom) - ax / (DEPTH_SCALE * z0),
+        ay / (DEPTH_SCALE * this.zoom) - ay / (DEPTH_SCALE * z0),
+      );
+    }
     // (opening, the glass waits for the lights to have gathered back into the covers)
     const wallTo = this.wall.on && this.melt <= 0 ? 1 : this.wall.on ? this.wall.k : 0,
       walling = this.wall.k !== wallTo;
@@ -730,6 +770,7 @@ export class HomeBackdrop {
       alive ||
       walling ||
       tilting ||
+      zooming ||
       twinkling ||
       following ||
       this.fading(now);

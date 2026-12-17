@@ -16,7 +16,8 @@ import { installScrollHover } from './ui/scroll-hover';
 import { shell, startIn, type ShellName } from './actions/shell';
 import { useStore } from './state';
 import sw from './ui/ShellSwap.module.css';
-import { installBootMask } from './boot-mask';
+import { bootShown, installBootMask } from './boot-mask';
+import { tx } from '../i18n';
 
 installBootMask();
 pointerFocusRelease();
@@ -55,17 +56,44 @@ function Veil() {
  *  (two for a moment while it moves between them). */
 function Desktop() {
   const [ready, setReady] = useState(false);
+  // (a start that could not read the settings or the library: said so, with a way to try again — nothing is changed
+  // or reset by it)
+  const [failed, setFailed] = useState(false),
+    [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let off: (() => void) | null = null,
       gone = false;
     import('./actions/boot').then(({ boot }) => {
-      if (!gone) off = boot(() => setReady(true));
+      if (!gone)
+        off = boot(
+          () => setReady(true),
+          () => {
+            setFailed(true);
+            bootShown();
+          },
+        );
     });
     return () => {
       gone = true;
       off?.();
     };
-  }, []);
+  }, [attempt]);
+  if (failed && !ready)
+    return (
+      <div className={sw.failed} role="alert">
+        <b>{tx('boot.failed')}</b>
+        <p>{tx('boot.failed.d')}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {tx('s.ol.retry')}
+        </button>
+      </div>
+    );
   if (!ready) return null;
   return (
     <>

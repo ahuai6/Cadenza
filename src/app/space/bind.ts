@@ -49,6 +49,9 @@ export interface SpaceBind {
   library(): SpaceLibrary;
   /** called (gathered, at most every 1.5 s) when the library's rooms would change */
   onLibrary(f: (l: SpaceLibrary) => void): () => void;
+  /** Let go of the library: its listener and its gathering timer (the shell that made the binding calls it as its world
+   *  goes; audit D07 — the world's own listener went, this one stayed and rebuilt the rooms for nobody) */
+  dispose(): void;
   now(): SpaceNow;
   play(ids: string[], index?: number): void;
   toggle(): void;
@@ -200,7 +203,7 @@ export function createBind(): SpaceBind {
   }
   // (the library store also carries scan and analysis progress: only a change of tracks, favourites or playlists counts)
   let seen = [libraryTracks(lib.get()), lib.get().favorites, lib.get().playlists];
-  lib.subscribe(() => {
+  const offLib = lib.subscribe(() => {
     const v = lib.get(),
       now = [libraryTracks(v), v.favorites, v.playlists];
     if (now.every((x, i) => x === seen[i])) return;
@@ -223,6 +226,11 @@ export function createBind(): SpaceBind {
     onLibrary(f) {
       subs.add(f);
       return () => subs.delete(f);
+    },
+    dispose() {
+      offLib();
+      clearTimeout(timer);
+      subs.clear();
     },
     now() {
       const p = player.get(),

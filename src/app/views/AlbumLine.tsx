@@ -45,7 +45,7 @@ export function AlbumLine({ items: given }: { items: Albums }) {
     return m;
   }, [items]);
   const playing = useStore(player, (x) => x.id),
-    isOn = useStore(player, (x) => x.playing);
+    isOn = useStore(player, (x) => x.going);
   // (the first time the line is drawn it comes in with its shelf, all of it together: the name and the songs rise in
   // on their own only when another album is chosen)
   const first = useRef(true);

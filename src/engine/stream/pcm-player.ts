@@ -41,6 +41,8 @@ export class PcmTrack {
   chained = false;
   readonly meta: Promise<PcmMeta>;
   private settleMeta!: { resolve: (m: PcmMeta) => void; reject: (e: Error) => void };
+  /** the metadata settled: once, by the reader's report or by the stream being stopped first */
+  private metaDone = false;
   private notify: ((event: PcmEvent) => void) | null = null;
   private anchors: Anchor[] = [];
   /** the last position given out while running: the heard position never steps back */
@@ -57,7 +59,18 @@ export class PcmTrack {
     readonly rate: number,
   ) {
     this.held = from;
-    this.meta = new Promise((resolve, reject) => (this.settleMeta = { resolve, reject }));
+    this.meta = new Promise((resolve, reject) => {
+      this.settleMeta = {
+        resolve: (m) => {
+          if (!this.metaDone) resolve(m);
+          this.metaDone = true;
+        },
+        reject: (e) => {
+          if (!this.metaDone) reject(e);
+          this.metaDone = true;
+        },
+      };
+    });
     // a stream whose metadata nobody awaited still must not raise an unhandled rejection
     this.meta.catch(() => {});
   }
@@ -113,6 +126,9 @@ export class PcmTrack {
     if (this.status === 'stopped') return;
     if (this.status === 'running' || this.status === 'starved') this.held = this.time();
     this.status = 'stopped';
+    // (whoever still waits for the metadata hears the stream is gone: a stopped stream leaves the map, and no report
+    // would reach it any more)
+    this.settleMeta.reject(new Error('stream stopped'));
     this.player.command({ t: 'stop', seg: this.seg });
     this.player.release(this);
   }

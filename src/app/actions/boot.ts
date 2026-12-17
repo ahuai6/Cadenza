@@ -29,21 +29,31 @@ import { bindOnline, loadCatalogue, online } from '../online';
 import '../playback/desk'; // (the desktop lyrics are fed from here, in either interface)
 import { ws as workshop, engine as wsEngine } from '../workshop/project';
 
-/** Start: `ready` is called once the settings and the library are in. Returns the cleanup (the live updates off). */
-export function boot(ready: () => void): () => void {
+/** Start: `ready` is called once the settings and the library are in; `failed` if they could not be read (the page
+ *  offers to try again: a new boot after this one's cleanup — audit D08, a failed start left an empty window). Returns
+ *  the cleanup (the live updates off). */
+export function boot(ready: () => void, failed: (error: unknown) => void = () => {}): () => void {
   if (!D || !Lib) return () => {};
   const d = D,
     l = Lib;
+  let gone = false;
   (async () => {
-    const st = await d.settings();
-    settings.set(st);
-    const lg = (st.lang && LANGS.some(([k]) => k === st.lang) ? st.lang : detectLang()) as Lang;
-    await applyUiFont(lg, st.uiFont || 'default', words(lg));
-    setI18n(lg);
-    applyEngineConfig(st);
-    lib.set({ ...(await l.get()), loaded: true });
-    // (the lists' online songs not fetched yet, before the lists and the queue are read)
-    await loadCatalogue();
+    try {
+      const st = await d.settings();
+      settings.set(st);
+      const lg = (st.lang && LANGS.some(([k]) => k === st.lang) ? st.lang : detectLang()) as Lang;
+      await applyUiFont(lg, st.uiFont || 'default', words(lg));
+      setI18n(lg);
+      applyEngineConfig(st);
+      lib.set({ ...(await l.get()), loaded: true });
+      // (the lists' online songs not fetched yet, before the lists and the queue are read)
+      await loadCatalogue();
+    } catch (error) {
+      console.error('start failed', error);
+      if (!gone) failed(error);
+      return;
+    }
+    if (gone) return;
     ready();
     // Restore the listening dock and its queue, paused, while leaving the library in front.
     resumeLast().catch(() => {});
@@ -98,6 +108,7 @@ export function boot(ready: () => void): () => void {
     bindHost(),
   ];
   return () => {
+    gone = true;
     offs.forEach((f) => f());
     offW.forEach((f) => f());
   };

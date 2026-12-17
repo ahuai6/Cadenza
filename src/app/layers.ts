@@ -97,7 +97,7 @@ function measureGrow() {
       ncr = npCover.getBoundingClientRect(),
       nc = { left: ncr.left, top: ncr.top - lastY, width: ncr.width },
       restLeft = nc.left - lastX;
-    if (form.get().phone && form.get().portrait) y0 = Math.max(0, Math.round(dc.top - nc.top));
+    if (form.get().phone) y0 = Math.max(0, Math.round(dc.top - nc.top));
     if (dc.width > 8 && Math.abs(dc.width - nc.width) <= 2 && Math.abs(dc.top - nc.top) <= 2) {
       x0 = Math.round(dc.left - restLeft);
       bound = true;
@@ -173,7 +173,9 @@ function applyNp(value: number) {
   // the same spring, the same share of the way —, so the sheet spreads from the bar with the cover as if the two were
   // one thing (the listener, 2026-12-07: the ground filled the screen in the first fifth of the move, long before the
   // cover had come up))
-  const upright = form.get().phone && form.get().portrait,
+  // (5.0.3: on its side as well — the bar there is a block at the foot too, and the desktop's strokes, tall then wide,
+  // were made for its card at the window's side; the listener: what was smoothed upright should hold on its side)
+  const upright = form.get().phone,
     tall = upright ? p : smooth(ramp(p, 0, TALL)),
     wide = upright ? p : strokes === 'open' ? ramp(p, TALL, 1) : p;
   // (whole pixels while it moves: a sheet at a fraction of a pixel blurs its text for the length of the move)
@@ -705,12 +707,17 @@ const reshape = () => engine.setAspectBox(engine.view === 'effect' ? fxBox() : {
 settings.subscribe((x, y) => {
   if (x.fxAspect !== y.fxAspect) reshape();
 });
+/** the sheet drawn once ahead in idle time, as it is laid out now (below: the first opening's one-time work) */
+let sheetWarm = false;
 // (a phone turned: the shape of the other way round)
 form.subscribe((x, y) => {
   if (x.phone !== y.phone || x.portrait !== y.portrait) {
     reshape();
     // (the bar's block at rest is followed to its new place)
     followBar();
+    // (the sheet laid out the other way round is new to the graphics card: drawn again before it is first asked for —
+    // the first opening after a turn flashed, the listener, 5.0.3)
+    sheetWarm = false;
   }
 });
 engine.on('frame', () => {
@@ -831,7 +838,6 @@ async function warmSheet(my: number) {
 /* The first time a song is up and the page has not been opened, the sheet is drawn once in idle time the same way: the
    graphics card's one-time work for it (its shaders, the lyric type) is done before anyone asks for the page — the
    later openings were smooth from the first frame, the first one alone had paid it. */
-let sheetWarm = false;
 engine.on('frame', () => {
   if (sheetWarm || !refs.panel || !refs.np || np.x || np.target || ui.get().layer !== 'none' || !engine.session) return;
   sheetWarm = true;

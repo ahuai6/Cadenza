@@ -2038,7 +2038,8 @@ export function createWorld(
   let reachOff = 0;
   function reachHint(x: number, y: number) {
     const tip = $('tip');
-    tip.innerHTML = `${ts('reach')}`;
+    const text = ts('reach');
+    tip.innerHTML = text;
     tip.style.left = x + 'px';
     tip.style.top = y + 'px';
     tip.hidden = false;
@@ -2046,6 +2047,9 @@ export function createWorld(
     clearTimeout(reachOff);
     reachOff = window.setTimeout(() => {
       tip.classList.remove('far');
+      // (and gone, unless a hover has written the tip since: a finger has no hover to take it away — 5.0.3, the
+      // listener: on a phone it stayed for good)
+      if (tip.innerHTML === text) tip.hidden = true;
     }, 900);
   }
   // with the view locked, the reticle is the pointer: it lights up over anything you can use and names it

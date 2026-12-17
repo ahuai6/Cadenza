@@ -11,7 +11,7 @@
 // page → player  {op:'hello'} · {op:'load', seq, url, at, balance, fade, meta, hifi, direct} · {op:'queue', seq, after, url, …}
 //                {op:'play', seq, epoch, at?} · {op:'pause', seq} · {op:'stop', seq} · {op:'gain', seq, g, balance}
 // player → page  {e:'pos', seq, epoch, t, run, limit, db} · {e:'ready', seq, dur} · {e:'joined', seq, dur}
-//                {e:'ended', seq} · {e:'error', seq, msg} · {e:'cmd', op, at?} (the system's controls)
+//                {e:'ended', seq, epoch} · {e:'error', seq, epoch?, msg} · {e:'cmd', op, at?} (the system's controls)
 //                {e:'format', seq, name, out?, exact?} (Hi-Fi: the stream's mixer) · {e:'devices'} (a USB output came or went)
 import { clamp } from '../../core/math';
 import type { AudioLike } from '../../engine';
@@ -34,8 +34,8 @@ const METER_STALE_MS = 150;
 type Report =
   | { e: 'pos'; seq: number; epoch: number; t: number; run: boolean; limit: number; db: number }
   | { e: 'ready' | 'joined'; seq: number; dur: number }
-  | { e: 'ended'; seq: number }
-  | { e: 'error'; seq: number; msg: string }
+  | { e: 'ended'; seq: number; epoch?: number }
+  | { e: 'error'; seq: number; msg: string; epoch?: number }
   | { e: 'cmd'; op: NativeCommand; at?: number }
   | { e: 'format'; seq: number; name: string; out?: HifiFormat; exact?: boolean }
   | { e: 'devices' };
@@ -253,6 +253,8 @@ export function clearNativeAhead(id?: string) {
   output.stop();
 }
 
+/** Whether an end or an error belongs to the run the page has now (a host before 5.0.3 sends no run: taken as it is). */
+const ofRun = (r: { epoch?: number }) => r.epoch === undefined || r.epoch === epoch;
 /** the output the player holds now (the one loaded, or the queued one that took over) */
 const activeOutput = () => active?.output ?? null;
 
@@ -288,15 +290,17 @@ function heard(r: Report) {
       if (r.dur > 0) ahead.output.duration = r.dur;
       return;
     case 'ended':
-      if (active?.seq === r.seq) active.notify?.('ended');
+      // (from the run it came from: one the page has replaced since — a seek, a play again — ended nothing of its own)
+      if (active?.seq === r.seq && ofRun(r)) active.notify?.('ended');
       return;
     case 'error': {
       const w = waiting.get(r.seq);
       if (w) {
         waiting.delete(r.seq);
         w.rej(new Error(r.msg));
-      } else if (active?.seq === r.seq) active.notify?.({ error: r.msg });
-      else if (ahead?.output.seq === r.seq) clearNativeAhead();
+      } else if (active?.seq === r.seq) {
+        if (ofRun(r)) active.notify?.({ error: r.msg });
+      } else if (ahead?.output.seq === r.seq) clearNativeAhead();
       return;
     }
     case 'cmd':

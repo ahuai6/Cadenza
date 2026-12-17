@@ -105,6 +105,20 @@
 .group > header > :not(h2) {
   grid-column: 2;
 }
+/* Words straight on the glass — the parts' index, a group's title and its note — over covers of any colour: a soft
+   halo of the page's own ground under each letter, so they read on a light cover in the dark theme and a dark one in
+   the light (audit D14: 2.2:1 measured over the generated covers), the covers left as they are around them; the note
+   at the second ink, not the faint third. */
+.index button,
+.group > header {
+  text-shadow:
+    0 0 1px var(--bg),
+    0 0 6px var(--bg),
+    0 0 14px var(--bg);
+}
+.group > header > :not(h2) {
+  color: var(--fg-2);
+}
 .group h2 {
   margin: 0;
   font-family: var(--font-display);

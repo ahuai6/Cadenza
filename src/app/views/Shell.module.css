@@ -717,10 +717,10 @@
 /* Upright the sheet spreads up from the bar's block, the cover with it (layers.ts): its shadow is cast up from its top
    edge onto the library it is covering — a soft band over the edge, the box under the sheet casting none itself (the
    block's own fades as the sheet starts, Player.module.css). The box is only moved there, never scaled. */
-:global(html[data-form='portrait']) .npShade {
+:global(html[data-form]) .npShade {
   box-shadow: none;
 }
-:global(html[data-form='portrait']) .npShade > i {
+:global(html[data-form]) .npShade > i {
   inset: -40px 0 auto;
   width: auto;
   height: 40px;
@@ -764,6 +764,18 @@
 }
 :global(html[data-form='portrait']) .page[data-foot-cut] {
   mask: none;
+}
+/* On its side the page runs on to the screen's foot as well, under the player bar's glass (5.0.3, the listener: it
+   ended above the bar, a short window cut shorter). Its last row scrolls clear of the bar; where a song list reaches
+   the screen's foot, the foot rounds its two corners as the desktop window's does (ui/foot-cut.ts). */
+:global(html[data-form='landscape']) .shell[data-card='true'] .page {
+  inset-block-end: 0;
+}
+:global(html[data-form='landscape']) .shell[data-card='true'] .pageInner {
+  padding-block-end: calc(52px + var(--page-foot));
+}
+:global(html[data-form='landscape']) .shell[data-card='true'] .page {
+  scroll-padding-bottom: var(--page-foot);
 }
 :global(html[data-form='portrait']) .shell {
   --float-end: 0px;

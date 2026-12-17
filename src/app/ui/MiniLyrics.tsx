@@ -24,7 +24,7 @@ const rgb = (c: number[] | undefined, a = 1) =>
 export function MiniLyrics() {
   const session = useStore(player, (x) => x.session),
     hasLyrics = useStore(player, (x) => x.hasLyrics),
-    playing = useStore(player, (x) => x.playing),
+    playing = useStore(player, (x) => x.going),
     id = useStore(player, (x) => x.shownId || x.id);
   // (before the song's own colours are known: the house's warm tones, so the liquid is never a flat fill)
   const t = useTrack(id),

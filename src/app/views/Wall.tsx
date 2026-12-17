@@ -33,6 +33,9 @@ const GLIDE_TAU_S = 0.33;
 const RELEASE_WINDOW_MS = 90;
 const GLIDE_STOP = 12;
 const WHEEL_PUSH = 1 / GLIDE_TAU_S;
+/** The wheel brings the covers nearer or sends them further (5.0.3, the listener): the zoom of one pixel of the wheel
+ *  (a notch is about 100), as a factor's logarithm. Sideways it still moves them. */
+const WHEEL_ZOOM = 0.0016;
 
 /** The poster wall, over the shell (not one of its pages: the page under it fades with the rest of the interface). It
  *  stays a moment as it is left, its pictures fading as the glass comes back, so nothing changes at once. */
@@ -138,7 +141,18 @@ function PosterWall({ leaving }: { leaving: boolean }) {
   useEffect(() => {
     const box = field.current;
     if (!b || !box) return;
-    let press: { id: number; x: number; y: number; lx: number; ly: number; moved: boolean } | null = null;
+    // (the album pressed is read as the press begins: the picture under it can be laid anew before it is lifted — a
+    // cover decoded into its cell, a collage laid out again —, and a click needs the same element under both ends, so a
+    // tap there opened nothing; 5.0.3, the listener: on a phone the wall could only be looked at)
+    let press: {
+      id: number;
+      x: number;
+      y: number;
+      lx: number;
+      ly: number;
+      moved: boolean;
+      album: string | undefined;
+    } | null = null;
     // the press's recent places (time, x, y), each sample the browser had — a frame's moves come merged into one event
     // while the wall's frames are slow, a fast flick on a phone one event in all: its glide was lost —, for the speed it
     // is let go at
@@ -170,15 +184,53 @@ function PosterWall({ leaving }: { leaving: boolean }) {
       v.x = v.y = 0;
       if (!press) b.hold(false);
     };
+    // two fingers: they pinch the covers nearer or further, and move them by their middle (the one finger's drag is set
+    // aside while they do)
+    const fingers = new Map<number, { x: number; y: number }>();
+    let pinch: { d: number; x: number; y: number } | null = null;
+    const pinchNow = () => {
+      const [a, c] = [...fingers.values()];
+      return { d: Math.max(1, Math.hypot(a.x - c.x, a.y - c.y)), x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 };
+    };
     const down = (e: PointerEvent) => {
       if (e.button !== 0) return;
+      if (e.pointerType === 'touch') {
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (fingers.size === 2) {
+          stopGlide();
+          press = null;
+          trail = [];
+          pinch = pinchNow();
+          box.setPointerCapture(e.pointerId);
+          box.dataset.dragging = '';
+          b.hold(true);
+          return;
+        }
+        if (fingers.size > 2) return;
+      }
       // (a hand on the moving covers stops them where they are)
       stopGlide();
-      press = { id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      press = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        lx: e.clientX,
+        ly: e.clientY,
+        moved: false,
+        album: (e.target as HTMLElement).closest<HTMLElement>('[data-album]')?.dataset.album,
+      };
       trail = [[e.timeStamp, e.clientX, e.clientY]];
       b.hold(true);
     };
     const move = (e: PointerEvent) => {
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && fingers.size >= 2) {
+        const now = pinchNow();
+        b.zoomBy(now.d / pinch.d, now.x, now.y);
+        b.panBy(now.x - pinch.x, now.y - pinch.y);
+        pinch = now;
+        return;
+      }
       if (!press || e.pointerId !== press.id) return;
       const slop = e.pointerType === 'mouse' ? CLICK_SLOP : TOUCH_SLOP;
       if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > slop) {
@@ -197,9 +249,26 @@ function PosterWall({ leaving }: { leaving: boolean }) {
       press.ly = e.clientY;
     };
     const up = (e: PointerEvent) => {
+      fingers.delete(e.pointerId);
+      if (pinch) {
+        if (fingers.size < 2) {
+          pinch = null;
+          delete box.dataset.dragging;
+          // (the finger left is not a tap: it opens nothing as it lifts)
+          b.hold(false);
+        }
+        return;
+      }
       if (!press || e.pointerId !== press.id) return;
-      const moved = press.moved;
+      const moved = press.moved,
+        album = press.album;
       press = null;
+      // (a press that hardly moved, lifted where it began: its album opens)
+      if (!moved && album !== undefined && e.type === 'pointerup') {
+        b.hold(false);
+        openAlbumKey(album);
+        return;
+      }
       delete box.dataset.dragging;
       // (let go moving: the speed of its last moments carries on — from the earliest place in them, or the last before
       // them where the samples are few, to where it was let go; let go still — or after a pause — nothing does)
@@ -218,16 +287,6 @@ function PosterWall({ leaving }: { leaving: boolean }) {
         v.x = v.y = 0;
         b.hold(false);
       }
-      // (the click that follows a drag's release is not one on the cover it ends over)
-      if (moved) {
-        box.dataset.dragged = '';
-        setTimeout(() => delete box.dataset.dragged, 0);
-      }
-    };
-    const click = (e: MouseEvent) => {
-      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-album]');
-      if (!el || box.dataset.dragged) return;
-      openAlbum(el);
     };
     // (a poster is a button to the keys as well: Enter or Space opens its album)
     const key = (e: KeyboardEvent) => {
@@ -238,17 +297,19 @@ function PosterWall({ leaving }: { leaving: boolean }) {
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      // (a line or a page of the wheel as pixels; each step a push the glide spends, so steps flow into one another)
+      // (a line or a page of the wheel as pixels: up and down it zooms about the pointer — a touchpad's pinch comes as
+      // the same with Ctrl —, sideways each step a push the glide spends, so steps flow into one another)
       const unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1;
-      v.x -= e.deltaX * unit * WHEEL_PUSH;
-      v.y -= e.deltaY * unit * WHEEL_PUSH;
-      startGlide();
+      if (e.deltaY) b.zoomBy(Math.exp(-e.deltaY * unit * WHEEL_ZOOM * (e.ctrlKey ? 4 : 1)), e.clientX, e.clientY);
+      if (e.deltaX) {
+        v.x -= e.deltaX * unit * WHEEL_PUSH;
+        startGlide();
+      }
     };
     box.addEventListener('pointerdown', down);
     box.addEventListener('pointermove', move);
     box.addEventListener('pointerup', up);
     box.addEventListener('pointercancel', up);
-    box.addEventListener('click', click);
     box.addEventListener('keydown', key);
     box.addEventListener('wheel', wheel, { passive: false });
     return () => {
@@ -258,7 +319,6 @@ function PosterWall({ leaving }: { leaving: boolean }) {
       box.removeEventListener('pointermove', move);
       box.removeEventListener('pointerup', up);
       box.removeEventListener('pointercancel', up);
-      box.removeEventListener('click', click);
       box.removeEventListener('keydown', key);
       box.removeEventListener('wheel', wheel);
     };
@@ -361,7 +421,9 @@ function poster(t: WallTile): HTMLElement {
  *  straight away under the wall as it leaves — the library's own shelf left as it was, and no turn of its page. */
 function openAlbum(el: HTMLElement) {
   const key = el.dataset.album;
-  if (key === undefined) return;
+  if (key !== undefined) openAlbumKey(key);
+}
+function openAlbumKey(key: string) {
   rememberSpot({ kind: 'album', key });
   turnAtOnce();
   ui.set({ page: 'library', detail: { kind: 'album', key }, layer: 'none', queue: false });

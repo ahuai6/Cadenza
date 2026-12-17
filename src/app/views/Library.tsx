@@ -752,7 +752,7 @@ export const TrackList = memo(function TrackList({
   onReorder?: ((ids: string[]) => void) | null;
 }) {
   const cur = useStore(player, (x) => x.id),
-    playing = useStore(player, (x) => x.playing),
+    playing = useStore(player, (x) => x.going),
     favs = useStore(lib, (x) => x.favorites);
   const fav = useMemo(() => new Set(favs), [favs]);
   // choosing several (selection.ts): this list's own id; the songs chosen while it chooses (null: it does not)

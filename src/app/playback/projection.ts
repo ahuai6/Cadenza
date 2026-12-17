@@ -53,6 +53,9 @@ export const projection = createStore({
   index: -1,
   loading: false,
   playing: false,
+  /** playing as the lists and covers show it: playing, or meant to play and only waiting for sound (a seek or a
+   *  drag of the bar, a short stall; `paused` with the intent kept is only ever that moment), so a seek does not drop the playing row's frame and spectrum for a moment */
+  going: false,
   intent: false,
   duration: 0,
   phase: 'idle' as Phase,
