@@ -1,7 +1,8 @@
 // A USB DAC driven by the app: the music's PCM in Media3's encodings in, the device's own format out over isochronous
 // transfers, bit for bit where the formats allow (16-bit into 16 or wider, 24-bit — also as 32-bit float, which holds
-// 24 bits exactly — into 24 or 32). A rate the device lacks is resampled; that and a narrower device are the only ways
-// a sample changes.
+// 24 bits exactly — into 24 or 32). Nothing else is played: a song whose rate the device lacks, or that has more bits
+// than the device takes, is refused (5.0.3, the listener's decision on audit D02: refuse rather than resample or cut —
+// the listener is told to use the standard output for it), and the volume is only ever the device's own.
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -115,8 +116,6 @@ struct Conv {
     ch: usize,
     fmt: SFmt,
     rs: Option<Resample>,
-    /// the volume applied to the samples where the device has none of its own (1: untouched)
-    gain: f64,
 }
 
 struct Resample {
@@ -179,10 +178,6 @@ impl Conv {
             let b = self.enc.bytes();
             let mut l = self.enc.read(&s[..b]);
             let mut r = if self.ch > 1 { self.enc.read(&s[b..2 * b]) } else { l };
-            if self.gain != 1.0 {
-                l = (l as f64 * self.gain).round() as i32;
-                r = (r as f64 * self.gain).round() as i32;
-            }
             match self.rs.as_mut() {
                 None => {
                     put(self.fmt, l, &mut ring.buf);
@@ -226,8 +221,6 @@ pub struct Dac {
     clocks: Vec<(u8, Vec<u32>)>,
     stream: Option<Stream>,
     error: String,
-    /// the volume as the samples carry it, kept for the next stream (no hardware volume)
-    soft_gain: f64,
     /// the hardware volume's range (1/256 dB), read once
     hw_range: Option<(i16, i16)>,
 }
@@ -245,7 +238,7 @@ impl Dac {
             }
         }
         let hw_range = desc.volume.and_then(|unit| volume_range(bus.as_ref(), &desc, unit));
-        Ok(Dac { bus, desc, high, clocks, stream: None, error: String::new(), soft_gain: 1.0, hw_range })
+        Ok(Dac { bus, desc, high, clocks, stream: None, error: String::new(), hw_range })
     }
     fn clock_of(&self, a: &Alt) -> &[u32] {
         match a.rates {
@@ -267,30 +260,18 @@ impl Dac {
         out.sort_by_key(|(r, f)| (*r, f.valid(), f.bytes()));
         out
     }
-    /// The device rate and format for an input: its own rate where the device has it, in a format that holds every bit
-    /// (the narrowest such); else the nearest rate of its family (resampled).
+    /// The device format for an input: the song's own rate, in a format that holds every bit (the narrowest such).
+    /// None when the device has no such setting — the song is not played on it (no resampling, no bits cut).
     pub fn choose(&self, rate: u32, enc: Enc) -> Option<(u32, SFmt)> {
-        let all = self.formats();
-        let holds = |f: &SFmt| f.valid() >= enc.bits();
-        let best_at = |r: u32| {
-            let at: Vec<SFmt> = all.iter().filter(|(x, _)| *x == r).map(|(_, f)| *f).collect();
-            at.iter().copied().filter(holds).min_by_key(|f| (f.valid(), f.bytes())).or_else(|| at.iter().copied().max_by_key(|f| f.valid()))
-        };
-        if let Some(f) = best_at(rate) {
-            return Some((rate, f));
-        }
-        let family = |r: u32| r % 44_100 == 0;
-        let mut rates: Vec<u32> = all.iter().map(|(r, _)| *r).collect();
-        rates.dedup();
-        let pick = rates.iter().copied().filter(|r| family(*r) == family(rate) && *r >= rate).min()
-            .or_else(|| rates.iter().copied().filter(|r| *r >= rate).min())
-            .or_else(|| rates.iter().copied().max())?;
-        best_at(pick).map(|f| (pick, f))
+        self.formats()
+            .into_iter()
+            .filter(|(r, f)| *r == rate && f.valid() >= enc.bits())
+            .min_by_key(|(_, f)| (f.valid(), f.bytes()))
     }
     /// Start a stream for input at `rate`, `ch` channels, `enc`: the device rate it plays at.
     pub fn start(&mut self, rate: u32, ch: usize, enc: Enc) -> Result<u32, String> {
         self.halt();
-        let (dev_rate, fmt) = self.choose(rate, enc).ok_or("the device plays none of this")?;
+        let (dev_rate, fmt) = self.choose(rate, enc).ok_or("inexact: the device has no setting for this song as it is")?;
         let alt = self.desc.alts.iter()
             .find(|a| a.ch == 2 && a.format() == Some(fmt) && a.takes(dev_rate, self.clock_of(a)))
             .cloned()
@@ -330,8 +311,7 @@ impl Dac {
                 skip,
             }
         });
-        let gain = self.stream.as_ref().map_or(self.soft_gain, |s| s.conv.gain);
-        let conv = Conv { enc, ch: ch.max(1), fmt, rs, gain };
+        let conv = Conv { enc, ch: ch.max(1), fmt, rs };
         let (bus, s2, a2, high) = (self.bus.clone(), shared.clone(), alt.clone(), self.high);
         let thread = std::thread::Builder::new().name("usb-audio".into()).spawn(move || {
             if let Err(e) = run(bus.as_ref(), &a2, high, &s2) {
@@ -341,27 +321,17 @@ impl Dac {
         self.stream = Some(Stream { shared, thread: Some(thread), alt, conv });
         Ok(dev_rate)
     }
-    /// The volume (linear, 0..1): on the device's own volume control where it has one (the samples untouched); else on
-    /// the samples, which then stay untouched only at 1. True when the device took it.
+    /// The volume (linear, 0..1), on the device's own volume control. False when the device has none or did not take
+    /// it: the samples are never scaled here (the app refuses such a device: UsbDirect.kt).
     pub fn set_volume(&mut self, gain: f64) -> bool {
         let gain = gain.clamp(0.0, 1.0);
         if let (Some(unit), Some((lo, hi))) = (self.desc.volume, self.hw_range) {
             let db256 = if gain <= 0.0 { lo as f64 } else { (20.0 * gain.log10() * 256.0).clamp(lo as f64, hi as f64) };
             let mut v = (db256.round() as i16).to_le_bytes();
             let index = (unit as u16) << 8 | self.desc.control as u16;
-            if self.bus.control(0x21, 0x01, 0x0200, index, &mut v).is_ok() {
-                self.set_soft(1.0);
-                return true;
-            }
+            return self.bus.control(0x21, 0x01, 0x0200, index, &mut v).is_ok();
         }
-        self.set_soft(gain);
         false
-    }
-    fn set_soft(&mut self, gain: f64) {
-        self.soft_gain = gain;
-        if let Some(s) = self.stream.as_mut() {
-            s.conv.gain = gain;
-        }
     }
     /// Input bytes into the ring (whole frames, as many as fit): the bytes taken.
     pub fn write(&mut self, data: &[u8]) -> usize {
@@ -652,7 +622,9 @@ mod tests {
     }
 
     #[test]
-    fn without_a_hardware_volume_the_samples_carry_it_and_full_volume_leaves_them_untouched() {
+    fn without_a_hardware_volume_the_samples_are_never_scaled() {
+        // (5.0.3, audit D02: a device with no volume of its own used to get the volume on its samples; now it is
+        // refused by the app and the samples always go untouched)
         let (fake, mut dac) = dac(&[48_000]);
         assert!(!dac.set_volume(0.5));
         dac.start(48_000, 2, Enc::S16).unwrap();
@@ -665,10 +637,7 @@ mod tests {
         dac.halt();
         let s = fake.state.lock().unwrap();
         let got: Vec<i32> = s.received.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).filter(|v| *v != 0).collect();
-        assert!(got.len() >= 4800 && got.iter().all(|v| v.abs() == 0x2000 << 16), "{:?}", &got[..4]);
-        drop(s);
-        // at full volume the samples go untouched (checked bit for bit in the 24-bit test)
-        assert!(!dac.set_volume(1.0));
+        assert!(got.len() >= 4800 && got.iter().all(|v| v.abs() == 0x4000 << 16), "{:?}", &got[..4]);
     }
 
     #[test]
@@ -691,26 +660,12 @@ mod tests {
     }
 
     #[test]
-    fn a_rate_the_dac_lacks_is_resampled_and_closing_gives_the_device_back() {
+    fn a_rate_the_dac_lacks_is_refused_and_closing_gives_the_device_back() {
+        // (5.0.3, audit D02: such a song used to be resampled to the device's rate; now it is not played on the device)
         let (fake, mut dac) = dac(&[96_000]);
-        assert_eq!(dac.choose(44_100, Enc::S16), Some((96_000, SFmt::I32v24)));
-        assert_eq!(dac.start(44_100, 1, Enc::S16).unwrap(), 96_000);
-        let tone: Vec<u8> = (0..44_100).flat_map(|i| (((i as f64 * 0.1).sin() * 8000.0) as i16).to_le_bytes()).collect();
-        dac.set_playing(true);
-        let mut at = 0;
-        while at < tone.len() {
-            at += dac.write(&tone[at..]);
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        while !dac.drain() {
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        // a second of the song is a second at the device's rate, to the frame
-        while dac.queued_frames() > 0 {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        std::thread::sleep(Duration::from_millis(30));
-        assert_eq!(dac.played().0, 96_000);
+        assert_eq!(dac.choose(44_100, Enc::S16), None);
+        assert!(dac.start(44_100, 2, Enc::S16).unwrap_err().starts_with("inexact"));
+        assert_eq!(dac.choose(96_000, Enc::S16), Some((96_000, SFmt::I32v24)));
         dac.close();
         let s = fake.state.lock().unwrap();
         assert_eq!(s.reattached, vec![0, 1]);

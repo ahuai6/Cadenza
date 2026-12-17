@@ -225,7 +225,20 @@ transport.subscribe((s, previous) => {
     // (an online song that could not be fetched says why; a fetch withdrawn says nothing)
     if (s.error?.startsWith('online:')) {
       if (s.error !== 'online:canceled') toast(whyText(s.error.slice(7)), 4200);
-    } else toast(tx(s.error === 'hifi-down' ? 's.hifi.down' : 'aud.bad'));
+    } else if (s.error?.startsWith('direct:'))
+      // (the phone's own USB driver would not play it bit for bit: why, and the standard output suggested — 5.0.3,
+      // audit D02)
+      toast(
+        tx(
+          s.error === 'direct:volume'
+            ? 's.hifi.directVolume'
+            : s.error === 'direct:inexact'
+              ? 's.hifi.directInexact'
+              : 's.hifi.directNo',
+        ),
+        6000,
+      );
+    else toast(tx(s.error === 'hifi-down' ? 's.hifi.down' : 'aud.bad'));
   }
   engine.transportChanged();
 });

@@ -3,14 +3,15 @@
   /* (no ground of their own: the panels are the mosaic of the scene behind them and their words, outlined, read on it
      — 4.2, the listener: the space's interface without a fill, only the mosaic; it was 76% of the float colour) */
   --space-opacity: 0%;
-  /* the words' outline: a rounded hair of the opposite tone round every glyph, so white words hold on a light patch
-     of the mosaic and black ones on a dark patch. Eight shadows a hair out round the glyph, each softened a little,
-     make one smooth ring: a text stroke has mitred joins only, and on a phone's dense screen every corner of a
-     character came out spiky (the listener, 2026-12-11). Nothing is drawn over the glyph itself. Dense reading (the
-     settings, a song's details) takes a thinner one over a calmer mosaic (data-mosaic="dense", passes.ts). */
-  --space-stroke: 1.1px;
-  --space-soft: 0.7px;
-  --space-outline: rgb(0 0 0 / 0.5);
+  /* the words' halo: a soft glow of the opposite tone under every glyph, so white words hold on a light patch of the
+     mosaic and black ones on a dark patch — as the classic settings' words on the glass are (5.0.3, the listener: the
+     eight-point outline read as a hard rim). Three layers: a hair close in for the letters' edges, a near glow and a
+     wide one that fades into the mosaic. Dense reading (the settings, a song's details) takes a smaller one over a
+     calmer mosaic (data-mosaic="dense", passes.ts). */
+  --space-halo-near: 4px;
+  --space-halo-far: 11px;
+  --space-outline: rgb(0 0 0 / 0.55);
+  --space-outline-soft: rgb(0 0 0 / 0.35);
   --space-fill: color-mix(in oklab, var(--float) var(--space-opacity), transparent);
   /* the element grey of the panels (buttons, fields, dropdowns): the ink at a low strength reads on any ground */
   --space-inset: color-mix(in oklab, var(--fg) 8%, transparent);
@@ -18,25 +19,19 @@
   --space-blur: blur(18px);
 }
 :root[data-shell='space'][data-theme='light'] {
-  --space-outline: rgb(255 255 255 / 0.8);
+  --space-outline: rgb(255 255 255 / 0.85);
+  --space-outline-soft: rgb(255 255 255 / 0.55);
 }
 .space-root,
 :root[data-shell='space'] :is(.glass, [role='dialog'], [role='menu'], [role='listbox'], [data-mosaic]) {
-  /* (the ring's eight points: the stroke's width on the axes, 0.707 of it on the diagonals) */
-  --sd: calc(var(--space-stroke) * 0.707);
   text-shadow:
-    var(--space-stroke) 0 var(--space-soft) var(--space-outline),
-    calc(-1 * var(--space-stroke)) 0 var(--space-soft) var(--space-outline),
-    0 var(--space-stroke) var(--space-soft) var(--space-outline),
-    0 calc(-1 * var(--space-stroke)) var(--space-soft) var(--space-outline),
-    var(--sd) var(--sd) var(--space-soft) var(--space-outline),
-    calc(-1 * var(--sd)) var(--sd) var(--space-soft) var(--space-outline),
-    var(--sd) calc(-1 * var(--sd)) var(--space-soft) var(--space-outline),
-    calc(-1 * var(--sd)) calc(-1 * var(--sd)) var(--space-soft) var(--space-outline);
+    0 0 1px var(--space-outline),
+    0 0 var(--space-halo-near) var(--space-outline),
+    0 0 var(--space-halo-far) var(--space-outline-soft);
 }
 :root[data-shell='space'] [data-mosaic='dense'] {
-  --space-stroke: 0.8px;
-  --space-soft: 0.6px;
+  --space-halo-near: 3px;
+  --space-halo-far: 8px;
 }
 .space-root {
   --surface: var(--space-fill);
@@ -244,7 +239,10 @@
 }
 .space-root .player .t :is(b, span) {
   translate: 0 3px;
-  overflow: hidden;
+  /* (a line cut short clips at its own box, and a halo clipped there reads as cut straight along the words' edges —
+     the listener: overflow: clip keeps the ellipsis, its margin lets the glow out past the box, never the words) */
+  overflow: clip;
+  overflow-clip-margin: var(--space-halo-far);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

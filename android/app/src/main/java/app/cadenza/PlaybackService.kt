@@ -5,6 +5,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.Player
@@ -22,12 +25,34 @@ import java.util.concurrent.Executors
 
 /**
  * Keeps the app playing out of sight and gives the system its media controls: the notification, the lock screen,
- * headphone and car buttons (Media3's session around [NativePlayer]'s player). The service goes to the foreground by
- * itself while a song plays and leaves it when playing stops.
+ * headphone and car buttons (Media3's session around [NativePlayer]'s player). The service is in the foreground while a
+ * song plays, and stays there for a while after it is paused ([KEEP_PAUSED_MS]): left to Media3 it leaves the
+ * foreground on the pause, and some phones then freeze or end the app within minutes — the notification's buttons did
+ * nothing and the app came back black (5.0.3, audit D09/D11, the listener's phone). After that while the notification
+ * can be swiped away as usual.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
+    companion object {
+        /** how long a paused song keeps the app in the foreground (ms) */
+        private const val KEEP_PAUSED_MS = 15 * 60 * 1000L
+    }
+
     private var session: MediaSession? = null
+    private val main = Handler(Looper.getMainLooper())
+    /** when the player last stopped playing (uptime ms; 0: it plays, or holds nothing) */
+    private var pausedAt = 0L
+    private val letGo = Runnable { session?.let { onUpdateNotification(it, false) } }
+    private val watch = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            main.removeCallbacks(letGo)
+            if (isPlaying) pausedAt = 0L
+            else {
+                pausedAt = SystemClock.uptimeMillis()
+                main.postDelayed(letGo, KEEP_PAUSED_MS + 1000)
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -48,11 +73,22 @@ class PlaybackService : MediaSessionService() {
             .setBitmapLoader(CoverLoader())
             .build()
             .also(::addSession)
+        NativePlayer.exo.addListener(watch)
+    }
+
+    /** Media3 asks the foreground only while playing: a song paused a moment ago, still held, keeps it too. */
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        val player = NativePlayer.exo
+        val keep = !player.isPlaying && player.mediaItemCount > 0 && pausedAt > 0 &&
+            SystemClock.uptimeMillis() - pausedAt < KEEP_PAUSED_MS
+        super.onUpdateNotification(session, startInForegroundRequired || keep)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        main.removeCallbacks(letGo)
+        NativePlayer.exo.removeListener(watch)
         session?.release()
         session = null
         super.onDestroy()

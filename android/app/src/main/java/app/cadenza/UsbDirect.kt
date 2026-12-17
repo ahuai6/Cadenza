@@ -40,8 +40,10 @@ import kotlin.math.pow
  * its sounds and other apps' do not reach the DAC; the device is given back whenever the player stops (the space's
  * listening without headphones plays through the system again) and on leaving Hi-Fi.
  *
- * The volume: the DAC's own volume control where it has one (the samples untouched); else on the samples, untouched at
- * full volume. The phone's volume keys keep working: the system's music volume is followed.
+ * Bit for bit or not at all (5.0.3, the listener's decision on audit D02): a device with no volume control of its own
+ * is not held (its samples would have to carry the volume), and a song the device cannot take as it is — its rate, its
+ * bits — is not played on it. Either way the page is told why ([refusal]) and suggests the standard output. The volume
+ * is the DAC's own; the phone's volume keys keep working: the system's music volume is followed.
  */
 @OptIn(UnstableApi::class)
 object UsbDirect {
@@ -98,6 +100,10 @@ object UsbDirect {
     private var systemGain = 1f
     private var output: Output? = null
     private val releaseLater = Runnable { release() }
+    /** why the last hold or stream was refused ("volume": no volume of its own; "inexact": the song is not one the
+     *  device takes as it is; "denied": no permission; "unsupported": not a device the driver plays), until read */
+    @Volatile
+    var refusal: String? = null
     /** told when the device is held or given back (the page's Hi-Fi state follows) */
     var onChange: (() -> Unit)? = null
 
@@ -140,21 +146,21 @@ object UsbDirect {
     }
 
     /**
-     * Hold `to` for Hi-Fi. `done(true)` once held — at once where the listener has already allowed the app the device,
-     * else after the system asks them; `done(false)` when it cannot be (no permission, not a device the driver plays).
+     * Hold `to` for Hi-Fi. `done(null)` once held — at once where the listener has already allowed the app the device,
+     * else after the system asks them; `done(why)` when it is not held (see [refusal] for the reasons).
      */
-    fun hold(to: AudioDeviceInfo, done: (Boolean) -> Unit) {
+    fun hold(to: AudioDeviceInfo, done: (String?) -> Unit) {
         main.removeCallbacks(releaseLater)
-        if (holds(to)) return done(true)
+        if (holds(to)) return done(null)
         release()
-        if (!loaded) return done(false)
-        val dev = deviceFor(to) ?: return done(false)
+        if (!loaded) return done("unsupported")
+        val dev = deviceFor(to) ?: return done("unsupported")
         if (usb.hasPermission(dev)) return done(open(dev, to))
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 app.unregisterReceiver(this)
                 val ok = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                done(ok && open(dev, to))
+                done(if (ok) open(dev, to) else "denied")
             }
         }
         val filter = IntentFilter(PERMISSION)
@@ -165,8 +171,9 @@ object UsbDirect {
         usb.requestPermission(dev, PendingIntent.getBroadcast(app, 0, intent, PendingIntent.FLAG_MUTABLE))
     }
 
-    private fun open(dev: UsbDevice, info: AudioDeviceInfo): Boolean {
-        val c = usb.openDevice(dev) ?: return false
+    /** Take the device: null when held, else why not. */
+    private fun open(dev: UsbDevice, info: AudioDeviceInfo): String? {
+        val c = usb.openDevice(dev) ?: return "unsupported"
         val audioIfaces = (0 until dev.interfaceCount).map(dev::getInterface)
             .filter { it.interfaceClass == UsbConstants.USB_CLASS_AUDIO }
         // (force: the system's audio driver is detached from each interface)
@@ -177,7 +184,7 @@ object UsbDirect {
             Log.w(TAG, "the device was not taken: ${if (got.isEmpty()) "no interface claimed" else nLastError()}")
             got.forEach { c.releaseInterface(it) }
             c.close()
-            return false
+            return "unsupported"
         }
         synchronized(lock) {
             handle = h
@@ -185,10 +192,16 @@ object UsbDirect {
             claimed = got
             held = info
         }
-        Log.i(TAG, "holding ${dev.productName}: ${nFormats(h)}")
         applyVolume()
+        // (no volume of its own: the samples would have to carry it — given back at once)
+        if (!hardwareVolume) {
+            Log.i(TAG, "${dev.productName} has no volume of its own: not held")
+            release()
+            return "volume"
+        }
+        Log.i(TAG, "holding ${dev.productName}: ${nFormats(h)}")
         main.post { onChange?.invoke() }
-        return true
+        return null
     }
 
     /** The player stopped: the device given back soon after, unless Hi-Fi plays again first. */
@@ -240,9 +253,10 @@ object UsbDirect {
         if (j.isEmpty()) return null
         val a = JSONArray(j)
         val (devRate, bits, bytes) = Triple(a.getInt(0), a.getInt(1), a.getInt(2))
-        // (untouched: the song's rate, every bit it has, and the volume on the device or full)
+        // (untouched: only a song the device takes as it is is chosen, and the volume is the device's — the samples are
+        // never scaled)
         val sourceBits = when (e) { 16 -> 16; 32 -> 32; else -> 24 }
-        val exact = devRate == rate && bits >= sourceBits && (hardwareVolume || playerGain * systemGain >= 1f)
+        val exact = devRate == rate && bits >= sourceBits && hardwareVolume
         return UsbOutput.Applied(devRate, encoding, 2, exact, held?.productName?.toString() ?: "", bits, bytes * 8)
     }
 
@@ -292,7 +306,11 @@ object UsbDirect {
             val ch = Integer.bitCount(c.channelMask).coerceIn(1, 2)
             val rate = synchronized(lock) {
                 if (handle == 0L) 0 else nStart(handle, c.sampleRate, ch, enc).also {
-                    if (it == 0) Log.w(TAG, "no stream: ${nError(handle)}")
+                    if (it == 0) {
+                        val why = nError(handle)
+                        Log.w(TAG, "no stream: $why")
+                        refusal = if (why.startsWith("inexact")) "inexact" else "unsupported"
+                    }
                 }
             }
             if (rate == 0) throw AudioOutputProvider.InitializationException()

@@ -108,7 +108,9 @@
 .folders span {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  /* (clipped with room for the words' halo: space.css) */
+  overflow: clip;
+  overflow-clip-margin: var(--space-halo-far, 8px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

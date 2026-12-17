@@ -325,4 +325,13 @@ if (L) {
   });
   // (a page just started knows of nothing playing: the player lets go of whatever it held)
   send({ op: 'hello' });
+  // (the setting "drive the USB device directly" turned while a song is on Hi-Fi: the player changes over now, not from
+  // the next song — 5.0.3, the listener's decision on audit D02)
+  let direct = settings.get().usbDirect === true;
+  settings.subscribe((s) => {
+    const on = s.usbDirect === true;
+    if (on === direct) return;
+    direct = on;
+    if (active?.output.route === 'hifi') send({ op: 'direct', on });
+  });
 }

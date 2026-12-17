@@ -2,6 +2,7 @@ package app.cadenza
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceInfo
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Handler
@@ -68,7 +69,12 @@ object NativePlayer {
     /** how long the player ignores "becoming noisy" after the app takes or gives back a DAC */
     private const val NOISY_HOLD_MS = 2000L
     /** how long the page has to carry out a media control before the player does what it can itself */
-    private const val CONTROL_GRACE_MS = 350L
+    /** how long the page has to move to another song for the media controls' next or previous before the player does */
+    private const val PAGE_GRACE_MS = 1200L
+    /** how long a stopped song is held, silent, for the next one to take its place (ms) */
+    private const val CLEAR_AFTER_MS = 800L
+    /** a place this close to where the song stands is where it stands (s) */
+    private const val RESUME_SLACK_S = 0.25
     /** how far from the asked place the song may stand before a seek the page did not carry out is made here (s) */
     private const val SEEK_SLACK_S = 1.0
 
@@ -167,19 +173,16 @@ object NativePlayer {
             when (op) {
                 // a page that has just started knows of nothing playing: nothing plays on that it cannot stop
                 "hello" -> {
+                    main.removeCallbacks(clearLater)
                     clear()
                     UsbDirect.release()
                 }
                 "load" -> load(o, seq)
+                "direct" -> setDirect(o.optBoolean("on"))
                 "queue" -> queue(o, seq)
                 "play" -> play(o, seq)
                 "pause" -> if (seq == current()) exo.pause()
-                "stop" -> {
-                    stop(seq)
-                    // (nothing plays here now: a DAC the app holds goes back to the system — the page may play through
-                    // it next, as the space does without headphones)
-                    if (exo.mediaItemCount == 0) UsbDirect.releaseSoon()
-                }
+                "stop" -> stop(seq)
                 "gain" -> {
                     volume = o.optDouble("g", 1.0).toFloat()
                     songs[seq]?.balance = o.optDouble("balance", 1.0).toFloat()
@@ -208,16 +211,49 @@ object NativePlayer {
         }
         if (to != null && direct && !UsbDirect.holds(to)) {
             quietly {
-                UsbDirect.hold(to) { held ->
+                UsbDirect.hold(to) { why ->
+                    if (UsbOutput.device?.id != to.id) return@hold
                     // (held after the system asked the listener: the stream opened meanwhile moves over)
-                    if (held && UsbOutput.device?.id == to.id) {
-                        exo.setPreferredAudioDevice(null)
-                        exo.setPreferredAudioDevice(to)
-                    }
+                    if (why == null) reroute(to)
+                    // (not held: nothing plays on the device another way — the page says why and suggests the standard
+                    // output; 5.0.3, audit D02)
+                    else refuse(why)
                 }
             }
         }
         return true
+    }
+
+    /** The stream moved to the output chosen for `to` now (Media3 configures it again: the driver's or the system's). */
+    private fun reroute(to: AudioDeviceInfo?) {
+        exo.setPreferredAudioDevice(null)
+        exo.setPreferredAudioDevice(to)
+    }
+
+    /** The app's own driver refused (see [UsbDirect.refusal]): playback stops and the page is told why. */
+    private fun refuse(why: String) {
+        UsbDirect.refusal = null
+        val seq = current()
+        exo.pause()
+        tell(JSONObject().put("e", "error").put("seq", seq).put("epoch", epoch).put("msg", "direct:$why"))
+    }
+
+    /** The setting "drive the USB device directly" changed while a song is on Hi-Fi: the change made now (5.0.3, the
+     *  listener: at once, a short break in the song rather than from the next one). */
+    private fun setDirect(on: Boolean) {
+        val to = UsbOutput.device ?: return
+        quietly {
+            if (on) {
+                if (UsbDirect.holds(to)) return@quietly
+                UsbDirect.hold(to) { why ->
+                    if (UsbOutput.device?.id != to.id) return@hold
+                    if (why == null) reroute(to) else refuse(why)
+                }
+            } else if (UsbDirect.holds(to)) {
+                UsbDirect.release()
+                reroute(to)
+            }
+        }
     }
 
     /** The system's driver taken from or given back to a DAC looks to it like the device unplugged: the player does
@@ -233,13 +269,22 @@ object NativePlayer {
 
     /** A song in place of whatever was there, at `at` seconds, paused; `ready` follows once it can play. */
     private fun load(o: JSONObject, seq: Int) {
-        clear()
+        // (the song before is replaced, not stopped first: the player never stands empty between two songs, so the
+        // system's controls stay up and steady through a change of song — 5.0.3, audit D09: they vanished and came back,
+        // and a phone could refuse the service its foreground again in between)
+        main.removeCallbacks(clearLater)
+        songs.clear()
+        told.clear()
+        levelDb = SILENT_DB
         // (no USB output to be had: the load ends with that error — the page decides what plays instead, nothing is
         // prepared here meanwhile; audit D13)
-        if (!useHifi(if (o.has("hifi") && !o.isNull("hifi")) o.getString("hifi") else null, o.optBoolean("direct"), seq)) return
+        if (!useHifi(if (o.has("hifi") && !o.isNull("hifi")) o.getString("hifi") else null, o.optBoolean("direct"), seq)) {
+            clear()
+            return
+        }
         songs[seq] = Song(seq, o.optDouble("balance", 1.0).toFloat(), o.optDouble("fade", 0.0))
-        exo.setMediaItem(item(o, seq), (o.optDouble("at", 0.0) * 1000).toLong())
         exo.playWhenReady = false
+        exo.setMediaItem(item(o, seq), (o.optDouble("at", 0.0) * 1000).toLong())
         exo.prepare()
         applyVolume()
         startService()
@@ -262,15 +307,30 @@ object NativePlayer {
         tookPlayAt = null
         val at = if (o.has("at")) o.getDouble("at") else null
         val stale = at != null && took != null && exo.isPlaying && abs(at - took) <= SEEK_SLACK_S
-        if (at != null && !stale) exo.seekTo((at * 1000).toLong())
+        // (a place the song already stands at is not sought again: the player would empty its buffer for nothing — the
+        // page following a seek the media controls made, 5.0.3)
+        val there = at != null && abs(exo.currentPosition / 1000.0 - at) <= RESUME_SLACK_S
+        if (at != null && !stale && !there) exo.seekTo((at * 1000).toLong())
         exo.play()
         report()
     }
 
+    /** The song held stopped: silent at once, and let go a moment later unless another song is loaded first (a change
+     *  of song is a stop and a load: the controls are not taken down in between). */
     private fun stop(seq: Int) {
         val at = indexOf(seq)
         if (at < 0) return
-        if (at == exo.currentMediaItemIndex) clear() else dropAt(at)
+        if (at != exo.currentMediaItemIndex) return dropAt(at)
+        exo.pause()
+        main.removeCallbacks(clearLater)
+        main.postDelayed(clearLater, CLEAR_AFTER_MS)
+    }
+
+    private val clearLater = Runnable {
+        clear()
+        // (nothing plays here now: a DAC the app holds goes back to the system — the page may play through it next, as
+        // the space does without headphones)
+        UsbDirect.releaseSoon()
     }
 
     private fun clear() {
@@ -369,41 +429,43 @@ object NativePlayer {
         runCatching { to.postMessage(o.toString()) }
     }
 
-    /** A command from the system's media controls (notification, lock screen, headphones). The page carries it out —
-     *  its queue and its state are the ones that are true — and if it has not within a moment, its renderer frozen or
-     *  gone while the app was out of sight, the player does what it can on its own: play, pause, a place in the song
-     *  (the next and previous songs are the page's queue's). The page asked first, it finds the player as it left it
-     *  when it wakes and follows from there; the player acting first, the page's own play on waking would set the song
-     *  back to where the page last saw it. (2026-12-11: after a while away the controls did nothing, a listener's phone) */
+    /** A command from the system's media controls (notification, lock screen, headphones). Play, pause and a place in
+     *  the song are the player's own: done here at once, so the controls show what happened whatever the page is
+     *  doing, and the page told to follow (5.0.3, audit D09: with the page frozen out of sight they waited on it, and
+     *  the notification's bar sprang back). Next and previous are the page's queue's: asked of the page, and if it has
+     *  not moved within a moment — frozen, or gone — the player moves on to the song it already holds next, or to the
+     *  start of this one. */
     fun control(op: String, at: Double? = null) {
-        ask(op, at)
-        if (op == "next" || op == "prev") return
-        main.postDelayed({ unanswered(op, at) }, CONTROL_GRACE_MS)
-    }
-
-    /** where the song stood when the player took up a play the page had not answered (s; null: it has not): the page,
-     *  woken, carries the command out late, sending the place it last saw — the song set back by as long as it was
-     *  frozen. That one place is not taken. */
-    private var tookPlayAt: Double? = null
-
-    private fun unanswered(op: String, at: Double?) {
-        if (!::exo.isInitialized || current() < 0) return
-        val done = when (op) {
-            "play" -> exo.playWhenReady
-            "pause" -> !exo.playWhenReady
-            "seek" -> at == null || abs(exo.currentPosition / 1000.0 - at) <= SEEK_SLACK_S
-            else -> true
-        }
-        if (done) return
-        Log.w(TAG, "the page did not carry out '$op' from the media controls: done by the player")
+        if (!::exo.isInitialized) return ask(op, at)
+        val was = current()
         when (op) {
             "play" -> {
                 tookPlayAt = exo.currentPosition / 1000.0
                 exo.play()
             }
             "pause" -> exo.pause()
-            "seek" -> exo.seekTo((at!! * 1000).toLong())
+            "seek" -> if (at != null) {
+                exo.seekTo((at * 1000).toLong())
+                tookPlayAt = at
+            }
         }
+        if (op == "play" || op == "pause" || op == "seek") report()
+        ask(op, at)
+        if (op == "next" || op == "prev") main.postDelayed({ unanswered(op, was) }, PAGE_GRACE_MS)
+    }
+
+    /** where the song stood when the player took up a play or a place itself (s; null: it has not): the page, following
+     *  late, sends the place it last saw — the song set back by as long as it was frozen. That one place is not taken. */
+    private var tookPlayAt: Double? = null
+
+    /** The page did not move to another song for a next or previous from the controls (`was`: the song then). */
+    private fun unanswered(op: String, was: Int) {
+        if (!::exo.isInitialized || current() != was || was < 0) return
+        Log.w(TAG, "the page did not carry out '$op' from the media controls: done by the player")
+        if (op == "next" && exo.hasNextMediaItem()) {
+            exo.seekToNextMediaItem()
+            exo.play()
+        } else if (op == "prev") exo.seekTo(0)
         report()
     }
 
@@ -494,7 +556,10 @@ object NativePlayer {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "playback failed", error)
-            tell(JSONObject().put("e", "error").put("seq", current()).put("epoch", epoch).put("msg", error.errorCodeName))
+            // (a song the app's own driver would not take as it is: said so, not as a broken file)
+            val refused = UsbDirect.refusal?.also { UsbDirect.refusal = null }
+            val msg = if (refused != null) "direct:$refused" else error.errorCodeName
+            tell(JSONObject().put("e", "error").put("seq", current()).put("epoch", epoch).put("msg", msg))
         }
 
         // Media3 paused or resumed by itself — audio focus lost or back, headphones unplugged: the page follows, so

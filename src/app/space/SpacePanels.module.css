@@ -155,7 +155,9 @@
 .text b,
 .text small {
   white-space: nowrap;
-  overflow: hidden;
+  /* (clipped with room for the words' halo: space.css) */
+  overflow: clip;
+  overflow-clip-margin: var(--space-halo-far, 8px);
   text-overflow: ellipsis;
 }
 .text b {
@@ -290,7 +292,9 @@ li[data-protected] {
 .dtitle {
   font-size: 19px;
   line-height: 1.25;
-  overflow: hidden;
+  /* (clipped with room for the words' halo: space.css) */
+  overflow: clip;
+  overflow-clip-margin: var(--space-halo-far, 8px);
   text-overflow: ellipsis;
   display: -webkit-box;
   -webkit-line-clamp: 2;

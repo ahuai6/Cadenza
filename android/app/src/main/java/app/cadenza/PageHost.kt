@@ -33,6 +33,8 @@ object PageHost {
     private const val TAG = "CadenzaHost"
     const val ORIGIN = "https://appassets.androidplatform.net"
     const val PAGE = "$ORIGIN/assets/app/index.html"
+    /** how long a page shown again has to answer before it is taken as hung (ms) */
+    private const val ANSWER_MS = 4000L
 
     private lateinit var app: Context
     private var web: WebView? = null
@@ -68,7 +70,26 @@ object PageHost {
     fun shown() {
         val view = web ?: return
         view.invalidate()
-        view.evaluateJavascript("window.cadenzaShown && window.cadenzaShown()", null)
+        // (and a page that does not answer at all — its renderer frozen or hung while the app was away, the screen
+        // black and nothing taking a touch: 5.0.3, audit D11 — is made again, as a crashed one is: it starts as on a
+        // launch, with the queue it kept, paused where it last stood — better than a screen that never answers)
+        var answered = false
+        view.evaluateJavascript("window.cadenzaShown && window.cadenzaShown(), 1") { answered = true }
+        main.postDelayed({
+            if (answered || web !== view) return@postDelayed
+            Log.e(TAG, "the page did not answer on coming back; loading it again")
+            renew(view)
+        }, ANSWER_MS)
+    }
+
+    /** The page made again in a new WebView where the old one was shown (a dead or hung renderer). */
+    private fun renew(view: WebView) {
+        val parent = shownIn
+        parent?.removeView(view)
+        view.destroy()
+        web = null
+        NodeHost.page = null
+        if (parent != null) attach(parent.context, parent)
     }
 
     /** The system's back, asked of the page first (window.cadenzaBack: an open menu, a dialog, the playing page, a page
@@ -168,12 +189,7 @@ object PageHost {
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             Log.e(TAG, "the page's renderer is gone (crashed: ${detail.didCrash()}); loading it again")
             if (view !== web) return true
-            val parent = shownIn
-            parent?.removeView(view)
-            view.destroy()
-            web = null
-            NodeHost.page = null
-            if (parent != null) attach(parent.context, parent)
+            renew(view)
             return true
         }
     }
